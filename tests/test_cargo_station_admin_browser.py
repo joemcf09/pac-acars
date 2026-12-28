@@ -139,8 +139,10 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
             expect(inventory.locator("[data-station-preview]")).to_contain_text("24,000")
             expect(inventory.locator("[data-station-preview]")).to_contain_text("8,000")
             capture(inventory, "station-inventory-desktop.png")
-            page.set_viewport_size({"width":390,"height":844})
-            assert inventory.evaluate("(node) => node.scrollWidth <= node.clientWidth + 1")
+            for width in (320, 390):
+                page.set_viewport_size({"width":width,"height":844})
+                page.wait_for_function("(node) => node.scrollWidth <= node.clientWidth + 1",
+                                       arg=inventory.element_handle(), timeout=5000)
             capture(inventory, "station-inventory-mobile.png")
             inventory.get_by_label("Administrative reason").fill("Test local withdrawal")
             page.once("dialog", lambda dialog: dialog.accept())

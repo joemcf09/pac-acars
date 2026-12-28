@@ -892,7 +892,7 @@ function cargoStationInventory(host, code, snapshot) {
         <option value="pounds">Total gross pounds</option>
         <option value="ceiling">Fill to native admission ceiling</option>
       </select></label><label data-target>Target <input name="target" type="number" min="0" max="100" step="any" value="50"></label>`
-      : '<label class="cargo-export-switch"><input name="transfer" type="checkbox"> Include eligible native transfer cargo</label>'}
+      : '<label class="cargo-station-scope"><input name="transfer" type="checkbox"><span>Include eligible native transfer cargo</span></label>'}
       <button class="btn small" type="submit">${intake ? "Preview stocking" : "Preview clearing"}</button>
     </form><div data-station-preview aria-live="polite"></div>`;
     result.replaceChildren();
