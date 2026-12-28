@@ -197,7 +197,7 @@ def automatic_progress(item, origin, destination):
     if data.get("unified_persistent_cargo"):
         if origin == item["origin"] and destination == data.get("connection"):
             return True
-        path = data.get("organic_export_path")
+        path = data.get("organic_export_path") or data.get("strategic_export_path")
         if isinstance(path, list) and path and path[-1] == final:
             stops = [item["origin"], *path]
             if origin in stops and destination in stops[stops.index(origin) + 1:]:

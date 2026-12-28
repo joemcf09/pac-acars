@@ -11,6 +11,21 @@ from test_soc_operations import setup, switch
 from test_staff_schedules import URL, json_ok
 
 
+def test_automatic_cargo_respects_retained_routing(monkeypatch):
+    import cargo_network
+
+    # The next stop on a planned route may be farther from the final destination.
+    distances = {("ORIG", "DEST"): 400, ("HUB1", "DEST"): 600, ("HUB2", "DEST"): 800}
+    monkeypatch.setattr(cargo_network, "station_distance", lambda a, b: distances.get((a, b)))
+    item = {"origin": "ORIG", "destination": "DEST", "data": {"unified_persistent_cargo": True}}
+    assert not cargo_network.automatic_progress(item, "ORIG", "HUB1")
+    for field in ("organic_export_path", "strategic_export_path"):
+        routed = dict(item, data={**item["data"], field: ["HUB1", "HUB2", "DEST"]})
+        assert cargo_network.automatic_progress(routed, "ORIG", "HUB1")
+        assert cargo_network.automatic_progress(routed, "HUB1", "HUB2")
+        assert not cargo_network.automatic_progress(routed, "HUB2", "ORIG")
+
+
 def test_unified_persistent_cargo():
     import analysis
     import app as A
