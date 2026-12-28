@@ -139,7 +139,15 @@ def airport_matches(airport, zlist, index=None):
     icao = (airport.get("icao") or "").upper()
     coords = airport.get("lat"), airport.get("lon")
     matched = index.candidates(coords, coords) if index and None not in coords else {}
-    return [z for z in zlist if z["level"] != "off" and (
+    elevation = airport.get("elev_ft")
+
+    def at_surface(zone):
+        if elevation is None:
+            return True
+        lower, upper = zone.get("lower_ft"), zone.get("upper_ft")
+        return (lower is None or lower <= elevation) and (upper is None or elevation <= upper)
+
+    return [z for z in zlist if z["level"] != "off" and at_surface(z) and (
         icao in z.get("airports", ()) or any(icao.startswith(p) for p in z["prefixes"])
         or (not z.get("legacy") and z["id"] in matched))]
 
@@ -296,11 +304,8 @@ def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM, *, stop_at_r
             # elevation leaves altitude-limited restrictions indeterminate.
             elevation = airport.get("elev_ft")
             lo, hi = zone.get("lower_ft"), zone.get("upper_ft")
-            if lo is not None or hi is not None:
-                if elevation is None:
-                    uncertainty.add(zone["id"])
-                elif (lo is not None and elevation < lo) or (hi is not None and elevation > hi):
-                    continue
+            if elevation is None and (lo is not None or hi is not None):
+                uncertainty.add(zone["id"])
             ends.append(zone)
     route = list(points or [])
     if not recorded or not route:

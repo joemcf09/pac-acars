@@ -1,7 +1,7 @@
 /* Preferred routing library and editor. */
 async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirports, current) {
   const path = OTTO_API + "/routings";
-  const {routings, airports, fleet, active_dataset} = await api(path + "?view=library");
+  const {routings, airports, fleet, active_dataset, airspace_enabled} = await api(path + "?view=library");
   if (!current()) return;
   const fieldOptions = (entries, empty) => '<option value="">' + empty + "</option>" +
     entries.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
@@ -35,7 +35,7 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
     ["types","Aircraft"], ["distance_nm","Distance"], ["waypoint_count","Waypoints"], ["source","Navigation source / cycle"], ["status","Status"],
     ["is_default","Default"], ["updated","Last updated"]];
   const airportCell = code => `<strong>${esc(code)}</strong><small class="staff-table-meta">${esc(airports[code] || "")}</small>`;
-  let viewRequest = 0;
+  let viewRequest = 0, airspaceRequest = 0;
   async function open(row, duplicate) {
     const ticket = ++viewRequest;
     feedback.textContent = "";
@@ -75,7 +75,7 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       <td>${row.distance_nm == null ? "—" : fmt(Math.round(row.distance_nm)) + " nm"}${row.enroute_min || row.block_min ? `<small class="staff-table-meta">${row.enroute_min ? aviation.block(row.enroute_min) : "—"} airborne / ${row.block_min ? aviation.block(row.block_min) : "—"} block</small>` : ""}</td><td>${row.waypoint_count ?? "—"}</td>
       <td>${esc(row.source || "—")}${row.cycle ? `<small class="staff-table-meta">${esc(row.cycle)}</small>` : ""}</td>
       <td>${esc(row.status[0].toUpperCase() + row.status.slice(1))}
-      ${row.airspace_revalidation ? '<small class="staff-table-meta">Airspace revalidation required</small>' : ""}
+      <small class="staff-table-meta" data-airspace-routing="${row.id}" ${row.airspace_revalidation ? "" : "hidden"}>Airspace revalidation required</small>
       ${row.validation_status === "partial" ? '<small class="staff-table-meta">Terminal review needed</small>' :
         row.dataset && row.dataset !== active_dataset ? '<small class="staff-table-meta">Previous reference · review</small>' :
         row.dataset ? '<small class="staff-table-meta">Validated with active reference</small>' : ""}</td><td>${row.is_default ? "Yes" : "—"}</td>
@@ -83,6 +83,20 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
         <button class="btn ghost small" type="button" data-route="${i}">${editable && row.status !== "archived" ? "View or edit" : "View"}</button>
         ${editable ? `<button class="btn ghost small" type="button" data-duplicate="${i}">Duplicate</button>` : ""}
       </div></td></tr>`).join("") || '<tr><td colspan="11">No matching routings.</td></tr>';
+    const airspaceTicket = ++airspaceRequest;
+    const visibleIds = shown.filter(row => row.status === "active").map(row => row.id);
+    if (airspace_enabled && visibleIds.length) {
+      api(path + "?airspace=" + visibleIds.join(",")).then(({assessments}) => {
+        if (!current() || airspaceTicket !== airspaceRequest) return;
+        table.querySelectorAll("[data-airspace-routing]").forEach(label => {
+          const assessment = assessments[label.dataset.airspaceRouting];
+          if (assessment) {
+            label.hidden = false;
+            label.textContent = assessment.level === "restricted" ? "Airspace revalidation required" : "Airspace caution";
+          }
+        });
+      }).catch(() => { /* Keep the published impact flag when live assessment is unavailable. */ });
+    }
     root.querySelector("[data-routing-count]").textContent = rows.length ? `${start + 1}–${start + shown.length} of ${rows.length} routings` : "0 routings";
     wireOttoTable(table, filters, () => {
       render();

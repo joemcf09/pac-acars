@@ -3748,7 +3748,17 @@ def apply_conflict_zones(p, booking, rec):
         return p
     p["conflict"] = z
     flags = list(p.get("flags") or [])
-    if z.get("restricted_airport"):
+    uncertain = set(z.get("altitude_uncertain", ()))
+    airport_ids = set(z.get("airports", ()))
+    airport_restrictions = {zone["id"] for zone in z["zones"]
+                            if zone["level"] == "restricted" and zone["id"] in airport_ids}
+    if z.get("restricted_airport") and airport_restrictions and airport_restrictions <= uncertain:
+        flags.append("Restricted airport assessment requires altitude review")
+        if p.get("review_status") != "Rejected":
+            p["review_status"] = "Pending"
+        if p.get("pay"):
+            p["pay"]["note"] = "Paid only if staff accept the flight."
+    elif z.get("restricted_airport"):
         flags.append("Restricted airspace: not authorized")
         p["review_status"] = "Rejected"
         p["conflict_note"] = f"Automatically rejected. {z['text']} Restricted flights aren't credited (see Handbook › Conflict zones)."

@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from datetime import datetime, timezone
+import json
 from threading import Event, Thread
 from pathlib import Path
 import sqlite3
@@ -53,6 +54,11 @@ def test_geographic_intersection():
     bounded = dict(tiny, lower_ft=28000, upper_ft=32000, expires=START+600)
     assert assess([[0,0],[0,.15]], [bounded])["altitude_uncertain"] == ["fixture"]
     assert not assess([[0,0],[0,.15]], [bounded], altitude_ft=34000)
+    airport = dict(icao="TEST", lat=0, lon=.052, elev_ft=100)
+    assert not conflict_zones.airport_matches(airport, [bounded], conflict_zones.index_for([bounded]))
+    assert conflict_zones.airport_matches(dict(airport, elev_ft=None), [bounded],
+                                          conflict_zones.index_for([bounded]))
+
     assert not assess([[0,0],[0,.15]], [bounded], at=START+600)
     assert assess([[0,0],[0,.15]], [dict(bounded, expiry_mode="hold")], at=START+600)
     assert assess([[0,0,29000,START],[0,.15,31000,START+60]], [bounded],
@@ -104,6 +110,12 @@ def test_staff_publish_blocks_stale_otto_release():
     headers = {"X-Otto-Confirmation": policy(staff, True, 20)}
     assert staff.post(studio+"/enforcement", json={"enabled":True}).status_code == 200
     assert staff.get(studio+"?library=MUFH").json["entries"][0]["id"] == "fir:MUFH"
+    routing = "1" * 32
+    with closing(app.db()) as con, con:
+        con.execute("""INSERT INTO otto_preferred_route
+            (id,origin,destination,types,data,status,is_default,version,created,updated,validated,actor)
+            VALUES (?,'VHHH','PANC','[]',?,'active',0,1,0,0,0,'PAC0001')""",
+            (routing, json.dumps(dict(name="Synthetic route", fixes=[], route=""))))
     reg = stock(app, 1, now=int(time.time()))[0]
     body = dispatch_body("PAC7001", reg)
     _, reviewed = submit(staff, headers["X-Otto-Confirmation"], body, commit=False)
@@ -140,6 +152,9 @@ def test_staff_publish_blocks_stale_otto_release():
     release = result["release"]
     assert release.status_code == 409, release.json
     assert "restricted" in str(release.json).lower()
+    preferred = staff.get("/api/staff/otto/routings?airspace=" + routing)
+    assert preferred.status_code == 200, preferred.json
+    assert preferred.json["assessments"][routing]["restricted_airport"]
     assert staff.post(studio+"/refresh", json={"source":"fir","dataset":{"metadata":{}}}).status_code == 400
     assert staff.get(studio+"?library=MUFH").json["entries"][0]["id"] == "fir:MUFH"
     with closing(app.db()) as con:

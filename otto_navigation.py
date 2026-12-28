@@ -280,6 +280,24 @@ def register(app, context, access, clock):
                 return jsonify(error="An authorized Staff browser session is required."), 403
             try:
                 if request.method == "GET":
+                    if requested := request.args.get("airspace"):
+                        ids = requested.split(",")
+                        if len(ids) > 25 or any(not re.fullmatch("[0-9a-f]{32}", key) for key in ids):
+                            raise ValueError("Choose up to 25 preferred routings for airspace review.")
+                        assessments = {}
+                        if conflict_zones.enabled(context["settings"]()):
+                            rows = con.execute("""SELECT * FROM otto_preferred_route
+                                WHERE status='active' AND id IN (SELECT value FROM json_each(?))""",
+                                (json.dumps(ids),))
+                            for row in rows:
+                                a, b = (context["AIRPORTS"].get(row[field]) for field in ("origin", "destination"))
+                                if a and b:
+                                    facts = json.loads(row["data"])
+                                    route = geometry(a, b, facts["fixes"], method="preferred")
+                                    risk = assessment(context, {"origin": a, "destination": b}, route, con=con)
+                                    if risk:
+                                        assessments[row["id"]] = risk
+                        return jsonify(assessments=assessments)
                     if key := request.args.get("id"):
                         row = con.execute("SELECT * FROM otto_preferred_route WHERE id=?", (key,)).fetchone()
                         if not row:
@@ -317,7 +335,7 @@ def register(app, context, access, clock):
                                 active = catalogue.execute("SELECT active FROM state").fetchone()[0] if catalogue else None
                         except sqlite3.Error:
                             active = None
-                        return jsonify(routings=rows,active_dataset=active, airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
+                        return jsonify(routings=rows,active_dataset=active, airspace_enabled=conflict_zones.enabled(rules), airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
                                        for code in sorted(airports)},
                                        fleet={code: aircraft.get("name", code) for code, aircraft in context["FLEET"].items()})
                     values = [str(request.args.get(key, "")).upper() for key in ("origin", "destination")]

@@ -14,6 +14,10 @@ An in-process Cloud benchmark ran 300 assessments across 10 routes against the 2
 
 The bundled offline library contains 1,499 reference records before the two PAC legacy custom polygons and any Staff-defined entries. It is read on demand in Staff and does not participate in ordinary flight assessment.
 
+## Broader regression runs
+
+The focused Otto loadsheet and NAV-01 browser flows passed. The full Chromium run encountered an Otto homepage assertion. The same missing arrivals caption reproduced on clean upstream `25b50b9` in a separate checkout. The desktop ACARS live-window test also exceeded its update-gap limit under concurrent local workloads. See the current GitHub checks for the CI results.
+
 ## Packaging
 
 The native Linux candidate passed archive verification, unprivileged installation, fallback browser launch, duplicate engine protection, upgrade, and uninstall. The Windows installer/ZIP and Arch Linux package jobs passed on the initial draft revision. See the draft PR for checks on its latest revision.

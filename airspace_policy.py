@@ -165,6 +165,8 @@ def save_boundary(con, body, actor):
 
 def save(con, body, references, *, now, actor, action):
     key = body.get("id")
+    if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", key)):
+        raise ValueError("Choose an existing restriction identifier.")
     rows = history(con, key) if key else []
     if key and (not rows or rows[0]["revision"] != body.get("revision")):
         raise ValueError("This restriction changed. Reload it before saving.")
