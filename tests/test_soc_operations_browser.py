@@ -110,7 +110,7 @@ def exercise(app, url):
         assert {m["soc"]["number"] for m in default_ops.value.json()["flights"]} == {"SOC1702","SOC1703"}
         expect(tab("Today's Ops")).to_have_attribute("aria-selected","true")
         assert page.locator("[data-board]").evaluate_all("tabs => tabs.map(t=>t.dataset.board)") == [
-            "all","network","missions","training","urgent","trips","jobs","partners","rotations","events","charter"]
+            "all","network","missions","training","urgent","trips","jobs","rotations","events","charter"]
         expect(page.get_by_label("Flights per page")).to_have_value("12")
         with page.expect_response(lambda r:"q=Through+cargo" in r.url and "operational=1" in r.url) as mixed:
             page.locator("#boardSearch").fill("Through cargo")

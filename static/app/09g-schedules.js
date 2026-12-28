@@ -1452,7 +1452,7 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   function confirmModelChange(item, next) {
-    const saved = item?.draft || item?.revisions[0]?.terms;
+    const saved = opening.seed || item?.draft || item?.revisions[0]?.terms;
     if (saved && basic(saved) !== basic(next) &&
         !confirm(`Save this draft as ${basic(next) ? "Basic" : "Advanced"}? The previous draft settings specific to its model will be replaced.`)) {
       throw new Error("Scheduling model change cancelled.");
@@ -1498,7 +1498,7 @@ async function staffSchedules(host = $("#staffBody")) {
           ${field("Legacy route ID","legacy_route","text",leg.route,'maxlength="24"')}</details>
         <details><summary>Temporary suspension</summary><div data-basic-periods></div>${btn("add-period","Add suspension")}</details>
       </details>
-      ${commercialFields(doc, false)}
+      ${commercialFields(doc)}
       <fieldset><legend>Validation and publication review ${staffHelp("Validation and publication", "Validation checks the draft. Publishing requires its own preview, permissions and confirmation.")}</legend>
         <div class="soc-toolbar row">${btn("validate-editor","Validate draft")}<button class="btn primary">Save draft</button>
         ${can("create") ? btn("reverse-basic","Generate return service") : ""}
@@ -1590,7 +1590,7 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   function editor(item, override, opening = {}) {
-    const saved = item?.draft || item?.revisions[0]?.terms;
+    const saved = opening.seed || item?.draft || item?.revisions[0]?.terms;
     const model = override || saved?.scheduling_model || (saved ? "advanced" : workspace.default_scheduling_model);
     opening.drafts ||= {};
     const source = opening.drafts[model] || opening.drafts[model === "basic" ? "advanced" : "basic"] || saved;
@@ -2728,6 +2728,21 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   await view(selectedTab);
+  if (S.pendingAcmiSocSeed) {
+    const seed = S.pendingAcmiSocSeed;
+    S.pendingAcmiSocSeed = null;
+    if (active() && can("create")) {
+      const number = seed.block?.suggestions[0];
+      const days = weekdays.map((_, i) => i).filter(i => seed.days & (1 << i));
+      const base = {...blankService(), scheduling_model:"advanced", basis:"utc",
+        name:seed.name.slice(0,90), contract_id:seed.contract, customer:seed.customer.name, customer_ref:"acmi:" + seed.customer.id,
+        start:new Date(seed.first).toISOString().slice(0,10), namespace:seed.block?.namespace || "PAC",
+        aircraft_assignment:"restricted", _days:days, numbers:Object.fromEntries(days.filter(() => number).map(day => [day,number])),
+        legs:[{...blankLeg(), origin:seed.route?.origin || "", destination:seed.route?.destination || "",
+          block:seed.route?.planned_minutes || "", types:seed.types}]};
+      editor(null, "advanced", {seed:base});
+    }
+  }
   if (S.pendingAcmiSoc) {
     const id = S.pendingAcmiSoc;
     S.pendingAcmiSoc = null;

@@ -9,7 +9,7 @@ browser is the interface. Everything the airline knows lives in `data/`.
 |---|---|
 | `app.py` | Flask app: loads data files, serves pages and the core API (bookings, ACARS tracking, PIREPs, logbook, weather, finance, dispatch, fleet admin, backups). Builds each PIREP from the flight recorder. |
 | `auth.py` | Sign-in: passwords (salted hashes), sessions, one-time links for new pilots and resets, keys for PAC ACARS, and the gatekeeper that sorts every request into public, members and staff. |
-| `va.py` | The virtual-airline layer (a Flask blueprint): pilots, ranks, careers, awards, events, tours and rotations, airframes, review queue, staff tools, pay and wallet, jumpseats, urgent requests, the job board and partner crew requests, news and NOTAMs, the gallery, ACARS dispatch messages and maintenance. |
+| `va.py` | The virtual-airline layer (a Flask blueprint): pilots, ranks, careers, awards, events, tours and rotations, airframes, review queue, staff tools, pay and wallet, jumpseats, urgent requests, the job board, news and NOTAMs, the gallery, ACARS dispatch messages and maintenance. |
 | `tests/flightgen.py`, `tests/test_flights.py` | Scripted realistic flights on real runway geometry, run through the real tracker, scoring, analysis, economics, pay, dispatch messages and maintenance. |
 | `tracker.py` | `FlightRecorder` turns a telemetry stream into flight phases, OOOI times, exceedances, touchdowns and bounces, integrity checks (sim rate, pause), and the samples used for analysis. `TrackerThread` polls the simulator. |
 | `sim_sources.py` | Telemetry sources: MSFS (SimConnect), X-Plane (UDP datarefs), and the demo aircraft. All produce the same `Telemetry` record. |
@@ -63,7 +63,7 @@ routes, airports, partners, helpers) so the two modules don't import each other.
 | File | Contents |
 |---|---|
 | `logbook.db` | SQLite: PIREPs, pilots, applications, airframes, wallet, urgent requests, jobs, news, gallery index, maintenance items. |
-| `fleet.json`, `missions.json`, `routes.json`, `airports.json`, `runways.json`, `partners.json`, `conflict_zones_shapes.json`, `cargo_demand.json` | Reference data shipped with the app. |
+| `fleet.json`, `missions.json`, `routes.json`, `airports.json`, `runways.json`, `legacy_crew_operators.json`, `conflict_zones_shapes.json`, `cargo_demand.json` | Reference data shipped with the app. |
 | `fleet_custom.json` | Admin fleet changes (new, edited, retired types). Never overwritten by updates. |
 | `profile.json`, `settings.json`, `site.json` | Your profile, settings and home-page text. |
 | `booking.json`, `flight_state.pkl` | The current booking and in-flight state (for resuming after a restart). |

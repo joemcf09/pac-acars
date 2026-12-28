@@ -50,7 +50,7 @@ SKIP_REL = ("static/downloads/", "acars_client/config.json", "acars_client/build
 # the only files under data/ that ship with the code (PAC's public reference data)
 DATA_REFERENCE = {"airports.json", "cargo_demand.json", "cargo_markets.json", "cargo_tariffs.json",
                   "commodities.json", "commodity_valuations.json", "commodity_import_expenses.json", "conflict_zones_shapes.json", "fleet.json",
-                  "missions.json", "partners.json", "routes.json", "runways.json"}
+                  "missions.json", "legacy_crew_operators.json", "routes.json", "runways.json"}
 
 MAX_MB = 60                              # a sane package is a few MB; refuse a silly one
 

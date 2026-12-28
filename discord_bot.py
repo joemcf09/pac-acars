@@ -11,7 +11,7 @@ Staff › Site and rules › Discord bot on the website, so nothing here needs e
   /unlink           unlink it
 
 It also gives linked pilots their roles (PAC Pilot, their rank, PAC Staff), posts accepted PIREPs, promotions, new
-pilots, shop purchases and new liveries, posts new missions, partner crew requests and urgent requests in the dispatch
+pilots, shop purchases and new liveries, posts new missions and urgent requests in the dispatch
 channel (within an hourly limit), and welcomes people who join the Discord server.
 
 Bot trap: a channel (do-not-post) that tells people not to post. Spam bots post everywhere, so anyone who posts there
@@ -260,12 +260,13 @@ def letter_cards(ev, site, size=3900):
     return cards
 
 
-DISPATCH_COLOURS = {"urgent": PAC_RED, "freight": 0xD9A428, "partner": 0x2B6CB0, "Critical": 0xE06A00, "High": 0xE0A100}
-DISPATCH_ORDER = {"urgent": 0, "partner": 1, "mission": 2}      # when there's more than the hourly limit allows
+DISPATCH_COLOURS = {"urgent": PAC_RED, "freight": 0xD9A428, "Critical": 0xE06A00, "High": 0xE0A100}
+DISPATCH_ORDER = {"urgent": 0, "freight": 1, "mission": 2}      # when there's more than the hourly limit allows
 
 
 def dispatch_wanted(item, settings):
-    return bool(settings.get({"mission": "missions", "partner": "partners", "urgent": "urgent"}[item["kind"]], True))
+    setting = {"mission": "missions", "urgent": "urgent", "freight": "freight"}.get(item["kind"])
+    return setting is not None and bool(settings.get(setting, True))
 
 
 def dispatch_card(item, site):
@@ -279,8 +280,6 @@ def dispatch_card(item, site):
         title = f"Humanitarian relief · {item['id']} · {item['title']}"
     elif item["kind"] == "urgent":
         title = f"🚨 Urgent · {item['id']} · {item['title']}"
-    elif item["kind"] == "partner":
-        title = f"🤝 Crew request · {item.get('operator') or 'Partner airline'} · {route}"
     else:
         title = f"📦 New mission · {item['id']} · {item['title']}"
     brief = item.get("briefing") or ""
@@ -295,11 +294,6 @@ def dispatch_card(item, site):
                   ("Distance", f"{int(item.get('distance_nm') or 0):,} nm · about {hm(item.get('block_min'))}")]
     if item.get("special"):
         fields.append(("Watch out for", item["special"]))
-    if item["kind"] == "partner":
-        if item.get("callsign"):
-            fields.append(("Callsign", item["callsign"]))
-        if item.get("bonus"):
-            fields.append(("Shortage bonus", f"${int(item['bonus']):,}"))
     if item["kind"] in ("urgent", "freight") and item.get("deliver_by"):
         fields.append(("Deliver by", f"<t:{int(item['deliver_by'])}:f> (<t:{int(item['deliver_by'])}:R>)"))
     if item.get("expires"):   # :f shows the date and time in each reader's own time zone, so the deadline can't be misread
@@ -562,7 +556,7 @@ def run(cfg):
             await post("dispatch" if channel("dispatch") else "flights", f"📦 {who} delivered **{d['awb']}**, {what}, to **{d['destination']}** on {d.get('flight') or 'a PAC flight'}.")
 
     async def dispatch_tick():
-        """Every minute: post new missions, partner crew requests and urgent requests in the dispatch channel."""
+        """Every minute: post new missions and urgent requests in the dispatch channel."""
         q = "" if state["dispatch_after"] is None else f"?after={state['dispatch_after']}"
         st, r = await apac("GET", "/api/bot/dispatch" + q)
         if st != 200:

@@ -30,9 +30,10 @@ ACMI_TIERS = "company.acmi.tiers.manage"
 ACMI_AIRCRAFT = "company.acmi.aircraft.manage"
 ACMI_PREPARE = "company.acmi.operations.prepare"
 ACMI_APPROVE = "company.acmi.operations.approve"
+ACMI_LIFECYCLE = "company.acmi.contracts.lifecycle"
 ACMI_NUMBERS = "company.acmi.numbers.manage"
 ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS, ACMI_AIRCRAFT,
-                  ACMI_PREPARE, ACMI_APPROVE, ACMI_NUMBERS)
+                  ACMI_PREPARE, ACMI_APPROVE, ACMI_NUMBERS, ACMI_LIFECYCLE)
 SCHEDULE_VIEW = "schedules.flights.view"
 OTTO_VIEW = "operations.otto.view"
 OTTO_DISPATCH = "operations.otto.dispatch"
@@ -79,6 +80,7 @@ GET personnel/record/<subject>/flights/<int:report_id>
                "Inspect customers, proposals, commercial terms and administrative history.", "acmi", """
 GET acmi
 GET acmi/contracts/<key>
+GET acmi/customers/<key>/logo/<asset>
 """),
     capability(ACMI_DRAFT, "Prepare ACMI contract drafts", "Company", "Manage",
                "Create, edit, duplicate and validate proposals. Requires the ACMI inspection grant.", "acmi", """
@@ -109,7 +111,10 @@ POST acmi/contracts/<key>/aircraft
                "POST acmi/contracts/<key>/operations", (ACMI_VIEW,)),
     capability(ACMI_APPROVE, "Approve ACMI operational preparation", "Company", "Approve",
                "Approve staff-only preparation after revalidating the commercial and operational references.", "acmi",
-               "POST acmi/contracts/<key>/operations/approve", (ACMI_VIEW,)),
+               "POST acmi/contracts/<key>/operations/approve\nPOST acmi/contracts/<key>/operations/withdraw", (ACMI_VIEW,)),
+    capability(ACMI_LIFECYCLE, "Manage ACMI agreement lifecycle", "Company", "Manage",
+               "Change lifecycle status and prepare explicitly linked successor proposals.", "acmi",
+               "POST acmi/contracts/<key>/lifecycle", (ACMI_VIEW,)),
     capability(ACMI_NUMBERS, "Allocate ACMI flight-number blocks", "Operations", "Manage",
                "Manage exclusive SOC number reservations for awarded contracts.", "acmi",
                "POST acmi/contracts/<key>/numbers", (ACMI_VIEW, "schedules.policy.manage")),
@@ -323,13 +328,6 @@ GET news
 POST news
 DELETE news/<int:nid>
 """),
-    capability("media.partner_photos.manage", "Partner photos", "Other scoped management", "Manage",
-               "Manage partner photos, including external browse and preview requests.", "creative", """
-GET partner-photos
-GET partner-photos/<key>/<ac>/browse
-GET partner-photos/preview
-POST partner-photos/<key>/<ac>
-"""),
     capability("liveries.manage", "Livery library", "Other scoped management", "Manage",
                "Publish and remove liveries. The ordinary library is already available to pilots.", "liveries", """
 POST liveries
@@ -362,7 +360,7 @@ def otto_operation(rule, method):
 DEFAULT_GRANTS_V1 = {
     "academy_director": ("academy.manage",),
     "commercial": ("company.accounts.view", "company.complaints.manage", "cargo.featured.manage"),
-    "creative": ("media.partner_photos.manage", "media.notices.manage"),
+    "creative": ("media.notices.manage",),
     "dir_ops": ("operations.events.manage", "operations.exceptions.manage", "cargo.campaigns.manage",
                 "cargo.relief.manage", "media.notices.manage"),
     "dispatcher": ("operations.hoppie.communicate",),
@@ -387,10 +385,12 @@ RESTRICTED = (
 )
 
 
-def sections(grants):
+def sections(grants, *, creative=False):
     visible = {CATALOGUE[key].section for key in grants if key in CATALOGUE and CATALOGUE[key].section}
     # A notice-only role needs a desk. Existing Creative and Operations roles
     # already have one and keep their original navigation.
+    if creative and "notices" in visible:
+        visible.add("creative")
     if "notices" in visible and not visible.intersection({"creative", "operations"}):
         visible.add("operations")
     return sorted(visible)

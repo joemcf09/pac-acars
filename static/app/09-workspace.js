@@ -50,7 +50,6 @@ function staffWorkspaceEntries() {
     general("roles", "company", "Roles & Permissions", staffRoles, false, roles),
     general("complaints", "company", "Complaints", staffComplaints, false, hasGrant("company.complaints.manage")),
     general("news", "company", "News & Announcements", staffNews, false, hasGrant("media.notices.manage")),
-    general("pphotos", "company", "Partner Photos", staffPartnerPhotos, false, hasGrant("media.partner_photos.manage")),
     link("creative", "company", "Media & Communications", "creative", "creative", true),
     general("roster", "personnel", "Pilot Roster", staffRoster, false, canOpenPilotRecord),
     general("applications", "personnel", "Applications", staffApps, true),

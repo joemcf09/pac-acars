@@ -669,16 +669,6 @@ CHALLENGES = {
     "NTGJ": ("Remote island", "Totegegie is a coral motu in the Gambier Islands, far out in the Pacific. The nearest alternate is hours away."),
 }
 
-# what each partner typically flies (for crew-hire requests)
-PARTNER_CARGO = {
-    "fedex": ["Express parcels", "Healthcare shipments, 2 to 8 °C", "Overnight documents", "E-commerce parcels", "Priority freight"],
-    "ups": ["E-commerce parcels", "Healthcare and life sciences", "Next-day air parcels", "Automotive parts", "Retail replenishment"],
-    "qatar": ["Pharmaceuticals in active containers", "Fresh perishables", "Live animals", "Oil and gas equipment", "General cargo"],
-    "emirates": ["Fresh perishables", "Pharmaceuticals", "E-commerce parcels", "Valuables and precious metals", "General cargo"],
-    "cathay": ["Electronics and smartphones", "Fresh seafood", "E-commerce parcels", "Luxury goods", "Pharmaceuticals"],
-    "atlas": ["Outsize charter cargo", "Aircraft engines", "Humanitarian charter", "Automotive parts", "Project cargo"],
-}
-
 # Team home cities for the sports missions: how fans name them (PAC names the city, never the team, so no league marks are used).
 # A scenario's own "teams" map wins where a sport differs (football's New England, basketball's Bay Area).
 TEAM_CITY = {"KCVG": "Cincinnati", "KJFK": "New York", "KMSP": "Minneapolis", "KDFW": "Dallas-Fort Worth", "KATL": "Atlanta", "KIND": "Indianapolis",

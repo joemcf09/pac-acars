@@ -316,7 +316,6 @@ async function renderBotBox() {
       <div class="field"><label for="botDispHour">Most posts per hour</label><input id="botDispHour" type="number" min="1" max="30" step="1" value="${esc(st.discord_dispatch_per_hour ?? 4)}"></div>
     </div>
     ${[["botDispMissions", "discord_dispatch_missions", "New missions", "Relief, medical, AOG, seasonal and other missions as they open (a few a day)."],
-       ["botDispPartners", "discord_dispatch_partners", "Partner crew requests", "When a partner airline needs a PAC captain (one every hour or two)."],
        ["botDispUrgent", "discord_dispatch_urgent", "Urgent requests", "Short-notice jobs with a deliver-by time (open for a few hours)."]]
       .map(([id, k, t, d]) => `<label class="switch-row"><input type="checkbox" id="${id}" ${st[k] !== false ? "checked" : ""}><span><b>${t}</b><br><span class="muted" style="font-size:13px">${d}</span></span></label>`).join("")}
     <h4 style="margin:18px 0 4px">Butter board</h4>
@@ -355,7 +354,7 @@ async function renderBotBox() {
       discord_ch_news: $("#botChNews").value.trim(), discord_ch_welcome: $("#botChWelcome").value.trim(), discord_ch_notams: $("#botChNotams").value.trim(), discord_ch_honeypot: $("#botChTrap").value.trim(), discord_recap_enabled: $("#botRecap").checked, discord_ch_butter: $("#botChButter").value.trim(), discord_butter_fpm: Math.max(10, Math.min(300, parseInt($("#botButterFpm").value, 10) || 100)), discord_ch_recap: $("#botChRecap").value.trim(), discord_ch_modlog: $("#botChModlog").value.trim(), discord_pilot_role: $("#botPilotRole").value.trim(),
       discord_staff_role: $("#botStaffRole").value.trim(), discord_rank_roles: $("#botRanks").checked,
       discord_ch_dispatch: $("#botChDispatch").value.trim(), discord_dispatch_missions: $("#botDispMissions").checked,
-      discord_dispatch_partners: $("#botDispPartners").checked, discord_dispatch_urgent: $("#botDispUrgent").checked,
+      discord_dispatch_urgent: $("#botDispUrgent").checked,
       discord_dispatch_per_hour: Math.max(1, Math.min(30, parseInt($("#botDispHour").value, 10) || 4)) };
     if ($("#botToken").value.trim()) body.discord_bot_token = $("#botToken").value.trim();
     try { S.settings = await api("/api/settings", { method: "POST", body }); toast("Discord bot settings saved. The bot picks them up within a minute."); renderBotBox(); }
@@ -542,7 +541,7 @@ async function loadBids() {
   const b = S.booking;
   if (!b) {
     root.innerHTML = `<div class="profile-bar"><h1>My bids</h1></div>
-      <div class="bid-empty"><b>No bids right now.</b><p class="muted">Pick a flight on the mission board, the partner crew requests or the job board. It will wait here until you fly it.</p>
+      <div class="bid-empty"><b>No bids right now.</b><p class="muted">Pick a flight on the mission board or the job board. It will wait here until you fly it.</p>
       <button class="btn" onclick="show('missions')">Go to the mission board</button></div>`;
     return;
   }
