@@ -393,7 +393,7 @@ def connectivity(con, day, routes, fleet, airports, distance, *, equipment=None)
         offer = equipment(row) if equipment else mission(row, fleet, airports, distance)
         if offer:
             result.append(dict(offer, id=offer["soc_basic"]["legacy_route"] or offer["id"],
-                               customer_ref=row["terms"].get("customer_ref")))
+                               customer_ref=row["terms"].get("customer_ref"), soc_ref=(row["service"], 1)))
     for row in con.execute("""SELECT r.* FROM soc_revision r WHERE r.effective<=?
         AND r.rev=(SELECT MAX(p.rev) FROM soc_revision p WHERE p.service=r.service AND p.effective<=?)
         AND r.state='published' AND COALESCE(json_extract(r.terms,'$.scheduling_model'),'advanced')='advanced'
@@ -414,7 +414,7 @@ def connectivity(con, day, routes, fleet, airports, distance, *, equipment=None)
                                aircraft=types, target_block_min=leg["block"],
                                distance_nm=round(distance(origin["lat"], origin["lon"],
                                                           destination["lat"], destination["lon"])),
-                               customer_ref=terms.get("customer_ref"))
+                               customer_ref=terms.get("customer_ref"), soc_ref=(row["service"], index))
             offer = equipment(offer, leg, terms) if equipment else offer
             if offer:
                 result.append(offer)

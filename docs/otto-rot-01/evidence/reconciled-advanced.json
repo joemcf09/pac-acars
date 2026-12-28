@@ -1,0 +1,93 @@
+{
+  "commit": "3b2a7dd9c8ded73086ac030ce78a690309ce8358",
+  "committed_movements": 4,
+  "completed_movements": 4,
+  "mode": "advanced",
+  "rotations": [
+    {
+      "awb": "901-10000001",
+      "final": "KCVG",
+      "legs": [
+        {
+          "arr": "PANC",
+          "arrived_at": 1798454520.0,
+          "cost": 169735.0,
+          "dep": "VHHH",
+          "departed_at": 1798417800.0,
+          "revenue": 0.0,
+          "status": "Completed"
+        },
+        {
+          "arr": "KCVG",
+          "arrived_at": 1798486320.0,
+          "cost": 106231.0,
+          "dep": "PANC",
+          "departed_at": 1798462800.0,
+          "revenue": 19089.0,
+          "status": "Completed"
+        }
+      ],
+      "recognized_cents": 1908919,
+      "registration": "OT-36255E43"
+    },
+    {
+      "awb": "901-10000012",
+      "final": "KLAX",
+      "legs": [
+        {
+          "arr": "PANC",
+          "arrived_at": 1798454520.0,
+          "cost": 169735.0,
+          "dep": "VHHH",
+          "departed_at": 1798417800.0,
+          "revenue": 0.0,
+          "status": "Completed"
+        },
+        {
+          "arr": "KLAX",
+          "arrived_at": 1798484820.0,
+          "cost": 83395.0,
+          "dep": "PANC",
+          "departed_at": 1798466400.0,
+          "revenue": 17283.0,
+          "status": "Completed"
+        }
+      ],
+      "recognized_cents": 1728280,
+      "registration": "OT-E736DECA"
+    }
+  ],
+  "source_sectors": 3,
+  "source_services": 3,
+  "timing": {
+    "live_map": {
+      "max_ms": 186.96,
+      "median_ms": 25.266,
+      "n": 100
+    },
+    "live_paths": {
+      "max_ms": 153.031,
+      "median_ms": 41.361,
+      "n": 100
+    },
+    "planning": {
+      "max_ms": 168.397,
+      "median_ms": 44.312,
+      "n": 10
+    },
+    "projection": {
+      "max_ms": 41.982,
+      "median_ms": 1.793,
+      "n": 100
+    },
+    "worker_release": {
+      "busy_phase": null,
+      "commit_ms": 39,
+      "duration_ms": 54,
+      "interruption": null,
+      "max_transition_ms": 39,
+      "oldest_due_seconds": 0,
+      "writer_wait_ms": 0
+    }
+  }
+}

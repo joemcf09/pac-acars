@@ -87,7 +87,7 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
-    published = (cargo_supply.published_frequencies(con, now, fields["history_days"])
+    published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
     queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
@@ -96,14 +96,16 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
     shed = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
     choices = cargo_supply.tender_choices(graph, model, origin, history, occupied, now,
                                           context["FLEET"], published, waiting, config, cargo_orders.HUBS,
-                                          queue_load=queue_load)
+                                          queue_load=queue_load, feasible=fit)
     included = {(market.path, market.customer_ref) for market, _, _, _ in choices}
     per_day = fsum(cargo_supply.shared_frequencies(choices)) * shed
     visit_days = len(graph.edges) / max(1, min(cargo_orders.STATIONS_PER_TICK, len(graph.edges))) * cargo_orders.TICK_S / 86400
     expected_per_visit = per_day * visit_days
     limit = min(1, cargo_orders.TENDERS_PER_ORIGIN / expected_per_visit) if expected_per_visit else 1
     rows = []
-    for market in graph.markets(origin):
+    selected_markets = {(market.final, market.customer_ref): market for market, _, _, _ in choices}
+    for proposed in graph.markets(origin):
+        market = selected_markets.get((proposed.final, proposed.customer_ref), proposed)
         if market.final != destination:
             continue
         queued = waiting.get((origin, market.path[0]), 0)
@@ -159,7 +161,7 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
         if target:
             reference = cargo_supply.tender_choices(graph, model, origin, history, {}, now,
                                                      context["FLEET"], published, {}, config, cargo_orders.HUBS,
-                                                     queue_load=queue_load)
+                                                     queue_load=queue_load, feasible=fit)
             credit = None
             if graph.schedule_independent:
                 rates = cargo_supply.standard_export_rates(graph, choices, reference, strategy, fit)[0]
@@ -488,7 +490,7 @@ def register(app, context):
                     return fit_cache[key]
 
                 def fit(route):
-                    return any(payload_limit(route, code) > 0 for code in route["aircraft"])
+                    return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
                 return jsonify(revision=revision,
                     current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
@@ -545,7 +547,7 @@ def register(app, context):
                     return fit_cache[key]
 
                 def fit(route):
-                    return any(payload_limit(route, code) > 0 for code in route["aircraft"])
+                    return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
                 def measure(draft, origin, final):
                     return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,

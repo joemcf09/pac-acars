@@ -54,7 +54,7 @@ async function restorePlanningDraft(clearMissing = false) {
   const draft = readPlanningDraft();
   if (!draft) { S.planningDraftChecked = true; return; }
   let m = allFlights().find(x => x.id === draft.missionId);
-  if (/^(SOC:|BSC-)/.test(draft.missionId)) {
+  if (/^(SOC:|BSC-|ROT:)/.test(draft.missionId)) {
     try { m = await getDatedOffer(draft.missionId); }
     catch (_) { if (clearMissing) S.planningDraftChecked = true; return; }
   }
@@ -126,6 +126,7 @@ function updateDossierTabStatus(m) {
 function dossierBlockers(m) {   // the readiness check, short: only shown when something needs arranging
   if (S.booking) return "";
   const ac = S.aircraft, dep = m.origin.icao, here = S.me?.location?.icao, out = [];
+  if (m.rotation_only) out.push("Open Rotations on the Schedule Network to book this sector.");
   if (S.me?.enforce_location && here !== dep && !m.type_checkride && m.category !== "Checkride" && m.id !== S.checkrideId)
     out.push(`You're at <b>${esc(here || "an unknown station")}</b>; this flight leaves from <b>${esc(dep)}</b>. <button type="button" class="btn small" onclick="openJumpseat('${esc(dep)}')">Travel to ${esc(dep)}</button>`);
   const rating = needsRating(m, ac);
@@ -1013,7 +1014,7 @@ async function requestMission(ofp, zoneAck = false, capAck = false) {
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
       const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, rotation_version: S.selected.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

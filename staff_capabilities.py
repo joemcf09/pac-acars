@@ -140,13 +140,15 @@ GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
     capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
-               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities"),
+               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings"),
     capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules
 GET otto/options
 POST otto/dispatch
 POST otto/plan
+POST otto/rotations
+POST otto/routings
 POST otto/<flight_id>/recovery
 """, (OTTO_VIEW,)),
     capability(OTTO_EXPEDITE, "Expedite Otto arrivals", "Operations", "Manage",
@@ -173,7 +175,7 @@ POST schedules/convert
 POST schedules/legacy-migration
 """, (SCHEDULE_VIEW,)),
     capability("schedules.flights.edit", "Edit and validate schedules", "Operations", "Edit",
-               "Edit drafts, preview numbers, validate conflicts and manage advisory rotations.", "operations", """
+               "Edit drafts, preview numbers, validate conflicts and manage rotation definitions.", "operations", """
 POST schedules/edits
 POST schedules/bulk-selection
 POST schedules/bulk-preview

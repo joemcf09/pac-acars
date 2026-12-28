@@ -102,7 +102,7 @@ def test_read_snapshot_is_recomputed_when_concurrent_writer_changes_stock_basis(
         con.execute("CREATE TABLE IF NOT EXISTS opt_01a_version_probe(value INTEGER)")
     seen = []
 
-    def reputation(con, now, unified, config):
+    def reputation(con, now, unified, config, *, rotation_history=False):
         seen.append(con.execute("SELECT COUNT(*) FROM opt_01a_version_probe").fetchone()[0])
         # Change committed data through another connection immediately after the read
         # snapshot has released its shared lock. The writer must recompute reputation.

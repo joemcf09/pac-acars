@@ -107,7 +107,7 @@ def bounded_alternatives(graph, model, origin, reputations, occupied, now, fleet
 
 def alternative_choices(original, experiment, parameter, reusable, telemetry):
     """Return a wrapper used only by the replay worker."""
-    def choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs):
+    def choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs, **kwargs):
         if experiment in ("D","E"):
             return bounded_alternatives(graph,model,origin,reputations,occupied,now,fleet,published,
                                         waiting,config,hubs,experiment=experiment,pool_scale=parameter,
@@ -119,7 +119,7 @@ def alternative_choices(original, experiment, parameter, reusable, telemetry):
             if confidence:
                 published={**published, **{lane:max(published.get(lane,0),parameter/confidence)
                                            for lane in reusable if lane[0]==origin}}
-        return original(graph,model,origin,reputations,occupied,now,fleet,published,waiting,config,hubs)
+        return original(graph,model,origin,reputations,occupied,now,fleet,published,waiting,config,hubs,**kwargs)
     return choices
 
 

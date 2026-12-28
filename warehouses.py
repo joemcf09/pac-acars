@@ -71,10 +71,10 @@ def admission_inventory(con):
 
 
 def onboard_cargo(con):
-    """Verified retained cargo, keyed by AWB identity and following its active Otto reservation."""
+    """Verified retained cargo by AWB and assigned airframe."""
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='otto_flights'").fetchone():
         return {}
-    return {r["id"]: dict(r) for r in con.execute("""
+    onboard = {r["id"]: dict(r) for r in con.execute("""
         SELECT s.id, f.dep AS station, f.registration, f.flight_number, f.arr AS next_station,
                s.gross_weight_lbs AS lbs, 0 AS settling
         FROM otto_flights f
@@ -102,6 +102,21 @@ def onboard_cargo(con):
             AND json_extract(next_sector.value,'$.report.dep')=f.arr
             AND json_extract(f.detail,'$.booking.otto_cargo_routing.' || s.id || '.technical_stop')=1
         """)}
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='soc_rotation_instance'").fetchone():
+        onboard.update((row["id"], dict(row)) for row in con.execute("""
+            SELECT s.id,s.current_station AS station,f.reg AS registration,
+                   json_extract(i.plan,'$.sectors[' || (e.sector+1) || '].number') AS flight_number,
+                   json_extract(i.plan,'$.sectors[' || (e.sector+1) || '].destination') AS next_station,
+                   s.gross_weight_lbs AS lbs,0 AS settling
+            FROM cargo_shipments s
+            JOIN soc_rotation_instance i ON s.reserved_booking_key='ROT:' || i.id
+            JOIN airframes f ON f.asset_id=i.asset AND f.location=s.current_station
+            JOIN soc_rotation_execution e ON e.instance=i.id AND e.status IN ('completed','review')
+            JOIN cargo_movements m ON m.shipment_id=s.id AND m.pirep_id=e.report
+              AND m.to_station=s.current_station AND m.event_type='FLIGHT_ARRIVAL'
+            WHERE s.status='BOOKED' AND i.status IN ('active','review')
+              AND json_extract(m.details,'$.retained_aboard')=1"""))
+    return onboard
 
 
 def physical_inventory(con, *, conservative=None, onboard=None):

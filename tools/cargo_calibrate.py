@@ -227,12 +227,12 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=()
                    numbers={str(day): number for day in weekdays} if dated else {"basic": number},
                    aircraft_assignment="restricted", customer_ref=customer)
         terms = schedule_calendar.definition(doc, app.AIRPORTS, app.ROUTES, app.FLEET, set())
-        release = {"eligible": [types], "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
+        release = {"eligible": [types], "zones": {}, "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
         con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'CAL')", (identity, first.timestamp()))
         con.execute("""INSERT INTO soc_revision VALUES(?,1,?,'','published',?,?,'CAL',?,'Isolated simulation')""",
                     (identity, terms["start"], schedules.encode(terms), schedules.encode(release), first.timestamp()))
         if dated:
-            sectors, errors = schedule_calendar.calendar(terms, {}, [[code]], first=first.date(), last=last.date())
+            sectors, errors = schedule_calendar.calendar(terms, {}, [types], first=first.date(), last=last.date())
             if errors:
                 raise ValueError(errors)
             changes = []
@@ -354,7 +354,7 @@ def simulate(app, edits, preset, seed, start, source, *, experiment=None):
                             paid.append(identity)
                         if measured:
                             settled.append((identity, flight, value))
-                    published = cargo_supply.published_frequencies(con, now, config["fields"]["history_days"])
+                    published = cargo_supply.published_frequencies(con, now, config["fields"]["history_days"], routes=routes)
                     cargo_orders.tick(con, routes, app.FLEET, PILOT, settings, now=now, payload_limit=payload_limit,
                                       published=published, config=config)
                     for key, code, customer in departures.get(now, ()):
@@ -401,7 +401,7 @@ def simulate(app, edits, preset, seed, start, source, *, experiment=None):
         directions = defaultdict(list)
         stations = defaultdict(list)
         history = app.lane_rep.compute(con, end, include_otto=True, service_days=config["fields"]["history_days"])
-        published = cargo_supply.published_frequencies(con, end, config["fields"]["history_days"])
+        published = cargo_supply.published_frequencies(con, end, config["fields"]["history_days"], routes=routes)
         net = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, end, config["fields"]))
         for row in totals:
             grouped[row["origin"], row["destination"], row["customer"]].append(row)

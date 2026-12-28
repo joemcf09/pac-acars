@@ -207,6 +207,9 @@ function renderMissions() {
   clearTimeout(S._nt);
   renderBoardTools();
   if ($("#datedNetworkControls")) $("#datedNetworkControls").hidden = S.board !== "network" || S.scheduledMode !== "soc";
+  const continuingRotations = $("#continuingSocRotations");
+  continuingRotations.hidden = S.board !== "network" || S.scheduledMode !== "legacy" || !S.socRotationsContinuing;
+  continuingRotations.onclick = showPilotRotations;
   renderMissionChoiceBar();
   updateBrowseSummary();
   $("#boardPagination").hidden = !showsCommercialBoardTools();
@@ -561,7 +564,7 @@ function renderHeld() {
 async function selectMission(id, offerId) {
   const current = currentView("missions"), selection = S.missionSelection = (S.missionSelection || 0) + 1;
   let m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
-  if (/^(SOC:|BSC-)/.test(String(id)) && S.booking?.mission?.id !== id) {
+  if (/^(SOC:|BSC-|ROT:)/.test(String(id)) && S.booking?.mission?.id !== id) {
     try { m = await getDatedOffer(id); }
     catch (e) { if (current() && S.missionSelection === selection) toast(e.message); return; }
     if (!current() || S.missionSelection !== selection) return;
@@ -576,7 +579,7 @@ async function selectMission(id, offerId) {
   }
   if (!m) return;
   let draft = readPlanningDraft();
-  if (S.booking?.mission?.id !== id && m.category === "Scheduled" && (m.soc_basic || S.routes.some(route => route.id === id))
+  if (S.booking?.mission?.id !== id && m.category === "Scheduled" && !m.soc_rotation && (m.soc_basic || S.routes.some(route => route.id === id))
       && (offerId || m.scheduled_demand || S.settings.directional_cargo_demand || (draft?.missionId === id && draft.demandPlan))) {
     if (S.selected?.id === id && S.selected.demand_plan) return;
     try {

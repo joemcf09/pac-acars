@@ -65,7 +65,7 @@ def review(va, report_id, body):
         d = json.loads(r['detail'])
         d['manual']['reviewer'] = va.current_pilot_id()
         if action == 'accept':
-            if d.get('soc') and not body.get('complete_flight'):
+            if (d.get('soc') or d.get('soc_rotation')) and not body.get('complete_flight'):
                 return jsonify(error='Confirm completion of the booked dated sector before accepting.'), 400
             rank = va.career(r['pilot_id'], con)['rank']
             pay = va.flight_pay(r['block_min'], rank, 0)
@@ -76,10 +76,13 @@ def review(va, report_id, body):
                 if completed.get("aircraft_restriction"):
                     con.rollback()
                     return jsonify(error=completed["aircraft_restriction"]), 409
+                if d.get('soc_rotation') and not completed['booking_closed']:
+                    con.rollback()
+                    return jsonify(error="The rotation sector no longer matches its booking."), 409
                 d['manual']['completed'] = completed
         con.execute('UPDATE pireps SET review_status=?,review_note=?,reviewed_at=?,detail=? WHERE id=?',
                     ('Accepted' if action=='accept' else 'Rejected',note,time.time(),json.dumps(d),report_id))
-        if action == 'reject' and d.get('soc'):
+        if action == 'reject' and (d.get('soc') or d.get('soc_rotation')):
             con.execute("UPDATE pireps SET booking_key=NULL WHERE id=?", (report_id,))
     return jsonify(ok=True)
 
@@ -149,9 +152,17 @@ def complete(con, r):
             con.execute("UPDATE pireps SET payload_lbs=? WHERE id=?",
                         (economics.manifested_payload_lbs(booking, 0), r["id"]))
             relief.record_flight(con, r["id"], m)
+        if rotation := m.get("soc_rotation"):
+            import schedule_rotations
+            payload = sum(line["weight_lbs"] for line in (booking.get("dispatch") or {}).get("shipments", ()))
+            actual_arrival = manual.get("departed", r["filed_at"]) + r["block_min"]*60
+            schedule_rotations.settle(con, rotation["id"], rotation["index"], r["id"], "completed",
+                                      int(actual_arrival), payload=round(payload))
+            con.execute("UPDATE pireps SET payload_lbs=? WHERE id=?", (round(payload), r["id"]))
         con.execute('DELETE FROM bookings WHERE pilot_id=? AND requested_at=?', (pilot, booking['requested_at']))
         out['booking_closed'] = True
-    if frame and not va.airframe_has_booking(con, r['registration']):
+    rotation_id = (m.get("soc_rotation") or {}).get("id") if matches else None
+    if frame and not va.airframe_has_booking(con, r['registration'], rotation=rotation_id):
         # Only the supplied block duration is historical. Estimate airborne time
         # using the same 25-minute taxi allowance as estimated Otto flights.
         minutes = max(0, r['block_min'] - 25)
@@ -298,6 +309,8 @@ def register(app, va):
                     AND h.booked_at<=? AND c.dep BETWEEN ? AND ? LIMIT 1""",
                     (pid,*match,start,start-dated.MAX_DEPARTURE_HOURS*3600,start+dated.MAX_BOOKING_HOURS*3600)).fetchone():
                     return jsonify(error="This matches a cancelled dated booking. Ask Staff to review the flight evidence."),409
+            if data.get("booking_key") and mission.get("soc_rotation"):
+                detail["soc_rotation"] = mission["soc_rotation"]
             if (booking.get("requested_at") is not None and booking.get("airframe") in (None, tail)
                     and match[:4] == (booking.get("flight_number"), (mission.get("origin") or {}).get("icao"),
                                       (mission.get("destination") or {}).get("icao"), booking.get("aircraft"))):

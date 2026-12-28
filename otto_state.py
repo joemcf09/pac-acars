@@ -53,3 +53,18 @@ def migrate(con):
         occurred_at REAL NOT NULL, processed_at REAL NOT NULL, detail TEXT NOT NULL
     )""")
     con.execute("CREATE INDEX IF NOT EXISTS otto_audit_flight ON otto_audit(flight_id,id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_rotation_dispatch(
+        instance TEXT PRIMARY KEY REFERENCES soc_rotation_instance(id), actor TEXT NOT NULL,
+        request_key TEXT NOT NULL, options TEXT NOT NULL CHECK(json_valid(options)), sector INTEGER NOT NULL,
+        flight TEXT REFERENCES otto_flights(id), status TEXT NOT NULL
+        CHECK(status IN ('flight','ground','hold','completed','interrupted')),
+        next_at REAL, issue TEXT, caution TEXT, updated REAL NOT NULL, UNIQUE(actor,request_key))""")
+    con.execute("""CREATE INDEX IF NOT EXISTS otto_rotation_due ON otto_rotation_dispatch(next_at,instance)
+        WHERE status='ground'""")
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_preferred_route(
+        id TEXT PRIMARY KEY, origin TEXT NOT NULL, destination TEXT NOT NULL,
+        types TEXT NOT NULL CHECK(json_valid(types)), data TEXT NOT NULL CHECK(json_valid(data)),
+        status TEXT NOT NULL CHECK(status IN ('active','inactive','archived')),
+        is_default INTEGER NOT NULL CHECK(is_default IN (0,1)), version INTEGER NOT NULL,
+        created REAL NOT NULL, updated REAL NOT NULL, validated REAL NOT NULL, actor TEXT NOT NULL)""")
+    con.execute("""CREATE INDEX IF NOT EXISTS otto_preferred_pair ON otto_preferred_route(origin,destination,status,is_default)""")
