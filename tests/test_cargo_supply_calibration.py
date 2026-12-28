@@ -141,3 +141,64 @@ def test_native_queue_groups_by_next_sector():
     assert cargo_supply.waiting_by_sector(con) == {("VHHH", "PANC"): 7000, ("PANC", "KCVG"): 6000,
                                                   ("VHHH", "WSSS"): 3000}
     con.close()
+
+
+def test_daily_availability_never_counts_as_established_service():
+    import cargo_management
+    import cargo_markets
+    import cargo_supply
+
+    data = Path(__file__).resolve().parents[1] / "data"
+    routes = {r["id"]: r for r in json.loads((data / "routes.json").read_text())}
+    fleet = json.loads((data / "fleet.json").read_text())
+    trunk = routes["PAC7001"] | {"cargo_legacy_available": True}
+    onward = routes["PAC7008"] | {"soc_basic": {"service": "basic-cvg"}}
+    dated = routes["PAC7008"] | {"id": "dated-cvg"}
+    inactive = routes["PAC7009"] | {"soc_basic": {"service": "unavailable"}, "aircraft": []}
+    graph = cargo_supply.network([trunk, onward, dated, inactive, onward])
+    origin, final = "VHHH", "KCVG"
+    assert graph.daily == {("VHHH","PANC",None), ("PANC","KCVG",None)}
+    assert len([m for m in graph.markets(origin) if m.final == final]) == 1
+    market = next(m for m in graph.markets(origin) if m.final == final)
+    model = cargo_markets.DemandModel(cargo_markets.NEUTRAL, date(2026,11,12))
+    config, _ = cargo_management.inherited({}, {"hub_target":6,"station_target":2,"stations":12})
+    now = 1_800_000_000
+
+    def quote(published, daily):
+        _, price, evidence = cargo_supply.tender_rate(model, market, {}, {}, now, 1, fleet, published,
+            config=config, daily=daily, explain=True)
+        return price, evidence
+
+    incidental, _ = quote({}, frozenset())
+    daily_rate, evidence = quote({}, graph.daily)
+    dated = dict.fromkeys(graph.daily, 1)
+    assert daily_rate == incidental and evidence["profiled_lbs_day"] == 0
+    assert not graph.recurring
+    assert quote(dated, graph.daily)[0] == quote(dated, frozenset())[0] > daily_rate
+    assert all(s["daily_available"] and s["completed"] == s["published_per_day"] == s["effective_per_day"] == 0
+               for s in evidence["evidence"])
+
+    credit = cargo_supply.ordinary_export_credit([(market, None, 8000, 96000)], [12], {"KCVG":1000},
+        visit_days=.5, visit_limit=3, shed=.7, remaining=.5, feasible=lambda leg:True)
+    assert credit == {"KCVG":25000}
+
+
+def test_export_paths_check_equipment_alternatives_per_final_market():
+    import cargo_supply
+
+    routes = {r["id"]: r for r in json.loads(
+        (Path(__file__).resolve().parents[1] / "data" / "routes.json").read_text())}
+    first = routes["PAC7001"]
+    cvg = routes["PAC7008"] | {"aircraft": ["B752F"]}
+    alternative = routes["PAC7008"] | {"id": "later-basic-offer", "aircraft": ["B748F"]}
+    lax = routes["PAC7009"]
+    protected = alternative | {"id": "authored-campaign", "campaign_id": "isolated"}
+    graph = cargo_supply.network([first, cvg, protected, alternative, lax])
+    unrestricted = {m.final:m for m in graph.export_markets("VHHH", preferred=("PANC",), regions={"NA"},
+                                                           feasible=lambda leg:"B752F" != leg["aircraft"][0])}
+    assert unrestricted["KCVG"].path == ("PANC","KCVG")
+    assert unrestricted["KCVG"].onward["id"] == "later-basic-offer"
+    assert unrestricted["KLAX"].path == ("PANC","KLAX")
+    only747 = {m.final for m in graph.export_markets("VHHH", regions={"NA"},
+                                                    feasible=lambda leg:"B748F" in leg["aircraft"])}
+    assert {"PANC","KCVG"} <= only747 and "KLAX" not in only747

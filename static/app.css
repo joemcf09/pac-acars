@@ -3232,3 +3232,8 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .staff-help-popover { inset: auto; position: fixed; margin: 0; padding: 7px 10px; max-width: min(305px, calc(100vw - 16px));
   border: 1px solid var(--line); border-radius: 5px; background: var(--card); color: var(--ink); font-size: .85rem;
   line-height: 1.35; box-shadow: 0 4px 16px rgb(0 0 0 / .24); pointer-events: none; }
+
+.otto-rotation-list { display:grid; gap:.75rem; margin-top:1rem; }
+.otto-rotation-card { padding:1rem; }
+.otto-rotation-card h4 { margin:0; }
+.otto-route-map { width:100%; height:clamp(15rem, 38vh, 27rem); border-radius:.5rem; }

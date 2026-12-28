@@ -1,0 +1,286 @@
+"""Authorize a published SOC occurrence and feed its sectors to Otto's existing worker."""
+
+from contextlib import closing
+from hashlib import sha256
+import json
+import sqlite3
+from types import SimpleNamespace
+from uuid import uuid4
+
+from flask import jsonify, request
+
+import cargo_manifest
+import cargo_network
+import cargo_orders
+import otto
+import otto_cargo
+import schedule_operations
+import schedule_rotations as rotations
+from staff_capabilities import OTTO_DISPATCH
+import va
+import volume
+
+
+def owner(actor):
+    return "OTTO:" + actor
+
+
+def planning(body, plan):
+    method = body.get("planning_method", "auto")
+    if method not in ("auto", "preferred", "estimated"):
+        raise ValueError("Choose automatic, preferred or PAC estimated planning for the rotation.")
+    overrides = body.get("preferred_routes", {})
+    if not isinstance(overrides, dict) or any(
+            i not in {str(n) for n in range(len(plan["sectors"]))}
+            or not isinstance(key, str) or len(key) != 32 for i, key in overrides.items()):
+        raise ValueError("Select valid preferred routes for the applicable sectors.")
+    fallback = body.get("allow_estimated", True)
+    if not isinstance(fallback, bool):
+        raise ValueError("Choose whether automatic planning may use PAC Estimated Planning.")
+    return dict(planning_method=method, preferred_routes=overrides, allow_estimated=fallback)
+
+
+def prepare(con, context, plan, step, registration, options, actor, now):
+    sector = plan["sectors"][step]
+    source_id = f"{rotations.PREFIX}{plan['id']}:{step}"
+    mission = context["rotation_mission"](con, source_id, now, owner(actor))
+    rules = context["settings"]()
+    if not cargo_orders.enabled(rules):
+        raise ValueError("Operational Otto rotations require Unified Persistent Cargo.")
+    frame = otto.aircraft(con, mission, registration, context, rules, now)
+    route_id = options["preferred_routes"].get(str(step))
+    inputs = dict(planning_method="preferred" if route_id else options["planning_method"],
+                  preferred_route=route_id, allow_estimated=options["allow_estimated"], rotation=True,
+                  zone_ack=options.get("zone_ack") if step == 0 else None,
+                  approved_caution=options.get("caution", {}).get(str(step)))
+    nav = otto.navigation(con, frame, mission, inputs, context)
+    flight = otto.flight_plan(con, frame, mission, "soc", context, rules, now, nav=nav)
+    room = flight[4]
+    # Check downstream lift before accepting a through manifest. Each release still
+    # replans with actual conditions and actual retained fuel at its departure.
+    for leg in mission.get("rotation_payload_sectors", ()):
+        profile = context["FLEET"][frame["type"]]
+        planned = context["plan_estimate"](leg, frame["type"], con=con)["fuel"]
+        if planned["block"] > profile["usable_fuel_lbs"]:
+            raise ValueError("The aircraft cannot carry sufficient fuel for the onward through sector.")
+        fuel = dict(block_fuel_lbs=planned["block"], taxi_fuel_lbs=planned["taxi"], trip_fuel_lbs=planned["trip"])
+        room = min(room, context["transfer_room"](leg, frame["type"], fuel, pilot_id="", con=con))
+    origin, dest = sector["origin"], sector["destination"]
+    eligible = cargo_network.transfer_options(con, origin, dest, context["scheduled_connectivity"](con),
+                                              now=now, release_fields=True, mission=mission)
+    through = mission["soc_rotation"]["technical_origin"]
+    selected = eligible if through else context["automatic_cargo"](
+        con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT)
+    for item in selected:
+        stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
+        item.update(dict(stored), routing=dict(classification="partner" if item.get("onward_partner")
+                                              else "ground" if item.get("truck") else "air"))
+    payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
+    if payload > room:
+        raise ValueError("The approved plan cannot lift all freight already aboard through the remaining technical sectors.")
+    release = SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected,
+                              versions=otto_cargo.versions(selected), payload=payload, mode="commercial",
+                              schedule=dict(network="soc", id=source_id, out=sector["dep"], in_at=sector["arr"]),
+                              number=f"{sector['namespace']}{sector['number']}")
+    detail = otto.prepare_release(con, inputs, context, now, actor, release, nav=nav, fitted_plan=flight)
+    manifest = detail["booking"]["dispatch"]
+    _, occupied = volume.consignment(manifest)
+    usable = volume.effective_capacity_m3(flight[0])
+    eligible_lbs = cargo_manifest.total(row["gross_weight_lbs"] for row in eligible)
+    detail["payload_reconciliation"] = dict(achievable_lbs=room, eligible_lbs=eligible_lbs,
+        eligible_awbs=len(eligible), reserved_lbs=payload, reserved_awbs=len(selected),
+        through_lbs=payload if through else 0, new_lbs=0 if through else payload,
+        unused_lbs=room-payload, weight_pct=round(100*payload/room, 1) if room else None,
+        volume_pct=round(100*occupied/usable, 1) if usable else None,
+        constraint=("sealed through manifest" if through else
+                    "eligible supply" if eligible_lbs == payload else "whole-AWB weight, cube, or loading positions"))
+    return detail
+
+
+def launch(con, plan, step, detail, actor, now):
+    booking = detail["booking"]
+    if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"],
+                             mission=booking["mission"]):
+        raise ValueError("A human booking or fleet restriction holds this aircraft.")
+    flight_id = uuid4().hex
+    rotations.reserve(con, plan, step, booking["asset_id"], booking["aircraft"], owner(actor), flight_id, now, whole=True)
+    otto.save_sector(con, detail, flight_id, uuid4().hex, actor, now, earliest=now)
+    otto.audit(con, flight_id, actor, "rotation_sector_committed", now, now, {"rotation": plan["id"], "sector": step})
+    if detail["zone_ack"]:
+        otto.audit(con, flight_id, actor, "airspace_acknowledged", now, now, detail["zone_ack"])
+    return flight_id
+
+
+def review(con, context, body, actor, now):
+    identity = otto.bounded_text(body.get("rotation"), "rotation occurrence", 64)
+    fleet = context["schedule_fleet"]()
+    plan = rotations.read_opportunity(con, identity, fleet, context["rotation_equipment"](fleet))
+    if rotations.instance(con, identity):
+        raise ValueError("This occurrence has already been assigned or executed.")
+    rotations.next_sector(con, plan, now, schedule_operations.policy(context["settings"]()))
+    reg = otto.bounded_text(body.get("registration"), "aircraft registration", 24).upper()
+    options = planning(body, plan)
+    options["zone_ack"] = body.get("zone_ack")
+    detail = prepare(con, context, plan, 0, reg, options, actor, now)
+    token = sha256(otto.encode([plan["version"], reg, options, detail["review"]]).encode()).hexdigest()
+    return plan, options, detail, token
+
+
+def dispatch(con, context, body, actor, now):
+    if body.get("confirmed") is not True:
+        raise ValueError("Explicitly confirm dispatch of this rotation.")
+    key = otto.bounded_text(body.get("request_key"), "request key", 80)
+    existing = con.execute("SELECT instance FROM otto_rotation_dispatch WHERE actor=? AND request_key=?", (actor, key)).fetchone()
+    if existing:
+        if existing["instance"] != body.get("rotation"):
+            raise ValueError("This request key already authorized a different rotation.")
+        return existing["instance"]
+    config = otto.policy(con)
+    if not config["enabled"]:
+        raise ValueError("Otto is disabled in Feature Management.")
+    if con.execute(f"""SELECT (SELECT COUNT(*) FROM otto_flights WHERE {otto.ACTIVE}) +
+        (SELECT COUNT(*) FROM otto_rotation_dispatch WHERE flight IS NULL AND status IN ('ground','hold'))""").fetchone()[0] >= config["maximum"]:
+        raise ValueError("The configured Otto commitment limit has been reached.")
+    plan, options, detail, token = review(con, context, body, actor, now)
+    if token != body.get("review"):
+        raise ValueError("The rotation release changed. Refresh and review current freight and planning.")
+    options.pop("zone_ack", None)
+    flight_id = launch(con, plan, 0, detail, actor, now)
+    con.execute("""INSERT INTO otto_rotation_dispatch(instance,actor,request_key,options,sector,flight,status,updated)
+        VALUES(?,?,?,?,0,?,'flight',?)""", (plan["id"], actor, key, otto.encode(options), flight_id, now))
+    return plan["id"]
+
+
+def completed(con, flight, arrival, booking):
+    rotation = booking["mission"]["soc_rotation"]
+    identity, step = rotation["id"], rotation["index"]
+    rotations.settle(con, identity, step, flight["id"], "completed", arrival,
+                     payload=flight["payload_lbs"], automated_operation=flight["id"])
+    plan = json.loads(rotations.instance(con, identity)["plan"])
+    if step+1 == len(plan["sectors"]):
+        con.execute("""UPDATE otto_rotation_dispatch SET status='completed',flight=NULL,next_at=NULL,updated=?
+            WHERE instance=? AND flight=?""", (arrival, identity, flight["id"]))
+    else:
+        sector = plan["sectors"][step+1]
+        ready = max(arrival + sector["turn"] * 60, sector["dep"] or 0)
+        con.execute("""UPDATE otto_rotation_dispatch SET status='ground',sector=?,flight=NULL,next_at=?,updated=?
+            WHERE instance=? AND flight=?""", (step+1, ready, arrival, identity, flight["id"]))
+
+
+def due(con, now):
+    return con.execute("""SELECT * FROM otto_rotation_dispatch WHERE status='ground' AND next_at<=?
+        ORDER BY next_at,instance LIMIT 1""", (now,)).fetchone()
+
+
+def continue_sector(con, job, context, now, logger):
+    con.execute("SAVEPOINT otto_rotation_sector")
+    try:
+        if not otto.policy(con)["enabled"]:
+            raise ValueError("Otto is disabled in Feature Management.")
+        current = rotations.instance(con, job["instance"])
+        plan = json.loads(current["plan"])
+        tail = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (current["asset"],)).fetchone()
+        if not tail:
+            raise ValueError("The assigned tail is missing. Reconcile the aircraft before continuing.")
+        detail = prepare(con, context, plan, job["sector"], tail["reg"], json.loads(job["options"]), job["actor"], now)
+        flight = launch(con, plan, job["sector"], detail, job["actor"], now)
+        con.execute("""UPDATE otto_rotation_dispatch SET status='flight',issue=NULL,caution=NULL,flight=?,next_at=NULL,updated=?
+            WHERE instance=?""", (flight, now, job["instance"]))
+    except (ValueError, RuntimeError, KeyError, TypeError) as error:
+        con.execute("ROLLBACK TO otto_rotation_sector")
+        issue = str(error) if isinstance(error, ValueError) else "Release reconciliation failed. Review server logs."
+        if not isinstance(error, ValueError):
+            logger.exception("Otto could not prepare rotation %s sector %s", job["instance"], job["sector"])
+        caution = getattr(error, "assessment", None)
+        con.execute("""UPDATE otto_rotation_dispatch SET status='hold',issue=?,caution=?,next_at=NULL,updated=?
+            WHERE instance=?""", (issue, otto.encode(caution) if caution and caution.get("level") == "caution" else None,
+                                  now, job["instance"]))
+    finally:
+        con.execute("RELEASE otto_rotation_sector")
+
+
+def recover(con, job, actor, body, now):
+    reason = otto.bounded_text(body.get("reason"), "reason", 240)
+    action = body.get("action")
+    if body.get("confirmed") is not True or action not in ("retry", "cancel"):
+        raise ValueError("Explicitly confirm resuming or interrupting this rotation.")
+    if job["flight"]:
+        row = con.execute("SELECT * FROM otto_flights WHERE id=?", (job["flight"],)).fetchone()
+        otto.recover(con, row, actor, body, now)
+    elif job["status"] in ("hold", "ground"):
+        if action == "retry":
+            if job["status"] != "hold":
+                raise ValueError("The minimum ground stop or scheduled departure time still applies.")
+            options = json.loads(job["options"])
+            if job["caution"]:
+                options.setdefault("caution", {})[str(job["sector"])] = json.loads(job["caution"])["zones"]
+            con.execute("""UPDATE otto_rotation_dispatch SET options=?,status='ground',issue=NULL,caution=NULL,
+                next_at=?,updated=? WHERE instance=?""", (otto.encode(options), now, now, job["instance"]))
+        else:
+            interrupt(con, job["instance"], now)
+        otto.audit(con, None, actor, "rotation_"+action, now, now, {"rotation": job["instance"], "reason": reason})
+    else:
+        raise ValueError("The rotation is already closed.")
+
+
+def interrupt(con, identity, now):
+    rotations.interrupt(con, identity, now)
+    con.execute("""UPDATE otto_rotation_dispatch SET status='interrupted',flight=NULL,next_at=NULL,updated=?
+        WHERE instance=?""", (now, identity))
+
+
+def register(app, context, access, clock):
+    db = context["db"]
+
+    @app.route("/api/staff/otto/rotations", methods=["GET", "POST"])
+    def staff_otto_rotations():
+        with closing(db()) as con, con:
+            actor, grants = access(con, OTTO_DISPATCH) if request.method == "POST" else access(con)
+            if not actor:
+                return jsonify(error="An authorized Staff browser session is required."), 403
+            now = clock()
+            try:
+                if request.method == "GET":
+                    money = OTTO_DISPATCH in grants
+                    jobs = []
+                    for row in con.execute("""SELECT j.instance,j.status,j.sector,j.next_at,j.issue,j.caution,
+                        i.plan,a.reg,f.status AS flight_status,f.issue AS flight_issue,f.out_at,f.id AS flight_id,
+                        json_extract(f.detail,'$.payload_reconciliation') AS reconciliation,
+                        COALESCE(json_extract(f.detail,'$.nav_plan.method'),f.planning_method) AS planning_method
+                        FROM otto_rotation_dispatch j JOIN soc_rotation_instance i ON i.id=j.instance
+                        LEFT JOIN airframes a ON a.asset_id=i.asset LEFT JOIN otto_flights f ON f.id=j.flight
+                        ORDER BY (j.status IN ('completed','interrupted')),j.updated DESC LIMIT 100"""):
+                        item = dict(row, plan=json.loads(row["plan"]),
+                                    reconciliation=json.loads(row["reconciliation"] or "null"))
+                        if money and row["status"] in ("completed","interrupted"):
+                            totals = con.execute("""SELECT COUNT(*) sectors,SUM(f.revenue) revenue,SUM(f.cost) cost
+                                FROM soc_rotation_automated_execution e JOIN otto_flights f ON f.id=e.operation
+                                WHERE e.instance=?""", (row["instance"],)).fetchone()
+                            item["results"] = dict(totals)
+                        jobs.append(item)
+                    fleet = context["schedule_fleet"]()
+                    day = rotations.store.today(now)
+                    offers = [plan for plan in rotations.opportunities(con, day, day+6*rotations.cal.DAY, fleet,
+                              context["rotation_equipment"](fleet)) if not plan["instance_status"]] if OTTO_DISPATCH in grants else []
+                    return jsonify(rotations=jobs, opportunities=offers, can_dispatch=money and bool(otto.policy(con)["enabled"]))
+                body = request.get_json(silent=True)
+                if not isinstance(body, dict):
+                    raise ValueError("Submit rotation dispatch details.")
+                con.execute("BEGIN IMMEDIATE" if body.get("action") != "review" else "BEGIN")
+                if body.get("action") == "review":
+                    plan, _, detail, token = review(con, context, body, actor, now)
+                    return jsonify(plan=plan, review=token, release=otto.release_view(con, detail))
+                if body.get("action") == "dispatch":
+                    return jsonify(instance=dispatch(con, context, body, actor, now))
+                job = con.execute("SELECT * FROM otto_rotation_dispatch WHERE instance=?", (body.get("rotation"),)).fetchone()
+                if not job:
+                    raise ValueError("Choose an authorized Otto rotation instance.")
+                recover(con, job, actor, body, now)
+                return jsonify(instance=job["instance"])
+            except otto.otto_planning.AirspaceError as error:
+                con.rollback()
+                return jsonify(error=str(error), assessment=error.assessment, zone_ack=error.confirmation), 409
+            except (ValueError, sqlite3.IntegrityError) as error:
+                con.rollback()
+                return jsonify(error=str(error) if isinstance(error, ValueError) else
+                               "This operation changed while it was being reserved. Refresh and try again."), 409

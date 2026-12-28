@@ -280,9 +280,12 @@ def finish(con, app, operation):
     booking, report = detail["booking"], detail["report"]
     when = int(detail["schedule"]["in"])
     if departure.operator == "otto":
-        calibration.step_otto(con, owner, when, "Enroute")
-        calibration.step_otto(con, owner, when, "Settling")
         result = con.execute("SELECT status,settlement FROM otto_flights WHERE id=?", (owner,)).fetchone()
+        if result["status"] == "Enroute":
+            calibration.step_otto(con, owner, when, "Enroute")
+        if result["status"] in ("Enroute", "Settling"):
+            calibration.step_otto(con, owner, when, "Settling")
+            result = con.execute("SELECT status,settlement FROM otto_flights WHERE id=?", (owner,)).fetchone()
         if result["status"] != "Completed":
             raise ValueError(f"Otto did not settle {owner}")
         identity, settled = None, json.loads(result["settlement"])
@@ -607,7 +610,7 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
 
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
              experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None,
-             soc_rotations=False):
+             soc_rotations=False, autonomy=None):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
@@ -615,6 +618,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
     settings = dict(app.DEFAULT_SETTINGS, unified_persistent_cargo=True, volumetric_loading=True,
                     fuel_price_gal=inputs["fuel_usd_per_gallon"],
                     **{commodity_catalog.SETTING:mix,cargo_tariffs.SETTING:tariff})
+    if autonomy:
+        settings[cargo_supply.AVAILABILITY_SETTING] = True
     config, _ = cargo_management.inherited(settings, cargo_orders.policy(settings))
     overrides = export_trial.overrides(inputs["overrides"]) if export_trial else inputs["overrides"]
     edits = {"fields":inputs["demand"][demand],"overrides":overrides}
@@ -649,6 +654,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                          extra_basic=extra_basic,
                          sampled_basic=12 if roster_scope=="representative" else 80)
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
+            if autonomy:
+                autonomy.publish(con, begin, end)
         schedule = roster(published,active_rotations,begin,end,seed,export_trial=export_trial)
         bindings, publications = {}, []
         if soc_rotations:
@@ -714,6 +721,13 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                 route = by_route[item.route,item.customer]
                 expected[item.tail].append(item)
                 tail_types.setdefault(item.tail,(item.code,market(route)[0]))
+        if autonomy:
+            tail_types.update(autonomy.tails)
+
+        def set_clock(at):
+            nonlocal now
+            now = at
+
         with con:
             con.executemany("INSERT INTO airframes(reg,type,location,status,updated) VALUES(?,?,?,'Available',?)",
                             [(tail,code,dep,begin) for tail,(code,dep) in sorted(tail_types.items())])
@@ -725,7 +739,10 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                 routes = app.commercial_connectivity(con, lo)
                 fixed_routes = tuple(routes)
             for tick in range(DAY//cargo_orders.TICK_S):
-                now = lo+tick*cargo_orders.TICK_S
+                slot = lo+tick*cargo_orders.TICK_S
+                if autonomy:
+                    autonomy.advance(con, set_clock, slot)
+                now = slot
                 paid = []
                 with con:
                     while queue and queue[0][0] <= now:
@@ -822,6 +839,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                         else:
                             cargo_network.register_booking(con,detail["booking"],None,owner_key=owner,now=now)
                         heapq.heappush(queue,(detail["schedule"]["in"],owner,(item,owner,detail,offered)))
+                if autonomy:
+                    autonomy.launch(con, now)
                 for identity,result in paid:
                     result["pay"]=va._pay_pirep(identity)
             if day>=warmup:
@@ -834,6 +853,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                     probes.append(dict(day=measured_day,sectors=records))
             if (day+1)%7==0:
                 print(f"{demand}/{seed}/{control}: {day+1} simulated days",file=sys.stderr,flush=True)
+        if autonomy:
+            autonomy.advance(con, set_clock, end)
         paid = []
         with con:
             while queue and queue[0][0]<end:

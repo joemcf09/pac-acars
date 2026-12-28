@@ -415,6 +415,7 @@ def _continuation_origins(con, arrival_key, movements):
         WHERE p.hop>0 AND m.shipment_id IN ({_quoted_ids(ids)})
           AND m.event_type='FLIGHT_ARRIVAL' AND m.status='AT_STATION'""", (flight_id, *ids)):
         prior[row["shipment_id"], row["hop"]].append(row)
+    resolved = {}
     for sid, station in starts.items():
         hop = 1
         while records := prior.get((sid, hop)):
@@ -422,8 +423,9 @@ def _continuation_origins(con, arrival_key, movements):
                 break
             station = records[0]["from_station"]
             hop += 1
-        starts[sid] = station
-    return starts
+        if hop > 1:
+            resolved[sid] = station
+    return resolved
 
 
 def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
@@ -880,7 +882,12 @@ def settle_completion(con, operation, arrival_key, booking, report, economy, dis
         WHERE event_key IN ({_quoted_ids(keys)}) AND event_type='FLIGHT_ARRIVAL'""", keys).fetchall()
     if len(movements) != len(keys):
         raise ValueError("Commercial completion requires the committed cargo arrival evidence.")
-    actual_plan = actual(plan, movements, distance, continued_from=_continuation_origins(con, arrival_key, movements))
+    # Positioning transitions reconstruct their chain from persistent flight links.
+    # SOC rotations establish the same-tail continuation when transferring the
+    # reserved aboard manifest, and record the commercial origin on the arrival.
+    continued = (None if booking["mission"].get("soc_rotation") else
+                 _continuation_origins(con, arrival_key, movements))
+    actual_plan = actual(plan, movements, distance, continued_from=continued)
     result = settle(con, operation, actual_plan, multiplier=outcome_multiplier(report, booking["mission"]),
                     payload_lbs=report["payload_lbs"])
     return financial_adjustment(economy, economy["cargo_revenue"], result)

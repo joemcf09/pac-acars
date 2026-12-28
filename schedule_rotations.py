@@ -516,7 +516,7 @@ def expire_waiting(con, now, config, idle_seconds):
     """Free a tail after a missed connection or an abandoned on-demand duty."""
     rows = con.execute("""SELECT i.id,i.updated,i.plan,MIN(e.sector) AS next
         FROM soc_rotation_instance i JOIN soc_rotation_execution e ON e.instance=i.id
-        WHERE i.status='active' AND e.status='waiting' AND NOT EXISTS (
+        WHERE i.status='active' AND e.status='waiting' AND (i.pilot IS NULL OR i.pilot NOT LIKE 'OTTO:%') AND NOT EXISTS (
             SELECT 1 FROM soc_rotation_execution b WHERE b.instance=i.id AND b.status='booked')
         GROUP BY i.id""").fetchall()
     for row in rows:

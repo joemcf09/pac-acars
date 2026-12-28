@@ -267,7 +267,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
-                    commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False,
+                    commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -3215,7 +3215,7 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING}:
+    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
@@ -5677,11 +5677,11 @@ def scheduled_payload_limit(route, code):
     return aircraft_performance.estimated_payload(code, ac, route["distance_nm"], alternate) or 0
 
 
-def plan_estimate(m, ac_code, *, con=None):
+def plan_estimate(m, ac_code, *, con=None, route_distance=None):
     """Cruise level, alternate and fuel estimate for a mission on one type (no weather needed)."""
     ac = FLEET[ac_code]
     o, d = m["origin"], m["destination"]
-    dist = gc_distance_nm(o["lat"], o["lon"], d["lat"], d["lon"])
+    dist = route_distance if route_distance is not None else gc_distance_nm(o["lat"], o["lon"], d["lat"], d["lon"])
     course = initial_course(o, d)
     fl, why = None, None      # set below, once the take-off weight is known
     altn = suggest_alternate(d, ac.get("min_rwy_ft") or 6000)
@@ -5912,7 +5912,7 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
                                    "problem": problem}
 
 
-def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None):
+def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None):
     """Recommend whole eligible AWBs in promise order, using the release's packing rules."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
@@ -5930,7 +5930,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
     selected, remaining = [], cargo_manifest.weight(room)
     for item in options:
-        if packing["positions"] == 0 or remaining <= 0:
+        if packing["positions"] == 0 or remaining <= 0 or (max_shipments is not None and len(selected) >= max_shipments):
             break
         weight = cargo_manifest.positive(item["gross_weight_lbs"])
         if weight is None or weight > remaining or weight > packing["physically_available_lbs"]:
@@ -8059,10 +8059,14 @@ def commercial_connectivity(con, now):
     day = schedules.today(now).isoformat()
     if dated.mode(con)["mode"] != "legacy":
         routes = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
-        return rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet))
-    return [dict(route, aircraft=[code for code in route["aircraft"] if not
-                 scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
-            for route in ROUTES.values() if cargo_orders.scheduled(route)]
+        offers = rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet))
+    else:
+        offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
+                      scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
+                  for route in ROUTES.values() if cargo_orders.scheduled(route)]
+    if cargo_supply.availability_enabled(settings()):
+        return [dict(offer, **{cargo_supply.AVAILABILITY_SETTING: True}) for offer in offers]
+    return offers
 
 
 def stock_payload_limit(route, code, *, con=None):
@@ -9089,7 +9093,7 @@ def start_background_workers():
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
     threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
-                                                                    lambda: otto.advance(db, app.logger, clock=time.time)),
+                                                                    lambda: otto.advance(db, app.logger, clock=time.time, context=globals())),
                      kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
                              "maintain_cargo": lambda: stock_cargo_orders(background=True)},
                      daemon=True).start()

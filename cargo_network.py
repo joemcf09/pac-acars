@@ -225,6 +225,8 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     routes = list(routes)
     for row in rows:
         if rotation and row["destination"] in rotation.get("technical_stops", ()):
+            if blocked is not None:
+                blocked.append({"awb": row["awb"], "reason": "Final destination is a technical stop on this rotation."})
             continue
         item = dict(row)
         item.pop("updated_at")
@@ -247,12 +249,22 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         key = (row["destination"], external, bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
                (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"), routing)
         if key not in itinerary:
-            ok, truck = eligible_sector(routes, origin, destination, row["destination"], data)
+            if rotation and row["destination"] == destination and origin != destination:
+                # A verified commercial endpoint supersedes a suggested transit
+                # path. The hold, customer, AWB and contract checks still apply.
+                ok, truck = True, False
+            else:
+                ok, truck = eligible_sector(routes, origin, destination, row["destination"], data)
             partner = (gateway_partner(destination, row["destination"])
                        if not external and (not ok or truck and data.get("truck_from") != destination) else None)
             itinerary[key] = (ok or bool(partner), truck and not partner, partner)
         ok, truck, partner = itinerary[key]
-        if not ok or (mission is not None and allocation_problem(con, item, mission)):
+        problem = (allocation_problem(con, item, mission) if mission is not None and ok else
+                   "The commercial unloading point cannot serve this destination under the current route and cargo rules."
+                   if not ok else None)
+        if problem:
+            if blocked is not None:
+                blocked.append({"awb": row["awb"], "reason": problem})
             continue
         item["truck"] = truck
         if partner:
@@ -689,7 +701,8 @@ def prepare_rotation_routing(booking):
     booking["rotation_cargo_routing"] = {
         line["shipment_id"]: dict(technical_stop=rotation["stop"] == "technical",
                                   itinerary_origin=rotation["itinerary_origin"],
-                                  classification="ground" if line.get("truck_from") == rotation["unload"] else "air")
+                                  classification=booking.get("otto_cargo_routing", {}).get(line["shipment_id"], {}).get(
+                                      "classification", "ground" if line.get("truck_from") == rotation["unload"] else "air"))
         for line in (booking.get("dispatch") or {}).get("shipments") or []
     }
 
@@ -714,12 +727,12 @@ def claim_rotation_cargo(con, booking, pilot, *, owner_key=None):
                 (owner_key or booking_cargo_key(booking, pilot), owner))
 
 
-def return_rotation_cargo(con, booking, pilot):
+def return_rotation_cargo(con, booking, pilot, *, owner_key=None):
     if booking.get("rotation_aboard"):
         owner = "ROT:" + booking["mission"]["soc_rotation"]["id"]
         con.execute("""UPDATE cargo_shipments SET reserved_booking_key=? WHERE reserved_booking_key=?
             AND id IN (SELECT key FROM json_each(?))""",
-            (owner, booking_cargo_key(booking, pilot), json.dumps(booking["rotation_aboard"])))
+            (owner, owner_key or booking_cargo_key(booking, pilot), json.dumps(booking["rotation_aboard"])))
 
 
 def record_flight(con, booking, pirep, pirep_id, pilot_id):

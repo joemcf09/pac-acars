@@ -31,8 +31,9 @@ def test_otto_ofp_release_and_map():
     departure = datetime.fromtimestamp(future, timezone.utc).isoformat()
     base = dispatch_body("PAC7001", cargo, departure=departure)
     ordinary = dict(base, action="preview")
-    warning = json_ok(client.post(DISPATCH, headers=headers, json=ordinary), 409)
-    assert warning["zone"]["restricted_crossing"]
+    estimated = json_ok(client.post(DISPATCH, headers=headers, json=ordinary))
+    assert estimated["planning_method"] == "estimated"
+    assert any(point[2].startswith("PAC") and point[2][3:].isdigit() for point in estimated["plan"]["points"])
     options = json_ok(client.get("/api/staff/otto/options?network=legacy&source_id=PAC7001"))
     assert options["zone"]["restricted_crossing"] and cargo[0] in {a["reg"] for a in options["aircraft"]}
     generated = json_ok(client.post(PLAN, headers=headers, json=dict(base, action="generate")))["params"]
