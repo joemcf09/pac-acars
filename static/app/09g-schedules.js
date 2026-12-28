@@ -2451,7 +2451,7 @@ async function staffSchedules(host = $("#staffBody")) {
       ${data.rotations.length ? table(["Rotation", "Effective dates", "Type", "Assigned airframe", "Status", "Execution", ""], data.rotations.map((row, i) => [
           esc(row.terms.name), esc(dateLabel(row.terms)), esc(row.terms.aircraft),
           esc(row.terms.tail || ""), esc(({published: "Published", inactive: "Inactive", archived: "Archived",
-            draft: "Draft", planning: row.pending ? "Awaiting service publication" : "Planning"})[row.status] +
+            draft: "Draft", planning: row.pending ? "Awaiting service publication" : row.needs_review ? "Needs review" : "Planned"})[row.status] +
             (row.has_draft ? " · Draft edits" : "")),
           row.execution ? `${Number(row.execution.allocations).toLocaleString()} allocated ·
             ${Number(row.execution.flown_sector_lbs).toLocaleString()} lb flown by sector` : "—",
@@ -2523,6 +2523,7 @@ async function staffSchedules(host = $("#staffBody")) {
     const terms = structuredClone(seeded || item?.terms || {name: "", start: date, end: afterDays(date, 13),
       weekdays: [0], aircraft: "", tail: "", legs: [{service: "", leg: 1, offset: 0, turn: 0},
         {service: "", leg: 2, offset: 0, turn: 45}]});
+    const advisory = item?.status === "planning";
     const dlg = dialog("Rotation plan");
     const body = dlg.querySelector(".soc-dialog-body");
     const recent = await api(queries("", {state: "published",released:"1"}));
@@ -2577,7 +2578,7 @@ async function staffSchedules(host = $("#staffBody")) {
           ${btn("rot-add", "Add sector")}
           ${btn("rot-days", "Use compatible days")}
           ${btn("rot-preview", "Validate rotation")}
-          ${item?.status !== "archived" ? '<button class="btn" type="submit">Save draft</button>' : ""}
+          ${item?.status !== "archived" ? `<button class="btn" type="submit">${advisory ? "Save rotation" : "Save draft"}</button>` : ""}
           ${can("publish") && item?.status !== "archived" ? btn("rot-publish", "Publish", "primary") : ""}
           ${item ? btn("rot-duplicate", "Duplicate") : ""}
           ${can("retire") && item?.status === "published" ? btn("rot-deactivate", "Deactivate") : ""}
@@ -2585,7 +2586,11 @@ async function staffSchedules(host = $("#staffBody")) {
         </div><div data-soc-rotation-result aria-live="polite"></div>
       </form>`;
       const form = body.querySelector("form");
-      const payload = action => ({action, operational:true, id:item?.id, version:item?.version, terms:read(form)});
+      const payload = action => {
+        const terms = read(form);
+        const operational = !advisory || terms.legs.some(leg => leg.stop === "technical");
+        return {action, operational, id:item?.id, version:item?.version, terms};
+      };
       const mutate = change => () => { Object.assign(terms, read(form)); change(terms.legs); draw(); };
       clickAction(form, "find", async () => {
         const found = await api(queries("", {q: form.elements.find.value}));
