@@ -210,6 +210,7 @@ def exercise_cargo(app):
             assert deck[sid]["registration"] == tail
             assert not any(r["id"] == sid for r in cargo_network.waiting_transfers(con, "PANC", clock.return_value))
             con.execute("UPDATE soc_operating_mode SET mode='legacy'")
+        assert json_ok(pilot.get("/api/bootstrap"))["soc_rotations_continuing"]
         assert pilot.get(f"/api/scheduled-network/rotations/sector/{identity}:1").status_code == 409
         clock.return_value += 90*60+2
         assert other.get(f"/api/scheduled-network/rotations/sector/{identity}:1").status_code == 409

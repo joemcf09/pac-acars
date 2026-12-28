@@ -3095,11 +3095,13 @@ def bootstrap():
     with db() as con:
         scheduled_mode = dated.mode(con)["mode"]
         default_scheduling_model = schedules.model_policy(con)["default_scheduling_model"]
+        soc_rotations_continuing = scheduled_mode == "legacy" and con.execute(
+            "SELECT 1 FROM soc_rotation_instance WHERE status IN ('active','review') LIMIT 1").fetchone() is not None
     routes = [r for r in ROUTES.values() if scheduled_mode == "legacy" or not dated.ordinary_route(r)]
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
            "legacy_crew_operators": LEGACY_OPERATORS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
            "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", routes), []),
-           "scheduled_mode": scheduled_mode, "scheduled_connectivity": (
+           "scheduled_mode": scheduled_mode, "soc_rotations_continuing": soc_rotations_continuing, "scheduled_connectivity": (
                [dict(origin=r["origin"], destination=r["destination"], aircraft=r["aircraft"])
                 for r in scheduled_connectivity()] if scheduled_mode == "soc" else None), "default_scheduling_model": default_scheduling_model, "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),

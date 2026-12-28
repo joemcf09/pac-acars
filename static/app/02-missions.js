@@ -269,7 +269,9 @@ function renderMissions() {
       `<span class="net-od"><input type="search" id="netFrom" placeholder="From (ICAO or city)" value="${esc(S.netFrom || "")}" aria-label="Departure">
         <button type="button" class="btn ghost small" id="netSwap" title="Swap departure and destination" aria-label="Swap departure and destination">⇄</button>
         <input type="search" id="netTo" placeholder="To (ICAO or city)" value="${esc(S.netTo || "")}" aria-label="Destination"></span>` +
-      `<input type="search" id="netSearch" placeholder="Search ICAO, city or cargo" value="${esc(S.netSearch)}" aria-label="Search routes">` + acSel;
+      `<input type="search" id="netSearch" placeholder="Search ICAO, city or cargo" value="${esc(S.netSearch)}" aria-label="Search routes">` + acSel +
+      (S.socRotationsContinuing ? '<button type="button" class="btn ghost small" id="continuingSocRotations">Held rotations</button>' : "");
+    if ($("#continuingSocRotations")) $("#continuingSocRotations").onclick = showPilotRotations;
     document.querySelectorAll("[data-region]").forEach(b => b.onclick = () => { S.region = b.dataset.region; S.netLimit = 40; renderMissions(); });
     $("#netSearch").oninput = e => { S.netSearch = e.target.value; S.netLimit = 40; clearTimeout(S._nt); S._nt = setTimeout(() => { renderMissions(); const i = $("#netSearch"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200); };
     const odInput = id => { const i = $(id); i.oninput = e => { S[id === "#netFrom" ? "netFrom" : "netTo"] = e.target.value; S.netLimit = 40; clearTimeout(S._nt); S._nt = setTimeout(() => { renderMissions(); const j = $(id); j.focus(); j.setSelectionRange(j.value.length, j.value.length); }, 200); }; };
