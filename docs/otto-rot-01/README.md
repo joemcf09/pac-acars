@@ -1,6 +1,6 @@
 # SOC and Otto operational rotations
 
-This extends [PR #247](https://github.com/joemcf09/pac-acars/pull/247) from the verified SOC checkpoint `ae64880be85dd23f9a7431b9ddbc16ab6096bf2b` on upstream `808cdca11ab8ad8a40eaa637f9b2d4d56c365e61`. The [SOC verification and staging instructions](../soc-rot-01/README.md) retain that checkpoint's tests, screenshots and replays. The owner controls rollout and individual operational releases.
+This extends [PR #247](https://github.com/joemcf09/pac-acars/pull/247) from the verified SOC checkpoint `ae64880be85dd23f9a7431b9ddbc16ab6096bf2b` originally verified against upstream `808cdca11ab8ad8a40eaa637f9b2d4d56c365e61`. The current draft incorporates merged upstream `b7bd54b073e484ff9a36f393e72f7ae9d4b33fc4`. The [SOC verification and staging instructions](../soc-rot-01/README.md) retain that checkpoint's tests, screenshots and replays. The owner controls rollout and individual operational releases.
 
 ## Staff workflow
 
@@ -46,4 +46,4 @@ The private PAC Roadmap inventory returned `Resource not accessible by integrati
 The migration probe started from the verified SOC build, ran the new startup migration twice, then reopened the same database with the previous application. Timetable, rotation, booking, flight, AWB, frozen-term, recognition and company ledger rows matched across all three phases. SQLite integrity and foreign-key checks passed on the drained synthetic database.
 
 
-The draft incorporates DC-04H's access-only core from PR #245 and references its sensitivity findings at bc8e938. Scheduled cargo and performance branches #246 and #244 remain separate. The existing maintenance and FIN-03 services come from merged upstream.
+The draft combines the existing SOC rotation work with merged PR #245's DC-04G/H queue, inventory and access-only behavior and PR #246's scheduled cargo routing checks. Automatic loading applies the progress check at the downstream commercial stop. PR #244 remains separate. Maintenance and FIN-03 continue to use merged upstream services.

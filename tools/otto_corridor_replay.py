@@ -96,21 +96,11 @@ class Corridor(cargo_export_study.Trial):
             return out
         return tick
 
-    def observe(self, original):
-        def wrap(con, route, *args, admission=None, **kwargs):
-            if admission is None or route["origin"]["icao"] != "VHHH":
-                return original(con, route, *args, admission=admission, **kwargs)
-
-            def record(shipment, units, onward):
-                allowed = admission(shipment, units, onward)
-                if not shipment.get("non_commercial"):
-                    code = shipment["destination"]["icao"]
-                    if cargo_demand.market_region(code) == "NA":
-                        self.generated["na_candidate_lbs"] += shipment["weight_lbs"]
-                        self.generated["na_admitted_lbs"] += shipment["weight_lbs"] if allowed else 0
-                return allowed
-            return original(con, route, *args, admission=record, **kwargs)
-        return wrap
+    def observe(self, route, shipment, accepted):
+        if route["origin"]["icao"] == "VHHH" and not shipment.get("non_commercial"):
+            if cargo_demand.market_region(shipment["destination"]["icao"]) == "NA":
+                self.generated["na_candidate_lbs"] += shipment["weight_lbs"]
+                self.generated["na_admitted_lbs"] += shipment["weight_lbs"] if accepted else 0
 
     def overrides(self, original):
         shares = dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": self.na_share}
@@ -430,7 +420,6 @@ def main():
         randomizer = SimpleNamespace(Random=lambda key: random.Random(f"{args.seed}|{key}"))
         with patch.object(cargo_management, "MAX_ORGANIC_EXPORT_LBS_DAY", max(300000,args.target)), \
              patch.object(cargo_orders, "random", randomizer), \
-             patch.object(cargo_orders, "make_order", trial.observe(cargo_orders.make_order)), \
              patch.object(cargo_orders, "tick", trial.stock(cargo_orders.tick, capture=bool(args.capture_admissions),
                                                           matched=matched["orders"] if matched else None)), \
              patch.object(otto_rotations, "uuid4", seeded_uuid(f"{args.seed}|rotation").uuid4):

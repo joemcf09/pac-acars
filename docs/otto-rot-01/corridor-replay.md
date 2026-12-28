@@ -2,6 +2,8 @@
 
 These synthetic runs use the checked-in fleet and schedule catalogue, calibrated tariff and demand code, and isolated databases. Opening inventory is empty. An owner-authorized representative snapshot was unavailable. The 150,000 lb/day comparison allocates 100% to North America, matching PR #245's sensitivity. An airport-wide target of 150,000 lb/day at 80% North America corresponds to 120,000 lb/day in the region. Targets exceeding the Staff limit are available only in the runner.
 
+The initial combined replays were collected before PRs #245 and #246 merged into upstream. They remain as development evidence. The draft incorporates both merged changes, including the conservative queue calculation and inference guard, and runs those checks against each rotation's commercial unloading point.
+
 ## Previous DC-04H results
 
 | Original 150,000 lb/day case | VHHH NA admitted lb | VHHH NA final delivered lb | Dedicated contribution |
