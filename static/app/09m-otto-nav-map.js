@@ -7,6 +7,11 @@ function ottoNavigationLabel(point, sources = []) {
   ].filter(Boolean).join(" · ");
 }
 
+function makeOttoNavigationMap(host) {
+  // Routing previews can be replaced or closed while a move is queued.
+  return makeBaseMap(host,{theme:"dark",style:S.settings.map_style || "dark",zoomAnimation:false}).map;
+}
+
 function ottoNavigationMap(map, controls, status, route, resolution, appendPoint, pickCandidate) {
   const center = points => (Math.min(...points.map(p => p[1])) + Math.max(...points.map(p => p[1]))) / 2;
   const align = (lon, near) => lon + 360 * Math.round((near-lon)/360);
@@ -63,7 +68,7 @@ function ottoNavigationMap(map, controls, status, route, resolution, appendPoint
     if (appendPoint) marker.on("click",() => pickCandidate(item.index,p.id));
     marker.addTo(candidates);
   }));
-  map.fitBounds(line.length ? line : waypoints, {padding:[22,26],maxZoom:7});
+  map.fitBounds(line.length ? line : waypoints, {padding:[22,26],maxZoom:7,animate:false});
   observeMapSize(map);
   addZoneOverlay(map);
   controls.replaceChildren();
@@ -88,6 +93,7 @@ function ottoNavigationMap(map, controls, status, route, resolution, appendPoint
     timer = setTimeout(refresh,180);
   }
   function refresh() {
+    if (!mapIsActive(map)) return;
     const current = ticket, zoom = map.getZoom(), bounds = map.getBounds();
     for (const [,layer,kind] of toggles) {
       if (!kind || !map.hasLayer(layer)) continue;
@@ -184,7 +190,7 @@ function ottoOpenNavigationPreview(host, routing) {
   host.append(dialog);
   dialog.querySelector("button").onclick = () => dialog.close();
   dialog.showModal();
-  const map = makeBaseMap(dialog.querySelector(".otto-route-map"),{theme:"dark",style:S.settings.map_style || "dark"}).map;
+  const map = makeOttoNavigationMap(dialog.querySelector(".otto-route-map"));
   ottoNavigationMap(map,dialog.querySelector("[data-map-layers]"),dialog.querySelector("[data-map-reference]"),routing.route);
   dialog.onclose = () => { removeMap(map); dialog.remove(); };
 }

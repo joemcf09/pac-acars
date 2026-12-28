@@ -38,7 +38,7 @@ def exercise(site, url, folder):
         assert context.request.post("/api/auth/login",data=dict(pilot_id="PAC0001",password=PASSWORD)).ok
         page = context.new_page()
         errors = []
-        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.on("pageerror",lambda e:errors.append(e.stack or str(e)))
         page.on("dialog",lambda dialog:dialog.accept())
         page.goto("/#staff")
         page.locator("#consentOk").click()
@@ -135,6 +135,7 @@ def exercise(site, url, folder):
         editor.get_by_role("button",name="Map preview").click()
         expect(editor.locator("[data-map-status]")).to_contain_text("nm")
         capture(page,"terminal-route-navigation")
+        editor.get_by_role("region",name="Route preview map").get_by_role("button",name="Zoom in").click()
         editor.get_by_role("button",name="Close",exact=True).click()
         page.get_by_role("button",name="Navigation Data",exact=True).click()
         page.get_by_role("button",name="Restore this version").click()

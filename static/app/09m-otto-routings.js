@@ -535,7 +535,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
       `${fmt(Math.round(route.distance_nm))} nm · ${risk?.text || "No applicable airspace advisory."}`;
     if (!route) return;
     if (map) removeMap(map);
-    map = makeBaseMap(mapHost, {theme:"dark", style:S.settings.map_style || "dark"}).map;
+    map = makeOttoNavigationMap(mapHost);
     ottoNavigationMap(map, layerHost, mapSource, route, result, canSave ? appendPoint : null, pickCandidate);
     mapHost.scrollIntoView({block:"nearest"});
   }
@@ -630,7 +630,11 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
           update.onclick = async () => {
             try {
               const saved = await api(path + "?" + new URLSearchParams({id:match.id}));
-              if (active()) ottoRoutingEditor(dialog,saved,false,{post,path,refresh,editable,searchAirports,fleet,airports});
+              if (active()) {
+                map = removeMap(map);
+                clearTimeout(searchTimer);
+                ottoRoutingEditor(dialog,saved,false,{post,path,refresh,editable,searchAirports,fleet,airports});
+              }
             } catch (error) { if (active()) feedback.textContent = error.message; }
           };
         }
