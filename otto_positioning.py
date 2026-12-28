@@ -148,7 +148,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             leg = mission(a, b, code, "OTTO", commercial=loading_mode == "commercial")
             try:
                 room = context["transfer_room"](leg, code, dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"],
-                    trip_fuel_lbs=fuel["trip"]), pilot_id="", require_empty_fit=True)
+                    trip_fuel_lbs=fuel["trip"]), pilot_id="", require_empty_fit=True, con=con)
             except ValueError:
                 return None
             if payload > room:

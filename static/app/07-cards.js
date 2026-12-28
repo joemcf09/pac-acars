@@ -548,16 +548,23 @@ function fuelLabel(p) {
 }
 function econBox(e, title = "PAC's flight economics", note = "", settled = false) {
   if (!e) return "";
+  const cargo = e.cargo_revenue;
+  const incomplete = cargo && (cargo.unresolved_awbs || cargo.exceptions?.external_unresolved || cargo.exceptions?.unresolved);
   return `<div class="econ-box"><div class="econ-head">
       <div><span>${esc(title)}</span><b style="font-size:15px">${e.yield_per_kg != null ? `$${e.yield_per_kg}/kg` : ""}</b></div>
-      <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
+      <div><span>${e.cargo_provisional ? "Provisional revenue" : incomplete ? "Known revenue" : "Revenue"}</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
       <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
-    ${e.cargo_revenue ? `<div class="econ-lines" data-cargo-revenue><span>${settled && !e.cargo_provisional ? "Settled" : "Estimated"} AWB revenue for this sector <b>${money(e.cargo_revenue.revenue_cents / 100, true)}</b></span>
+    ${cargo ? `<div class="econ-lines" data-cargo-revenue><span>${settled || e.cargo_provisional ? "Recorded" : "Estimated"} AWB revenue for this sector <b>${money(cargo.revenue_cents / 100, true)}</b></span>
       ${e.cargo_revenue.interline_revenue_cents != null ?
         `<span>Internal Interline revenue <b>${money(e.cargo_revenue.interline_revenue_cents / 100, true)}</b></span>` : ""}
       ${e.non_shipment_revenue ? `<span>Flight contract <b>${money(e.non_shipment_revenue, true)}</b></span>` : ""}
       ${e.prepaid_weight_lbs ? `<span>Prepaid recovery <b>${fmt(e.prepaid_weight_lbs)} lb</b></span>` : ""}
-      ${e.cargo_revenue.exceptions?.external_unresolved || e.cargo_revenue.exceptions?.unresolved ? "<span>Freight awaiting commercial reconciliation</span>" : ""}
+      ${incomplete ? "<span>Commercial estimate incomplete · Freight awaiting reconciliation</span>" : ""}
+      ${cargo.deferred_awbs ? `<span>Recognition deferred <b>${fmt(cargo.deferred_awbs)} AWBs</b></span>` : ""}
+      ${cargo.shipments?.some(row => row.awb && ottoRevenueReasons[row.reason] && row.reason !== "sector_revenue") ?
+        `<details><summary>AWB commercial status</summary><ul>${cargo.shipments.filter(row =>
+          row.awb && ottoRevenueReasons[row.reason] && row.reason !== "sector_revenue").map(row =>
+          `<li>${esc(row.awb)} · ${esc(ottoRevenueExplanation(row))}</li>`).join("")}</ul></details>` : ""}
       ${e.cargo_estimate_difference ? `<span>AWB change at settlement <b>${money(e.cargo_estimate_difference, true)}</b></span>` : ""}</div>` : ""}
     ${e.fuel_pricing ? `<div class="econ-lines"><span>${settled ? "Settled" : "Estimated"} fuel · ${esc(fuelLabel(e.fuel_pricing))}</span></div>` : ""}
     ${e.fuel_settlement?.method === "weighted_average" ? `<div class="econ-lines"><span>Weighted average acquisition cost · $${Number(e.fuel_settlement.blended_usd_per_lb).toFixed(4)}/lb</span><b>${money(e.fuel_settlement.recognized_expense_usd, true)}</b></div>` : ""}

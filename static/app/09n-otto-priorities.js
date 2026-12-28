@@ -47,6 +47,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
         <div><small>Relief at origin</small><b>${ottoPounds(r.payload_lbs)}</b></div>
       </div>
       <details class="ops-details"><summary>Load, connection and estimate details</summary>
+      ${data.money ? ottoEntitlementNotice(r) : ""}
       ${ottoDefinition([["Modeled block", aviation.block(r.block_min)], ["Selected payload", `${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)} · ${fmt(r.awbs)} AWBs`],
         ["Eligible / left at origin", `${ottoPounds(r.eligible_lbs)} / ${ottoPounds(r.unallocated_lbs)}`],
         ["Local / transfer payload", `${ottoPounds(r.local_lbs)} / ${ottoPounds(r.transfer_lbs)}`],
@@ -58,8 +59,8 @@ function renderOttoPriorities(host, filters, reload, plan) {
         ["Destination shed / known inbound", `${shed(r.destination_shed)} · ${ottoPounds(r.destination_shed.inbound_lbs)}`],
         ["Destination admission inventory / retained aboard", `${ottoPounds(r.destination_shed.admission_used_lbs)} / ${ottoPounds(r.destination_shed.onboard_lbs)}`],
         ["Connecting AWBs with onward evidence", `${r.onward_covered_awbs}/${r.onward_awbs}`],
-        ...(data.money ? [["Estimated freight revenue", ottoMoney(r.revenue)], ["Expenses", ottoMoney(r.cost)],
-          ["Flight contribution", r.estimate === "uncertain" ? "Incomplete" : ottoMoney(r.profit)],
+        ...(data.money ? [[r.unresolved_awbs ? "Known estimated revenue" : "Estimated freight revenue", ottoMoney(r.revenue)], ["Expenses", ottoMoney(r.cost)],
+          [r.unresolved_awbs ? "Contribution from known revenue" : "Flight contribution", ottoMoney(r.profit)],
           ["Contribution per block hour", ottoMoney(r.contribution_hour)]] : []),
         ["Other eligible ready tails", r.alternatives.map(f => f.registration + " " + f.aircraft).join(", ") || null]])}
       ${r.interline_revenue_cents != null ? `<p class="muted">Estimated internal Interline revenue · ${esc(ottoMoney(r.interline_revenue_cents / 100, 2))}</p>` : ""}
@@ -67,7 +68,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
       ${r.qualifications.length ? `<ul class="muted">${r.qualifications.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
       <p class="muted">${r.estimate === "positive" ? "Positive estimated sector contribution with freight that fits." : "This sector can move the selected freight."}
         ${r.destination_pressure || r.stranded ? " Recovery depends on onward handling or shed space." : ""}
-        ${data.money && r.revenue===0 ? " No new recognized revenue in this estimate." : ""}</p>
+        ${data.money && !r.unresolved_awbs && r.revenue===0 ? " No new recognized revenue in this estimate." : ""}</p>
       ${data.money ? `<details><summary>Expense and sector recognition detail</summary>
         ${ottoDefinition([...Object.entries(r.costs).map(([k,v]) => [ottoCostNames[k] || k,ottoMoney(v)]),
           ...Object.entries(r.revenue_reasons).map(([k,v]) => [ottoRevenueReasons[k] || k,`${v} AWBs`])])}</details>` : ""}</details></div>`;

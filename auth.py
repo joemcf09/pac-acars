@@ -233,12 +233,18 @@ def may_staff_path(con, pilot, path, method):
     pid = pilot["id"]
     rule = request.url_rule.rule if request.url_rule else path
     website_session = session.get("pid") == pid
+    if website_session and method == "GET" and rule == "/api/staff/cargo-demand/integrity":
+        from finance_api import report_access
+
+        if report_access(con, pilot, "ledger"):
+            return True
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
             or (website_session and (rule == "/api/staff/mx" or rule.startswith("/api/staff/mx/"))
                 and scheduling_administrator(con, pilot))
             or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
             or (website_session and (rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules")
-                or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)) and scheduling_administrator(con, pilot))
+                or rule.startswith(("/api/staff/schedules/", "/api/staff/cargo-commercial/"))
+                or cargo_workspace_rule(rule)) and scheduling_administrator(con, pilot))
             or (website_session and company.is_observer(con, pid)
                 and observer_access.observer_read_allowed(rule, method)))
 

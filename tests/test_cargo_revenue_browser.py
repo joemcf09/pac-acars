@@ -38,6 +38,7 @@ def run(data):
             assert session.request.post("/api/auth/setup", data={"password": "Synthetic-cargo-browser-01"}).ok
             assert session.request.post("/api/settings", data={"volumetric_loading": True, "cargo_orders_enabled": False}).ok
             page = session.new_page()
+            page.add_init_script("localStorage.setItem('pac-consent','1')")
             page.goto("/#missions")
             page.wait_for_function("() => typeof econBox === 'function'")
             results = page.evaluate("""async ({id}) => {
@@ -50,7 +51,7 @@ def run(data):
                 const panel = document.createElement("section");
                 panel.id = "cargo-finance-test";
                 panel.innerHTML = econBox(estimate);
-                document.body.prepend(panel);
+                document.querySelector("main").prepend(panel);
                 return estimate.cargo_revenue.items;
             }""", {"id": sid})
             assert any(row["shipment_id"] == sid and row["amount_cents"] > 0 for row in results)
@@ -59,18 +60,31 @@ def run(data):
             awaitable = """async id => {
                 const box = document.createElement("section");
                 box.id = "commercial-review-test";
-                document.body.prepend(box);
+                document.querySelector("main").prepend(box);
                 await openCargoCommercial(box, {id});
             }"""
             page.evaluate(awaitable, sid)
             review = page.locator("#commercial-review-test")
-            expect(review.get_by_text("Unpaid", exact=True).first).to_be_visible()
+            expect(review).to_contain_text("Unpaid")
             review.get_by_label("Verified disposition").select_option("approved_charge")
             review.get_by_label("Verified remaining charge (USD)").fill("268.95")
             review.get_by_label("Commercial evidence reference").fill("Synthetic commercial record 018")
-            review.get_by_role("button", name="Record decision").click()
-            expect(review.get_by_text("Verified PAC charge", exact=True)).to_be_visible()
+            review.get_by_label("Reason for the decision").fill("The original invoice verifies the fee")
+            review.get_by_role("button", name="Preview decision").click()
+            expect(review.get_by_text("Review the proposed decision")).to_be_visible()
+            assert session.request.get(f"/api/staff/cargo-commercial/{sid}").json()["review"] is None
+            review.get_by_role("button", name="Approve decision").click()
+            expect(review).to_contain_text("Effective decision")
             assert session.request.get(f"/api/staff/cargo-commercial/{sid}").json()["review"]["eligible_cents"] == 26_895
+            review.get_by_label("Verified disposition").select_option("no_charge")
+            review.get_by_label("Commercial evidence reference").fill("Synthetic carrier waiver 019")
+            review.get_by_label("Reason for the decision").fill("The carrier waived the charge")
+            review.get_by_role("button", name="Preview decision").click()
+            expect(review.locator("[data-commercial-comparison]")).to_contain_text("Synthetic commercial record 018")
+            review.get_by_role("button", name="Approve decision").click()
+            expect(review).to_contain_text("Verified zero-charge carriage")
+            saved = session.request.get(f"/api/staff/cargo-commercial/{sid}").json()
+            assert [item["disposition"] for item in saved["review_history"]] == ["approved_charge", "no_charge"]
             assert browser.new_context(base_url=url).request.get(
                 f"/api/staff/cargo-commercial/{sid}").status in (401, 403)
             browser.close()

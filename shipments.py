@@ -591,6 +591,7 @@ def enrich(d):
         vol_kg = round(vol * 1e6 / 6000, 1)                         # IATA volumetric divisor 6,000 cm3 per kg
         chg = max(kg, vol_kg)
         chg = float(int(chg * 2 + (1 if (chg * 2) % 1 else 0))) / 2  # rounded up to the next half kilo
+        chg = stub.get("chg_kg") or chg
         lo, hi, rclass = RATE.get(s["service"], DEFAULT_RATE)
         rate = round(rng.uniform(lo, hi), 2)
         freight = round(rate * chg, 2)

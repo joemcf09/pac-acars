@@ -175,7 +175,7 @@ def exercise(A, root):
     with A.app.test_request_context():
         fake = {"mission": backhaul, "aircraft": craft, "flight_number": backhaul["id"], "manifest_seed": "PRE|transfer-test"}
         transfer = {"id": "a" * 32, "awb": "321-00000000", "destination": "VHHH", "gross_weight_lbs": 500,
-                    "data": {"contents": "Mail bags", "service": "MAIL", "shc": ["GEN"], "awb_doc": {"vol_m3": 2},
+                    "data": {"contents": "Mail bags", "weight_lbs": 500, "pieces": 4, "service": "MAIL", "shc": ["GEN"], "awb_doc": {"vol_m3": 2},
                              "shipper": {"name": "Fixture shipper"}, "consignee": {"name": "Fixture receiver"}, "unit_details": [
                         {"weight_lbs": 500, "pieces": 4, "contents": "Mail bags"}], "recovery_prepaid_lbs": 500}}
         manifest = A.build_dispatch_with_transfers(fake, [transfer])

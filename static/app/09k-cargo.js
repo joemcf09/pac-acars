@@ -29,7 +29,7 @@ async function staffCargoStock() {
   let airports = {...snapshot.airports};
   let busy = false;
   const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
-    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance"};
+    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Manifest integrity"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
@@ -511,7 +511,164 @@ async function staffCargoStock() {
     else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion,(origin,destination) => {
       explorerMarket = [origin,destination]; section = "preview"; render();
     });
+    else if (section === "integrity") renderCargoIntegrity(panel);
     else finance();
   }
   render();
+}
+
+async function renderCargoIntegrity(panel) {
+  const endpoint = CARGO_STAFF + "/integrity";
+  const section = document.createElement("section");
+  panel.replaceChildren(section);
+  const classes = ["Repairable","Incomplete","Conflicting","Protected","Historical"];
+  section.innerHTML = `<h3>Manifest integrity</h3>
+    <form class="row staff-filters" data-integrity-filters>
+      <label>Search AWB or station <input type="search" name="q"></label>
+      <label>Classification <select name="classification"><option value="">All findings</option>
+        ${classes.map(value => `<option>${value}</option>`).join("")}</select></label>
+      <label>Source <select name="source"><option value="">All sources</option></select></label>
+      <label>Sort <select name="sort"><option value="awb">AWB</option><option value="station">Station</option>
+        <option value="source">Cargo source</option><option value="classification">Classification</option>
+        <option value="weight">Heaviest freight</option></select></label>
+      <button type="submit" class="btn small">Filter</button>
+    </form>
+    <p class="muted" data-integrity-summary></p>
+    <div class="row">
+      <button type="button" class="btn small" data-integrity-scan disabled>Run audit</button>
+      <a class="btn ghost small" data-integrity-export>Export findings CSV</a>
+    </div>
+    <p role="status" data-integrity-status></p>
+    <div data-integrity-results></div>
+    <div data-integrity-repair></div>
+    <div class="row" aria-label="Finding pages">
+      <button type="button" class="btn ghost small" data-integrity-prev disabled>Previous</button>
+      <span data-integrity-page></span>
+      <button type="button" class="btn ghost small" data-integrity-next disabled>Next</button>
+    </div>`;
+  const get = selector => section.querySelector(selector);
+  const form = get("[data-integrity-filters]"), scan = get("[data-integrity-scan]");
+  const previous = get("[data-integrity-prev]"), next = get("[data-integrity-next]");
+  const status = get("[data-integrity-status]");
+  let page = 1, confirmation, filters = new URLSearchParams(), revision = 0;
+  const load = async () => {
+    const requestRevision = ++revision;
+    try {
+      const data = await api(endpoint + "?" + new URLSearchParams({...Object.fromEntries(filters), page}));
+      if (!section.isConnected || requestRevision !== revision) return;
+      confirmation = data.confirmation;
+      scan.disabled = !confirmation;
+      const summary = data.summary;
+      get("[data-integrity-summary]").textContent = summary
+        ? `Last completed audit ${cargoClock(summary.completed_at)} · ${fmt(summary.examined)} AWBs examined · ${fmt(summary.affected)} affected`
+        : "No completed audit.";
+      const chosen = form.elements.source.value;
+      form.elements.source.replaceChildren(new Option("All sources", ""),
+        ...Object.keys(summary?.sources || {}).sort().map(source => new Option(source, source)));
+      form.elements.source.value = chosen;
+      get("[data-integrity-results]").innerHTML = cargoTable(
+        ["AWB", "Station", "Cargo source", "Weight", "Classification", "Findings", "Next action",
+         ...(data.financial_access ? ["Commercial disposition", "Recognized revenue"] : [])],
+        data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
+          ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
+          : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
+          esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action), ...(data.financial_access ? [esc([
+            CARGO_COMMERCIAL_STATUS[row.commercial_disposition] || row.commercial_disposition,
+            ottoRevenueReasons[row.commercial_movement]].filter(Boolean).join(" · ") || "—"),
+            row.recognized_cents == null ? "Unavailable" : cargoMoney(row.recognized_cents / 100)] : [])]));
+      section.querySelectorAll("[data-shipment]").forEach(button => button.onclick = async () => {
+        const row = button.closest("tr");
+        row.dataset.cargoId = button.dataset.shipment;
+        await toggleCargoHistory(row);
+        button.setAttribute("aria-expanded", row.getAttribute("aria-expanded"));
+      });
+      if (data.can_repair && !get("[data-integrity-repair]").hasChildNodes()) wireRepair();
+      page = data.page;
+      get("[data-integrity-page]").textContent = `Page ${page} of ${data.pages} · ${fmt(data.count)} findings`;
+      previous.disabled = page <= 1;
+      next.disabled = page >= data.pages;
+      get("[data-integrity-export]").href = endpoint + "?" + new URLSearchParams({...Object.fromEntries(filters), format:"csv"});
+    } catch (error) {
+      if (requestRevision === revision) status.textContent = error.message;
+    }
+  };
+  function wireRepair() {
+    const box = get("[data-integrity-repair]");
+    box.innerHTML = `<details><summary>Review a repair or reversal</summary>
+      <form class="row">
+        <label>AWBs (up to 25, separated by spaces or commas) <input name="awbs"></label>
+        <label>Original operation ID for a reversal <input name="reverse"></label>
+        <button type="submit" class="btn small">Preview</button>
+      </form><div data-comparison></div><p role="status" data-repair-result></p></details>`;
+    const review = box.querySelector("form");
+    const comparison = box.querySelector("[data-comparison]");
+    const result = box.querySelector("[data-repair-result]");
+    const repair = body => api(endpoint + "/repair", {method:"POST",
+      headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":confirmation}, body});
+    review.onsubmit = async event => {
+      event.preventDefault();
+      const button = review.querySelector("button");
+      button.disabled = true;
+      comparison.replaceChildren();
+      result.textContent = "";
+      const reverse = review.elements.reverse.value.trim();
+      try {
+        const data = await repair(reverse ? {reverse} : {awbs:review.elements.awbs.value.trim().split(/[\s,]+/)});
+        const fieldNames = {weight_lbs:"Weight (lb)", pieces:"Pieces"};
+        const quantities = values => Object.entries(values || {}).map(([key,value]) =>
+          esc(fieldNames[key] || key) + " " + esc(String(value))).join(" · ") || "—";
+        comparison.innerHTML = cargoTable(["AWB", "Before", "Proposed", "Review"], data.comparison.map(row =>
+          [esc(row.awb), quantities(row.before), quantities(row.after), esc(row.action || row.classification)]));
+        if (data.comparison.every(row => row.after)) {
+          const approve = document.createElement("button");
+          approve.className = "btn small";
+          approve.textContent = reverse ? "Approve reversal" : "Approve repair";
+          approve.type = "button";
+          comparison.append(approve);
+          const operation = data.operation;
+          approve.onclick = async () => {
+            approve.disabled = true;
+            button.disabled = true;
+            try {
+              await repair({apply:true, operation, approved:data.comparison, ...(reverse ? {reverse} : {})});
+              comparison.replaceChildren();
+              result.textContent = `Recorded operation ${operation}. Run the audit to refresh the findings.`;
+            } catch (error) {
+              result.textContent = error.message;
+              approve.disabled = false;
+            } finally {
+              button.disabled = false;
+            }
+          };
+        }
+      } catch (error) {
+        result.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    filters = new URLSearchParams(new FormData(form));
+    page = 1;
+    load();
+  };
+  previous.onclick = () => { page -= 1; load(); };
+  next.onclick = () => { page += 1; load(); };
+  scan.onclick = async () => {
+    scan.disabled = true;
+    status.textContent = "Auditing warehouse manifests and retained commercial records…";
+    try {
+      await api(endpoint + "/scan", {method:"POST", headers:{"X-Cargo-Confirmation": confirmation}});
+      status.textContent = "Audit completed.";
+      page = 1;
+      await load();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      scan.disabled = !confirmation;
+    }
+  };
+  await load();
 }

@@ -9,6 +9,8 @@ import re
 import time
 import uuid
 
+import cargo_manifest
+
 
 LOG = logging.getLogger(__name__)
 AWAITING_HANDOFF = "AWAITING_PARTNER"
@@ -177,7 +179,7 @@ def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, rel
         SELECT details FROM cargo_movements WHERE shipment_id=cargo_shipments.id AND event_type='ORDER_RECEIVED'
         ORDER BY event_time,id LIMIT 1) END AS receipt""" if release_fields else ""
     return con.execute(f"""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status,
+        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, source_awb, security_status,
         updated_at, handling {receipt}
         FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
@@ -185,12 +187,12 @@ def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, rel
         ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", args).fetchall()
 
 
-def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None):
+def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None, blocked=None, selected_ids=None):
     """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
     now = now or time.time()
-    rows = waiting_transfers(con, origin, now, pilot_id, release_fields=release_fields)
+    rows = waiting_transfers(con, origin, now, pilot_id, release_fields=release_fields, shipment_ids=selected_ids)
     available, itinerary = [], {}
     routes = list(routes)
     for row in rows:
@@ -199,11 +201,13 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         item.pop("handling")
         by, until = item.pop("claimed_by", None), item.pop("claimed_until", None) or 0
         item["claimed_by_me"] = bool(pilot_id and by == pilot_id and until >= now)
-        try:
-            item["data"] = json.loads(item["data"])
-        except (TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise RuntimeError(f"Persistent cargo {item['awb']} has invalid shipment data.") from exc
-        data = item["data"]
+        data = item["data"] = shipment_data(item["data"])
+        if problem := cargo_manifest.problem(item):
+            if selected_ids is not None:
+                raise ValueError(problem)
+            if blocked is not None:
+                blocked.append({"awb": item["awb"], "reason": problem})
+            continue
         external = external_custody(row["booking_key"], data)
         if external and mission is None and not local_bridge_custody(con, row["id"]):
             continue
@@ -283,16 +287,15 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
         allowed = {}
         for shipment_id in shipment_ids:
             row = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-                commodity, pieces, gross_weight_lbs, reserved_booking_key, data, booking_key, security_status
+                commodity, pieces, gross_weight_lbs, reserved_booking_key, data, booking_key, source_awb, security_status
                 FROM cargo_shipments WHERE id=?""", (shipment_id,)).fetchone()
             if (not row or row["current_station"] != str(origin or "").upper() or row["status"] != "BOOKED"
                     or row["reserved_booking_key"] != booking_key):
                 raise ValueError(f"Transfer shipment {shipment_id} is no longer reserved on this flight.")
             item = dict(row)
-            try:
-                item["data"] = json.loads(item["data"])
-            except (TypeError, ValueError, json.JSONDecodeError) as exc:
-                raise RuntimeError(f"Persistent cargo {item['awb']} has invalid shipment data.") from exc
+            item["data"] = shipment_data(item["data"])
+            if problem := cargo_manifest.problem(item):
+                raise ValueError(problem)
             external = external_custody(row["booking_key"], item["data"])
             if external and not local_bridge_custody(con, shipment_id):
                 raise ValueError(f"Transfer shipment {row['awb']} needs confirmed local Interline custody.")
@@ -304,7 +307,7 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
                     raise ValueError(f"Transfer shipment {row['awb']} is not routed through {destination}.")
             allowed[shipment_id] = item
     else:
-        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id, mission=mission)}
+        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id, mission=mission, selected_ids=shipment_ids)}
     selected = []
     for shipment_id in shipment_ids:
         item = allowed.get(shipment_id)
@@ -338,9 +341,9 @@ def _rewrite_awbs(value, replacements):
         for index, item in enumerate(value):
             value[index] = _rewrite_awbs(item, replacements)
         return value
-    if isinstance(value, str):
-        for old, new in replacements.items():
-            value = value.replace(old, new)
+    if isinstance(value, str) and replacements:
+        pattern = "|".join(re.escape(awb) for awb in sorted(replacements, key=len, reverse=True))
+        return re.sub(pattern, lambda match: replacements[match[0]], value)
     return value
 
 
@@ -387,8 +390,11 @@ def current_manifest_refs(con, *, other_than=None):
     return ids, awbs
 
 
+DEADLINE_LIMIT = 253402300800
+
+
 def valid_deadline(value):
-    return type(value) in (int, float) and 0 < value < 253402300800
+    return type(value) in (int, float) and 0 < value < DEADLINE_LIMIT
 
 
 def waiting_clocks_sql(*, unreserved=False):
@@ -476,12 +482,12 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
         shipment_id = shipment.get("shipment_id")
         if shipment_id:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
+                reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
                 FROM cargo_shipments WHERE id=?""",
                               (shipment_id,)).fetchone()
         if row is None:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
+                reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
                 FROM cargo_shipments WHERE booking_key=? AND source_awb=?""",
                               (booking_key, source_awb)).fetchone()
 
@@ -526,6 +532,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             elif row["booking_key"] != booking_key or row["reserved_booking_key"] is not None:
                 raise ValueError(f"Air waybill {permanent_awb} belongs to another shipment commitment.")
             if shipment_id in selected_ids:
+                source_awb = row["source_awb"]
                 # The station record owns the original promise, even if an older manifest omits it.
                 source_data = shipment_data(row["data"])
                 due = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"), source_data)
@@ -544,7 +551,8 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
         if permanent_awb in reserved_awbs:
             raise ValueError(f"Air waybill {permanent_awb} was assigned more than once in a booking.")
         reserved_awbs.add(permanent_awb)
-        replacements[source_awb] = permanent_awb
+        if shipment_id not in selected_ids and source_awb != permanent_awb:
+            replacements[source_awb] = permanent_awb
         registered.append((shipment, shipment_id, source_awb, permanent_awb, existing_status, reserved_previous_status))
 
     _rewrite_awbs(dispatch, replacements)
@@ -557,11 +565,16 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                                     if g.get("pos") == p.get("pos") and g.get("awb") == permanent_awb), None)}
             for p in dispatch.get("positions") or [] if p.get("awb") == permanent_awb
         ]
+        if existing_status is None:
+            if problem := cargo_manifest.problem({"id": shipment_id, "awb": permanent_awb, "data": shipment}):
+                raise ValueError(problem)
         stored = dict(shipment, deadline=promises[shipment_id]) if shipment_id in promises else shipment
         payload = json.dumps(stored, separators=(",", ":"), ensure_ascii=False)
         details = json.dumps({
             "service": shipment.get("service"),
             "units": shipment.get("units") or [],
+            "weight_lbs": shipment.get("weight_lbs"),
+            "pieces": shipment.get("pieces"),
             "uld_assignments": [
                 {"position": p.get("pos"), "uld": p.get("uld"), "unit": p.get("unit")}
                 for p in dispatch.get("positions") or [] if p.get("awb") == permanent_awb
@@ -572,10 +585,9 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             if shipment_id in completed_transfers:
                 continue
             if shipment_id in selected_ids:
-                con.execute("""UPDATE cargo_shipments SET data=COALESCE(?,data), status='BOOKED', reserved_booking_key=?,
+                con.execute("""UPDATE cargo_shipments SET status='BOOKED', reserved_booking_key=?,
                     reserved_previous_status=?, updated_at=? WHERE id=?""",
-                    (None if owner_key or shipment_data(row["data"]).get("unified_persistent_cargo") else payload,
-                     booking_key, reserved_previous_status, now, shipment_id))
+                    (booking_key, reserved_previous_status, now, shipment_id))
             else:
                 restored = amend and existing_status == "WITHDRAWN" and con.execute("""SELECT id FROM cargo_movements
                     WHERE shipment_id=? AND event_type='BOOKING_CANCELLED'
@@ -754,6 +766,8 @@ def _save_recovery(con, booking, key, pirep_id, pilot_id, shipment, units, sourc
     doc["track"] = [e for e in doc.get("track") or [] if e.get("code") in ("BKD", "RCS")]
     doc["freight"], doc["others"], doc["total"] = 0, [], 0
     doc["terms"] = "ORIGINAL SHIPMENT TERMS" if commercial else "PREPAID ON ORIGINAL CHARTER"
+    if problem := cargo_manifest.problem({"id": sid, "awb": new_awb, "data": payload}):
+        raise ValueError(problem)
     con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination,
         current_station, status, shipper, consignee, commodity, pieces, gross_weight_lbs,
         chargeable_weight_kg, priority, handling, security_status, data, created_at, updated_at)

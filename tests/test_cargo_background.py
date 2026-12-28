@@ -86,6 +86,21 @@ class Clock:
                 assert not thread.is_alive()
 
 
+def test_idle_stock_poll_does_not_need_the_writer(tmp_path, monkeypatch):
+    import app as A
+    import cargo_orders
+
+    monkeypatch.setattr(A, "DB_PATH", tmp_path / "idle-stock.sqlite")
+    now = time.time()
+    with closing(A.db()) as con, con:
+        cargo_orders._record_stock(con, now, True, {"created": 0, "withdrawn": 0})
+    with closing(A.db()) as writer, writer:
+        writer.execute("BEGIN IMMEDIATE")
+        with patch.object(A, "settings", return_value={cargo_orders.SETTING: True}):
+            assert A.stock_cargo_orders(background=True, release_reservations=False) == {
+                "created": 0, "withdrawn": 0}
+
+
 def test_unattended_workers_recover_and_preserve_commits(tmp_path):
     import app as A
     import bridge
@@ -155,7 +170,7 @@ def test_unattended_workers_recover_and_preserve_commits(tmp_path):
         return result
 
     partner_piece = dict(id="TEST-PARTNER-1",gateway="KCVG",dest="KCLT",from_va="TEST",
-                         lb=300,pieces=1,description="Synthetic Partner Cargo",handed_at="2020-01-01")
+                         lb=300,pcs=1,description="Synthetic Partner Cargo",handed_at="2020-01-01")
 
     def partner(method, route, body=None):
         if route == "/api/v1/shipments/waiting":

@@ -428,6 +428,8 @@ function loadsheetHTML(ls, m) {
     <div class="ls-payload-total"><span>Total payload</span><b>${fmt(totalPayload)} lb</b><small>Used in the weight and limit checks below</small></div>
   </div>` : ""}
   ${S.cargoChange ? `<p class="ls-change" role="status"><b>What changed?</b> ${esc(S.cargoChange)}</p>` : ""}
+  ${ls.cargo_manifest_exclusions?.length ? `<details class="notice warn"><summary>${ls.cargo_manifest_exclusions.length} AWBs need manifest review</summary>
+    <ul>${ls.cargo_manifest_exclusions.map(item => `<li>${esc(item.reason)}</li>`).join("")}</ul></details>` : ""}
   ${transferOptions.length ? `<section class="ls-transfer"><h4>${ls.unified_persistent_cargo ? "Allocate warehouse cargo" : "Choose transfer cargo"} at ${esc(ls.origin.icao)}</h4><p class="muted">Select freight already at this station and routed through ${esc(ls.destination.icao)}. It keeps its original AWB and is delivered only when it reaches its final destination.</p>
     ${ls.unified_persistent_cargo ? `<button type="button" class="btn ghost small" data-auto-cargo>Allocate automatically</button>
       <p class="ls-transfer-breakdown">${fmt(transferWeight)} lb selected of ${fmt(ls.cargo_room_lbs || 0)} lb available aircraft payload.</p>`
