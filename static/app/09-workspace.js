@@ -95,7 +95,6 @@ function staffWorkspaceEntries() {
     general("fuel", "finance", "Fuel Economy", staffFuel),
     general("shopadmin", "finance", "Shop Management", staffShop),
     general("site", "admin", "Site & Rules", staffSite, true),
-    general("backups", "admin", "Backups", staffBackups, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     general("features", "admin", "Feature Management", staffFeatureManagement, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     ...(staffAcmiSettingsAvailable()
       ? [general("acmiSettings", "admin", "ACMI Contract Administration", staffAcmiSettings, false, staffAcmiSettingsAvailable)]
