@@ -1,0 +1,14 @@
+{
+  "provenance": "Scenario from the DC-04H addendum. Published repository catalogue and starter fleet, with constructed rotations. No owner-authorized operational snapshot was supplied.",
+  "measured_start_utc": "2026-11-10",
+  "days": 14,
+  "seed": 231,
+  "opening_inventory": "Empty in each fresh database",
+  "capacity_lbs": 2000000,
+  "admission_pct": 85,
+  "export_target_lbs_day": 150000,
+  "distribution": {"NA": 80, "EU": 10, "ME": 5, "AS": 0, "AF": 0, "SA": 5, "OC": 0},
+  "preferred_gateways": ["PANC", "KCVG", "KLAX"],
+  "ground_minutes": 150,
+  "modes": ["activity-proxy", "daily-otto", "daily-otto-human", "concurrent-through"]
+}

@@ -78,6 +78,11 @@ async function staffCargoStock() {
 
   const panel = root.querySelector(".cargo-panel");
   const status = message => { root.querySelector("[data-cargo-status]").textContent = message; };
+  let airportError = null;
+  const clearAirportError = () => {
+    if (airportError === root.querySelector("[data-cargo-status]").textContent) status("");
+    airportError = null;
+  };
   const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
   const dirtyFields = () => Object.keys(snapshot.fields).some(key => draft.fields[key] !== saved.fields[key]);
   const name = code => snapshot.presets[code]?.label || "Custom";
@@ -147,6 +152,7 @@ async function staffCargoStock() {
   root.querySelector(".cargo-navigation").addEventListener("click", event => {
     const button = event.target.closest("[data-cargo-section]");
     if (!button) return;
+    clearAirportError();
     section = button.dataset.cargoSection;
     render();
   });
@@ -319,6 +325,7 @@ async function staffCargoStock() {
       });
     };
     function showEditor(code, suggestion = null) {
+      clearAirportError();
       const override = draft.overrides[code] || {origin_pct:100, dest_pct:100, admission_pct:null, reason:""};
       const values = suggestion ? {...override,[suggestion.setting]:suggestion.proposed} : override;
       const airport = airports[code] || {};
@@ -357,7 +364,7 @@ async function staffCargoStock() {
             <label><span class="cargo-export-swatch" aria-hidden="true" style="background:${colors[i]}"></span>${esc(snapshot.regions[region])}
               <input type="range" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} slider" value="${shares[region] ?? 0}" ${locked}>
             </label>
-            <label class="row cargo-inline"><input type="number" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} percent" value="${shares[region] ?? ""}" ${locked}> % <small data-export-weight></small></label>
+            <label class="row cargo-inline"><input type="number" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} percent" value="${shares[region] ?? 0}" ${locked}> % <small data-export-weight></small></label>
           </div>`).join("")}
           </div>
           <div class="cargo-export-bar" data-export-bar role="img"></div>
@@ -375,14 +382,18 @@ async function staffCargoStock() {
         <div class="row cargo-inline"><button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button>
           <button type="button" class="btn ghost small" data-inherit="capacity_lbs">Inherit capacity</button>
           <button type="button" class="btn ghost small" data-inherit="intermediate_pressure_pct">Inherit pressure</button></div></form>
-        ${suggestion?.result ? cargoProjection(suggestion.result) : ""}`;
+        ${suggestion?.result ? cargoProjection(suggestion.result) : ""}
+        ${snapshot.can_manage_features ? '<div data-station-inventory></div>' : ""}`;
       const form = editor.querySelector("form");
+      const station = editor.querySelector("[data-station-inventory]");
+      if (station) cargoStationInventory(station, code, snapshot);
       const f = form.elements;
       const nullable = field => field.value === "" ? null : field.valueAsNumber;
       const summary = form.querySelector("[data-override-summary]");
+      let configuredShares = Boolean(values.organic_export_distribution);
       const regionEditors = [...form.querySelectorAll("[data-export-region]")];
       const readShares = () => Object.fromEntries(regionEditors.map(row =>
-        [row.dataset.exportRegion, nullable(row.querySelector('input[type="number"]'))]));
+        [row.dataset.exportRegion, nullable(row.querySelector('input[type="number"]')) ?? 0]));
       const paintExport = () => {
         const allocation = readShares();
         const total = Math.round(Object.values(allocation).reduce((sum,pct)=>sum+(pct || 0),0)*100)/100;
@@ -401,7 +412,7 @@ async function staffCargoStock() {
       const setShares = allocation => {
         regionEditors.forEach(row => {
           const pct = allocation[row.dataset.exportRegion];
-          row.querySelector('input[type="number"]').value = pct ?? "";
+          row.querySelector('input[type="number"]').value = pct ?? 0;
           row.querySelector('input[type="range"]').value = pct ?? 0;
         });
         paintExport();
@@ -409,17 +420,21 @@ async function staffCargoStock() {
       regionEditors.forEach(row => {
         const number = row.querySelector('input[type="number"]');
         const slider = row.querySelector('input[type="range"]');
-        slider.oninput = () => { number.value = slider.value; paintExport(); };
-        number.oninput = () => { slider.value = number.value || 0; paintExport(); };
+        slider.oninput = () => { configuredShares = true; number.value = slider.value; paintExport(); };
+        number.oninput = () => { configuredShares = true; slider.value = number.value || 0; paintExport(); };
+        number.onblur = () => { if (!number.value && !number.validity.badInput) number.value = 0; };
       });
       f.organic_export_preset.onchange = () => {
         const preset = snapshot.organic_export_presets[f.organic_export_preset.value];
-        if (preset) setShares(preset);
+        if (preset) { configuredShares = true; setShares(preset); }
+        clearAirportError();
         f.organic_export_preset.value = "";
       };
       form.querySelector("[data-export-reset]").onclick = () => {
         for (const field of [f.organic_export_enabled, f.organic_export_apply_standard, f.organic_export_redistribute]) field.checked = false;
         f.organic_export_lbs_day.value = f.organic_export_gateways.value = f.organic_export_justification.value = "";
+        configuredShares = false;
+        clearAirportError();
         setShares({});
       };
       f.organic_export_enabled.oninput = f.organic_export_lbs_day.oninput = paintExport;
@@ -440,7 +455,7 @@ async function staffCargoStock() {
           · Native ceiling ${cargoPct(limit)} (${cargoLb(proposedAdmission == null ? null : Math.round(proposedAdmission))})${snapshot.modes.unified ? "" : " in Legacy"}
           · Intermediate influence ${cargoPct(nullable(f.intermediate_pressure_pct) ?? 100)}.${blocked ? " Saving this reduction requires confirmation." : ""}`;
       };
-      form.addEventListener("input", project);
+      form.addEventListener("input", () => { clearAirportError(); project(); });
       form.querySelectorAll("[data-inherit]").forEach(button => button.onclick = () => {
         f[button.dataset.inherit].value = "";
         project();
@@ -455,22 +470,22 @@ async function staffCargoStock() {
         }
         const allocation = readShares();
         const enteredShares = Object.values(allocation);
-        const hasShares = enteredShares.some(pct => pct != null);
-        if ((hasShares || f.organic_export_enabled.checked || f.organic_export_apply_standard.checked)
-            && (enteredShares.some(pct => pct == null) || Math.round(100*enteredShares.reduce((a,b)=>a+b,0)) !== 10000)) {
-          status("Enter all seven regional percentages and check that they total exactly 100%.");
+        const hasShares = configuredShares || f.organic_export_enabled.checked || f.organic_export_apply_standard.checked;
+        const invalid = regionEditors.some(row => !row.querySelector('input[type="number"]').validity.valid);
+        if (hasShares && (invalid || enteredShares.reduce((sum, pct) => sum + Math.round(pct*100), 0) !== 10000)) {
+          status(airportError = "Enter regional percentages totaling exactly 100%, with up to two decimal places.");
           editor.querySelector("[data-export-editor]").open = true;
           return;
         }
         const gateways = f.organic_export_gateways.value.toUpperCase().split(/[ ,]+/).filter(Boolean);
         if (gateways.length > snapshot.organic_export_max_gateways || new Set(gateways).size !== gateways.length
             || gateways.some(gateway => !/^[A-Z0-9]{4}$/.test(gateway) || gateway === code)) {
-          status("Enter distinct four-character gateway ICAOs outside the source airport.");
+          status(airportError = "Enter distinct four-character gateway ICAOs outside the source airport.");
           return;
         }
         const target = nullable(f.organic_export_lbs_day) ?? 0;
         if (f.organic_export_enabled.checked && (target <= 0 || !f.organic_export_justification.value.trim())) {
-          status("Enter a positive daily export target and a commercial justification.");
+          status(airportError = "Enter a positive daily export target and a commercial justification.");
           return;
         }
         if (target || hasShares || gateways.length || f.organic_export_redistribute.checked
@@ -485,6 +500,7 @@ async function staffCargoStock() {
             && next.capacity_lbs == null && next.intermediate_pressure_pct == null
             && next.organic_export_lbs_day == null) delete draft.overrides[code];
         else draft.overrides[code] = next;
+        clearAirportError();
         editor.replaceChildren();
         redraw();
         refreshChrome();
@@ -536,7 +552,7 @@ async function staffCargoStock() {
   }
 
   function explorer() {
-    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. This previews unified demand in either cargo mode.
+    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. On-demand availability shows which markets PAC can reach. Established service uses dated departures and completions. Confirmed lift depends on dispatch and aircraft availability. This previews unified demand in either cargo mode.
       The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.</p>
       <form data-demand-compare class="row cargo-inline">
       <label>Origin ICAO <input required name="origin" maxlength="4" value="${esc(explorerMarket[0])}"></label>
@@ -578,6 +594,8 @@ async function staffCargoStock() {
             Origin shed factor ${cargoNumber(view.origin_shed_factor)}× · Worker visit factor ${cargoNumber(view.worker_limit_factor)}× · Native admission ${cargoPct(view.origin_admission_pct)}.</p>
             ${view.origin_inventory ? `<p class="muted">${esc(view.origin)} · ${stock(view.origin_inventory)}</p>` : ""}
             ${exportDetail}
+            ${strategic?.enabled && view.schedule_independent ?
+              '<p class="muted">The export projection credits ordinary tenders within the worker limit. The worker also credits freight already admitted today.</p>' : ""}
             <p class="muted">Global ${cargoNumber(view.factors.global)}× · Origin group ${cargoNumber(view.factors.group)}× ·
               Local origin ${cargoNumber(view.factors.origin)}× · Final destination ${cargoNumber(view.factors.destination)}× ·
               Combined ${cargoNumber(view.combined_adjustment)}× · DC-02 regional participation ${cargoNumber(view.dc02.participation)}×.
@@ -593,8 +611,8 @@ async function staffCargoStock() {
               ${r.intermediate_inventory ? `<p>${esc(r.intermediate)} · ${stock(r.intermediate_inventory)}</p>
                 <p>Original pressure factor ${cargoNumber(r.original_transfer_shed_factor,3)}× · Influence ${cargoPct(r.intermediate_pressure_pct)} · Adjusted factor ${cargoNumber(r.transfer_shed_factor,3)}×</p>` : ""}
               ${r.constraints?.length ? `<p class="muted">${esc(r.constraints.join(" · "))}</p>` : ""}
-              <p class="muted">${r.evidence.map(s => esc(`${s.origin}–${s.destination} · ${cargoNumber(s.published_per_day)}/day published · ${s.completed} completions ·
-                ${cargoNumber(s.effective_per_day)}/day effective · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p></details>`).join("")}`;
+              <p class="muted">${r.evidence.map(s => esc(`${s.origin}–${s.destination} · ${s.daily_available ? "Daily on-demand · " : ""}${cargoNumber(s.published_per_day)}/day dated · ${s.completed} completions ·
+                ${cargoNumber(s.effective_per_day)} established service factor · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p></details>`).join("")}`;
         };
         target.innerHTML = describe("Saved", compared.current) +
           (snapshot.can_edit ? describe("Proposed", compared.proposed) : "");
@@ -814,4 +832,165 @@ async function renderCargoIntegrity(panel) {
     }
   };
   await load();
+}
+
+function cargoStationInventory(host, code, snapshot) {
+  host.innerHTML = `<details class="cargo-export-editor" data-station-tools>
+    <summary><strong>Station Inventory Management</strong></summary>
+    ${snapshot.modes.unified ? `<p class="muted">These actions use saved settings for ${esc(code)}.</p>
+      <div data-station-summary></div>
+      <div class="row cargo-inline">
+        <button type="button" class="btn small" data-station-stock>Stock Station</button>
+        <button type="button" class="btn ghost small" data-station-clear>Clear Station Inventory</button>
+      </div><div data-station-operation></div><div data-station-result aria-live="polite"></div>`
+      : '<p class="muted">Station inventory management requires Unified Persistent Cargo.</p>'}
+  </details>`;
+  if (!snapshot.modes.unified) return;
+  const section = host.querySelector("details");
+  const summary = host.querySelector("[data-station-summary]");
+  const operation = host.querySelector("[data-station-operation]");
+  const result = host.querySelector("[data-station-result]");
+  const stock = host.querySelector("[data-station-stock]");
+  const clear = host.querySelector("[data-station-clear]");
+  const endpoint = CARGO_STAFF + "/airport/" + encodeURIComponent(code) + "/inventory";
+  const amounts = row => `${fmt(row.awbs)} ${row.awbs === 1 ? "AWB" : "AWBs"} · ${cargoLb(Math.round(row.lbs))}`;
+  const position = row => `${cargoLb(Math.round(row.physical_lbs))} on hand · ${cargoPct(row.occupancy_pct)} occupied
+    · ${cargoLb(row.admission_headroom_lbs)} admission headroom`;
+  const regions = weights => Object.entries(weights).map(([region, pounds]) =>
+    `${esc(snapshot.regions[region] || region)} ${cargoLb(Math.round(pounds))}`).join(" · ");
+  const post = body => api(endpoint, {method:"POST",
+    headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":snapshot.confirmation}, body});
+  let pending = false;
+  let loaded = false;
+  async function refresh() {
+    summary.innerHTML = '<p class="muted">Reading station custody…</p>';
+    stock.disabled = clear.disabled = true;
+    try {
+      const data = await api(endpoint);
+      if (!host.isConnected) return;
+      summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} physical capacity
+        · ${cargoLb(data.admission_lbs)} native ceiling (${cargoPct(data.admission_pct)})
+        · ${cargoLb(data.admission_used_lbs)} counted for admission</p>
+        <p>Local eligible ${amounts(data.eligible_local)} · Eligible transfers ${amounts(data.eligible_transfer)}
+        · Protected ${amounts(data.protected)}</p>
+        <p>Saved strategic source ${data.strategic.enabled ? "enabled" : "disabled"} ·
+          ${cargoLb(data.strategic.target_lbs_day)}/day</p>`;
+      loaded = true;
+      stock.disabled = clear.disabled = false;
+    } catch (error) {
+      if (host.isConnected) summary.innerHTML = `<p class="notice err">${esc(error.message)}</p>`;
+    }
+  }
+  section.addEventListener("toggle", () => { if (section.open && !loaded) refresh(); });
+  stock.onclick = () => openForm("stock");
+  clear.onclick = () => openForm("clear");
+
+  function openForm(action) {
+    if (pending) return;
+    const intake = action === "stock";
+    operation.innerHTML = `<form class="${intake ? "staff-filters ops-filters" : "row cargo-inline"}">
+      ${intake ? `<label>Inventory target<select name="mode">
+        <option value="occupancy">Warehouse occupancy (%)</option>
+        <option value="pounds">Total gross pounds</option>
+        <option value="ceiling">Fill to native admission ceiling</option>
+      </select></label><label data-target>Target <input name="target" type="number" min="0" max="100" step="any" value="50"></label>`
+      : '<label class="cargo-station-scope"><input name="transfer" type="checkbox"><span>Include eligible native transfer cargo</span></label>'}
+      <button class="btn small" type="submit">${intake ? "Preview stocking" : "Preview clearing"}</button>
+    </form><div data-station-preview aria-live="polite"></div>`;
+    result.replaceChildren();
+    const form = operation.querySelector("form");
+    const display = operation.querySelector("[data-station-preview]");
+    const fields = form.elements;
+    if (intake) fields.mode.onchange = () => {
+      const percent = fields.mode.value === "occupancy";
+      const ceiling = fields.mode.value === "ceiling";
+      fields.target.disabled = ceiling;
+      fields.target.parentElement.hidden = ceiling;
+      fields.target.max = percent ? 100 : snapshot.capacity_max_lbs;
+      fields.target.step = percent ? "any" : 1;
+      fields.target.value = percent ? 50 : "";
+    };
+    form.oninput = () => { display.replaceChildren(); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (pending) return;
+      const body = intake ? {action, mode:fields.mode.value}
+        : {action, include_transfers:fields.transfer.checked};
+      if (intake && body.mode !== "ceiling") {
+        if (fields.target.value === "") {
+          display.textContent = "Enter an inventory target.";
+          return;
+        }
+        body.target = fields.target.valueAsNumber;
+      }
+      const button = form.querySelector("button");
+      button.disabled = stock.disabled = clear.disabled = pending = true;
+      display.textContent = "Preparing preview…";
+      try {
+        const {preview, token} = await post(body);
+        if (!display.isConnected) return;
+        const inv = preview.inventory;
+        display.innerHTML = `<div class="notice">
+          <h4>${intake ? "Stocking preview" : "Clearing preview"} · ${esc(code)}</h4>
+          <p>${position(inv)} · ${cargoLb(inv.capacity_lbs)} physical capacity · ${cargoLb(inv.admission_lbs)} native ceiling</p>
+          ${intake ? `<p>Requested ${cargoLb(Math.round(preview.requested_lbs))} · ${cargoPct(preview.requested_occupancy_pct)}
+            · Up to ${cargoLb(Math.floor(preview.maximum_additional_lbs))} additional</p>
+            <p>Saved strategic source ${inv.strategic.enabled ? "enabled" : "disabled"} ·
+              ${fmt(preview.eligible_destinations)} eligible commercial destinations${inv.strategic.preferred_gateways.length ? ` · Preferred gateways ${esc(inv.strategic.preferred_gateways.join(", "))}` : ""}</p>
+            <p>Anticipated destinations ${regions(preview.destination_lbs) || "—"}</p>
+            <ul>${preview.limitations.map(note => `<li>${esc(note)}</li>`).join("")}</ul>`
+          : `<p>Selected ${amounts(preview.selected)} · Local ${amounts(preview.local)} · Transfers ${amounts(preview.transfer)}</p>
+            <p>Expected remaining ${cargoLb(Math.round(preview.remaining_lbs))} · ${cargoPct(preview.remaining_occupancy_pct)} occupied</p>
+            <p>Protected ${amounts(inv.protected)}${preview.available.awbs > preview.selected.awbs ?
+              ` · Up to ${fmt(preview.batch_limit)} AWBs per confirmation` : ""}</p>
+            ${inv.protection.length ? `<ul>${inv.protection.map(row => `<li>${esc(row.reason)} · ${amounts(row)}</li>`).join("")}</ul>` : ""}`}
+          ${(intake ? preview.maximum_additional_lbs > 0 && preview.eligible_destinations : preview.selected.awbs) ? `
+            <form class="row cargo-inline">
+              <label>Administrative reason <input name="reason" maxlength="240" required></label>
+              <button class="btn small">${intake ? "Confirm Stock Station" : "Confirm Clear Station Inventory"}</button>
+            </form><p role="status" data-station-message></p>` : ""}
+        </div>`;
+        const confirmForm = display.querySelector("form");
+        if (!confirmForm) return;
+        confirmForm.onsubmit = async confirmEvent => {
+          confirmEvent.preventDefault();
+          if (pending) return;
+          const reason = confirmForm.elements.reason.value.trim();
+          const message = confirmForm.parentElement.querySelector("[data-station-message]");
+          if (!reason) { message.textContent = "Enter an administrative reason."; return; }
+          const prompt = intake ? `Stock ${code} up to the reviewed inventory target?`
+            : `Withdraw ${amounts(preview.selected)} from ${code}${body.include_transfers ? ", including eligible transfers" : ""}?`;
+          if (!window.confirm(prompt)) return;
+          const submit = confirmForm.querySelector("button");
+          submit.disabled = button.disabled = stock.disabled = clear.disabled = pending = true;
+          try {
+            const response = await post({preview:token, confirmed:true, reason});
+            if (!host.isConnected) return;
+            const outcome = response.result;
+            operation.replaceChildren();
+            result.innerHTML = `<div class="notice"><h4>${intake ? "Stocking result" : "Clearing result"} · ${esc(code)}</h4>
+              <p>${amounts(outcome)} ${intake ? "admitted" : "withdrawn"}${response.replayed ? " · Previously recorded result" : ""}</p>
+              <p>${position(outcome.after)}</p>
+              ${intake ? `<p>${cargoLb(Math.round(outcome.shortfall_lbs))} below the requested inventory ·
+                ${regions(outcome.regions) || "No destinations stocked"}</p>
+                ${outcome.shortfall_lbs > 0 ? `<ul>${outcome.reasons.map(note => `<li>${esc(note)}</li>`).join("")}</ul>` : ""}`
+              : `<p>Protected freight remaining ${amounts(outcome.protected)} ·
+                ${fmt(outcome.remaining_eligible_awbs)} eligible AWBs remaining in the selected scope</p>
+                <button type="button" class="btn small" data-stock-after-clear>Stock Station</button>`}
+            </div>`;
+            result.querySelector("[data-stock-after-clear]")?.addEventListener("click", () => openForm("stock"));
+            await refresh();
+          } catch (error) {
+            if (message.isConnected) message.textContent = error.message;
+          } finally {
+            submit.disabled = button.disabled = stock.disabled = clear.disabled = pending = false;
+          }
+        };
+      } catch (error) {
+        if (display.isConnected) display.textContent = error.message;
+      } finally {
+        button.disabled = stock.disabled = clear.disabled = pending = false;
+      }
+    };
+  }
 }

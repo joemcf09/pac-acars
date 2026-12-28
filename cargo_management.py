@@ -55,7 +55,7 @@ FIELDS = {
     "service_ceiling": Field("Service frequency ceiling", 3, 1, 5, "departures/day", "Caps the frequency used in the market estimate. It does not limit operations."),
     "season_pct": Field("Seasonal uplift", 20, 0, 50, "%", "Adds demand once for a matching DC-02 season and supplies the seasonal share of orders."),
     "reputation_pct": Field("Reputation influence", 100, 0, 100, "%", "Controls how much of the retained commercial reputation adjustment affects new tenders."),
-    "queue_tolerance": Field("Outbound queue tolerance", 1, .5, 2, "profile loads", "Amount of eligible waiting freight before new tenders for the same sector taper."),
+    "queue_tolerance": Field("Outbound queue tolerance", 1, .5, 2, "loads", "Amount of eligible waiting freight before new tenders for the same sector taper."),
     "queue_power": Field("Outbound queue taper", 2, 1, 4, "exponent", "A higher value reduces new orders more sharply once the sector queue exceeds its tolerance."),
     "shed_power": Field("Warehouse taper", 1.6, .5, 3, "exponent", "A higher value keeps more ordinary staging space usable before tapering toward the admission ceiling."),
     "admission_pct": Field("Native admission ceiling", HARD_ADMISSION, 30, HARD_ADMISSION, "% of physical capacity", "New native AWBs must fit below this ceiling. Existing and inbound commitments can still arrive."),
