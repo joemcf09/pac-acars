@@ -147,7 +147,7 @@ def airport_matches(airport, zlist, index=None):
 def airport_zone(icao, zlist):
     airport = (_airport(icao) if _airport and icao else None) or {"icao": icao}
     hits = airport_matches(airport, zlist, index_for(zlist))
-    return min(hits, key=lambda z: (z["level"] != "restricted", -z["pct"], z["id"]), default=None)
+    return min(hits, key=lambda z: (z["level"] != "restricted", -z.get("pct", 0), z.get("id", "")), default=None)
 
 
 def restricted_airport(icao, settings, *, at=None, con=None, persistent=False):
@@ -196,6 +196,16 @@ def _route_hits(route, windows, index, start, end, step_nm, *, recorded=False, a
                 stop_at_restriction=False):
     points = [point for point in route if len(point) >= 2 and all(
         type(value) in (int, float) and math.isfinite(value) for value in point[:2])]
+    if not points or not len(index.ids):
+        return {}
+    if all(zone.get("lower_ft") is None and zone.get("upper_ft") is None
+           and effective <= start and until >= end
+           for revisions in windows.values() for zone, effective, until in revisions):
+        path = [tuple(points[0][:2])]
+        for a, b in zip(points, points[1:]):
+            path.extend(list(_gc_points(*a[:2], *b[:2], step_nm=step_nm))[1:])
+        return {key: False for key in sorted(index.path_hits(path))}
+
     if len(points) == 1:
         points *= 2
     legs = list(zip(points, points[1:]))
@@ -293,8 +303,13 @@ def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM, *, stop_at_r
                     continue
             ends.append(zone)
     route = list(points or [])
-    if not route and dep and arr and None not in (dep.get("lat"), dep.get("lon"), arr.get("lat"), arr.get("lon")):
-        route = [[dep["lat"], dep["lon"]], [arr["lat"], arr["lon"]]]
+    if not recorded or not route:
+        if dep and None not in (dep.get("lat"), dep.get("lon")) and (
+                not route or list(route[0][:2]) != [dep["lat"], dep["lon"]]):
+            route.insert(0, [dep["lat"], dep["lon"]])
+        if arr and None not in (arr.get("lat"), arr.get("lon")) and (
+                not route or list(route[-1][:2]) != [arr["lat"], arr["lon"]]):
+            route.append([arr["lat"], arr["lon"]])
     restricted_endpoint = stop_at_restriction and any(z["level"] == "restricted" for z in ends)
     hits = {} if restricted_endpoint else _route_hits(route, windows, index, start, end, step_nm,
                                                      recorded=recorded, altitude_ft=altitude_ft,
@@ -339,14 +354,25 @@ def _unwrap(ring):
     return [[x + 360 if x < 0 else x, y] for x, y in ring]
 
 
-def geojson(settings, data_dir, *, persistent=False):
+def geojson(settings, data_dir, *, persistent=False, airports=None):
     if not enabled(settings):
         return {"type": "FeatureCollection", "features": []}
     legacy = {} if persistent else legacy_geometry(str(data_dir))
     features = []
     for zone in zones(settings, persistent=persistent):
+        if zone["level"] == "off":
+            continue
+        properties = {key: zone[key] for key in ("id", "name", "level", "pct", "note")}
         geometry = zone.get("geometry") or legacy.get(zone["id"])
-        if zone["level"] != "off" and geometry:
-            properties = {key: zone[key] for key in ("id", "name", "level", "pct", "note")}
+        if geometry:
             features.append({"type": "Feature", "properties": properties, "geometry": geometry})
+        if airports and not zone.get("legacy"):
+            exact = set(zone.get("airports", ()))
+            prefixes = tuple(zone.get("prefixes", ()))
+            codes = sorted(exact | ({key for key in airports if key.startswith(prefixes)} if prefixes else set()))
+            for key in codes:
+                airport = airports.get(key) or {}
+                if airport.get("lat") is not None and airport.get("lon") is not None:
+                    features.append({"type": "Feature", "properties": dict(properties, airport=key),
+                                     "geometry": {"type": "Point", "coordinates": [airport["lon"], airport["lat"]]}})
     return {"type": "FeatureCollection", "features": features}

@@ -849,6 +849,18 @@ def transition(con, row, now):
         next_detail["remaining"] = later
         next_id = uuid4().hex
         next_issue = None
+        out = max(next_detail["schedule"]["out"] or now, arrival + positioning.TURN_SECONDS)
+        try:
+            check_released_airspace(con, va.C, next_detail, out, planned_arrival(next_detail, out))
+        except ValueError as exc:
+            # Settle the completed sector normally and retain the unlaunched
+            # itinerary for Staff. Do not reserve a new flight in restricted airspace.
+            detail["remaining"] = remaining
+            con.execute("UPDATE otto_flights SET detail=?,issue=? WHERE id=?",
+                        (encode(detail), str(exc), flight_id))
+            audit(con, flight_id, None, "positioning_sector_held_for_airspace", arrival, now,
+                  {"sector": next_detail["schedule"].get("sector"), "issue": str(exc)})
+            return
         if not va.claim_airframe(con, row["registration"], row["aircraft"], row["arr"]):
             next_issue = "The aircraft needs reconciliation before the next positioning sector."
         # Transferring the hold and settling this sector succeed or roll back together.

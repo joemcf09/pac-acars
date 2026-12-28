@@ -1,7 +1,6 @@
 """Authorized, read-only Staff navigation work counts."""
 from contextlib import closing
 from dataclasses import dataclass
-import json
 import sqlite3
 import time
 from typing import Callable
@@ -13,6 +12,7 @@ import acmi_admin
 import acmi_operations
 import activity
 import auth
+import airspace_policy
 import conflict_zones
 import company
 import observer_access
@@ -62,13 +62,8 @@ def airspace_count(snapshot):
               if zone.get("expires") is not None and zone["expires"] <= now + 7*86400)
     failure = snapshot.con.execute("""SELECT action FROM airspace_audit
         WHERE action IN ('reference_refresh', 'reference_refresh_failed') ORDER BY serial DESC LIMIT 1""").fetchone()
-    active_ids = {zone["revision"] for zone in active}
-    impacts = 0
-    for row in snapshot.con.execute("""SELECT detail FROM airspace_audit WHERE action='activation_impact'
-                                      ORDER BY serial DESC LIMIT 100"""):
-        impact = json.loads(row[0])
-        if impact["revision"] in active_ids:
-            impacts += sum(len(impact[key]) for key in ("routings", "schedules", "flights"))
+    impacts = sum(len(item[key]) for item in airspace_policy.activation_impacts(snapshot.con, active)
+                  for key in ("routings", "schedules", "flights"))
     return due + impacts + int(bool(failure and failure[0] == "reference_refresh_failed"))
 
 

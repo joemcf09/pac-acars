@@ -875,6 +875,8 @@ def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, 
         return 0
     if not con.in_transaction:
         con.execute("BEGIN IMMEDIATE")
+    if not airspace_eligible_routes(con, (route,), st, now):
+        return 0
     last, last_unified = _stock_clock(con)
     if _recent_mode_change(con, now, last) or (last_unified and now - last < TICK_S):
         return 0

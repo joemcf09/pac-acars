@@ -13,6 +13,7 @@ from uuid import uuid4
 from flask import jsonify, request
 from itsdangerous import BadData, URLSafeTimedSerializer
 
+import airspace_policy
 import conflict_zones
 import otto_planning
 from staff_capabilities import OTTO_DISPATCH
@@ -286,7 +287,7 @@ def register(app, context, access, clock):
                         data = json.loads(row["data"])
                         a, b = (context["AIRPORTS"].get(row[field]) for field in ("origin", "destination"))
                         route = geometry(a, b, data["fixes"], method="preferred") if a and b else None
-                        risk = assessment(context, {"origin": a, "destination": b}, route) if route else None
+                        risk = assessment(context, {"origin": a, "destination": b}, route, con=con) if route else None
                         return jsonify(routing=dict(row, data=data, types=json.loads(row["types"])),
                                        route=route, assessment=risk)
                     if request.args.get("view") == "library":
@@ -302,6 +303,14 @@ def register(app, context, access, clock):
                                    json_extract(data,'$.reference.block_min') AS block_min
                             FROM otto_preferred_route ORDER BY updated DESC,id
                         """)]
+                        rules = context["settings"]()
+                        if conflict_zones.enabled(rules):
+                            active_zones = conflict_zones.zones(rules, con=con)
+                            affected = {route["id"] for entry in airspace_policy.activation_impacts(con, active_zones)
+                                        for route in entry["routings"]}
+                            for item in rows:
+                                if item["id"] in affected:
+                                    item["airspace_revalidation"] = True
                         airports = {row[field] for row in rows for field in ("origin", "destination")}
                         try:
                             with store.control() as catalogue:

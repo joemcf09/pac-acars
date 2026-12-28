@@ -1,6 +1,8 @@
 """AIRSPACE-01 offline, temporal and release-policy acceptance fixtures."""
 
 from contextlib import closing
+from datetime import datetime, timezone
+from threading import Event, Thread
 from pathlib import Path
 import sqlite3
 import time
@@ -18,7 +20,8 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 SETTINGS = {"conflict_zones_enabled": True}
 # Isolated simulation fixture. The recorded notice never becomes a production seed.
 FAA_NOTICE = "https://www.faa.gov/air_traffic/publications/us_restrictions/KICZ_NOTAM_A0060_26_MUFH.pdf"
-START = 1798473600.0
+START = datetime(2026, 12, 28, 14, 35, tzinfo=timezone.utc).timestamp()
+END = datetime(2026, 12, 29, 14, 0, tzinfo=timezone.utc).timestamp()
 
 
 def catalogue(**fields):
@@ -65,10 +68,12 @@ def test_habana_fir_offline(tmp_path):
     assert any(item["source_components"] > 1 for item in refs.values() if "source_components" in item)
     habana = refs["fir:MUFH"]
     assert habana["license"] == "CC BY-SA 4.0"
-    zone = catalogue(geometry=habana["geometry"], source_url=FAA_NOTICE)
+    zone = dict(catalogue(geometry=habana["geometry"], source_url=FAA_NOTICE), expires=END)
     # No Cuban airport or land polygon is involved. The route crosses the western oceanic area.
     assert assess([[22.2,-88],[23.3,-84.3]], [zone])["restricted_crossing"]
     assert not assess([[27,-85],[28,-79]], [zone])
+    assert not assess([[22.2,-88],[23.3,-84.3]], [zone], at=END)
+    assert not assess([[22.2,-88],[23.3,-84.3]], [zone], at=START-1)
 
 
 def test_revision_migration_and_backup(tmp_path):
@@ -110,11 +115,42 @@ def test_staff_publish_blocks_stale_otto_release():
     response = staff.get(studio+f"?impact={draft['id']}&revision={draft['revision']}")
     assert response.status_code == 200, response.json
     assert "VHHH" in response.json["impact"]["airports"]
-    assert staff.post(studio+"/publish", json={**draft,"approval":response.json["approval"]}).status_code == 200
+    # Hold the same write lock that serializes publication and dispatch release.
+    # Start the real release while a new revision is written but uncommitted.
+    dispatched, result = Event(), {}
+    cookies = staff.get_cookie(app.app.config["SESSION_COOKIE_NAME"])
+
+    def attempt_release():
+        with app.app.test_client() as dispatcher:
+            dispatcher.set_cookie(cookies.key, cookies.value)
+            dispatched.set()
+            result["release"] = dispatcher.post(
+                "/api/staff/otto/dispatch", headers=headers,
+                json=dict(body, action="commit", review=reviewed["review"], request_key="airspace-test"))
+
+    with closing(app.db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        latest = airspace_policy.history(con, draft["id"])[0]
+        airspace_policy.append(con, dict(latest, effective=time.time()), "published", "test", "publish")
+        thread = Thread(target=attempt_release)
+        thread.start()
+        assert dispatched.wait(5)
+    thread.join(15)
+    assert not thread.is_alive()
+    release = result["release"]
+    assert release.status_code == 409, release.json
+    assert "restricted" in str(release.json).lower()
     assert staff.post(studio+"/refresh", json={"source":"fir","dataset":{"metadata":{}}}).status_code == 400
     assert staff.get(studio+"?library=MUFH").json["entries"][0]["id"] == "fir:MUFH"
-    release = staff.post("/api/staff/otto/dispatch", headers=headers,
-                         json=dict(body, action="commit", review=reviewed["review"], request_key="airspace-test"))
-    assert release.status_code == 409, release.json
     with closing(app.db()) as con:
         assert con.execute("SELECT COUNT(*) FROM otto_flights").fetchone()[0] == 0
+
+    # Exercise normal reviewed publication without introducing live/production data.
+    result = staff.post(studio+"/prepare", json=dict(name="Historical fixture", level="caution",
+                                                      boundaries=["fir:MUFH"], pct=10))
+    assert result.status_code == 200, result.json
+    draft = result.json
+    result = staff.get(studio+f"?impact={draft['id']}&revision={draft['revision']}")
+    assert result.status_code == 200, result.json
+    result = staff.post(studio+"/publish", json={**draft,"approval":result.json["approval"]})
+    assert result.status_code == 200, result.json

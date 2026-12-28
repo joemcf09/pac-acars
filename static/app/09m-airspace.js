@@ -10,6 +10,8 @@ async function staffAirspace() {
       (row.expiry_mode === "hold" ? "Review due" : "Expired") : "Active",
     draft: "Draft", disabled: "Disabled", archived: "Archived"})[row.state];
   host.innerHTML = `
+    <div class="airspace-workspace">
+    <h2>Airspace Management</h2>
     <div class="notice" role="status">${state.enabled ? "Airspace enforcement is on." : "Airspace enforcement is off."}
       ${state.permissions.approve ? ` <button type="button" class="btn ghost small" data-airspace-toggle>${state.enabled ? "Turn off" : "Turn on"}</button>` : ""}
     </div>
@@ -19,16 +21,16 @@ async function staffAirspace() {
       ${state.permissions.prepare ? '<button class="btn primary small" type="button" data-airspace-new>New restriction</button>' : ""}
     </div>
     <div data-airspace-view></div>
-    <div data-airspace-details></div>`;
+    <div data-airspace-details></div></div>`;
   const view = host.querySelector("[data-airspace-view]"), detail = host.querySelector("[data-airspace-details]");
   let map, drawn, overlay;
   function clearMap() {
-    if (map) map.remove();
+    if (map) removeMap(map);
     map = drawn = overlay = null;
   }
   function setupMap(target, geometry) {
     clearMap();
-    map = makeOttoNavigationMap(target);
+    map = makeOttoNavigationMap(target, "offline");
     map.setView([22, -80], 3);
     observeMapSize(map);
     overlay = L.featureGroup().addTo(map);
@@ -61,6 +63,7 @@ async function staffAirspace() {
       <h3>${esc(row.name)}</h3><p>${esc(row.note)}</p>
       <p>${esc(label(row))} · ${esc(row.level)} · ${esc(when(row.effective))} to ${esc(when(row.expires))}</p>
       ${row.authority || row.source_reference ? `<p>${esc([row.authority,row.source_reference].filter(Boolean).join(" · "))}</p>` : ""}
+      ${row.references?.length ? `<p>${esc(row.references.map(ref => ref.name + " · " + ref.source + " " + ref.version).join(", "))}</p>` : ""}
       ${row.operational_notes ? `<p>${esc(row.operational_notes)}</p>` : ""}
       <div class="staff-toolbar">
         <button class="btn ghost small" type="button" data-impact>Preview impact</button>
@@ -69,7 +72,7 @@ async function staffAirspace() {
         ${state.permissions.approve && row.state !== "archived" ? '<button class="btn ghost small" type="button" data-disable>Disable</button><button class="btn ghost small" type="button" data-archive>Archive</button>' : ""}
       </div>
       <div data-airspace-impact role="status"></div>
-      ${row.geometry ? '<div data-airspace-map style="height:320px"></div>' : ""}
+      ${row.geometry ? '<div data-airspace-map class="airspace-map"></div>' : ""}
       <h4>Revision history</h4>
       <ul>${history.map(r => `<li>${esc(when(r.recorded))} · ${esc(r.actor)} · ${esc(r.action)} · Revision ${r.revision}</li>`).join("")}</ul>
     </section>`;
@@ -105,7 +108,7 @@ async function staffAirspace() {
     clearMap();
     detail.innerHTML = `<form class="card" data-airspace-form>
       <h3>${row.id ? "Prepare a revision" : "New restriction"}</h3>
-      <div class="row" style="flex-wrap:wrap;gap:12px">
+      <div class="airspace-fields">
         <label>Name <input name="name" required maxlength="120" value="${esc(row.name || "")}"></label>
         <label>Classification <select name="level"><option value="restricted">Restricted</option><option value="caution" ${row.level === "caution" ? "selected" : ""}>Caution</option></select></label>
         <label>Hazard pay % <input name="pct" type="number" min="0" max="50" value="${row.pct || 0}"></label>
@@ -134,7 +137,7 @@ async function staffAirspace() {
         <button class="btn ghost small" type="button" data-draw>Draw polygon</button>
         <button class="btn ghost small" type="button" data-finish disabled>Close polygon</button>
       </div>
-      <div data-edit-map style="height:320px"></div>
+      <div data-edit-map class="airspace-map"></div>
       <p class="notice" role="status" hidden></p>
       <button class="btn primary" type="submit">Save draft</button>
       <button class="btn ghost" type="submit" data-save-boundary>Save reusable boundary</button>
@@ -251,7 +254,7 @@ async function staffAirspace() {
         clearMap();
         detail.innerHTML = `<section class="card"><h3>${esc(row.name)}</h3><p>${esc(row.coverage)}</p>
           <p>${esc([row.attribution,row.version,row.retrieved,row.license].filter(Boolean).join(" · "))}</p>
-          ${row.geometry ? '<div data-airspace-map style="height:320px"></div>' : ""}</section>`;
+          ${row.geometry ? '<div data-airspace-map class="airspace-map"></div>' : ""}</section>`;
         if (row.geometry) setupMap(detail.querySelector("[data-airspace-map]"), row.geometry);
       });
     };

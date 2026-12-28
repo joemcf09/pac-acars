@@ -104,6 +104,27 @@ class Index:
                     self.ids.append(zone["id"])
         self.tree = STRtree(geometries)
 
+    def path_hits(self, positions):
+        """Intersect an entire unbounded route in one index query per world copy."""
+        if not positions:
+            return set()
+        lon = positions[0][1]
+        route = []
+        for lat, x in positions:
+            lon = align(x, lon)
+            route.append((lon, lat))
+        line = Point(route[0]) if len(route) == 1 else LineString(route)
+        west, _, east, _ = line.bounds
+        result = set()
+        for world in range(math.floor((west + 180) / 360), math.floor((east + 180) / 360) + 1):
+            shifted = affinity.translate(line, xoff=-360*world) if world else line
+            result.update(self.ids[i] for i in self.tree.query(shifted, predicate="intersects"))
+        if west == -180 or east == 180:
+            offset = 360 if west == -180 else -360
+            shifted = affinity.translate(line, xoff=offset)
+            result.update(self.ids[i] for i in self.tree.query(shifted, predicate="intersects"))
+        return result
+
     def candidates(self, start, end):
         x, y = start[1], start[0]
         next_x, next_y = align(end[1], x), end[0]

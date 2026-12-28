@@ -25,6 +25,7 @@ def migrate(con, legacy, shapes):
     con.execute("""CREATE TABLE IF NOT EXISTS airspace_audit (
         serial INTEGER PRIMARY KEY, recorded REAL NOT NULL, actor TEXT NOT NULL,
         action TEXT NOT NULL, detail TEXT NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS airspace_audit_action ON airspace_audit(action,serial)")
     con.execute("""CREATE TABLE IF NOT EXISTS airspace_boundaries (
         id TEXT PRIMARY KEY, document TEXT NOT NULL)""")
     if con.execute("SELECT 1 FROM airspace_audit WHERE action='legacy_migration'").fetchone():
@@ -212,6 +213,19 @@ def revisions(db, con=None):
     rows = con.execute("""SELECT * FROM airspace_revisions
         WHERE state!='draft' ORDER BY restriction_id,effective,serial""")
     return decode_policy(tuple(tuple(row) for row in rows))
+
+
+def activation_impacts(con, revisions_):
+    if not revisions_:
+        return []
+    relevant = {zone["revision"] for zone in revisions_}
+    impacts = []
+    for row in con.execute("""SELECT detail FROM airspace_audit WHERE action='activation_impact'
+                              ORDER BY serial DESC LIMIT 100"""):
+        item = json.loads(row[0])
+        if item["revision"] in relevant:
+            impacts.append(item)
+    return impacts
 
 
 def public_record(zone):

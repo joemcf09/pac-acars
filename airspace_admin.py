@@ -108,12 +108,14 @@ def refresh(data_dir, source, document):
         raise ValueError("The VATSpy release must include MUFH and its CC BY-SA 4.0 license.")
     if source == "country" and len(entries) < 200:
         raise ValueError("Provide a worldwide Natural Earth release with coverage for at least 200 entries.")
+    snapshot = dict(metadata=document["metadata"], entries=[
+        {key: value for key, value in item.items() if key not in document["metadata"]} for item in entries.values()])
     folder = Path(data_dir) / "airspace"
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:
         staged = Path(handle.name)
         try:
-            handle.write(gzip.compress(json.dumps(document, allow_nan=False).encode(), mtime=0))
+            handle.write(gzip.compress(json.dumps(snapshot, allow_nan=False).encode(), mtime=0))
             handle.flush()
             os.fsync(handle.fileno())
             os.replace(staged, folder / target)
@@ -173,13 +175,7 @@ def register(app, context):
             current = [zone for zone, _, _ in airspace_policy.intervals(conflict_zones.revisions(con), now, now)]
             future = [zone for zone, _, _ in airspace_policy.intervals(conflict_zones.revisions(con), now, math.inf)
                       if zone["effective"] > now]
-            relevant = {zone["revision"] for zone in current + future}
-            impacts = []
-            for row in con.execute("""SELECT detail FROM airspace_audit WHERE action='activation_impact'
-                                      ORDER BY serial DESC LIMIT 100"""):
-                impact = json.loads(row[0])
-                if impact["revision"] in relevant:
-                    impacts.append(impact)
+            impacts = airspace_policy.activation_impacts(con, current + future)
             audits = [dict(row) for row in con.execute("SELECT * FROM airspace_audit ORDER BY serial DESC LIMIT 100")]
             upcoming = [item for item in current if item.get("expires") is not None and item["expires"] <= now+7*86400]
             compact = lambda rows: [airspace_policy.public_record(row) for row in rows]
@@ -188,7 +184,7 @@ def register(app, context):
                            enabled=conflict_zones.enabled(context["settings"]()))
 
     def staff_airspace_change(action):
-        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        if not auth.same_origin_browser_request(app):
             return jsonify(error="Use the Staff Airspace Management page."), 403
         if request.content_length is not None and request.content_length > 16*1024*1024:
             return jsonify(error="The airspace document exceeds 16 MB."), 413

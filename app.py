@@ -1837,12 +1837,6 @@ def scheduled_network():
         mission.update(qualified_aircraft=qualified, available_aircraft=available,
                        bookable=not mission["rotation_only"] and not held and (not rules.get("enforce_pilot_location", True) or location == origin)
                        and bool(types.intersection(available, qualified)))
-        if conflict_zones.enabled(rules):
-            impact = flight_zone(mission, at=now)
-            if impact and ready and impact.get("restricted_airport"):
-                continue
-            if impact:
-                mission["conflict"] = impact
         offers.append(mission)
     sorts = {"origin": lambda m: m["origin"]["icao"], "destination": lambda m: m["destination"]["icao"],
              "short": lambda m: m["target_block_min"], "long": lambda m: -m["target_block_min"],
@@ -1854,7 +1848,14 @@ def scheduled_network():
         stop = offset + max(0, limit - len(flights))
         page = offers[offset:stop]
         demand = scheduled_context(rules) if page else None
-        flights.extend(volume.with_mission_load_estimate(basic_daily_offer(m, demand), rules) for m in page)
+        for mission in page:
+            if conflict_zones.enabled(rules):
+                impact = flight_zone(mission, at=now)
+                if impact and ready and impact.get("restricted_airport"):
+                    continue
+                if impact:
+                    mission["conflict"] = impact
+            flights.append(volume.with_mission_load_estimate(basic_daily_offer(mission, demand), rules))
         if stop < len(offers):
             cursor = f"basic:{stop}"
     response = jsonify(mode="soc", flights=flights, next=cursor, booking_hours=config.advance_hours,
@@ -3630,12 +3631,21 @@ def flight_zone(m, ofp=None, *, stop_at_restriction=False, at=None, end_at=None,
     plan = ofp or {}
     if at is None:
         at = num(plan.get("departure_time_utc")) or time.time()
+    rules = settings()
+    if not conflict_zones.enabled(rules):
+        return None
     if end_at is None:
         duration = plan.get("airborne_seconds") or 60 * (
             plan.get("est_block_min") or m.get("target_block_min") or 0)
+        if not duration:
+            a, b = m.get("origin") or {}, m.get("destination") or {}
+            distance = plan.get("distance_nm") or m.get("distance_nm")
+            if not distance and None not in (a.get("lat"), a.get("lon"), b.get("lat"), b.get("lon")):
+                distance = gc_distance_nm(a["lat"], a["lon"], b["lat"], b["lon"])
+            duration = (distance or 0) * 8  # approximate 450 kt when no schedule or OFP is available
         end_at = at + duration
     return conflict_zones.assess(m.get("origin"), m.get("destination"), plan.get("route_points"),
-                                 settings(), RESOURCE_DATA, stop_at_restriction=stop_at_restriction,
+                                 rules, RESOURCE_DATA, stop_at_restriction=stop_at_restriction,
                                  at=at, end_at=end_at, con=con, persistent=True)
 
 
@@ -3657,7 +3667,7 @@ def conflict_zones_api():
 @app.get("/api/conflict-zones/map")
 def conflict_zones_map():
     """Restricted and caution areas as GeoJSON, drawn as a red and amber hatched overlay on PAC's maps."""
-    r = jsonify(conflict_zones.geojson(settings(), RESOURCE_DATA, persistent=True))   # country outlines ship with the code, not in pilot data
+    r = jsonify(conflict_zones.geojson(settings(), RESOURCE_DATA, persistent=True, airports=AIRPORTS))   # country outlines ship with the code, not in pilot data
     r.headers["Cache-Control"] = "public, no-cache"
     return r
 
@@ -3719,8 +3729,11 @@ def apply_conflict_zones(p, booking, rec):
     times = getattr(rec, "oooi", {}) or {}
     arrived = times.get("in") or times.get("on") or time.time()
     departed = times.get("out") or times.get("off") or booking.get("requested_at") or arrived
-    dep = {"icao": p.get("dep") or m_["origin"]["icao"], "lat": m_["origin"].get("lat"), "lon": m_["origin"].get("lon")}
-    arr = {"icao": p.get("arr") or "", "lat": (rec.last.lat if rec.last else None), "lon": (rec.last.lon if rec.last else None)}
+    dep_code = p.get("dep") or m_["origin"]["icao"]
+    arr_code = p.get("arr") or ""
+    dep = airport_obj(dep_code) or dict(m_["origin"], icao=dep_code)
+    arr = airport_obj(arr_code) or {"icao": arr_code, "lat": rec.last.lat if rec.last else None,
+                                    "lon": rec.last.lon if rec.last else None}
     rules = settings()
     z = conflict_zones.assess(dep, arr, track or None, rules, RESOURCE_DATA, at=departed, end_at=arrived,
                               recorded=True, persistent=True)

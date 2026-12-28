@@ -75,6 +75,7 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       <td>${row.distance_nm == null ? "—" : fmt(Math.round(row.distance_nm)) + " nm"}${row.enroute_min || row.block_min ? `<small class="staff-table-meta">${row.enroute_min ? aviation.block(row.enroute_min) : "—"} airborne / ${row.block_min ? aviation.block(row.block_min) : "—"} block</small>` : ""}</td><td>${row.waypoint_count ?? "—"}</td>
       <td>${esc(row.source || "—")}${row.cycle ? `<small class="staff-table-meta">${esc(row.cycle)}</small>` : ""}</td>
       <td>${esc(row.status[0].toUpperCase() + row.status.slice(1))}
+      ${row.airspace_revalidation ? '<small class="staff-table-meta">Airspace revalidation required</small>' : ""}
       ${row.validation_status === "partial" ? '<small class="staff-table-meta">Terminal review needed</small>' :
         row.dataset && row.dataset !== active_dataset ? '<small class="staff-table-meta">Previous reference · review</small>' :
         row.dataset ? '<small class="staff-table-meta">Validated with active reference</small>' : ""}</td><td>${row.is_default ? "Yes" : "—"}</td>

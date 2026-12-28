@@ -139,7 +139,7 @@ function zoneHatchDefs() {   // SVG hatch patterns the flat maps fill zones with
       <rect width="8" height="8" fill="${c}" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="8" stroke="${c}" stroke-width="2.4" stroke-opacity="0.55"/></pattern>`).join("")}</defs></svg>`);
 }
 function zoneTip(p) {
-  return `<b>${esc(p.name)}</b><br>${p.level === "restricted" ? "Restricted: not authorized for PAC" : `Caution area: +${p.pct}% hazard pay`}${p.note ? `<br><small>${esc(p.note)}</small>` : ""}`;
+  return `<b>${esc(p.name)}${p.airport ? " · " + esc(p.airport) : ""}</b><br>${p.level === "restricted" ? "Restricted: not authorized for PAC" : `Caution area: +${p.pct}% hazard pay`}${p.note ? `<br><small>${esc(p.note)}</small>` : ""}`;
 }
 function zoneLegendHtml(on) {
   return `<label class="zone-legend"><input type="checkbox" data-zone-toggle ${on ? "checked" : ""}><b>Conflict zones</b>
@@ -177,6 +177,8 @@ async function addZoneOverlay(map) {
   const layer = L.geoJSON(data, { pane: "zones", renderer: L.svg({ pane: "zones" }),
     style: f => ({ color: ZONE_COL[f.properties.level], weight: 1.4, dashArray: f.properties.level === "caution" ? "5 4" : null, opacity: 0.9,
                    fillColor: `url(#zh-${f.properties.level})`, fillOpacity: 1 }),
+    pointToLayer: (feature, position) => L.circleMarker(position, { pane:"zones", radius:5,
+      color:ZONE_COL[feature.properties.level], fillOpacity:.9 }),
     onEachFeature: (f, l) => l.bindTooltip(zoneTip(f.properties), { sticky: true, className: "zone-tip" }) });
   if (zonesShown()) layer.addTo(map);
   const ctl = L.control({ position: "bottomright" });
@@ -199,11 +201,15 @@ async function addZoneOverlayGlobe(map, wrap) {
   const before = map.getLayer("tracks") ? "tracks" : undefined;
   map.addLayer({ id: "zones-fill", type: "fill", source: "zones", paint: { "fill-pattern": ["concat", "zh-", ["get", "level"]] } }, before);
   map.addLayer({ id: "zones-line", type: "line", source: "zones", paint: { "line-color": ["match", ["get", "level"], "restricted", ZONE_COL.restricted, ZONE_COL.caution], "line-width": 1.4, "line-opacity": 0.9 } }, before);
-  const vis = on => ["zones-fill", "zones-line"].forEach(id => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
+  map.addLayer({ id:"zones-points", type:"circle", source:"zones", filter:["==",["geometry-type"],"Point"],
+    paint:{"circle-radius":5,"circle-color":["match",["get","level"],"restricted",ZONE_COL.restricted,ZONE_COL.caution]} }, before);
+  const vis = on => ["zones-fill", "zones-line", "zones-points"].forEach(id => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
   vis(zonesShown());
   const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "zone-tip" });
-  map.on("mousemove", "zones-fill", e => { map.getCanvas().style.cursor = "help"; pop.setLngLat(e.lngLat).setHTML(zoneTip(e.features[0].properties)).addTo(map); });
-  map.on("mouseleave", "zones-fill", () => { map.getCanvas().style.cursor = ""; pop.remove(); });
+  for (const layer of ["zones-fill", "zones-points"]) {
+    map.on("mousemove", layer, e => { map.getCanvas().style.cursor = "help"; pop.setLngLat(e.lngLat).setHTML(zoneTip(e.features[0].properties)).addTo(map); });
+    map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; pop.remove(); });
+  }
   wrap.insertAdjacentHTML("beforeend", `<div class="zone-legend-wrap globe-legend">${zoneLegendHtml(zonesShown())}</div>`);
   wrap.querySelector(".globe-legend [data-zone-toggle]").onchange = e => { setZonesShown(e.target.checked); vis(e.target.checked); };
 }
