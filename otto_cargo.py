@@ -73,7 +73,7 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
-    rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids)
+    rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids, release_fields=True)
     if not rows and shipment_ids is None:
         return []
     classify = classifier(routes, origin, arrival)
@@ -96,10 +96,11 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             if shipment_ids is not None:
                 raise ValueError(problem)
             continue
-        available[row["id"]] = dict(row, data=data, routing=routing,
-            truck=routing["classification"] == "ground",
-            customer_deadline=cargo_network.customer_deadline(
-                con, row["id"], row["booking_key"].startswith("ORDER:"), data))
+        item = dict(row)
+        receipt = item.pop("receipt")
+        available[row["id"]] = dict(item, data=data, routing=routing, truck=routing["classification"] == "ground",
+            customer_deadline=cargo_network.retained_deadline(
+                receipt if row["booking_key"].startswith("ORDER:") else None, data))
     if shipment_ids is None:
         return list(available.values())
     if any(sid not in available for sid in shipment_ids):

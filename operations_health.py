@@ -1,12 +1,14 @@
 """Staff-only read-only operational signals. Never starts services or generates work."""
 import json
 import math
+import os
 import sqlite3
 import time
 import schedules
 from contextlib import closing
 from pathlib import Path
-from flask import jsonify, request
+from threading import Lock
+from flask import g, jsonify, request
 
 
 def timestamp(value):
@@ -106,7 +108,46 @@ def vatsim_readiness(db, prefix, now):
             'Online share':f'{share}%','Other callsigns':wrong}}
 
 
+def log_slow_api(app, threshold_ms):
+    """Opt-in, bounded request timings using registered route names."""
+    lock = Lock()
+    window_start, sent = 0, 0
+
+    @app.before_request
+    def start():
+        rule = request.url_rule
+        if rule is not None and rule.rule.startswith("/api/"):
+            g.pac_api_started = time.monotonic()
+
+    @app.after_request
+    def report(response):
+        nonlocal window_start, sent
+        started = g.get("pac_api_started")
+        if started is None:
+            return response
+        now = time.monotonic()
+        elapsed_ms = (now - started) * 1000
+        if elapsed_ms < threshold_ms:
+            return response
+        with lock:
+            if now - window_start >= 60:
+                window_start, sent = now, 0
+            if sent >= 10:
+                return response
+            sent += 1
+        app.logger.warning("Slow API endpoint=%s status=%d duration_ms=%d",
+                           request.url_rule.endpoint, response.status_code, elapsed_ms)
+        return response
+
+
 def register(app, context):
+    try:
+        threshold = int(os.environ.get("PAC_SLOW_API_MS") or 0)
+    except ValueError:
+        threshold = 0
+    if threshold > 0:
+        log_slow_api(app, threshold)
+
     @app.get('/api/staff/operations-health')
     def health():
         import auth, botlink

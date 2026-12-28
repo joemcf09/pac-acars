@@ -1155,7 +1155,7 @@ async function pacParkedRefresh(force=false) {
   if(!live || !current())return;
   if(live.parkedBusy===viewVisit){if(force)live.parkedRefreshPending=true;return;}
   pacParkedInit();
-  if(!force && live.parkedAt && Date.now()-live.parkedAt<30000){pacParkedRender();return;}
+  if(!force && live.parkedAt && Date.now()-live.parkedAt<30000)return;
   const visit=viewVisit;live.parkedBusy=visit;
   try {
     const frames=await api('/api/airframes');if(!current())return;

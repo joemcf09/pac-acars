@@ -82,6 +82,23 @@ def booking_maps(page):
     expect(page.locator("#netMap .leaflet-control-zoom")).to_be_visible()
 
 
+def live_map_parked_render(page):
+    go(page, "live")
+    page.wait_for_function("S.live?.parkedAt && !S.live.parkedBusy")
+    renders = page.evaluate("""async () => {
+        const render = pacParkedRender;
+        let count = 0;
+        pacParkedRender = () => { count++; render(); };
+        try {
+            await pollLive();
+            return count;
+        } finally {
+            pacParkedRender = render;
+        }
+    }""")
+    assert renders == 1, f"Fresh parked fleet rendered {renders} times per live poll"
+
+
 def replay_and_history(page, pirep):
     page.evaluate("window.previousFleet = document.querySelector('#fleetRoot h1')")
     go(page, "fleet")
@@ -342,6 +359,7 @@ def exercise(app, url):
         }""")
         try:
             booking_maps(page)
+            live_map_parked_render(page)
             replay_and_history(page, pirep)
             station_weather(page)
             delayed_revisits(page, context)
