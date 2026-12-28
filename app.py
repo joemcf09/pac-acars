@@ -1623,12 +1623,19 @@ def rotation_mission(con, identity, now, pilot, *, resolve_equipment=True, fleet
     reg = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (asset,)).fetchone() if asset else None
     if sector["dep"] is not None:
         mission["soc"].update(id=identity[len(rotations.PREFIX):], source_id=sector["id"] if source else None)
+    return apply_rotation_terms(mission, identity, plan, index, asset, reg["reg"] if reg else None,
+                                [code for code in plan["aircraft"] if not current or code == current["aircraft"]])
+
+
+def apply_rotation_terms(mission, identity, plan, index, asset, registration, aircraft):
+    sector = plan["sectors"][index]
+    opportunity = plan["id"]
     traffic = dict(id=opportunity, index=index, version=plan["version"], stop=sector["stop"], count=len(plan["sectors"]),
                    technical_origin=sector["technical_origin"], unload=sector["unload"],
-                   itinerary_origin=sector["itinerary_origin"], load_sector=sector.get("load_sector", index), asset=asset, registration=reg["reg"] if reg else None)
+                   itinerary_origin=sector["itinerary_origin"], load_sector=sector.get("load_sector", index), asset=asset, registration=registration)
     mission.update(id=identity, title=plan["name"], soc_rotation=traffic, direct_cargo=True,
                    fixed_airframe=traffic["registration"],
-                   aircraft=[code for code in plan["aircraft"] if not current or code == current["aircraft"]])
+                   aircraft=aircraft)
     if sector["stop"] == "technical":
         following = []
         traffic["technical_stops"] = [sector["destination"]]
@@ -1657,7 +1664,7 @@ def pilot_rotations():
     with closing(db()) as con:
         plans = {p["id"]: p for p in rotations.opportunities(con, day, day+6*schedule_calendar.DAY,
                                                                fleet, rotation_equipment(fleet))}
-        for row in con.execute("SELECT id FROM soc_rotation_instance WHERE status IN ('active','review')"):
+        for row in con.execute("SELECT id FROM soc_rotation_instance WHERE rotation IS NOT NULL AND status IN ('active','review')"):
             try:
                 plans[row["id"]] = rotations.read_opportunity(con, row["id"], fleet, rotation_equipment(fleet))
             except ValueError:
@@ -3135,7 +3142,7 @@ def bootstrap():
         scheduled_mode = dated.mode(con)["mode"]
         default_scheduling_model = schedules.model_policy(con)["default_scheduling_model"]
         soc_rotations_continuing = scheduled_mode == "legacy" and con.execute(
-            "SELECT 1 FROM soc_rotation_instance WHERE status IN ('active','review') LIMIT 1").fetchone() is not None
+            "SELECT 1 FROM soc_rotation_instance WHERE rotation IS NOT NULL AND status IN ('active','review') LIMIT 1").fetchone() is not None
     routes = [r for r in ROUTES.values() if scheduled_mode == "legacy" or not dated.ordinary_route(r)]
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
            "legacy_crew_operators": LEGACY_OPERATORS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
@@ -9090,7 +9097,7 @@ import shop_admin  # noqa: E402
 import shop_art  # noqa: E402
 shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)
 import programme_admin
-programme_admin.register(app, db, va.C)
+programme_admin.register(app, db, globals())
 import schedule_admin
 import schedule_basic
 import schedule_rotations as rotations
@@ -9104,6 +9111,7 @@ def schedule_fleet():
 
 schedule_admin.register(app, db, {
     "airports": AIRPORTS, "routes": ROUTES, "missions": MISSIONS,
+    "ROUTES": ROUTES, "settings": settings, "schedule_fleet": schedule_fleet,
     "directions": {(r["origin"]["icao"], r["destination"]["icao"]): key for key, r in ROUTES.items()},
     "distance": gc_distance_nm, "fleet": schedule_fleet,
     "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "planning_fuel": planning_fuel,

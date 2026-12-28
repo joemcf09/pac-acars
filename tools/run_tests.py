@@ -70,8 +70,13 @@ def run_one(path):
     return name, ok, round(time.time() - started, 1), out
 
 
-def why(out):
+def why(out, *, browser=False):
     """The lines that explain a failure: FAIL checks, assertion errors and the last traceback line."""
+    if browser:
+        traceback = out.rfind("Traceback (most recent call last):")
+        if traceback != -1:
+            # Keep the test location and Playwright's locator and actionability log.
+            return "\n".join("      " + line for line in out[traceback:].splitlines()[:60])
     lines = [l for l in out.splitlines() if re.search(r"\bFAIL|Error|assert|Traceback|timed out", l)]
     return "\n".join("      " + l.strip()[:220] for l in lines[-8:]) or "      (no output; run the test on its own to see why)"
 
@@ -102,7 +107,7 @@ def main():
     for t in serial:
         name, ok, secs, out = run_one(t)
         results.append((name, ok, secs, out))
-        print(f"  {'ok  ' if ok else 'FAIL'} {name} ({secs} s)" + ("" if ok else "\n" + why(out)), flush=True)
+        print(f"  {'ok  ' if ok else 'FAIL'} {name} ({secs} s)" + ("" if ok else "\n" + why(out, browser=True)), flush=True)
     failed = [r[0] for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)} of {len(results)} test files passed" + (f", {len(skipped)} skipped." if skipped else ".")
           + (f" Failed: {', '.join(failed)}" if failed else " All green."))

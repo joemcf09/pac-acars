@@ -3,9 +3,11 @@ from contextlib import closing
 import json
 import re
 import time
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, g, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 import auth
+import legacy_otto_rotations
+import schedule_operations
 import programme_catalogue as store
 
 
@@ -18,10 +20,11 @@ def register(app, db, context):
         pilot = auth.current()
         if not pilot or session.get("pid") != pilot["id"]:
             return jsonify(error="Staff sign-in required."), 403
-        if not pilot["staff"]:
-            with closing(db()) as con:
-                if request.method != "GET" or not auth.may_staff_path(con, pilot, request.path, "GET"):
-                    return jsonify(error="Full staff sign-in required."), 403
+        with closing(db()) as con:
+            g.programme_manage = auth.scheduling_administrator(con, pilot)
+            if not g.programme_manage and (request.method != "GET"
+                    or not auth.may_staff_path(con, pilot, request.path, "GET")):
+                return jsonify(error="Programme administration permission is required."), 403
         if request.method == "POST":
             try:
                 token=request.headers.get('X-Programme-CSRF','')
@@ -35,10 +38,32 @@ def register(app, db, context):
         with closing(db()) as con, con:
             con.execute("BEGIN")
             rows = store.catalogue(con, True)
-            active = {row["id"]: row["state"] for row in store.catalogue(con)}
+            active = {row["id"]: row for row in store.catalogue(con)}
+            fleet = context["programme_fleet"]()
+            mode = schedule_operations.mode(con)["mode"]
+            import va
             for row in rows:
-                row["current_state"] = active.get(row["id"])
-            if not auth.is_staff():
+                published = active.get(row["id"])
+                row["current_state"] = published["state"] if published else None
+                row["published_revision"] = published["revision"] if published and published["state"] == "published" else None
+                if row["kind"] == "rotation":
+                    row["operation_review"] = legacy_otto_rotations.saved_review(con, row)
+                    if row["published_revision"] is not None:
+                        row["programme_only_sectors"] = [list(pair) for pair, routes in
+                            legacy_otto_rotations.route_sources(context, published).items() if not routes]
+                types = row.get("aircraft", row.get("types", []))
+                eligible = va.programme_aircraft(row["legs"], types, legacy_aircraft=row.get("legacy_aircraft", ()), fleet=fleet)
+                distances = []
+                for origin, destination in zip(row["legs"], row["legs"][1:]):
+                    a, b = context["airport_obj"](origin), context["airport_obj"](destination)
+                    distances.append(round(context["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])) if a and b else None)
+                cargo = row.get("cargo") or ["Tour freight"] * len(distances)
+                row["sector_details"] = [dict(id=number, distance_nm=distance, cargo=description, aircraft=eligible)
+                    for number, distance, description in zip(store.mission_ids(row["series"], len(distances)), distances, cargo)]
+                row["revisions"] = [dict(item) for item in con.execute("""SELECT revision,state,occurred FROM
+                    operational_programme_revision WHERE programme_id=? ORDER BY revision DESC LIMIT 20""", (row["id"],))]
+
+            if not g.programme_manage:
                 return jsonify(programmes=rows)
             busy = store.occupied_numbers(con, context)
             for row in rows:
@@ -46,7 +71,7 @@ def register(app, db, context):
             suggestions = {count: store.available_series(count, busy)
                            for count in range(2, 30)}
             token = signer().dumps(scope())
-        return jsonify(programmes=rows,series_suggestions=suggestions,csrf=token,aircraft=[dict(id=k,name=v.get('name',k),retired=bool(v.get('retired'))) for k,v in context['programme_fleet']().items()])
+        return jsonify(programmes=rows,mode=mode,series_suggestions=suggestions,csrf=token,aircraft=[dict(id=k,name=v.get('name',k),retired=bool(v.get('retired'))) for k,v in context['programme_fleet']().items()])
     @bp.post('')
     def change():
         body = request.get_json(silent=True)
@@ -58,6 +83,9 @@ def register(app, db, context):
             with closing(db()) as con, con:
                 con.execute("BEGIN" if action == "preview" else "BEGIN IMMEDIATE")
                 pid=body.get('id')
+                if action == "operational_review":
+                    legacy_otto_rotations.review(con, context, body, actor, time.time())
+                    return jsonify(ok=True)
                 if action=='preview':
                     item = {"id": pid, "kind": body.get("kind"), "series": body.get("series")}
                     existing = next((p for p in store.catalogue(con) if p["id"] == pid), None)

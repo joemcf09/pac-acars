@@ -771,7 +771,8 @@ def transition(con, row, now):
         if rotation:
             current = schedule_rotations.instance(con, rotation["id"])
             sector = json.loads(current["plan"])["sectors"][rotation["index"]]
-            schedule_rotations.sector_current(con, sector)
+            if current["rotation"] is not None:
+                schedule_rotations.sector_current(con, sector)
             expires = sector["dep"]
             if expires is not None and now >= expires+dated.policy(va.C["settings"]()).late_hours*3600:
                 raise ValueError("This departure missed the timed SOC operating window.")

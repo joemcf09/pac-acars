@@ -224,8 +224,14 @@ try:
         change(button, BLUE)
         color(earned.locator('img[data-achievement-current$="relief/badge%3Arelief_10/current"]'), BLUE)
         open_staff_page(page, "programmes")
+        tour_key = programme_keys["tour"]
+        page.locator(f'[data-programme-inspect="{tour_key}"]').click()
+        change(page.locator(f'[data-artwork-key="{tour_key}"]'), GREEN)
+        color(earned.locator(f'img[data-achievement-current$="tour/{tour_key}/current"]'), GREEN)
+        page.locator(".programme-editor").get_by_role("button", name="Close", exact=True).click()
+        page.get_by_role("tab", name="Legacy Rotations").click()
+        page.get_by_text("Rotation achievements", exact=True).click()
         for selector, key in (
-            (page.locator(f'[data-artwork-key="{programme_keys["tour"]}"]'), programme_keys["tour"]),
             (page.get_by_role("button", name="Rotation badge artwork"), "badge%3Arotation"),
             (page.get_by_role("button", name="Line pilot badge artwork"), "badge%3Arotations_5"),
         ):
