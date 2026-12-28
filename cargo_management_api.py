@@ -91,13 +91,14 @@ def stock_status(con, config, legacy, now, unified, attempt):
 
 
 def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
-               payload_limit=None):
+               payload_limit=None, revised_allocation=False):
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
-    graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
+    graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields),
+                                 revised_allocation=revised_allocation)
     queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
     factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
     scale = prod(factors.values())
@@ -477,7 +478,7 @@ def register(app, context):
                 con.execute("BEGIN")
                 if not auth.session_pilot(con) or not auth.same_origin_browser_request(app):
                     return jsonify(error="Open Cargo Demand Management on the PAC website."), 403
-                _, _, (config, revision, _) = read(con)
+                st, _, (config, revision, _) = read(con)
                 data = body() if request.method == "POST" else request.args
                 if any(not isinstance(data.get(key), str) for key in ("origin","destination","date")):
                     raise ValueError("Enter an origin, destination and UTC date.")
@@ -505,11 +506,12 @@ def register(app, context):
                 def fit(route):
                     return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
+                revised_allocation = cargo_supply.allocation_enabled(st)
                 return jsonify(revision=revision,
                     current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
-                                       physical=physical, payload_limit=payload_limit),
+                                       physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation),
                     proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
-                                        physical=physical, payload_limit=payload_limit)), 200, PRIVATE
+                                        physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation)), 200, PRIVATE
         except (TypeError, ValueError) as error:
             return jsonify(error=str(error)), 400
         except (sqlite3.Error, OSError):
@@ -565,7 +567,8 @@ def register(app, context):
 
                 def measure(draft, origin, final):
                     return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,
-                                      physical=physical, payload_limit=payload_limit)
+                                      physical=physical, payload_limit=payload_limit,
+                                      revised_allocation=cargo_supply.allocation_enabled(st))
 
                 return jsonify(revision=revision,card=card,
                     forecast=cargo_advice.forecast(con,context,config,card,now,pilot["id"],measure)), 200, PRIVATE

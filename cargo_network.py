@@ -97,12 +97,22 @@ def has_route(routes, origin, destination):
 
 NEAR_NM = 300
 MAX_DETOUR = 1.45
-_ctx = {"near": None, "routes": None, "partner": None, "handoff": None}
+DISPATCH_SETTING = "cargo_revised_dispatch_enabled"
+_ctx = {"near": None, "routes": None, "partner": None, "handoff": None, "dispatch_policy": None}
 
 
-def set_context(near=None, routes=None, *, partner=None, handoff=None):
+def set_context(near=None, routes=None, *, partner=None, handoff=None, dispatch_policy=None):
     """near(a, b) -> nautical miles between two airports (or None); routes() -> PAC's routes. Set once by the app."""
-    _ctx.update(near=near, routes=routes, partner=partner, handoff=handoff)
+    _ctx.update(near=near, routes=routes, partner=partner, handoff=handoff, dispatch_policy=dispatch_policy)
+
+
+def dispatch_enabled(settings):
+    return settings.get("unified_persistent_cargo") is True and settings.get(DISPATCH_SETTING) is True
+
+
+def revised_dispatch():
+    policy = _ctx["dispatch_policy"]
+    return policy() if policy else False
 
 
 def external_custody(booking_key, data):
@@ -158,7 +168,7 @@ def allocation_problem(con, item, mission, *, confirmed_custody=None):
     return None
 
 
-def eligible_sector(routes, origin, destination, final, data):
+def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy=None):
     if data.get("unified_persistent_cargo"):
         if data.get("truck_from") == destination and nearby(destination, final):
             return True, True
@@ -168,7 +178,9 @@ def eligible_sector(routes, origin, destination, final, data):
             return True, False
         # A new connection uses the commercial network. If its planned connection
         # changes, another eligible onward flight or the road feeder can take it.
-        routes = [r for r in routes if not (r.get("contract_id") or r.get("contract"))
+        if dispatch_policy is None:
+            dispatch_policy = revised_dispatch()
+        routes = [r for r in routes if not (r.get("contract_id") or dispatch_policy and r.get("contract"))
                   and r.get("customer_ref") in (None, data.get("customer_ref"))]
         export_path = data.get("organic_export_path") or data.get("strategic_export_path")
         if isinstance(export_path, list) and export_path and export_path[-1] == final:
@@ -192,8 +204,8 @@ def eligible_sector(routes, origin, destination, final, data):
             if has_route(routes, origin, final):
                 return False, False
         compatible, truck = reachable(routes, destination, final)
-        if not compatible:
-            return False, False
+        if not compatible or not dispatch_policy:
+            return compatible, truck
         before = station_distance(origin, final)
         after = station_distance(destination, final)
         incoming = station_distance(origin, destination)
@@ -214,6 +226,8 @@ def transfer_exclusion(row, kind, reason):
 
 def release_priority(item, unload, arrival_at):
     due = item["customer_deadline"]
+    if arrival_at is None:
+        return (not item["claimed_by_me"], due or float("inf"), item["destination"] != unload, item["awb"])
     # Already unachievable promises remain loadable. First protect consignments
     # that can still meet their promise, preserving pilot holds and whole AWBs.
     return (not item["claimed_by_me"], due is not None and due < arrival_at, due or float("inf"),
@@ -285,6 +299,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     rows = waiting_transfers(con, origin, now, pilot_id, release_fields=release_fields, shipment_ids=selected_ids)
     available, itinerary = [], {}
     routes = list(routes)
+    dispatch_policy = revised_dispatch()
     for row in rows:
         if rotation and row["destination"] in rotation.get("technical_stops", ()):
             if blocked is not None:
@@ -316,7 +331,8 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
                 # path. The hold, customer, AWB and contract checks still apply.
                 ok, truck = True, False
             else:
-                ok, truck = eligible_sector(routes, origin, destination, row["destination"], data)
+                ok, truck = eligible_sector(routes, origin, destination, row["destination"], data,
+                                            dispatch_policy=dispatch_policy)
             partner = (gateway_partner(destination, row["destination"])
                        if not external and (not ok or truck and data.get("truck_from") != destination) else None)
             itinerary[key] = (ok or bool(partner), truck and not partner, partner)
@@ -352,6 +368,7 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
         FROM cargo_shipments WHERE shipper=? AND current_station=? AND status IN ('AT_STATION','HELD_AT_STATION')
           AND reserved_booking_key IS NULL ORDER BY updated_at, awb""", (shipper, station)).fetchall()
     out, held = [], 0
+    dispatch_policy = revised_dispatch()
     for row in rows:
         mine = bool(pilot_id and row["claimed_by"] == pilot_id and (row["claimed_until"] or 0) >= now)
         if row["claimed_by"] and (row["claimed_until"] or 0) >= now and not mine:
@@ -363,7 +380,7 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
             data = {}
         carry, truck = [], []
         for d in dests:
-            ok, by_truck = eligible_sector(routes, station, d, row["destination"], data)
+            ok, by_truck = eligible_sector(routes, station, d, row["destination"], data, dispatch_policy=dispatch_policy)
             if ok:
                 carry.append(d)
                 if by_truck:

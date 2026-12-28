@@ -163,7 +163,8 @@ PROFILES = {
 }
 SETTINGS = obj("unified_persistent_cargo cargo_orders_enabled cargo_orders_hub_target cargo_orders_station_target "
                "cargo_orders_stations cargo_intermediate_rollover_enabled volumetric_loading calibrated_commodity_mix "
-               "calibrated_commercial_tariffs cargo_schedule_availability_enabled fuel_price_gal",
+               "calibrated_commercial_tariffs cargo_schedule_availability_enabled fuel_price_gal "
+               "cargo_revised_allocation_enabled cargo_revised_dispatch_enabled",
                **{cargo_markets.SETTING: PARTICIPATION})
 
 

@@ -1,7 +1,7 @@
 """Offline DC-04H corridor comparison using published SOC and the real Otto worker."""
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
-from contextlib import closing, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stdout
 from dataclasses import replace
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -24,6 +24,7 @@ import cargo_management
 import cargo_markets
 import cargo_network
 import cargo_orders
+import cargo_supply
 import economics
 import finance_reporting
 from finance_periods import Period
@@ -46,7 +47,7 @@ SHIFTS = {"A": (), "B": THROUGH[:1], "C": THROUGH[:1], "D": THROUGH, "unload": T
           "E": (THROUGH[0][:2]+("PAC3025","PAC3011","PAC3002","PAC1389","PAC6094"),), "F": THROUGH,
           "G": (THROUGH[0], ("PAC7001", "PAC7020", "PAC1476", "PAC7014"))}
 LOGGER = logging.getLogger("otto-corridor")
-PRIORITIES = ("candidate", "earliest-due", "confirmed-direct")
+PRIORITIES = ("upstream", "candidate", "earliest-due", "confirmed-direct")
 
 
 def comparison_priority(mode):
@@ -510,6 +511,7 @@ def main():
     admissions.add_argument("--capture-admissions", type=Path)
     admissions.add_argument("--matched-admissions", type=Path)
     args = parser.parse_args()
+    revised = args.priority != "upstream"
     if args.basic_only and args.scenario == "F":
         parser.error("Scenario F requires a dated departure.")
     if args.output.exists() or args.capture_admissions and args.capture_admissions.exists():
@@ -532,8 +534,12 @@ def main():
                          return_to_service=args.return_to_service)
         inputs = json.loads(replay.INPUT.read_text())
         randomizer = SimpleNamespace(Random=lambda key: random.Random(f"{args.seed}|{key}"))
-        with patch.object(cargo_management, "MAX_ORGANIC_EXPORT_LBS_DAY", max(300000,args.target)), \
-             patch.object(cargo_network, "release_priority", comparison_priority(args.priority)), \
+        policy = (patch.dict(app.DEFAULT_SETTINGS, {cargo_supply.ALLOCATION_SETTING: True,
+                                                      cargo_network.DISPATCH_SETTING: True})
+                  if revised else nullcontext())
+        ranking = (patch.object(cargo_network, "release_priority", comparison_priority(args.priority))
+                   if revised else nullcontext())
+        with policy, ranking, patch.object(cargo_management, "MAX_ORGANIC_EXPORT_LBS_DAY", max(300000,args.target)), \
              patch.object(cargo_orders, "random", randomizer), \
              patch.object(cargo_orders, "tick", trial.stock(cargo_orders.tick, capture=bool(args.capture_admissions),
                                                           matched=matched["orders"] if matched else None)), \

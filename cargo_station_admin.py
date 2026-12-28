@@ -308,7 +308,8 @@ def plan_stock(con, context, config, inv, request_data, now):
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
-    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
+    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields),
+                                   revised_allocation=cargo_supply.allocation_enabled(context["settings"]()))
     waiting = cargo_supply.waiting_by_sector(con)
     caps = {}
 

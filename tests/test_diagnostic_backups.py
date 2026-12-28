@@ -137,6 +137,38 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
         assert download(client, "bad").status_code in (401,403)
 
 
+def test_export_and_storage_leave_cargo_and_activation_unchanged(tmp_path, monkeypatch):
+    import app as A
+
+    _, admin, *_ = clients(A, tmp_path, monkeypatch)
+    monkeypatch.setattr(A, "SETTINGS_PATH", tmp_path / "settings.json")
+    A.save_json(A.SETTINGS_PATH, {"unified_persistent_cargo": True})
+    saved = A.SETTINGS_PATH.read_bytes()
+    tracked = ("cargo_shipments", "cargo_movements", "cargo_commercial_terms",
+               "cargo_commercial_effects", "cargo_manifest_repairs", "company_ledger")
+
+    def evidence():
+        with closing(D.readonly(A.DB_PATH)) as con:
+            return {table: list(map(tuple, con.execute(f"SELECT * FROM {table}"))) for table in tracked}
+
+    with closing(A.db()) as con, con:
+        warehouse(con, "existing-awb", "901-29148254", UNITS, status="BOOKED")
+    before = evidence()
+    allocation, dispatch = A.cargo_supply.ALLOCATION_SETTING, A.cargo_network.DISPATCH_SETTING
+    assert A.settings()[allocation] is A.settings()[dispatch] is False
+    confirmation = token(admin)
+    analysis = admin.post(D.BASE + "/analysis", headers={"X-Diagnostic-Confirmation": confirmation})
+    assert analysis.status_code == 200
+    response = download(admin, confirmation, buffered=True)
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.data)) as archive:
+        config = json.loads(archive.read("settings.json"))
+        assert config[allocation] is config[dispatch] is False
+    assert evidence() == before
+    assert A.SETTINGS_PATH.read_bytes() == saved
+    assert A.settings()[allocation] is A.settings()[dispatch] is False
+
+
 def test_authorization_is_current_and_the_download_has_no_retrieval_url(tmp_path, monkeypatch):
     import app as A
     combined, admin, ceo, *_ = clients(A, tmp_path, monkeypatch)

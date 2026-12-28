@@ -269,6 +269,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
                     commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
+                    cargo_supply.ALLOCATION_SETTING: False, cargo_network.DISPATCH_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -3236,7 +3237,8 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING}:
+    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
+                 cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
@@ -5982,11 +5984,14 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     unload = (mission.get("soc_rotation") or {}).get("unload", dest)
     if not eligible:
         return []
-    if arrival_at is None:
-        block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
-        arrival_at = (now if now is not None else time.time()) + block * 60
-    arrival_at += sum(leg["target_block_min"] + leg["ground_before_min"]
-                      for leg in mission.get("rotation_payload_sectors", ())) * 60
+    if cargo_network.revised_dispatch():
+        if arrival_at is None:
+            block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
+            arrival_at = (now if now is not None else time.time()) + block * 60
+        arrival_at += sum(leg["target_block_min"] + leg["ground_before_min"]
+                          for leg in mission.get("rotation_payload_sectors", ())) * 60
+    else:
+        arrival_at = None
     options = sorted(eligible, key=lambda item: cargo_network.release_priority(item, unload, arrival_at))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
@@ -8124,7 +8129,8 @@ def _airport_nm(a, b):
 
 import interline_handoffs
 cargo_network.set_context(near=_airport_nm, routes=scheduled_connectivity,
-                          partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue)
+                          partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue,
+                          dispatch_policy=lambda: cargo_network.dispatch_enabled(settings()))
 
 
 def release_idle_cargo(*, now=None):
@@ -8671,6 +8677,7 @@ def cargo_shipments_api():
             if route.get("category") == "Scheduled":
                 routes_by_origin.setdefault(route["origin"]["icao"], []).append(route)
         routing = {}
+        dispatch_policy = cargo_network.revised_dispatch() if lanes else False
         for row in rows if view == "opportunities" else ():
             if row["reserved"] or row["held"]:
                 continue
@@ -8688,7 +8695,8 @@ def cargo_shipments_api():
                 if target in sectors or cargo_network.allocation_problem(con, item, route):
                     continue
                 eligible, truck = cargo_network.eligible_sector(lanes, item["current_station"], target,
-                                                                 item["destination"], data)
+                                                                 item["destination"], data,
+                                                                 dispatch_policy=dispatch_policy)
                 if eligible:
                     sectors[target] = "Direct" if target == item["destination"] else "Road feeder" if truck else "Onward"
             routing[item["id"]] = sectors

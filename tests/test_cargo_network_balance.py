@@ -22,13 +22,13 @@ def test_through_load_is_shared_and_transit_includes_the_ground_stop():
     through = dict(legs[0], id="ROT-LANE:VHHH:KCVG:", destination=legs[-1]["destination"], rotation_path=legs)
     feeder = app.ROUTES["PAC1001"]
     routes = [through, feeder]
-    graph = cargo_supply.network(routes)
+    graph = cargo_supply.network(routes, revised_allocation=True)
     gate = lambda route, aircraft: 100_000
     cfg, _ = cargo_management.inherited(app.DEFAULT_SETTINGS, cargo_orders.policy(app.DEFAULT_SETTINGS))
     model = cargo_markets.DemandModel(cfg["participation"], date(2026, 11, 10))
     reps = {lane: {"service_flights": 14} for lane in (("VHHH", "KCVG"), ("KCVG", "KLAX"))}
     args = (graph, model, "VHHH", reps, {}, 1_794_288_000, app.FLEET, {}, {}, cfg, cargo_orders.HUBS)
-    full = cargo_supply.tender_choices(*args)
+    full = cargo_supply.tender_choices(cargo_supply.network(routes), *args[1:], queue_load=lambda route: 100_000)
     shared = cargo_supply.tender_choices(*args, queue_load=lambda route: 100_000)
     assert {market.final for market, _, _, _ in shared} == {"KCVG", "KLAX"}
     assert sum(rate for _, _, _, rate in full) > 100_000
@@ -38,6 +38,7 @@ def test_through_load_is_shared_and_transit_includes_the_ground_stop():
     available = dict(claimed_by_me=False, destination="KCVG", awb="901-00000001", customer_deadline=100)
     impossible = dict(available, awb="901-00000002", customer_deadline=40)
     assert cargo_network.release_priority(available, "KCVG", 99) < cargo_network.release_priority(impossible, "KCVG", 99)
+    assert cargo_network.release_priority(impossible, "KCVG", None) < cargo_network.release_priority(available, "KCVG", None)
 
 
 def test_pac1002_route_parity_and_custody():
@@ -50,8 +51,8 @@ def test_pac1002_route_parity_and_custody():
     onward = dict(mission, origin=app.AIRPORTS[unload], destination=app.AIRPORTS[final])
     data = {cargo_orders.SETTING: True, "origin": {"icao": origin}, "connection": "KJFK"}
     distances = {(origin, final): 700, (unload, final): 1050, (origin, unload): 1600}
-    assert cargo_network.eligible_sector([onward], origin, unload, final, data) == (False, False)
-    with closing(app.db()) as con, con:
+    assert cargo_network.eligible_sector([onward], origin, unload, final, data) == (True, False)
+    with patch.dict(cargo_network._ctx, dispatch_policy=lambda: True), closing(app.db()) as con, con:
         con.execute("UPDATE cargo_shipments SET data=json_patch(data,?) WHERE id=?", (app.json.dumps(data), sid))
         blocked = []
         assert not cargo_network.transfer_options(con, origin, unload, [onward], now=now, mission=mission, blocked=blocked)
