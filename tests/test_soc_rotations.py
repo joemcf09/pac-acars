@@ -149,6 +149,10 @@ def exercise(app, mode):
         assert deactivated["status"] == "inactive"
         with closing(app.db()) as con:
             assert rot.instance(con, f"{a['id']}:{day}")["status"] == "active"
+            only_committed = next(r for r in app.commercial_connectivity(con, at) if r["id"] == "ROT-LANE:VHHH:KCVG:")
+            assert set(only_committed["rotation_commitments"]) == {bookings[0]["asset_id"]}
+            assert only_committed["rotation_frequency"] == 0
+            assert not only_committed["rotation_daily_available"] and not only_committed["rotation_opportunities"][0]["published"]
         for client, booking in zip((first, second), bookings):
             json_ok(client.delete("/api/booking", json=dict(requested_at=booking["requested_at"])))
         with closing(app.db()) as con:

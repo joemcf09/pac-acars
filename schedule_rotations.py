@@ -224,6 +224,7 @@ def opportunities(con, first, last, fleet, resolve=None, *, allocations=False):
                       AND NOT EXISTS (SELECT 1 FROM otto_rotation_dispatch j
                           WHERE j.instance=i.id AND j.status='hold')
                     GROUP BY i.id""", (first.isoformat(), last.isoformat()))}
+    included = set()
     for item in selected:
         terms = item["terms"]
         for day in cal.dates(max(first, cal.local_date(terms["start"])), min(last, cal.local_date(terms["end"]))):
@@ -235,8 +236,15 @@ def opportunities(con, first, last, fleet, resolve=None, *, allocations=False):
                 plan, errors = occurrence(con, terms, day, fleet, resolve, releases=releases, cache=cache)
                 if not plan or errors:
                     continue
+            included.add(identity)
             yield dict(plan, id=identity, rotation=item["id"], version=instance["version"] if instance else item["version"],
-                       instance_status=instance["status"] if instance else None, allocation=live.get(identity))
+                       instance_status=instance["status"] if instance else None, allocation=live.get(identity),
+                       published=True)
+    if allocations:
+        for row in held.values():
+            if row["id"] not in included and row["status"] in ("active", "review"):
+                yield dict(json.loads(row["plan"]), id=row["id"], rotation=row["rotation"], version=row["version"],
+                           instance_status=row["status"], allocation=live.get(row["id"]), published=False)
 
 
 def instance(con, identity):
@@ -433,9 +441,10 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
     """Commercial edges plus service opportunities, distinct from actual fleet movements."""
     first = store.today(now)
     last = first + (days-1)*cal.DAY
+    today, through = first.isoformat(), last.isoformat()
     # Offset legs can cover today's schedule even when the rotation started earlier.
     plans = [plan for plan in opportunities(con, first - 7*cal.DAY, last, fleet, resolve, allocations=True)
-             if any(first.isoformat() <= row["service_day"] <= last.isoformat() for row in plan["sectors"])]
+             if any(today <= row["service_day"] <= through for row in plan["sectors"])]
     if not plans:
         return routes
     consumed = {r["id"] for p in plans for r in p["sectors"]}
@@ -448,20 +457,31 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
             continue
         service, leg = ref
         if route.get("soc_basic"):
-            available = f"{service}:{first}:{leg}" not in consumed
+            available = f"{service}:{today}:{leg}" not in consumed
         else:
             available = any(row["id"] not in consumed for row in con.execute("""SELECT s.id
                 FROM soc_sector s WHERE s.service=? AND s.leg=? AND s.service_day BETWEEN ? AND ?
-                AND s.state='planned' AND """ + dated.current_advanced_clause(), (service, leg, first.isoformat(), last.isoformat())))
+                AND s.state='planned' AND """ + dated.current_advanced_clause(), (service, leg, today, through)))
         if available:
             retained.append(route)
     source = {route["soc_ref"]: route for route in routes if route.get("soc_ref")}
     markets = defaultdict(list)
+
+    def commitment(span, plan):
+        allocation = plan["allocation"]
+        if (allocation and span[0]["service_day"] == today and span[0]["load_sector"] >= allocation["next_sector"]):
+            return allocation
+        return None
+
     for plan in plans:
         for span in commercial_spans(plan):
             a, b = span[0]["origin"], span[-1]["destination"]
-            if a != b and first.isoformat() <= span[0]["service_day"] <= last.isoformat():
+            if a == b or not today <= span[0]["service_day"] <= through:
+                continue
+            if plan["published"]:
                 markets[a, b, span[0]["customer_ref"]].append((span, plan))
+            elif allocation := commitment(span, plan):
+                markets[a, b, span[0]["customer_ref"]].append((span, dict(plan, aircraft=[allocation["aircraft"]])))
     def physical_path(span, types):
         results = []
         for row in span:
@@ -482,13 +502,11 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                 variants[signature] = physical_path(legs, candidate["aircraft"])
         opportunities_data = [dict(id=p["id"], day=p["service_day"], mode=p["mode"], types=p["aircraft"],
                                    path=[r["destination"] for r in rs], sectors=[r["id"] for r in rs],
-                                   allocation_state=p["instance_status"])
+                                   allocation_state=p["instance_status"], published=p["published"])
                               for rs, p in choices]
         commitments = {}
         for legs, candidate in choices:
-            allocation = candidate["allocation"]
-            if (allocation and legs[0]["service_day"] == first.isoformat()
-                    and legs[0]["load_sector"] >= allocation["next_sector"]):
+            if allocation := commitment(legs, candidate):
                 code = allocation["aircraft"]
                 commitments[allocation["asset"]] = dict(aircraft=code, instance=candidate["id"],
                                                         sectors=physical_path(legs, [code]))
@@ -500,10 +518,10 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                              distance_nm=sum(r["distance_nm"] for r in physical), rotation_path=physical,
                              rotation_paths=list(variants.values()),
                              rotation_opportunities=opportunities_data,
-                             rotation_daily_available=any(p["mode"] == "basic" and legs[0]["service_day"] == first.isoformat()
+                             rotation_daily_available=any(p["published"] and p["mode"] == "basic" and legs[0]["service_day"] == today
                                                           for legs, p in choices),
                              rotation_commitments=commitments,
-                             rotation_frequency=len({p["id"] for _, p in choices if p["mode"] != "basic"}) / days))
+                             rotation_frequency=len({p["id"] for _, p in choices if p["published"] and p["mode"] != "basic"}) / days))
     return retained
 
 
