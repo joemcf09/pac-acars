@@ -1,6 +1,6 @@
 # SOC-ROT-01A / UX-03 · Owner verification
 
-This work builds on merged PR #247. While the legacy scheduled catalogue is authoritative, Staff can authorize a single operational duty from a published pilot rotation with reviewed stop and aircraft terms. Tours continue through the pilot programme workflows. When SOC is authoritative, the Otto dispatch workspace offers published SOC rotations and retains the history and recovery controls for committed legacy duties.
+This work builds on merged PR #247 and includes the upstream Otto loadsheet from PR #250. While the legacy scheduled catalogue is authoritative, Staff can authorize a single operational duty from a published pilot rotation with reviewed stop and aircraft terms. Tours continue through the pilot programme workflows. When SOC is authoritative, the Otto dispatch workspace offers published SOC rotations and retains the history and recovery controls for committed legacy duties.
 
 ## Pacific gateway acceptance
 
@@ -17,7 +17,7 @@ The test loads synthetic Hong Kong–Cincinnati freight and Cincinnati–Hong Ko
 
 The test verifies the delegated Otto Dispatcher and Staff Observer permissions, aircraft availability, maintenance and ACMI gates, the first-sector SimBrief workflow, after-arrival ground timers, one-tail custody, and idempotent authorization. While the outbound AWB is aboard at PANC, the fixture switches to SOC, retires the programme, introduces an operational hold, and restarts the worker. The existing authorization completes under its frozen terms. A new legacy authorization is blocked while SOC is authoritative, and retirement still blocks new releases after the mode rolls back to legacy.
 
-The conversion fixture publishes five separate Basic services, including two candidates for the first PAC9001 airport pair. Staff resolve the ambiguity and reuse four service IDs. The resulting draft retains the four stops, ground minima, eligible type, and R1 revision. Repeating conversion returns the same draft. The tests leave pilot programme flight numbers, published service count and history intact. Normal SOC validation still applies to timed services and their ground windows.
+The conversion fixture publishes five Basic services and one Advanced service. The first PAC9001 airport pair has two Basic candidates and one Advanced candidate. Staff resolve the ambiguity and reuse four service IDs. The resulting draft retains the four stops, ground minima, eligible type, and R1 revision. Repeating conversion returns the same draft. The tests leave pilot programme flight numbers, published service count and history intact. A mixed preview anchors the first sector to the Advanced departure and puts the final Basic sector on the following UTC service day. Normal SOC timing validation still applies.
 
 [Programme workspace](programme-workspace.png) · [Legacy Otto duty preview](legacy-otto-duty.png) · [SOC service mappings](legacy-soc-conversion.png)
 
