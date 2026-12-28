@@ -2778,7 +2778,9 @@ async function staffSchedules(host = $("#staffBody")) {
         ${btn("clear", "Clear form")}
       </form>
       ${blocks.length ? table(["Block", "Namespace", "Range", "Purpose", "Parity", "Customer", "", ""], blocks.map(block => [
-        esc(block.label || "—"),esc(block.namespace), esc(`${block.first}–${block.last}`), block.reserved ? "Reserved" : "Allowed",
+        esc(block.label || "—") + (block.positioning_capacity === undefined ? "" :
+          `<div class="muted">${block.positioning_available} of ${block.positioning_capacity} available ·
+          ${block.positioning_drafts} reserved · ${block.positioning_upcoming} upcoming · ${block.positioning_active} active</div>`), esc(block.namespace), esc(`${block.first}–${block.last}`), block.reserved ? "Reserved" : "Allowed",
         esc(block.parity), esc(block.customer || "Any"),
         `<button class="btn ghost" type="button" data-soc-block="${block.id}">Edit block</button>`,
         `<button class="btn ghost" type="button" data-soc-delete-block="${block.id}">Remove block</button>`

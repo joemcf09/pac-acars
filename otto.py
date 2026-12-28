@@ -36,6 +36,7 @@ import schedule_calendar
 import schedule_operations as dated
 import scheduled_aircraft
 import schedules
+import soc_positioning_numbers
 from staff_capabilities import OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_POLICY_PATH, OTTO_VIEW
 import staff_roles
 import va
@@ -472,8 +473,11 @@ def prepare_positioning(con, body, context, now, actor, *, load_only=False):
     route, frame, profile, rules = positioning.route_for(con, body.get("route_token"), actor, context, now)
     mode, selected = itinerary_cargo(con, body, context, now, route)
     method = body.get("planning_method", "estimated")
-    if method != "simbrief" and any(sector.get("requires_ofp") for sector in route["sectors"]):
-        raise ValueError("Validate a SimBrief OFP before releasing this draft itinerary.")
+    methods,routings = body.get("sector_methods",{}),body.get("sector_routings",{})
+    if (not isinstance(methods,dict) or not isinstance(routings,dict)
+            or not (set(methods) | set(routings)) <= {str(i) for i in range(len(route["sectors"]))}
+            or any(value not in ("estimated","preferred","simbrief") for value in methods.values())):
+        raise ValueError("Choose eligible flight planning methods by sector.")
     plans = body.get("plan_tokens", {})
     acks = body.get("zone_acks", {})
     if not isinstance(plans, dict) or not isinstance(acks, dict):
@@ -483,9 +487,14 @@ def prepare_positioning(con, body, context, now, actor, *, load_only=False):
     out = route["departure"] if route["departure"] is not None else route["sectors"][0]["planned_out"]
     for index, sector in enumerate(route["sectors"]):
         release = positioning_release(context, route, current, profile, rules, index, mode, selected)
+        selected_method = methods.get(str(index), method)
+        requires_ofp = sector.get("requires_ofp")
+        if selected_method != "simbrief" and requires_ofp:
+            raise ValueError("Validate a SimBrief OFP before releasing this draft sector.")
         token = plans.get(str(index))
-        sector_method = "estimated" if load_only and method == "simbrief" and not token and not sector.get("requires_ofp") else method
-        inputs = dict(planning_method=sector_method, plan_token=token, zone_ack=acks.get(str(index)))
+        estimate_ofp_fuel = load_only and selected_method == "simbrief" and not token and not requires_ofp
+        inputs = dict(planning_method="estimated" if estimate_ofp_fuel else selected_method,
+                      preferred_route=routings.get(str(index)), plan_token=token, zone_ack=acks.get(str(index)))
         try:
             detail = prepare_release(con, inputs, context, now, actor, release, residual,
                                      previous_quotes=details if release.selected else (), load_only=load_only)
@@ -497,7 +506,7 @@ def prepare_positioning(con, body, context, now, actor, *, load_only=False):
         report = detail["report"]
         if load_only:
             sectors.append(dict(origin=sector["origin"], destination=sector["destination"], loadsheet=otto_load.view(detail),
-                                ofp_validated=detail["ofp"] is not None))
+                                ofp_validated=detail["ofp"] is not None, estimated_ofp_fuel=estimate_ofp_fuel))
         else:
             quote = projection(detail)
             sectors.append(dict(flight_number=sector["flight_number"], origin=sector["origin"], destination=sector["destination"],
@@ -532,6 +541,10 @@ def prepare_positioning(con, body, context, now, actor, *, load_only=False):
     for sector, detail in zip(sectors, details):
         sector["range_advisory"] = detail["range_advisory"]
         sector["ofp_validated"] = detail["ofp"] is not None
+        sector["planning_method"] = "simbrief" if detail["ofp"] else (detail.get("nav_plan") or {}).get("method","estimated")
+        nav = detail.get("nav_plan")
+        if nav:
+            sector["preferred_routing"] = {key:nav[key] for key in ("identity","name","distance_nm","navigation_cycle") if key in nav}
     return first
 
 
@@ -653,8 +666,7 @@ def commit(con, body, actor, context, now):
     if ferry_offer and body.get("withdraw_mission") != ferry_offer["id"]:
         raise ValueError(f"Confirm withdrawal of ferry mission {ferry_offer['id']} to release this flight.")
     flight_id = itinerary["id"] if itinerary else uuid4().hex
-    if itinerary and con.execute("SELECT 1 FROM otto_flights WHERE id=? OR flight_number=?",
-                                 (flight_id, booking["flight_number"])).fetchone():
+    if itinerary and con.execute("SELECT 1 FROM otto_flights WHERE id=?", (flight_id,)).fetchone():
         raise ValueError("This positioning itinerary has already been released. Plan a new itinerary.")
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"]):
         raise ValueError("The aircraft was reserved by another operation.")
@@ -670,6 +682,8 @@ def commit(con, body, actor, context, now):
             sector["planned_in"] += delay
         for sector in detail["remaining"]:
             sector["schedule"]["out"] += delay
+    if itinerary and booking["flight_number"].startswith("PAC"):
+        soc_positioning_numbers.commit(con,itinerary["id"],actor,now)
     save_sector(con, detail, flight_id, requested, actor, now)
     audit(con, flight_id, actor, "committed", now, now,
         dict(limit=config["maximum"], registration=booking["airframe"], aircraft=booking["aircraft"],
@@ -808,6 +822,9 @@ def transition(con, row, now):
                    settlement=?,issue=NULL,attempts=0 WHERE id=?""",
                 (completion, actual["revenue"], actual["total_cost"], encode(actual), flight_id))
     audit(con, flight_id, None, "completed", completion, now)
+    if detail.get("positioning") and row["flight_number"].startswith("PAC") and row["flight_number"][3:].isdigit():
+        soc_positioning_numbers.release(con,detail["positioning"]["id"],row["actor"],now,
+                                        number=int(row["flight_number"][3:]))
     if booking["mission"].get("soc_rotation"):
         import otto_rotations
         otto_rotations.completed(con, row, arrival, booking)
@@ -965,6 +982,8 @@ def recover(con, row, actor, body, now):
     if set(released) != set(booking["cargo_transfer_ids"])-set(booking.get("rotation_aboard", {})):
         raise ValueError("The cargo commitment needs reconciliation before cancellation can finish.")
     detail.pop("remaining", None)
+    if detail.get("positioning"):
+        soc_positioning_numbers.release(con,detail["positioning"]["id"],actor,now)
     con.execute("UPDATE otto_flights SET status='Cancelled',next_at=NULL,issue=NULL,detail=? WHERE id=?",
                 (encode(detail), row["id"]))
     if not unscheduled or con.execute("SELECT asset_id FROM airframes WHERE reg=? AND asset_id=?",
@@ -1518,7 +1537,7 @@ def register(app, context, clock=None):
     @app.post("/api/staff/otto/plan")
     def staff_otto_plan():
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or body.get("action") not in ("route", "generate", "import"):
+        if not isinstance(body, dict) or body.get("action") not in ("route", "generate", "import", "discard"):
             return jsonify(error="Choose a positioning route or a SimBrief OFP action."), 400
         actor = None
         try:
@@ -1529,6 +1548,12 @@ def register(app, context, clock=None):
                 if not policy(con)["enabled"]:
                     raise ValueError("Otto is disabled in Feature Management.")
                 now = clock()
+                if body.get("action") == "discard":
+                    route, _, _, _ = positioning.route_for(con,body.get("route_token"),actor,context,now)
+                    with con:
+                        con.execute("BEGIN IMMEDIATE")
+                        soc_positioning_numbers.release(con,route["id"],actor,now,uncommitted=True)
+                    return jsonify(ok=True)
                 if body.get("action") == "route":
                     if body.get("network") != positioning.MODE:
                         raise ValueError("Choose unscheduled positioning to plan an itinerary.")
@@ -1559,6 +1584,22 @@ def register(app, context, clock=None):
             if body["action"] == "generate":
                 params = otto_planning.generation_params(
                     context, profile, filing_number, frame, release.mission, release.payload, depart or now, actor)
+                if key := body.get("preferred_for_simbrief"):
+                    if body.get("simbrief_route_authorized") is not True:
+                        raise ValueError("Confirm that this routing may be shared with SimBrief.")
+                    if not isinstance(key,str) or len(key)!=32:
+                        raise ValueError("Choose a saved preferred routing.")
+                    with closing(db()) as con:
+                        preferred = otto_navigation.lookup(con,context,release.mission,frame["type"],key)
+                    if not preferred or not preferred["route"]:
+                        raise ValueError("The selected preferred routing is unavailable for this sector.")
+                    risk = otto_navigation.assessment(context,release.mission,preferred)
+                    if risk and risk["level"]=="restricted":
+                        raise ValueError(risk["text"])
+                    from nav_reference import route_tokens
+                    original = preferred.get("original_route") if preferred.get("validation_status")!="partial" else None
+                    params["route"] = " ".join(route_tokens(original or preferred["route"],
+                                               release.mission["origin"]["icao"],release.mission["destination"]["icao"]))
                 if not context["simbrief_api_key"]():
                     return jsonify(params=params, signed=False)
                 # SimBrief's existing plan ID uses the timestamp and sector/type. Allocate

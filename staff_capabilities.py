@@ -140,7 +140,7 @@ GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
     capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
-               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings"),
+               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings\nGET otto/navigation"),
     capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules
@@ -361,7 +361,7 @@ def otto_operation(rule, method):
     """CEO's Otto authority is limited to the operational and policy routes."""
     method = "GET" if method == "HEAD" else method
     return (OPERATIONS.get((method, rule)) in (OTTO_VIEW, OTTO_DISPATCH, OTTO_EXPEDITE)
-            or (rule == OTTO_POLICY_PATH and method in ("GET", "POST")))
+            or (rule in (OTTO_POLICY_PATH, "/api/staff/otto/navigation") and method in ("GET", "POST")))
 
 
 # Migration v1 is explicit. Adding a capability to the catalogue must never seed it into a restored v1 database.

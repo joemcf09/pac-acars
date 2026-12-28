@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 from unittest.mock import patch
@@ -19,6 +20,7 @@ def test_rotation_dispatch_through():
     import cargo_network
     import cargo_revenue
     import otto
+    import otto_navigation
     import lanes
     import schedule_rotations
     import warehouses
@@ -50,7 +52,49 @@ def test_rotation_dispatch_through():
         assert staff.post(routing, json=dict(user_route, action="save")).status_code == 403
         reviewed_route = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="preview")))
         assert reviewed_route["route"]["points"][1][2] == "PACFIX"
-        route = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="save")))["id"]
+        from nav_store import Store
+        from test_nav_reference import declaration
+        source = Path(A.DATA) / "reference-fixture"
+        source.mkdir()
+        points_csv = source / "waypoints.csv"
+        points_csv.write_text("key,ident,lat,lon,scope,region\npac,PACFIX,41.1,168.1,enroute,\n")
+        store = Store(A.DATA / "navigation")
+        store.stage([(source,declaration())],"PAC0001",0)
+        first_dataset = store.status()["staged"]["id"]
+        store.change("activate","PAC0001",1,first_dataset)
+        reference_route = dict(user_route,route_string="PACFIX")
+        resolved = json_ok(staff.post(routing,headers=headers,json=dict(reference_route,action="resolve")))
+        assert resolved["complete"]
+        reference_route["dataset"] = first_dataset
+        approved = json_ok(staff.post(routing,headers=headers,json=dict(reference_route,action="preview")))
+        route = json_ok(staff.post(routing,headers=headers,json=dict(reference_route,action="save",
+                                                                   validation=approved["validation"])))["id"]
+        denied = staff.post(routing, headers=headers, json=dict(user_route, action="save", permission_confirmed=False))
+        assert denied.status_code == 409
+        invalid = staff.post(routing, headers=headers, json=dict(user_route, action="preview",
+                             fixes=[*user_route["fixes"], [91, 165, "INVALID"]]))
+        assert invalid.status_code == 409 and "Waypoint 2" in invalid.json["error"]
+        with patch.object(A, "flight_zone", return_value={"level":"restricted", "text":"Synthetic restricted airspace"}):
+            restricted = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="preview")))
+            assert restricted["assessment"]["level"] == "restricted"
+            assert staff.post(routing, headers=headers, json=dict(user_route, action="save")).status_code == 409
+        generic = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="save",
+                          name="All-aircraft Pacific route", aircraft=[], enroute_min=575, block_min=600)))["id"]
+        library = json_ok(staff.get(routing + "?view=library"))
+        assert "B77F" in library["fleet"] and "Anchorage" in library["airports"]["PANC"]
+        projected = {row["id"]: row for row in library["routings"]}
+        assert projected[route]["types"] == ["B77F"] and projected[generic]["types"] == []
+        assert projected[generic]["waypoint_count"] == 1 and "fixes" not in projected[generic]
+        assert projected[generic]["distance_nm"] > 0 and projected[generic]["updated"] == at
+        detail = json_ok(staff.get(routing + "?id=" + generic))
+        assert detail["routing"]["data"]["reference"] == {"enroute_min":575, "block_min":600}
+        assert detail["route"]["points"][1][2] == "PACFIX"
+        assert A.app.test_client().get(routing + "?view=library").status_code == 401
+        with closing(A.db()) as con:
+            mission = A.ROUTES["PAC7001"]
+            assert otto_navigation.lookup(con, vars(A), mission, "B77F")["identity"] == route
+            assert otto_navigation.lookup(con, vars(A), mission, "B748F")["identity"] == generic
+        json_ok(staff.post(routing, headers=headers, json=dict(id=generic, version=1, action="archive")))
 
         path = "/api/staff/otto/rotations"
         a_id, b_id = (f"{row['id']}:{day}" for row in (a,b))
@@ -63,6 +107,14 @@ def test_rotation_dispatch_through():
         a_dispatch = dict(body, action="dispatch", review=review["review"])
         json_ok(staff.post(path, headers=headers, json=a_dispatch))
         json_ok(staff.post(path, headers=headers, json=a_dispatch))
+        points_csv.write_text("key,ident,lat,lon,scope,region\npac,PACFIX,42.1,168.1,enroute,\n")
+        store.stage([(source,declaration(version="fixture-2"))],"PAC0001",2)
+        second_dataset = store.status()["staged"]["id"]
+        store.change("activate","PAC0001",3,second_dataset)
+        unchanged = json_ok(staff.get(routing + "?id=" + route))
+        assert unchanged["route"]["points"][1][:2] == [41.1,168.1]
+        assert unchanged["routing"]["data"]["navigation_reference"]["dataset"]["id"] == first_dataset
+        store.change("rollback","PAC0001",4,first_dataset)
         json_ok(staff.post(routing, headers=headers, json=dict(id=route, version=1, action="archive")))
         blocked = staff.post(path, headers=headers, json=dict(body, action="review", rotation=b_id))
         assert blocked.status_code == 409
@@ -88,7 +140,7 @@ def test_rotation_dispatch_through():
             first_id = jobs[a_id]["flight"]
             flight = con.execute("SELECT * FROM otto_flights WHERE id=?", (first_id,)).fetchone()
             assert json.loads(flight["detail"])["nav_plan"]["identity"] == route
-            assert otto.live_plans(con, [first_id])[first_id]["points"][1][2] == "PACFIX"
+            assert otto.live_plans(con, [first_id])[first_id]["points"][1][:3] == [41.1,168.1,"PACFIX"]
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == "OTTO:"+first_id
             assert not A.va.claim_airframe(con, tail, "B77F", "VHHH")
         clock.return_value += 600
