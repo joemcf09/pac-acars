@@ -63,6 +63,8 @@ Use **access-only** for the first owner-authorized staging trial. The bounded st
 
 ## VHHH transport results with the access-only model
 
+The [corridor economic sensitivity](corridor-sensitivity.md) reproduces the concurrent through-service loss and compares complete return cycles at six North American export targets.
+
 The corridor financial scope includes rotations with a VHHH departure and the modeled PANC–KCVG and PANC–KLAX feeder sectors in both directions. The model charges outbound and return sectors and uses the existing FIN-03 cost and settlement rules. The activity proxy is a roster assumption. It is separate from observed live activity.
 
 | 14-day service case | Human / Otto network sectors | VHHH collected / final delivered, lb | North American final lb | Final beyond PANC, lb | VHHH expired lb | Corridor contribution |
