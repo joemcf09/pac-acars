@@ -15,20 +15,22 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       <label class="field">Destination<select data-filter="destination">${fieldOptions(airportOptions("destination"), "All destinations")}</select></label>
       <label class="field">Aircraft type<select data-filter="type">${fieldOptions(Object.keys(fleet).sort().map(code => [code, code]), "Any aircraft type")}</select></label>
       <label class="field">Status<select data-filter="status">${fieldOptions([["active","Active"],["inactive","Inactive"],["archived","Archived"]], "All statuses")}</select></label>
+      <label class="field">Default<select data-filter="default"><option value="">Any default status</option><option value="yes">Default</option><option value="no">Non-default</option></select></label>
     </div>
     <p data-routing-feedback role="status"></p>
     <p data-routing-count class="staff-table-count" aria-live="polite"></p>
     <div class="staff-table-scroll" tabindex="0" role="region" aria-label="Preferred routing results">
       <table class="staff-table otto-table otto-routing-table" aria-label="Preferred routings"><thead></thead><tbody></tbody></table>
-    </div>`;
+    </div><div class="otto-header-actions"><button class="btn ghost small" data-routing-page="-1">Previous</button>
+      <button class="btn ghost small" data-routing-page="1">Next</button></div>`;
   const dialog = document.createElement("dialog");
   dialog.className = "otto-dialog otto-routing-dialog";
   dialog.setAttribute("aria-labelledby", "ottoRoutingTitle");
   root.append(dialog);
   const table = root.querySelector("table"), feedback = root.querySelector("[data-routing-feedback]");
-  const filters = {query:"", origin:"", destination:"", type:"", status:"", sort:"updated", dir:"desc"};
+  const filters = {query:"", origin:"", destination:"", type:"", status:"", default:"", page:0, sort:"updated", dir:"desc"};
   const columns = [["name","Routing name"], ["origin","Origin"], ["destination","Destination"],
-    ["types","Aircraft"], ["distance_nm","Distance"], ["waypoint_count","Waypoints"], ["status","Status"],
+    ["types","Aircraft"], ["distance_nm","Distance"], ["waypoint_count","Waypoints"], ["source","Navigation source / cycle"], ["status","Status"],
     ["is_default","Default"], ["updated","Last updated"]];
   const airportCell = code => `<strong>${esc(code)}</strong><small class="staff-table-meta">${esc(airports[code] || "")}</small>`;
   let viewRequest = 0;
@@ -49,6 +51,7 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       && (!filters.destination || row.destination === filters.destination)
       && (!filters.type || !row.types.length || row.types.includes(filters.type))
       && (!filters.status || row.status === filters.status)
+      && (!filters.default || (filters.default === "yes") === Boolean(row.is_default))
       && [row.name, row.origin, airports[row.origin], row.destination, airports[row.destination],
         ...row.types, ...row.types.map(code => fleet[code]), row.types.length ? "" : "All aircraft types"]
         .filter(Boolean).join(" ").toLowerCase().includes(query));
@@ -59,39 +62,49 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       return (filters.dir === "desc" ? -order : order) || a.id.localeCompare(b.id);
     });
     table.tHead.innerHTML = `<tr>${columns.map(([field,label]) => ottoHeader(field,label,filters)).join("")}<th scope="col">Actions</th></tr>`;
-    table.tBodies[0].innerHTML = rows.map((row,i) => `<tr>
+    const start = filters.page * 25;
+    const shown = rows.slice(start, start + 25);
+    root.querySelector('[data-routing-page="-1"]').disabled = !start;
+    root.querySelector('[data-routing-page="1"]').disabled = start + 25 >= rows.length;
+    table.tBodies[0].innerHTML = shown.map((row,i) => `<tr>
       <td><strong>${esc(row.name)}</strong></td><td>${airportCell(row.origin)}</td><td>${airportCell(row.destination)}</td>
       <td>${esc(row.types.join(", ") || "All aircraft types")}</td>
       <td>${row.distance_nm == null ? "—" : fmt(Math.round(row.distance_nm)) + " nm"}</td><td>${row.waypoint_count ?? "—"}</td>
+      <td>${esc(row.source || "—")}${row.cycle ? `<small class="staff-table-meta">${esc(row.cycle)}</small>` : ""}</td>
       <td>${esc(row.status[0].toUpperCase() + row.status.slice(1))}</td><td>${row.is_default ? "Yes" : "—"}</td>
       <td>${esc(aviation.stamp(row.updated))}</td><td><div class="otto-header-actions">
         <button class="btn ghost small" type="button" data-route="${i}">${editable && row.status !== "archived" ? "View or edit" : "View"}</button>
         ${editable ? `<button class="btn ghost small" type="button" data-duplicate="${i}">Duplicate</button>` : ""}
-      </div></td></tr>`).join("") || '<tr><td colspan="10">No matching routings.</td></tr>';
-    root.querySelector("[data-routing-count]").textContent = rows.length + (rows.length === 1 ? " routing" : " routings");
+      </div></td></tr>`).join("") || '<tr><td colspan="11">No matching routings.</td></tr>';
+    root.querySelector("[data-routing-count]").textContent = rows.length ? `${start + 1}–${start + shown.length} of ${rows.length} routings` : "0 routings";
     wireOttoTable(table, filters, () => {
       render();
       table.querySelector(`[data-sort="${filters.sort}"]`)?.focus();
     });
-    table.querySelectorAll("[data-route]").forEach(button => button.onclick = () => open(rows[button.dataset.route], false));
-    table.querySelectorAll("[data-duplicate]").forEach(button => button.onclick = () => open(rows[button.dataset.duplicate], true));
+    table.querySelectorAll("[data-route]").forEach(button => button.onclick = () => open(shown[button.dataset.route], false));
+    table.querySelectorAll("[data-duplicate]").forEach(button => button.onclick = () => open(shown[button.dataset.duplicate], true));
   }
   root.querySelectorAll("[data-filter]").forEach(input => input.oninput = () => {
     filters[input.dataset.filter] = input.value;
+    filters.page = 0;
+    render();
+  });
+  root.querySelectorAll("[data-routing-page]").forEach(button => button.onclick = () => {
+    filters.page += Number(button.dataset.routingPage);
     render();
   });
   root.querySelector("[data-add-routing]")?.addEventListener("click", () => open(null, false));
   render();
 }
 
-function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, editable, searchAirports, fleet, airports}) {
+function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, editable, searchAirports, fleet, airports, seed}) {
   const row = saved?.routing, values = row?.data || {};
   const canSave = editable && (duplicate || row?.status !== "archived");
   const duration = minutes => minutes == null ? "" :
     String(Math.floor(minutes / 60)).padStart(2,"0") + ":" + String(minutes % 60).padStart(2,"0");
   const airportField = (key, label) => `<label class="field">${label} <span class="muted">(required)</span>
-    <input name="${key}" aria-describedby="ottoRouting-${key}-detail" required value="${esc(row?.[key] || "")}" placeholder="ICAO, IATA, city or airport">
-    <small id="ottoRouting-${key}-detail" data-airport-detail="${key}">${esc(airports[row?.[key]] || "Search the PAC airport catalogue.")}</small></label>`;
+    <input name="${key}" aria-describedby="ottoRouting-${key}-detail" required value="${esc(row?.[key] || seed?.[key] || "")}" placeholder="ICAO, IATA, city or airport">
+    <small id="ottoRouting-${key}-detail" data-airport-detail="${key}">${esc(airports[row?.[key] || seed?.[key]] || "Search the PAC airport catalogue.")}</small></label>`;
   dialog.innerHTML = `<form class="staff-form otto-routing-form" novalidate>
     <div class="staff-page-bar otto-routing-title"><h3 id="ottoRoutingTitle">${duplicate ? "Duplicate preferred routing" : row ?
       canSave ? "Edit preferred routing" : "View preferred routing" : "Add preferred routing"}</h3>
@@ -99,14 +112,14 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     <fieldset class="otto-routing-section"><legend>Route details</legend>
       <div class="otto-config-grid">${airportField("origin","Origin")}${airportField("destination","Destination")}</div>
       <label class="field">Routing name <span class="muted">(required)</span>
-        <input name="name" required maxlength="80" value="${esc(duplicate ? values.name.slice(0,73) + " (copy)" : values.name || "")}">
+        <input name="name" required maxlength="80" value="${esc(duplicate ? values.name.slice(0,73) + " (copy)" : values.name || seed?.name || "")}">
         <small>Use the suggested airport pair or enter a name Staff will recognize at dispatch.</small></label>
       <div class="otto-config-grid">
         <div class="otto-routing-options">
-          <label class="otto-routing-check"><input type="checkbox" name="all_types" ${!row?.types.length ? "checked" : ""}> All aircraft types</label>
+          <label class="otto-routing-check"><input type="checkbox" name="all_types" ${!row?.types.length && !seed?.type ? "checked" : ""}> All aircraft types</label>
           <label class="field" data-aircraft-scope>Applicable aircraft types
             <select name="types" multiple size="4" aria-describedby="ottoRouting-aircraft-help">
-              ${Object.keys(fleet).sort().map(code => `<option value="${esc(code)}" ${row?.types.includes(code) ? "selected" : ""}>${esc(code + " — " + fleet[code])}</option>`).join("")}
+              ${Object.keys(fleet).sort().map(code => `<option value="${esc(code)}" ${(row?.types.includes(code) || seed?.type === code) ? "selected" : ""}>${esc(code + " — " + fleet[code])}</option>`).join("")}
             </select><small id="ottoRouting-aircraft-help">Select one or more types. Hold Ctrl or Command to select multiple entries.</small></label>
         </div>
         <div class="otto-routing-options">
@@ -116,6 +129,16 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
       </div>
     </fieldset>
     <fieldset class="otto-routing-section"><legend>Enroute waypoints <span class="muted">(required)</span></legend>
+      <label class="field">Flight plan route<textarea name="route_string" rows="3" maxlength="2048" spellcheck="false"
+        placeholder="FIXA DCT FIXB J60 FIXC 52N020W">${esc(values.input_route || "")}</textarea>
+        <small>Use an independently authorized enroute route. Omit departure and arrival procedures.</small></label>
+      ${canSave ? `<div class="otto-header-actions">
+        <button type="button" class="btn ghost small" data-resolve>Resolve waypoints</button>
+        <button type="button" class="btn ghost small" data-manual-mode>Use coordinate entry</button></div>
+        <label class="field">Find a reference waypoint <input type="search" name="waypoint_search" maxlength="10" autocomplete="off"></label>
+        <div data-nav-suggestions class="otto-header-actions"></div>` : ""}
+      <div data-resolution aria-live="polite"></div><div data-candidates></div>
+      <div data-coordinate-entry>
       <p id="ottoRouting-waypoint-help" class="muted">Paste 1–128 fixes, one per line. Use decimal degrees and omit airports and procedures.
         <br>Format <code>name, latitude, longitude</code> · Example <code>PACFIX, 41.1, 168.1</code></p>
       <div class="otto-header-actions" aria-label="Waypoint editor mode">
@@ -129,11 +152,11 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
           <table class="staff-table otto-waypoint-table"><thead><tr><th scope="col">Line</th><th scope="col">Fix name</th>
             <th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Actions</th></tr></thead><tbody></tbody></table></div>
         ${canSave ? '<button type="button" class="btn ghost small" data-add-fix>Add waypoint</button>' : ""}</div>
-      <ul data-waypoint-errors class="otto-waypoint-errors" aria-live="polite" hidden></ul>
+      </div><ul data-waypoint-errors class="otto-waypoint-errors" aria-live="polite" hidden></ul>
       <div class="otto-header-actions"><button class="btn ghost small" type="${canSave ? "submit" : "button"}" name="preview">Map preview</button></div>
-      <p data-map-status role="status"></p><div data-preview-map class="otto-route-map" role="region" aria-label="Route preview map" hidden></div>
+      <p data-map-status role="status"></p><div data-map-layers class="otto-header-actions"></div><p data-map-source class="muted" aria-live="polite"></p><div data-preview-map class="otto-route-map" role="region" aria-label="Route preview map" hidden></div>
     </fieldset>
-    <fieldset class="otto-routing-section"><legend>Source and permissions</legend>
+    <fieldset class="otto-routing-section" data-routing-source><legend>Source and permissions</legend>
       <div class="otto-config-grid">
         <label class="field">Source <span class="muted">(required)</span><select name="source" required><option>Staff-authored</option>
           <option ${values.source === "Independently licensed" ? "selected" : ""}>Independently licensed</option></select>
@@ -143,7 +166,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
       </div>
       <label class="otto-routing-check"><input type="checkbox" name="rights" ${row && !duplicate ? "checked" : ""} required>
         <span>Confirm authority to reuse these enroute coordinates <span class="muted">(required)</span></span></label>
-      <p class="muted">Keep SimBrief OFPs in the per-flight import. Save coordinates here only when you have separate rights to reuse them.</p>
+      <p data-automatic-source aria-live="polite" hidden></p><p class="muted">Keep SimBrief OFPs in the per-flight import. Save coordinates here only when you have separate rights to reuse them.</p>
     </fieldset>
     <details class="otto-routing-section">
       <summary>Advanced reference information</summary>
@@ -171,13 +194,152 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
   const tbody = table.querySelector("tbody"), errors = form.querySelector("[data-waypoint-errors]");
   let map, version = 0, previewed = false, mode = "paste", submitting = false;
   let lastSuggestion = "";
+  let resolution, validation, selections = {}, manual = {}, selectionDataset, searchTimer;
+  let keepReference = Boolean(values.navigation_reference && !duplicate);
+  let routeMode = Boolean(seed || duplicate && values.input_route);
+  const navPath = OTTO_API + "/navigation";
+  const resolutionStatus = form.querySelector("[data-resolution]"), candidateHost = form.querySelector("[data-candidates]");
+  const manualHost = form.querySelector("[data-coordinate-entry]");
+  const sourceFields = form.querySelector("[data-routing-source]");
+  const autoSource = form.querySelector("[data-automatic-source]");
+  const manualButton = form.querySelector("[data-manual-mode]");
+  const resolveButton = form.querySelector("[data-resolve]");
+  const layerHost = form.querySelector("[data-map-layers]");
+  const mapSource = form.querySelector("[data-map-source]");
+  const routeInput = () => ({origin:e.origin.value, destination:e.destination.value, route_string:e.route_string.value,
+    selections, manual, dataset:selectionDataset});
+  const manualFields = [...sourceFields.querySelectorAll(".otto-config-grid,.otto-routing-check")];
+  function syncRouteMode() {
+    manualHost.hidden = keepReference || Boolean(routeMode && e.route_string.value.trim());
+    e.fixes.required = !manualHost.hidden;
+    if (manualButton) manualButton.textContent = routeMode || keepReference ? "Use coordinate entry" : "Use route string";
+    const automatic = keepReference || routeMode && resolution?.complete && !Object.keys(manual).length;
+    manualFields.forEach(field => field.hidden = automatic);
+    [e.provenance,e.rights].forEach(input => input.required = !automatic);
+    autoSource.hidden = !automatic;
+    const source = keepReference ? values.navigation_reference.dataset : resolution?.dataset;
+    autoSource.textContent = automatic ? (keepReference ? "Saved navigation snapshot · " : "") + source.name +
+      (source.mixed ? " · mixed sources" : source.cycle ? " · cycle " + source.cycle : "") : "";
+  }
+  function clearResolution() {
+    resolution = validation = selectionDataset = undefined;
+    selections = {};
+    manual = {};
+    resolutionStatus.textContent = "";
+    candidateHost.replaceChildren();
+    syncRouteMode();
+    stale();
+  }
+  if (manualButton) manualButton.onclick = () => {
+    const wasSnapshot = keepReference;
+    keepReference = false;
+    routeMode = wasSnapshot ? false : !routeMode;
+    if (!routeMode && values.navigation_reference) e.rights.checked = false;
+    clearResolution();
+  };
+  if (resolveButton) resolveButton.onclick = async () => {
+    keepReference = false;
+    routeMode = true;
+    await resolveRoute();
+  };
+  async function resolveRoute() {
+    const ticket = ++version;
+    validation = undefined;
+    if (previewed) mapStatus.textContent = "Preview is out of date. Update the map to review these changes.";
+    try {
+      const valid = await Promise.all(confirmAirports.map(confirm => confirm()));
+      if (!active() || ticket !== version || !valid.every(Boolean)) return;
+      suggestName();
+      const result = await post(path, {...routeInput(), action:"resolve"});
+      if (!active() || ticket !== version) return;
+      resolution = result;
+      selectionDataset = result.dataset.id;
+      const ambiguous = result.elements.filter(item => item.status === "ambiguous").length;
+      const missing = result.elements.filter(item => item.status === "missing").length;
+      const airways = result.elements.filter(item => item.kind === "airway" && item.expansion);
+      resolutionStatus.textContent = `${result.complete ? result.fixes.length : result.elements.filter(item =>
+        item.status === "resolved" && ["waypoint","coordinate","manual"].includes(item.kind)).length} resolved waypoints ·
+        ${ambiguous} need selection · ${missing} unresolved · ${airways.length} expanded airways`;
+      candidateHost.innerHTML = result.elements.filter(item => item.status !== "resolved" || item.expansion).map(item =>
+        `<div class="otto-routing-element"><strong>${esc(item.token)}</strong>
+          <span>${esc(item.message || item.expansion?.join(" → ") || "")}</span>
+          ${item.status === "ambiguous" ? `<div>${item.candidates.map(p => `<button type="button" class="btn ghost small"
+            data-candidate="${item.index}" data-point="${p.id}">${esc(ottoNavigationLabel(p,result.dataset.sources))}</button>`).join("")}</div>` : ""}
+          ${item.status === "missing" && item.kind === "waypoint" && /^[A-Z0-9]{1,10}$/.test(item.token) ?
+            `<button type="button" class="btn ghost small" data-manual-fix="${item.index}">Enter manual coordinates</button>` : ""}</div>`).join("");
+      if (!result.complete && ambiguous) show({points:result.endpoints}, null, result);
+      syncRouteMode();
+    } catch (error) {
+      if (!active() || ticket !== version) return;
+      clearResolution();
+      resolutionStatus.textContent = error.message;
+    }
+  }
+  function pickCandidate(index, id) {
+    selections[index] = id;
+    resolveRoute();
+  }
+  candidateHost.onclick = event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.candidate !== undefined) {
+      pickCandidate(button.dataset.candidate, Number(button.dataset.point));
+    } else if (button.dataset.manualFix !== undefined) {
+      const box = document.createElement("div");
+      box.className = "otto-header-actions";
+      box.innerHTML = '<label>Latitude <input aria-label="Manual fix latitude" type="number" min="-90" max="90" step="any"></label>' +
+        '<label>Longitude <input aria-label="Manual fix longitude" type="number" min="-180" max="180" step="any"></label>' +
+        '<button type="button" class="btn ghost small">Apply coordinates</button>';
+      const inputs = [...box.querySelectorAll("input")];
+      box.querySelector("button").onclick = () => {
+        if (!inputs.every(input => input.value && input.reportValidity())) return;
+        manual[button.dataset.manualFix] = inputs.map(input => Number(input.value));
+        resolveRoute();
+      };
+      button.replaceWith(box);
+      inputs[0].focus();
+    }
+  };
+  function appendPoint(ident) {
+    const tokens = e.route_string.value.trim().split(/\s+/).filter(Boolean);
+    const destination = e.destination.value.trim().toUpperCase();
+    tokens.splice(tokens.at(-1)?.toUpperCase() === destination ? tokens.length-1 : tokens.length, 0, ident);
+    e.route_string.value = tokens.join(" ");
+    keepReference = false;
+    routeMode = true;
+    clearResolution();
+    if (previewed) mapStatus.textContent = "Waypoint added. Resolve and preview the edited route.";
+  }
+  if (e.waypoint_search) e.waypoint_search.oninput = () => {
+    clearTimeout(searchTimer);
+    const query = e.waypoint_search.value.trim();
+    const host = form.querySelector("[data-nav-suggestions]");
+    host.replaceChildren();
+    if (!query) return;
+    searchTimer = setTimeout(async () => {
+      try {
+        const result = await api(navPath + "?" + new URLSearchParams({lookup:"autocomplete",q:query}));
+        if (!active() || e.waypoint_search.value.trim() !== query) return;
+        host.replaceChildren(...result.points.map(p => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "btn ghost small";
+          button.textContent = ottoNavigationLabel(p);
+          button.onclick = () => { appendPoint(p.ident); e.waypoint_search.value = ""; host.replaceChildren(); };
+          return button;
+        }));
+      } catch (error) { if (active()) host.textContent = error.message; }
+    }, 200);
+  };
   const active = () => dialog.open && form.isConnected;
   const stale = () => {
     ++version;
+    validation = undefined;
     if (previewed) mapStatus.textContent = "Preview is out of date. Update the map to review these changes.";
   };
   dialog.onclose = () => {
     ++version;
+    clearTimeout(searchTimer);
     if (map) removeMap(map);
     map = null;
   };
@@ -193,7 +355,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     form.querySelector(`[data-airport-detail="${key}"]`).textContent =
       airport?.name || airports[e[key].value.trim().toUpperCase()] || "Search the PAC airport catalogue.";
     suggestName();
-    stale();
+    clearResolution();
   }
   const airportKeys = ["origin", "destination"];
   const confirmAirports = airportKeys.map(key => canSave ?
@@ -292,36 +454,38 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     renderRows(rows,next);
   };
   form.oninput = event => {
-    stale();
+    if (event.target === e.waypoint_search || candidateHost.contains(event.target)
+        || layerHost.contains(event.target) || mapHost.contains(event.target)) return;
+    if (event.target === e.route_string) {
+      keepReference = false;
+      routeMode = Boolean(e.route_string.value.trim());
+      clearResolution();
+    }
+    else if (airportKeys.some(key => e[key] === event.target)) clearResolution();
+    else stale();
     if (event.target === e.fixes || tbody.contains(event.target)) inspect(readRows());
   };
   inspect(readRows());
 
-  function show(route, risk) {
+  function show(route, risk, result) {
     previewed = true;
     mapHost.hidden = !route;
-    const distance = route ? `${fmt(Math.round(route.distance_nm))} nm · ` : "";
-    mapStatus.textContent = distance + (route ? risk?.text || "No applicable airspace advisory." : "Airport geometry is unavailable.");
+    mapStatus.textContent = route?.distance_nm == null ? "Select the intended waypoint to complete the route." :
+      `${fmt(Math.round(route.distance_nm))} nm · ${risk?.text || "No applicable airspace advisory."}`;
     if (!route) return;
     if (map) removeMap(map);
-    const base = makeBaseMap(mapHost, {theme:"dark", style:S.settings.map_style || "dark"});
-    map = base.map;
-    const points = unwrap(route.points);
-    L.polyline(points, {color:"#22b8cf", weight:3}).addTo(map);
-    points.forEach((point, i) => {
-      const airport = !i || i === points.length-1;
-      L.circleMarker(point, {radius:airport ? 7 : 4, color:airport ? "#f5b74e" : "#22b8cf"})
-        .addTo(map).bindTooltip(esc(route.points[i][2]), {permanent:airport, direction:"top"});
-    });
-    map.fitBounds(points, {padding:[22,26], maxZoom:7});
+    map = makeBaseMap(mapHost, {theme:"dark", style:S.settings.map_style || "dark"}).map;
+    ottoNavigationMap(map, layerHost, mapSource, route, result, canSave ? appendPoint : null, pickCandidate);
     mapHost.scrollIntoView({block:"nearest"});
   }
 
+  syncRouteMode();
   dialog.showModal();
   dialog.scrollTop = 0;
   if (!canSave) {
     form.querySelectorAll("input,select,textarea").forEach(node => { node.disabled = true; });
-    form.querySelector("[name=preview]").onclick = () => show(saved.route, saved.assessment);
+    form.querySelector("[name=preview]").onclick = () => show(saved.route, saved.assessment, values.navigation_reference ?
+      {elements:values.navigation_reference.airways,dataset:values.navigation_reference.dataset} : null);
   }
   form.onsubmit = async event => {
     event.preventDefault();
@@ -346,7 +510,8 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     }
     suggestName();
     const action = submit?.name || "save";
-    const fixes = inspect(readRows(), true);
+    if (routeMode && !resolution?.complete) { feedback.textContent = "Resolve all route elements before preview or save."; return; }
+    const fixes = routeMode || keepReference ? [] : inspect(readRows(), true);
     if (!fixes) { feedback.textContent = "Correct the waypoint lines before continuing."; return; }
     if (e.origin.value === e.destination.value) { feedback.textContent = "Choose two different PAC airports."; return; }
     if (!e.all_types.checked && !e.types.selectedOptions.length) {
@@ -376,10 +541,14 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
         aircraft:e.all_types.checked ? [] : [...e.types.selectedOptions].map(option => option.value),
         source:e.source.value, source_ref:e.provenance.value, fixes, navigation_cycle:e.cycle.value.trim(),
         enroute_min:reference(e.enroute), block_min:reference(e.block),
-        permission_confirmed:e.rights.checked, default:e.default_route.checked});
+        permission_confirmed:e.rights.checked, default:e.default_route.checked,
+        ...(routeMode ? {...routeInput(), validation} : keepReference ? {keep_reference:true,validation} : {})});
       if (!active()) return;
       if (action === "save") { dialog.close(); await refresh(); }
-      else if (ticket === version) show(response.route,response.assessment);
+      else if (ticket === version) {
+        validation = response.validation;
+        show(response.route,response.assessment,response.navigation);
+      }
     } catch (error) { if (active() && ticket === version) feedback.textContent = error.message; }
     finally { if (submit) submit.disabled = false; }
   }
@@ -391,4 +560,25 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     catch (error) { if (active()) feedback.textContent = error.message; }
     finally { button.disabled = false; }
   });
+}
+
+
+async function ottoRoutingFromDispatch(host, button, status, seed, searchAirports, post, current) {
+  button.disabled = true;
+  try {
+    const path = OTTO_API + "/routings";
+    const {fleet,airports} = await api(path + "?view=library");
+    if (!current()) return;
+    const editor = document.createElement("dialog");
+    editor.className = "otto-dialog otto-routing-dialog";
+    editor.setAttribute("aria-labelledby","ottoRoutingTitle");
+    host.append(editor);
+    ottoRoutingEditor(editor,null,false,{post,path,editable:true,searchAirports,fleet,airports,
+      seed:{...seed,name:`${seed.origin} to ${seed.destination}`},
+      refresh:async () => { if (current()) status.textContent = "Preferred routing saved. The validated dispatch plan is ready for review."; }});
+    editor.addEventListener("close",() => editor.remove(),{once:true});
+    editor.querySelector("[data-resolution]").textContent =
+      "Enter an independently authorized enroute route. The imported OFP is retained in dispatch.";
+  } catch (error) { if (current()) status.textContent = error.message; }
+  finally { button.disabled = false; }
 }

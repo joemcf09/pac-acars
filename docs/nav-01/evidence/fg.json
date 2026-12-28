@@ -1,0 +1,667 @@
+{
+  "build_seconds": 5.764,
+  "coverage": {
+    "metrics": {
+      "North America": {
+        "airway_match": 190,
+        "airway_segments": 385,
+        "ambiguous": 87,
+        "complete_syntax": 21,
+        "complete_without_known_mismatch": 21,
+        "expanded_airways": 98,
+        "incorrect": 24,
+        "independently_confirmed": 558,
+        "known_navaids": 265,
+        "manual_required": 277,
+        "named": 1183,
+        "named_match": 682,
+        "reference_positions": 1167,
+        "resolved_named": 595,
+        "resolved_navaids": 209,
+        "routes": 298,
+        "unresolved_named": 501,
+        "unsupported_procedures": 379,
+        "unverified_matches": 13
+      },
+      "North Atlantic feeder (FAA NAR)": {
+        "airway_match": 2,
+        "airway_segments": 5,
+        "ambiguous": 0,
+        "complete_syntax": 0,
+        "complete_without_known_mismatch": 0,
+        "expanded_airways": 0,
+        "incorrect": 1,
+        "independently_confirmed": 4,
+        "known_navaids": 1,
+        "manual_required": 2,
+        "named": 10,
+        "named_match": 5,
+        "reference_positions": 10,
+        "resolved_named": 5,
+        "resolved_navaids": 1,
+        "routes": 2,
+        "unresolved_named": 5,
+        "unsupported_procedures": 2
+      },
+      "overall": {
+        "airway_match": 192,
+        "airway_segments": 390,
+        "ambiguous": 87,
+        "complete_syntax": 21,
+        "complete_without_known_mismatch": 21,
+        "expanded_airways": 98,
+        "incorrect": 25,
+        "independently_confirmed": 562,
+        "known_navaids": 266,
+        "manual_required": 279,
+        "named": 1193,
+        "named_match": 687,
+        "reference_positions": 1177,
+        "resolved_named": 600,
+        "resolved_navaids": 210,
+        "routes": 300,
+        "unresolved_named": 506,
+        "unsupported_procedures": 381,
+        "unverified_matches": 13
+      }
+    },
+    "mismatches": [
+      [
+        "KBUF",
+        "KMIA",
+        "JEVED",
+        "FlightGear"
+      ],
+      [
+        "CYYZ",
+        "KMIA",
+        "JEVED",
+        "FlightGear"
+      ],
+      [
+        "KDTW",
+        "KMIA",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KMIA",
+        "KMDW",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KCVG",
+        "KMCO",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KALB",
+        "KMIA",
+        "JEVED",
+        "FlightGear"
+      ],
+      [
+        "KSAT",
+        "KLAX",
+        "ALISS",
+        "FlightGear"
+      ],
+      [
+        "KCLT",
+        "KMIA",
+        "JEVED",
+        "FlightGear"
+      ],
+      [
+        "KMIA",
+        "KBNA",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KPIT",
+        "KMIA",
+        "JEVED",
+        "FlightGear"
+      ],
+      [
+        "KDFW",
+        "KCVG",
+        "LIT",
+        "FlightGear"
+      ],
+      [
+        "KCVG",
+        "KEYW",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KTPA",
+        "KCVG",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KRSW",
+        "KCVG",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KMIA",
+        "KIND",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KCVG",
+        "KAUS",
+        "LIT",
+        "FlightGear"
+      ],
+      [
+        "KMIA",
+        "KMSP",
+        "THRSR",
+        "FlightGear"
+      ],
+      [
+        "KCVG",
+        "KDFW",
+        "LIT",
+        "FlightGear"
+      ],
+      [
+        "KHOU",
+        "KCVG",
+        "LIT",
+        "FlightGear"
+      ],
+      [
+        "KIAH",
+        "KCVG",
+        "LIT",
+        "FlightGear"
+      ]
+    ],
+    "missing": [
+      [
+        "ALYRA",
+        26
+      ],
+      [
+        "DEBRL",
+        18
+      ],
+      [
+        "DUCEN",
+        16
+      ],
+      [
+        "PELCN",
+        13
+      ],
+      [
+        "FLRDA",
+        13
+      ],
+      [
+        "SAGGY",
+        13
+      ],
+      [
+        "CHIEZ",
+        13
+      ],
+      [
+        "SAVVI",
+        12
+      ],
+      [
+        "SKARP",
+        11
+      ],
+      [
+        "GRUBR",
+        11
+      ],
+      [
+        "EARZZ",
+        11
+      ],
+      [
+        "QUIWE",
+        9
+      ],
+      [
+        "WAALT",
+        8
+      ],
+      [
+        "GURGE",
+        7
+      ],
+      [
+        "BURGG",
+        7
+      ],
+      [
+        "CUBIM",
+        7
+      ],
+      [
+        "ACORI",
+        7
+      ],
+      [
+        "HEADI",
+        6
+      ],
+      [
+        "SLOJO",
+        5
+      ],
+      [
+        "TERGE",
+        5
+      ]
+    ],
+    "sample": {
+      "airport_pairs": 299,
+      "rmt_non_airport_or_invalid_rows": 4504,
+      "routes": 300,
+      "sha256": "faa969f5e8c12a937d34e8cf7668dd530713480a9b7352958c17f4c7fe82d012"
+    },
+    "unavailable_corridors": [
+      [
+        "VHHH",
+        "PANC",
+        "North Pacific"
+      ],
+      [
+        "PANC",
+        "KCVG",
+        "North America"
+      ],
+      [
+        "PANC",
+        "KLAX",
+        "North America"
+      ],
+      [
+        "EDDK",
+        "KCVG",
+        "North Atlantic"
+      ],
+      [
+        "LIMC",
+        "HAAB",
+        "Africa/Europe"
+      ],
+      [
+        "OMDW",
+        "VHHH",
+        "Middle East/Asia"
+      ],
+      [
+        "VHHH",
+        "YSSY",
+        "Asia/Oceania"
+      ],
+      [
+        "KLAX",
+        "YSSY",
+        "South Pacific"
+      ],
+      [
+        "PANC",
+        "EDDP",
+        "Polar"
+      ]
+    ],
+    "unsupported": [
+      [
+        "Q97",
+        24
+      ],
+      [
+        "Q87",
+        16
+      ],
+      [
+        "Y309",
+        13
+      ],
+      [
+        "Q161",
+        12
+      ],
+      [
+        "Y313",
+        11
+      ],
+      [
+        "Y299",
+        11
+      ],
+      [
+        "Q93",
+        9
+      ],
+      [
+        "Q118",
+        9
+      ],
+      [
+        "Q69",
+        8
+      ],
+      [
+        "Q131",
+        8
+      ],
+      [
+        "Q83",
+        7
+      ],
+      [
+        "Q101",
+        6
+      ],
+      [
+        "Q481",
+        6
+      ],
+      [
+        "Q116",
+        6
+      ],
+      [
+        "V363",
+        6
+      ],
+      [
+        "Q103",
+        5
+      ],
+      [
+        "V388",
+        5
+      ],
+      [
+        "Q75",
+        5
+      ],
+      [
+        "T208",
+        5
+      ],
+      [
+        "Q409",
+        5
+      ]
+    ]
+  },
+  "indexed_bytes": 29933568,
+  "linux_peak_rss_kib": 92156,
+  "metadata": {
+    "cycle": "2013.10",
+    "imported": "2026-12-28T19:39:37.880663+00:00",
+    "mixed": false,
+    "name": "FlightGear FGData",
+    "report": {
+      "airways": 7147,
+      "distribution": {
+        "-30.0/-120.0": 10,
+        "-30.0/-150.0": 72,
+        "-30.0/-180.0": 174,
+        "-30.0/-30.0": 54,
+        "-30.0/-60.0": 1288,
+        "-30.0/-90.0": 880,
+        "-30.0/0.0": 783,
+        "-30.0/120.0": 2254,
+        "-30.0/150.0": 763,
+        "-30.0/180.0": 5,
+        "-30.0/30.0": 732,
+        "-30.0/60.0": 113,
+        "-30.0/90.0": 766,
+        "-60.0/-120.0": 1,
+        "-60.0/-180.0": 11,
+        "-60.0/-30.0": 7,
+        "-60.0/-60.0": 250,
+        "-60.0/-90.0": 671,
+        "-60.0/0.0": 167,
+        "-60.0/120.0": 1854,
+        "-60.0/150.0": 1025,
+        "-60.0/180.0": 1,
+        "-60.0/30.0": 19,
+        "-60.0/60.0": 7,
+        "-60.0/90.0": 302,
+        "-90.0/-60.0": 8,
+        "-90.0/-90.0": 3,
+        "-90.0/120.0": 1,
+        "-90.0/150.0": 9,
+        "-90.0/90.0": 7,
+        "0.0/-120.0": 2990,
+        "0.0/-150.0": 53,
+        "0.0/-180.0": 709,
+        "0.0/-30.0": 629,
+        "0.0/-60.0": 160,
+        "0.0/-90.0": 5370,
+        "0.0/0.0": 577,
+        "0.0/120.0": 1154,
+        "0.0/150.0": 289,
+        "0.0/180.0": 4,
+        "0.0/30.0": 1852,
+        "0.0/60.0": 895,
+        "0.0/90.0": 1916,
+        "30.0/-120.0": 29306,
+        "30.0/-150.0": 5333,
+        "30.0/-180.0": 721,
+        "30.0/-30.0": 3694,
+        "30.0/-60.0": 268,
+        "30.0/-90.0": 31258,
+        "30.0/0.0": 15618,
+        "30.0/120.0": 2860,
+        "30.0/150.0": 227,
+        "30.0/180.0": 1,
+        "30.0/30.0": 3994,
+        "30.0/60.0": 1510,
+        "30.0/90.0": 828,
+        "60.0/-120.0": 150,
+        "60.0/-150.0": 946,
+        "60.0/-180.0": 1875,
+        "60.0/-30.0": 290,
+        "60.0/-60.0": 94,
+        "60.0/-90.0": 185,
+        "60.0/0.0": 1443,
+        "60.0/120.0": 377,
+        "60.0/150.0": 248,
+        "60.0/30.0": 444,
+        "60.0/60.0": 514,
+        "60.0/90.0": 281,
+        "90.0/0.0": 1
+      },
+      "duplicate_identifiers": 5683,
+      "enroute": 131301,
+      "examples": {
+        "coordinate_conflict": [
+          "3Z",
+          "A",
+          "AA",
+          "AAR",
+          "AAU",
+          "AB",
+          "ABA",
+          "ABAPO",
+          "ABASA",
+          "ABB",
+          "ABBOT",
+          "ABD"
+        ],
+        "legacy_non_fpl_airway": [
+          "MT E",
+          "MT W",
+          "MT E",
+          "MT W",
+          "MT E",
+          "MT W",
+          "MT E",
+          "MT W",
+          "MT E",
+          "MT W",
+          "MT E",
+          "MT W"
+        ],
+        "legacy_non_fpl_identifier": [
+          "13.26",
+          "13.47",
+          "13.53",
+          "gagmo",
+          "O\u00c3\u008aLU",
+          "ViTEM",
+          "X-RAY",
+          "\u00c3\u0080\u00c3\u008e",
+          "\u00c3\u0082\u00c3\u0080"
+        ],
+        "multi_component_airway": [
+          "FlightGear/W8",
+          "FlightGear/BR20",
+          "FlightGear/UL851",
+          "FlightGear/T16",
+          "FlightGear/T14",
+          "FlightGear/J12",
+          "FlightGear/A552",
+          "FlightGear/Y105",
+          "FlightGear/V608",
+          "FlightGear/A597",
+          "FlightGear/H211",
+          "FlightGear/A578"
+        ],
+        "paired_dme_component": [
+          "IWG",
+          "IBB",
+          "ISF",
+          "IKN",
+          "IKO",
+          "IKW",
+          "IKR",
+          "PRS",
+          "IBR",
+          "IHU",
+          "ILW",
+          "IQX"
+        ],
+        "terminal_component_outside_scope": [
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4",
+          "4"
+        ],
+        "unlinked_airway_record": [
+          "A552",
+          "A567",
+          "A218",
+          "Y841",
+          "V187",
+          "V187",
+          "V365",
+          "V365",
+          "G479",
+          "H22",
+          "A2",
+          "T20"
+        ]
+      },
+      "fir_lines": 0,
+      "fixes": 119713,
+      "issues": {
+        "coordinate_conflict": 5438,
+        "legacy_non_fpl_airway": 12,
+        "legacy_non_fpl_identifier": 9,
+        "multi_component_airway": 1715,
+        "paired_dme_component": 5043,
+        "terminal_component_outside_scope": 10138,
+        "unlinked_airway_record": 5207
+      },
+      "navaids": 11588,
+      "segments": 71426,
+      "unique_fixes": 115442
+    },
+    "sources": [
+      {
+        "attribution": "Robin A. Peel, copyright 2013",
+        "coverage": "Worldwide historical baseline",
+        "coverage_summary": "",
+        "cycle": "2013.10",
+        "effective_date": "",
+        "format": "xplane",
+        "headers": {
+          "awy": "640 Version - data cycle 2013.10, build 20131334, metadata AwyXP700.  Copyright \u00a9 2013, Robin A. Peel (robin@x-plane.com).   This data is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later version.  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.  You should have received a copy of the GNU General Public License along with this program (\"AptNavGNULicence.txt\"); if not, write to the Free Software Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307, USA.",
+          "fix": "600 Version - data cycle 2013.10, build 20131334, metadata FixXP700.  Copyright \u00a9 2013, Robin A. Peel (robin@x-plane.com).   This data is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later version.  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.  You should have received a copy of the GNU General Public License along with this program (\"AptNavGNULicence.txt\"); if not, write to the Free Software Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307, USA.",
+          "nav": "810 Version - data cycle 2013.10, build 20131334, metadata NavXP810.  Copyright \u00a9 2013, Robin A. Peel (robin@x-plane.com).   This data is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later version.  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.  You should have received a copy of the GNU General Public License along with this program (\"AptNavGNULicence.txt\"); if not, write to the Free Software Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307, USA."
+        },
+        "license": "GPL-2.0-or-later",
+        "name": "FlightGear FGData",
+        "priority": 0,
+        "reuse_confirmed": true,
+        "source": "FlightGear",
+        "url": "https://gitlab.com/flightgear/fgdata",
+        "version": "82abfb49cfd0e776ce5107d359d88f09cb521bc9"
+      }
+    ],
+    "validated": true
+  },
+  "performance": {
+    "autocomplete": {
+      "median_ms": 0.0551,
+      "p95_ms": 0.0804
+    },
+    "batch": {
+      "median_ms": 0.0193,
+      "p95_ms": 0.041
+    },
+    "concurrent": {
+      "p95_query_ms": 54.9546,
+      "requests": 160,
+      "wall_ms": 264.54,
+      "workers": 8
+    },
+    "exact": {
+      "median_ms": 0.0066,
+      "p95_ms": 0.0096
+    },
+    "expansion": {
+      "median_ms": 0.0688,
+      "p95_ms": 0.1303
+    },
+    "fully_resolved_route": {
+      "median_ms": 0.0407,
+      "p95_ms": 0.1037
+    },
+    "longest_route": {
+      "median_ms": 0.4299,
+      "p95_ms": 0.6077
+    },
+    "route": {
+      "median_ms": 0.061,
+      "p95_ms": 0.105
+    },
+    "viewport": {
+      "median_ms": 0.6716,
+      "p95_ms": 0.8431
+    }
+  },
+  "raw_bytes": 3945246
+}

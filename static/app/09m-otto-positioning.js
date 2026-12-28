@@ -299,7 +299,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
       const setEstimate = sectors => { estimate = sectors; updateSummary(); };
       const setQuote = reviewed => { stale ||= !!quote; quote = reviewed; updateSummary(); };
       renderPositioningPlan(result, plan, method, post, () => ticket === revision && form.isConnected, finished,
-        load, picker?.selected() || [], setQuote, setEstimate);
+        load, picker?.selected() || [], setQuote, setEstimate, lookup);
     } catch (error) {
       if (ticket === revision && form.isConnected) feedback.textContent = error.message;
     } finally { button.disabled = false; }
@@ -308,7 +308,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   return updateTimes;
 }
 
-function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate) {
+function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate, lookup) {
   const commercial = load.loading_mode === "commercial";
   const input = {network:"positioning", route_token:planned.token, confirm_empty:!commercial, planning_method:method, ...load};
   const tokens = {}, acknowledgements = {}, generated = {}, validatedPlans = {};
@@ -329,7 +329,9 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       <details class="ops-details"><summary>Manual OFP import</summary><label class="field">SimBrief OFP ID <input data-position-ofp-id maxlength="32"></label>
       <label class="field">SimBrief JSON or XML <textarea data-position-ofp rows="3"></textarea></label>
       <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button></details>
-      <p role="status" data-ofp-status></p></section>` : ""}
+      <p role="status" data-ofp-status></p>
+      <button type="button" class="btn ghost small" data-create-routing hidden>Create Preferred Routing</button>
+      <p role="status" data-create-routing-status></p></section>` : ""}
     ${commercial ? `<p>${ottoPounds(planned.route.payload_lbs)} of selected cargo</p>` :
       '<label class="otto-check"><input type="checkbox" data-confirm-empty> Confirm empty positioning with zero cargo</label>'}
     <p role="status" data-review-status></p><div data-positioning-caution></div>
@@ -381,9 +383,20 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
   readiness();
   if (useSimBrief) {
     const sector = host.querySelector("[data-sector]"), ofpStatus = host.querySelector("[data-ofp-status]");
+    const create = host.querySelector("[data-create-routing]");
+    create.onclick = async () => {
+      const index = Number(sector.value), token = tokens[index];
+      if (!token) return;
+      const leg = planned.route.sectors[index];
+      await ottoRoutingFromDispatch(host.closest("form").parentElement,create,
+        host.querySelector("[data-create-routing-status]"),
+        {origin:leg.origin,destination:leg.destination,type:planned.route.aircraft},lookup,post,
+        () => active() && tokens[index] === token && Number(sector.value) === index);
+    };
     const generatedButton = host.querySelector('[data-import="generated"]');
     const update = () => {
       generatedButton.disabled = !generated[sector.value];
+      create.hidden = !tokens[sector.value];
       ofpStatus.textContent = tokens[sector.value] ? "Validation passed for this sector." : "Awaiting an OFP for this sector.";
     };
     updatePlans = update;
@@ -411,6 +424,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       delete tokens[index];
       delete acknowledgements[index];
       delete validatedPlans[index];
+      update();
       clearReview();
       updateTiming();
       readiness();

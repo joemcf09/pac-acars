@@ -140,7 +140,7 @@ GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
     capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
-               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings"),
+               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings\nGET otto/navigation"),
     capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules

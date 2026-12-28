@@ -123,6 +123,24 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
             page.get_by_role("button", name="Validate imported OFP").click()
             expect(page.get_by_text("Validation passed", exact=False)).to_be_visible()
             expect(local_times).not_to_contain_text("Pending plan")
+            page.get_by_role("button",name="Create Preferred Routing").click()
+            library_editor = page.get_by_role("dialog",name="Add preferred routing")
+            expect(library_editor.get_by_role("combobox",name="Origin",exact=True)).to_have_value("KCVG")
+            expect(library_editor.get_by_role("combobox",name="Destination",exact=True)).to_have_value("KLAX")
+            expect(library_editor.get_by_label("Flight plan route")).to_have_value("")
+            expect(library_editor.get_by_label("All aircraft types")).not_to_be_checked()
+            library_editor.get_by_label("Flight plan route").fill("ALPHA J10 CHARL")
+            library_editor.get_by_role("button",name="Resolve waypoints").click()
+            expect(library_editor.get_by_text("1 expanded airways",exact=False)).to_be_visible()
+            library_editor.get_by_role("button",name="Map preview").click()
+            expect(library_editor.locator("[data-map-status]")).to_contain_text("nm")
+            library_editor.get_by_role("button",name="Save and validate").click()
+            expect(library_editor).not_to_be_visible()
+            expect(page.locator("[data-create-routing-status]")).to_contain_text("Preferred routing saved")
+
+            expect(page.get_by_text("Validation passed",exact=False)).to_be_visible()
+            expect(page.get_by_label("SimBrief JSON or XML")).to_have_value(json.dumps(doc))
+
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as reviewed:
             page.get_by_role("button", name="Review release").click()
         assert reviewed.value.ok, reviewed.value.text()
@@ -411,6 +429,12 @@ def verify_positioning_workspace(browser, origin, pilot):
         expect(page.locator('.globe-plane[aria-label^="Otto positioning"]')).to_have_count(1)
 
 
+from nav_store import Store
+from test_nav_reference import declaration, fixture_files
+
+reference = Store(A.DATA / "navigation")
+reference.stage([(fixture_files(A.DATA/"nav-fixture"),declaration())],"PAC0001",0)
+reference.change("activate","PAC0001",1,reference.status()["staged"]["id"])
 staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 accounts = otto_accounts(A, PASSWORD)

@@ -1,6 +1,6 @@
 const OTTO_API = "/api/staff/otto";
 const ottoTabs = {
-  active: "Active Operations", dispatch: "Dispatch Flight", rotations: "Rotations", routings: "Preferred Routings",
+  active: "Active Operations", dispatch: "Dispatch Flight", rotations: "Rotations", routings: "Preferred Routings", navigation:"Navigation Data",
   ...(typeof renderOttoPriorities === "function" ? {priorities: "Dispatch Priorities"} : {}),
   history: "Flight History", settings: "Settings"
 };
@@ -787,6 +787,8 @@ async function staffOtto() {
             <label class="field">SimBrief JSON or XML <textarea name="ofp_raw" rows="3"></textarea></label>
             <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button></details>
             <p role="status" data-ofp-status>Awaiting generation or import.</p>
+            <button type="button" class="btn ghost small" data-create-routing hidden>Create Preferred Routing</button>
+            <p role="status" data-create-routing-status></p>
           </div>
           <p class="notice" data-zone hidden></p>
           <label class="otto-check" data-ack hidden><input type="checkbox" name="zone_ack"> Acknowledge this caution area</label>
@@ -864,6 +866,7 @@ async function staffOtto() {
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error;
         preview.disabled = !ready || !usable || committing || (!!zoneConfirmation && !form.elements.zone_ack.checked);
         const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
+        sb.querySelector("[data-create-routing]").hidden = !committedPlan || !frame;
         const inputPlan = method() === "simbrief" ? committedPlan?.plan : plan;
         const totals = picker.measure();
         ottoReleaseSummary(summaryHost, {
@@ -997,6 +1000,14 @@ async function staffOtto() {
           planStatus.textContent = "Validation failed · " + error.message;
         } finally { if (attempt === edit && form.isConnected) selection(); }
       });
+      sb.querySelector("[data-create-routing]").onclick = async event => {
+        const original = committedPlan;
+        const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
+        if (!original || !frame) return;
+        await ottoRoutingFromDispatch(work,event.currentTarget,sb.querySelector("[data-create-routing-status]"),
+          {origin:source.dep,destination:source.arr,type:frame.type},searchAirports,post,
+          () => form.isConnected && committedPlan === original);
+      };
       setZone(choices.zone);
       selection();
       form.onsubmit = async event => {
@@ -1063,6 +1074,8 @@ async function staffOtto() {
       if (tab === "dispatch") showSearch();
       else if (tab === "priorities") showPriorities();
       else if (tab === "rotations") await ottoRotationWorkspace(work, post, refresh, stamp, () => active() && attempt === version);
+      else if (tab === "navigation") await ottoNavigationWorkspace(work,post,data.confirmation,
+        () => active() && attempt === version);
       else if (tab === "routings") await ottoRoutingWorkspace(work, post, refresh, data.can_dispatch || data.can_manage_policy, searchAirports,
         () => active() && attempt === version);
       else if (tab === "settings") {

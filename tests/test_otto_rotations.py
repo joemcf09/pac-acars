@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 from unittest.mock import patch
@@ -50,7 +51,23 @@ def test_rotation_dispatch_through():
         assert staff.post(routing, json=dict(user_route, action="save")).status_code == 403
         reviewed_route = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="preview")))
         assert reviewed_route["route"]["points"][1][2] == "PACFIX"
-        route = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="save")))["id"]
+        from nav_store import Store
+        from test_nav_reference import declaration
+        source = Path(A.DATA) / "reference-fixture"
+        source.mkdir()
+        points_csv = source / "waypoints.csv"
+        points_csv.write_text("key,ident,lat,lon,scope,region\npac,PACFIX,41.1,168.1,enroute,\n")
+        store = Store(A.DATA / "navigation")
+        store.stage([(source,declaration())],"PAC0001",0)
+        first_dataset = store.status()["staged"]["id"]
+        store.change("activate","PAC0001",1,first_dataset)
+        reference_route = dict(user_route,route_string="PACFIX")
+        resolved = json_ok(staff.post(routing,headers=headers,json=dict(reference_route,action="resolve")))
+        assert resolved["complete"]
+        reference_route["dataset"] = first_dataset
+        approved = json_ok(staff.post(routing,headers=headers,json=dict(reference_route,action="preview")))
+        route = json_ok(staff.post(routing,headers=headers,json=dict(reference_route,action="save",
+                                                                   validation=approved["validation"])))["id"]
         denied = staff.post(routing, headers=headers, json=dict(user_route, action="save", permission_confirmed=False))
         assert denied.status_code == 409
         invalid = staff.post(routing, headers=headers, json=dict(user_route, action="preview",
@@ -89,6 +106,14 @@ def test_rotation_dispatch_through():
         a_dispatch = dict(body, action="dispatch", review=review["review"])
         json_ok(staff.post(path, headers=headers, json=a_dispatch))
         json_ok(staff.post(path, headers=headers, json=a_dispatch))
+        points_csv.write_text("key,ident,lat,lon,scope,region\npac,PACFIX,42.1,168.1,enroute,\n")
+        store.stage([(source,declaration(version="fixture-2"))],"PAC0001",2)
+        second_dataset = store.status()["staged"]["id"]
+        store.change("activate","PAC0001",3,second_dataset)
+        unchanged = json_ok(staff.get(routing + "?id=" + route))
+        assert unchanged["route"]["points"][1][:2] == [41.1,168.1]
+        assert unchanged["routing"]["data"]["navigation_reference"]["dataset"]["id"] == first_dataset
+        store.change("rollback","PAC0001",4,first_dataset)
         json_ok(staff.post(routing, headers=headers, json=dict(id=route, version=1, action="archive")))
         blocked = staff.post(path, headers=headers, json=dict(body, action="review", rotation=b_id))
         assert blocked.status_code == 409
@@ -114,7 +139,7 @@ def test_rotation_dispatch_through():
             first_id = jobs[a_id]["flight"]
             flight = con.execute("SELECT * FROM otto_flights WHERE id=?", (first_id,)).fetchone()
             assert json.loads(flight["detail"])["nav_plan"]["identity"] == route
-            assert otto.live_plans(con, [first_id])[first_id]["points"][1][2] == "PACFIX"
+            assert otto.live_plans(con, [first_id])[first_id]["points"][1][:3] == [41.1,168.1,"PACFIX"]
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == "OTTO:"+first_id
             assert not A.va.claim_airframe(con, tail, "B77F", "VHHH")
         clock.return_value += 600

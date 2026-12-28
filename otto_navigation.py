@@ -1,28 +1,29 @@
 """Simulated enroute geometry using PAC's existing airspace assessment."""
 
-from contextlib import closing
+from contextlib import closing, nullcontext
+import hashlib
+import os
+from pathlib import Path
+import sqlite3
 import json
 import math
 import re
 from uuid import uuid4
 
 from flask import jsonify, request
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 import conflict_zones
 import otto_planning
 from staff_capabilities import OTTO_DISPATCH
 
-RADIUS_NM = 3440.065
+import nav_reference
+import nav_store
+from nav_reference import RADIUS_NM, distance, geometry
 
 
 def xy(airport):
     return airport["lat"], airport["lon"]
-
-
-def distance(a, b):
-    lat1, lon1, lat2, lon2 = map(math.radians, (*a[:2], *b[:2]))
-    chord = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
-    return 2*RADIUS_NM*math.asin(math.sqrt(min(1, chord)))
 
 
 def bearing(a, b):
@@ -38,13 +39,6 @@ def offset(point, heading, nautical_miles):
     new_lon = lon + math.atan2(math.sin(heading)*math.sin(angle)*math.cos(lat),
                               math.cos(angle)-math.sin(lat)*math.sin(new_lat))
     return math.degrees(new_lat), (math.degrees(new_lon)+180) % 360-180
-
-
-def geometry(origin, destination, fixes, **meta):
-    points = [[*xy(origin), origin["icao"], None, 0]]
-    for lat, lon, name, *_ in [*fixes, [*xy(destination), destination["icao"]]]:
-        points.append([lat, lon, name, None, round(points[-1][4]+distance(points[-1], (lat, lon)), 4)])
-    return dict(meta, points=points, distance_nm=points[-1][4])
 
 
 def assessment(context, mission, route):
@@ -96,7 +90,8 @@ def lookup(con, context, mission, code, key=None):
     facts = json.loads(route["data"])
     return geometry(origin, dest, facts["fixes"], method="preferred", identity=route["id"],
                     name=facts["name"], version=route["version"], route=facts["route"], provenance=facts["source"],
-                    reference=facts["reference"], navigation_cycle=facts["navigation_cycle"])
+                    reference=facts["reference"], navigation_cycle=facts["navigation_cycle"],
+                    navigation_reference=facts.get("navigation_reference"))
 
 
 def plan(con, context, mission, code, body, feasible):
@@ -128,14 +123,24 @@ def text(value, field, limit):
     return value.strip()
 
 
-def document(body, context):
+def document(body, context, resolved=None, snapshot=None):
     origin, dest = (text(body.get(key), key, 4).upper() for key in ("origin", "destination"))
     if origin == dest or any(code not in context["AIRPORTS"] for code in (origin, dest)):
         raise ValueError("Choose two different PAC airports.")
     source = body.get("source")
-    if source not in ("Staff-authored", "Independently licensed") or body.get("permission_confirmed") is not True:
+    automatic = resolved is not None and not any(p["kind"] == "MANUAL" for p in resolved["fixes"])
+    if snapshot:
+        source = snapshot["source"]
+    elif automatic:
+        source = "PAC Navigation Reference"
+    elif source not in ("Staff-authored", "Independently licensed") or body.get("permission_confirmed") is not True:
         raise ValueError("Confirm reusable rights for Staff-authored or independently licensed enroute coordinates.")
-    fixes = body.get("fixes")
+    if snapshot:
+        fixes = snapshot["fixes"]
+    elif resolved:
+        fixes = [[p["lat"],p["lon"],p["ident"]] for p in resolved["fixes"]]
+    else:
+        fixes = body.get("fixes")
     if not isinstance(fixes, list) or not 1 <= len(fixes) <= 128:
         raise ValueError("Enter between 1 and 128 enroute fixes.")
     points = []
@@ -159,13 +164,54 @@ def document(body, context):
             raise ValueError("Enter reference times in whole minutes.")
     data = dict(name=text(body.get("name"), "routing name", 80), fixes=points,
                 route=" ".join(point[2] for point in points), source=source,
-                source_ref=text(body.get("source_ref"), "source description", 250),
+                source_ref=(snapshot["source_ref"] if snapshot else resolved["dataset"]["name"] if automatic
+                            else text(body.get("source_ref"), "source description", 250)),
                 reference=reference, navigation_cycle=text(body["navigation_cycle"], "navigation cycle", 12)
                 if body.get("navigation_cycle") else None)
+    if snapshot:
+        data.update({key:snapshot.get(key) for key in ("navigation_reference","input_route","navigation_cycle")})
+    elif resolved:
+        data["navigation_reference"] = dict(dataset=resolved["dataset"], points=resolved["fixes"],
+                                            airways=[e for e in resolved["elements"] if e["kind"] == "airway"])
+        data["input_route"] = resolved["route"]
+        data["navigation_cycle"] = resolved["dataset"]["cycle"] or None
     return origin, dest, sorted(set(types)), data
 
 
 def register(app, context, access, clock):
+    root = os.environ.get("PAC_NAVDATA_DIR") or Path(context.get("DATA", "data")) / "navigation"
+    store = nav_store.Store(root)
+    nav_store.register(app, context, access, store)
+    signer = URLSafeTimedSerializer(app.secret_key, salt="pac-preferred-routing-preview-v1")
+
+    def resolve_route(body):
+        airports = context["AIRPORTS"]
+        origin = airports.get(text(body.get("origin"), "origin", 4).upper())
+        destination = airports.get(text(body.get("destination"), "destination", 4).upper())
+        if not origin or not destination or origin == destination:
+            raise ValueError("Choose two different PAC airports.")
+        selections, manual = body.get("selections", {}), body.get("manual", {})
+        if (not isinstance(selections, dict) or not isinstance(manual, dict)
+                or len(selections) > 128 or len(manual) > 128
+                or any(type(value) is not int for value in selections.values())):
+            raise ValueError("Invalid navigation selections.")
+        with store.active() as (version, reference):
+            if body.get("dataset") is not None and body["dataset"] != version:
+                raise ValueError("Navigation data changed. Resolve this route again.")
+            result = nav_reference.resolve(reference, body.get("route_string"), origin, destination,
+                                          selections=selections, manual=manual)
+            metadata = reference.metadata()
+            result["dataset"] = {field: metadata[field] for field in ("name","sources","mixed","cycle")}
+            result["dataset"]["id"] = version
+        result["endpoints"] = [[a["lat"], a["lon"], a["icao"]] for a in (origin, destination)]
+        result["route"] = " ".join(body["route_string"].upper().split())
+        return result
+
+    def preview_key(data, actor, origin, destination, types, body):
+        canonical = json.dumps([actor, origin, destination, types, body.get("id"), body.get("version"), data],
+                               sort_keys=True,separators=(",",":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
     @app.route("/api/staff/otto/routings", methods=["GET", "POST"])
     def staff_otto_routings():
         with closing(context["db"]()) as con, con:
@@ -188,7 +234,9 @@ def register(app, context, access, clock):
                         rows = [dict(row, types=json.loads(row["types"])) for row in con.execute("""
                             SELECT id,origin,destination,types,status,is_default,updated,
                                    json_extract(data,'$.name') AS name, json_extract(data,'$.distance_nm') AS distance_nm,
-                                   json_array_length(data,'$.fixes') AS waypoint_count
+                                   json_array_length(data,'$.fixes') AS waypoint_count,
+                                   json_extract(data,'$.source') AS source,
+                                   json_extract(data,'$.navigation_cycle') AS cycle
                             FROM otto_preferred_route ORDER BY updated DESC,id
                         """)]
                         airports = {row[field] for row in rows for field in ("origin", "destination")}
@@ -207,7 +255,13 @@ def register(app, context, access, clock):
                 key = body.get("id")
                 if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key)):
                     raise ValueError("Choose a valid saved routing.")
-                con.execute("BEGIN IMMEDIATE")
+                if action == "resolve":
+                    return jsonify(resolve_route(body))
+                resolved = resolve_route(body) if body.get("route_string") is not None else None
+                if resolved and (not resolved["complete"] or not body.get("dataset")):
+                    raise ValueError("Resolve and review every route element with the active dataset.")
+                if action != "preview":
+                    con.execute("BEGIN IMMEDIATE")
                 now = clock()
                 old = con.execute("SELECT * FROM otto_preferred_route WHERE id=?", (key,)).fetchone()
                 if key and (not old or old["version"] != body.get("version") or old["status"] == "archived"):
@@ -218,30 +272,54 @@ def register(app, context, access, clock):
                     return jsonify(id=key)
                 if action not in ("preview", "save"):
                     raise ValueError("Choose a routing action.")
-                origin, dest, types, data = document(body, context)
+                snapshot = None
+                if body.get("keep_reference") is True:
+                    if not old or resolved or (old["origin"],old["destination"]) != (body.get("origin"),body.get("destination")):
+                        raise ValueError("To change airports, resolve a new route or provide authorized coordinates.")
+                    snapshot = json.loads(old["data"])
+                    if not snapshot.get("navigation_reference"):
+                        raise ValueError("This routing has no validated navigation snapshot.")
+                origin, dest, types, data = document(body, context, resolved, snapshot)
                 a, b = context["AIRPORTS"][origin], context["AIRPORTS"][dest]
                 route = geometry(a, b, data["fixes"], method="preferred")
                 data["distance_nm"] = route["distance_nm"]
                 risk = assessment(context, {"origin": a, "destination": b}, route)
+                digest = preview_key(data, actor, origin, dest, types, body) if resolved or snapshot else None
                 if action == "preview":
-                    return jsonify(route=route, assessment=risk)
+                    return jsonify(route=route, assessment=risk, validation=signer.dumps(digest) if digest else None,
+                                   navigation=resolved or (dict(elements=snapshot["navigation_reference"]["airways"],
+                                           dataset=snapshot["navigation_reference"]["dataset"]) if snapshot else None))
+                if digest:
+                    try:
+                        valid_preview = signer.loads(body.get("validation") or "", max_age=1800) == digest
+                    except BadData:
+                        valid_preview = False
+                    if not valid_preview:
+                        raise ValueError("Preview and validate the current route before saving.")
                 if risk and risk["level"] == "restricted":
                     raise ValueError(risk["text"])
-                key = key or uuid4().hex
-                default = body.get("default") is True
-                types_json = json.dumps(types, separators=(",", ":"))
-                if default:
-                    con.execute("""UPDATE otto_preferred_route SET is_default=0,version=version+1,updated=?
-                        WHERE origin=? AND destination=? AND types=? AND id<>? AND is_default=1""",
-                        (now, origin, dest, types_json, key))
-                con.execute("""INSERT INTO otto_preferred_route
-                    (id,origin,destination,types,data,status,is_default,version,created,updated,validated,actor)
-                    VALUES(?,?,?,?,?,'active',?,1,?,?,?,?)
-                    ON CONFLICT(id) DO UPDATE SET origin=excluded.origin,destination=excluded.destination,
-                    types=excluded.types,data=excluded.data,status='active',is_default=excluded.is_default,
-                    version=version+1,updated=excluded.updated,validated=excluded.validated,actor=excluded.actor""",
-                    (key, origin, dest, types_json, json.dumps(data), default, now, now, now, actor))
+                guard = store.guard_active(resolved["dataset"]["id"]) if resolved else nullcontext()
+                with guard:
+                    key = key or uuid4().hex
+                    default = body.get("default") is True
+                    types_json = json.dumps(types, separators=(",", ":"))
+                    if default:
+                        con.execute("""UPDATE otto_preferred_route SET is_default=0,version=version+1,updated=?
+                            WHERE origin=? AND destination=? AND types=? AND id<>? AND is_default=1""",
+                            (now, origin, dest, types_json, key))
+                    con.execute("""INSERT INTO otto_preferred_route
+                        (id,origin,destination,types,data,status,is_default,version,created,updated,validated,actor)
+                        VALUES(?,?,?,?,?,'active',?,1,?,?,?,?)
+                        ON CONFLICT(id) DO UPDATE SET origin=excluded.origin,destination=excluded.destination,
+                        types=excluded.types,data=excluded.data,status='active',is_default=excluded.is_default,
+                        version=version+1,updated=excluded.updated,validated=excluded.validated,actor=excluded.actor""",
+                        (key, origin, dest, types_json, json.dumps(data), default, now, now, now, actor))
+                    con.commit()
                 return jsonify(id=key, route=route, assessment=risk)
             except (TypeError, ValueError) as error:
                 con.rollback()
                 return jsonify(error=str(error)), 409
+            except (OSError, sqlite3.Error):
+                con.rollback()
+                app.logger.exception("Preferred routing storage unavailable")
+                return jsonify(error="Preferred routing storage is temporarily unavailable."), 503

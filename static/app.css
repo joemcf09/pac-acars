@@ -3273,3 +3273,12 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .otto-routing-form [data-editor-feedback]:empty,
 .otto-routing-form [data-map-status]:empty { display: none; }
 .otto-routing-form .otto-route-map { isolation: isolate; }
+
+.otto-routing-element { display:grid; gap:.35rem; padding:.55rem 0; border-bottom:1px solid var(--line); }
+.otto-routing-element .btn { margin:.15rem; }
+.otto-nav-marker { font-size:1rem; text-align:center; line-height:1rem; text-shadow:0 0 3px #000; }
+.otto-nav-fix { color:#81e6ff; }
+.otto-nav-navaid { color:#ffcc78; font-weight:700; }
+.otto-nav-arrow span { display:block; color:#38c7df; text-shadow:0 0 3px #000; }
+[data-map-layers] { gap:.4rem 1rem; margin:.4rem 0; }
+.otto-routing-section [hidden] { display:none !important; }

@@ -42,6 +42,39 @@ for rel in settings.json profile.json site.json fleet_custom.json secret_key \
            stand_positions.json gallery fleet_photos downloads shop_assets; do
   [ -e "$DATA/$rel" ] && FILES+=("-C" "$DATA" "$rel")
 done
+# The navigation catalogue points at immutable SQLite databases. Copy only
+# the versions its online snapshot references and omit unpublished uploads.
+NAV="$DATA/navigation"
+if [ -f "$NAV/catalogue.db" ]; then
+  NAV_SNAPSHOT=$(mktemp -d "$OUT/.pac-nav-$STAMP.XXXXXX")
+  trap 'rm -rf -- "$NAV_SNAPSHOT"' EXIT
+  if ! python3 - "$NAV" "$NAV_SNAPSHOT" <<'PYTHON_NAV'
+from contextlib import closing
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import sys
+
+source, tmp = map(Path, sys.argv[1:])
+destination = tmp / "navigation"
+destination.mkdir()
+catalogue = (source / "catalogue.db").resolve()
+with closing(sqlite3.connect(catalogue.as_uri()+"?mode=ro", uri=True)) as live, \
+        closing(sqlite3.connect(destination / "catalogue.db")) as backup:
+    live.backup(backup)
+    versions = backup.execute("SELECT active,previous,staged FROM state").fetchone()
+for version in set(versions) - {None}:
+    if not re.fullmatch(r"[a-f0-9]{32}",version):
+        raise ValueError("Invalid navigation reference version in backup.")
+    name = version + ".db"
+    shutil.copyfile(source / name, destination / name)
+PYTHON_NAV
+  then
+    echo "FAILED: navigation reference backup"; exit 1
+  fi
+  FILES+=("-C" "$NAV_SNAPSHOT" "navigation")
+fi
 ARCHIVE="$OUT/pac-$STAMP.tar.gz"
 if [ "${#FILES[@]}" -gt 0 ]; then
   # No `|| true`: a failed archive is a failed backup.

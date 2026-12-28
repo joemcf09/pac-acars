@@ -1,5 +1,7 @@
 # OTTO-ROT-01A Preferred Routing workspace
 
+This workflow is part of [NAV-01](../nav-01/README.md). The [current Staff guide](../nav-01/staff-guide.md) includes route-string entry, local navigation datasets and the dispatch review handoff.
+
 Open **Staff → Flight Operations → Otto Cargo Flights → Preferred Routings**. The library can be searched by routing name, airport or aircraft and narrowed by both endpoints, aircraft type and status. Select a column heading to sort. Route rows show the saved distance, number of fixes, applicability, default and last update. Archived routes remain viewable.
 
 The editor uses PAC airport search, suggests a name from the selected endpoints, and defaults to all aircraft types. To restrict the route, clear **All aircraft types** and select the applicable fleet types. Paste decimal-degree waypoint rows or switch to the waypoint table to add, remove and reorder fixes. The validation list identifies the line containing an issue.
