@@ -682,7 +682,7 @@ def rotation_routing(booking):
 
 
 def prepare_rotation_routing(booking):
-    if not (rotation := booking["mission"].get("soc_rotation")):
+    if not (rotation := (booking.get("mission") or {}).get("soc_rotation")):
         return
     booking["rotation_cargo_routing"] = {
         line["shipment_id"]: dict(technical_stop=rotation["stop"] == "technical",
