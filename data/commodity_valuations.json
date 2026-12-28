@@ -1,0 +1,3432 @@
+{
+  "version": "census-air-2024-2025",
+  "frequency": "annual",
+  "sources": [
+    {
+      "file": "IMDB2412.ZIP",
+      "sha256": "92646690747882900a3747b9548d5d72d55e6f002c758aad134002740ab404df",
+      "url": "https://www.census.gov/trade/downloads/2024/Merch/im_m/IMDB2412.ZIP",
+      "layout": "https://www.census.gov/foreign-trade/reference/products/layouts/imdb.html"
+    },
+    {
+      "file": "IMDB2512.ZIP",
+      "sha256": "c6f1c92d5c6fc35ac1957db788276b6112a169545415338b3a0d045ed9125480",
+      "url": "https://www.census.gov/trade/downloads/2025/Merch/im_m/IMDB2512.ZIP",
+      "layout": "https://www.census.gov/foreign-trade/reference/products/layouts/imdb.html"
+    }
+  ],
+  "units": "USD merchandise customs value per gross air shipping kg",
+  "profiles": {
+    "aerospace": {
+      "hs": "880730",
+      "weighted_usd_kg": 412.907,
+      "range_usd_kg": [
+        227.309,
+        726.201
+      ],
+      "observations": 40,
+      "rejected": 5,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3330",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 25151197,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 246.802,
+          "range_usd_kg": [
+            227.309,
+            231.196
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 11233855,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 555.599,
+          "range_usd_kg": [
+            327.145,
+            914.448
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 11607365,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 631.492,
+          "range_usd_kg": [
+            579.888,
+            669.849
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 889290,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 350.535,
+          "range_usd_kg": [
+            316.189,
+            384.222
+          ],
+          "observations": 5,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 770084,
+          "confidence": "limited"
+        }
+      }
+    },
+    "aircraft_spares": {
+      "hs": "880730",
+      "weighted_usd_kg": 412.907,
+      "range_usd_kg": [
+        227.309,
+        726.201
+      ],
+      "observations": 40,
+      "rejected": 5,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3330",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 25151197,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 246.802,
+          "range_usd_kg": [
+            227.309,
+            231.196
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 11233855,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 555.599,
+          "range_usd_kg": [
+            327.145,
+            914.448
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 11607365,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 631.492,
+          "range_usd_kg": [
+            579.888,
+            669.849
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 889290,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 350.535,
+          "range_usd_kg": [
+            316.189,
+            384.222
+          ],
+          "observations": 5,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 770084,
+          "confidence": "limited"
+        }
+      }
+    },
+    "apparel": {
+      "hs": "6109",
+      "weighted_usd_kg": 28.002,
+      "range_usd_kg": [
+        13.209,
+        40.434
+      ],
+      "observations": 43,
+      "rejected": 3,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 25681851,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 17.239,
+          "range_usd_kg": [
+            11.041,
+            18.551
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 18490780,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 84.876,
+          "range_usd_kg": [
+            56.419,
+            100.052
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 2347361,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 35.718,
+          "range_usd_kg": [
+            34.374,
+            34.971
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 478245,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 42.127,
+          "range_usd_kg": [
+            40.434,
+            44.912
+          ],
+          "observations": 8,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 4356736,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "automotive": {
+      "hs": "8708",
+      "weighted_usd_kg": 17.766,
+      "range_usd_kg": [
+        10.934,
+        25.371
+      ],
+      "observations": 45,
+      "rejected": 1,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 168442255,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 12.919,
+          "range_usd_kg": [
+            9.366,
+            19.725
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 81215743,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 23.898,
+          "range_usd_kg": [
+            21.182,
+            25.399
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 70009229,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 13.25,
+          "range_usd_kg": [
+            12.254,
+            14.032
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 13109109,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 16.259,
+          "range_usd_kg": [
+            11.676,
+            24.097
+          ],
+          "observations": 9,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 2858927,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "batteries": {
+      "hs": "850760",
+      "weighted_usd_kg": 74.036,
+      "range_usd_kg": [
+        46.551,
+        77.942
+      ],
+      "observations": 34,
+      "rejected": 8,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 22994304,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 65.429,
+          "range_usd_kg": [
+            46.551,
+            77.942
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 22202500,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 304.593,
+          "range_usd_kg": [
+            100.347,
+            707.268
+          ],
+          "observations": 14,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 750006,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 486.011,
+          "range_usd_kg": [
+            144.204,
+            379.658
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 36033,
+          "confidence": "limited"
+        }
+      }
+    },
+    "beverages": {
+      "hs": "2202",
+      "weighted_usd_kg": 3.32,
+      "range_usd_kg": [
+        1.439,
+        4.331
+      ],
+      "observations": 33,
+      "rejected": 2,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5520",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 850637,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 3.317,
+          "range_usd_kg": [
+            1.075,
+            6.352
+          ],
+          "observations": 8,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 71125,
+          "confidence": "limited"
+        },
+        "EU": {
+          "weighted_usd_kg": 3.368,
+          "range_usd_kg": [
+            2.177,
+            4.331
+          ],
+          "observations": 15,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 718284,
+          "confidence": "moderate"
+        },
+        "SA": {
+          "weighted_usd_kg": 3.843,
+          "range_usd_kg": [
+            3.491,
+            3.838
+          ],
+          "observations": 6,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 15879,
+          "confidence": "limited"
+        }
+      }
+    },
+    "biologics": {
+      "hs": "300215",
+      "weighted_usd_kg": 16786.406,
+      "range_usd_kg": [
+        3149.922,
+        29391.826
+      ],
+      "observations": 28,
+      "rejected": 7,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 6407113,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 9972.147,
+          "range_usd_kg": [
+            3727.454,
+            4676.733
+          ],
+          "observations": 9,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 1223775,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 18403.113,
+          "range_usd_kg": [
+            3149.922,
+            34073.511
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 5168489,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "confectionery": {
+      "hs": "1806",
+      "weighted_usd_kg": 13.283,
+      "range_usd_kg": [
+        9.903,
+        16.268
+      ],
+      "observations": 37,
+      "rejected": 7,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 4243346,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 8.839,
+          "range_usd_kg": [
+            5.928,
+            11.041
+          ],
+          "observations": 9,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 164695,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 14.511,
+          "range_usd_kg": [
+            11.324,
+            17.967
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 3212354,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 20.447,
+          "range_usd_kg": [
+            10.427,
+            19.492
+          ],
+          "observations": 3,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 13096,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 9.395,
+          "range_usd_kg": [
+            6.445,
+            12.599
+          ],
+          "observations": 8,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 833453,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "cosmetics": {
+      "hs": "330499",
+      "weighted_usd_kg": 50.864,
+      "range_usd_kg": [
+        33.944,
+        72.68
+      ],
+      "observations": 41,
+      "rejected": 4,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 33376060,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 34.468,
+          "range_usd_kg": [
+            33.944,
+            34.103
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 19533452,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 79.099,
+          "range_usd_kg": [
+            45.128,
+            124.254
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 12418756,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 77.455,
+          "range_usd_kg": [
+            67.592,
+            112.177
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 141906,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 32.683,
+          "range_usd_kg": [
+            10.818,
+            42.939
+          ],
+          "observations": 5,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3510"
+          ],
+          "gross_kg": 215239,
+          "confidence": "limited"
+        }
+      }
+    },
+    "dairy": {
+      "hs": "0406",
+      "weighted_usd_kg": 8.349,
+      "range_usd_kg": [
+        8.233,
+        8.591
+      ],
+      "observations": 24,
+      "rejected": 4,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "3010",
+        "3310",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "6021"
+      ],
+      "gross_kg": 8036805,
+      "confidence": "moderate",
+      "regions": {
+        "EU": {
+          "weighted_usd_kg": 8.614,
+          "range_usd_kg": [
+            8.233,
+            9.437
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 6677011,
+          "confidence": "moderate"
+        },
+        "SA": {
+          "weighted_usd_kg": 6.966,
+          "range_usd_kg": [
+            7.172,
+            8.064
+          ],
+          "observations": 7,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 1352660,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "electronics": {
+      "hs": "851713",
+      "weighted_usd_kg": 923.355,
+      "range_usd_kg": [
+        895.721,
+        1023.517
+      ],
+      "observations": 34,
+      "rejected": 10,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3370",
+        "3510",
+        "4120",
+        "4210",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 109502082,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 923.96,
+          "range_usd_kg": [
+            895.721,
+            1023.517
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 109364304,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 600.116,
+          "range_usd_kg": [
+            297.101,
+            1125.925
+          ],
+          "observations": 11,
+          "rejected": 5,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 29305,
+          "confidence": "limited"
+        },
+        "NA": {
+          "weighted_usd_kg": 439.993,
+          "range_usd_kg": [
+            58.138,
+            1387.526
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 64960,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 368.474,
+          "range_usd_kg": [
+            136.155,
+            436.939
+          ],
+          "observations": 4,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 38924,
+          "confidence": "limited"
+        }
+      }
+    },
+    "flowers": {
+      "hs": "0603",
+      "weighted_usd_kg": 5.206,
+      "range_usd_kg": [
+        4.984,
+        5.296
+      ],
+      "observations": 36,
+      "rejected": 1,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "3010",
+        "3310",
+        "3330",
+        "3370",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 747035517,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 3.249,
+          "range_usd_kg": [
+            3.191,
+            3.207
+          ],
+          "observations": 11,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 2699733,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 5.985,
+          "range_usd_kg": [
+            5.973,
+            6.191
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4759"
+          ],
+          "gross_kg": 30157080,
+          "confidence": "moderate"
+        },
+        "SA": {
+          "weighted_usd_kg": 5.181,
+          "range_usd_kg": [
+            4.984,
+            5.296
+          ],
+          "observations": 8,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370"
+          ],
+          "gross_kg": 713749232,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "footwear": {
+      "hs": "6404",
+      "weighted_usd_kg": 33.259,
+      "range_usd_kg": [
+        26.7,
+        34.279
+      ],
+      "observations": 38,
+      "rejected": 7,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3330",
+        "3510",
+        "4120",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 34985330,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 24.382,
+          "range_usd_kg": [
+            15.567,
+            27.29
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 17162947,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 42.144,
+          "range_usd_kg": [
+            34.279,
+            55.01
+          ],
+          "observations": 13,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 17145601,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 36.649,
+          "range_usd_kg": [
+            33.615,
+            41.308
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 175387,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 32.102,
+          "range_usd_kg": [
+            32.726,
+            38.406
+          ],
+          "observations": 6,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 498053,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "luxury": {
+      "hs": "420221",
+      "weighted_usd_kg": 102.034,
+      "range_usd_kg": [
+        78.247,
+        119.86
+      ],
+      "observations": 33,
+      "rejected": 13,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3510",
+        "4120",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880"
+      ],
+      "gross_kg": 26527423,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 53.524,
+          "range_usd_kg": [
+            47.806,
+            59.203
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 2222059,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 106.645,
+          "range_usd_kg": [
+            78.247,
+            119.86
+          ],
+          "observations": 10,
+          "rejected": 6,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4759"
+          ],
+          "gross_kg": 24218878,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 126.535,
+          "range_usd_kg": [
+            83.864,
+            123.998
+          ],
+          "observations": 3,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 12633,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 45.243,
+          "range_usd_kg": [
+            38.71,
+            55.077
+          ],
+          "observations": 7,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 73853,
+          "confidence": "limited"
+        }
+      }
+    },
+    "machinery": {
+      "hs": "847989",
+      "weighted_usd_kg": 127.511,
+      "range_usd_kg": [
+        70.26,
+        155.166
+      ],
+      "observations": 41,
+      "rejected": 5,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 14262157,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 83.105,
+          "range_usd_kg": [
+            54.04,
+            105.213
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 5420731,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 154.436,
+          "range_usd_kg": [
+            131.55,
+            178.733
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 8084178,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 117.691,
+          "range_usd_kg": [
+            69.986,
+            112.517
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 263088,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 103.41,
+          "range_usd_kg": [
+            85.779,
+            115.366
+          ],
+          "observations": 6,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 110949,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "meat": {
+      "hs": "020130",
+      "weighted_usd_kg": 24.524,
+      "range_usd_kg": [
+        22.833,
+        24.602
+      ],
+      "observations": 10,
+      "rejected": 1,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "3370",
+        "3510",
+        "4210",
+        "4279",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 10981157,
+      "confidence": "moderate",
+      "regions": {
+        "EU": {
+          "weighted_usd_kg": 3.016,
+          "range_usd_kg": [
+            2.915,
+            3.138
+          ],
+          "observations": 3,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4210",
+            "4279"
+          ],
+          "gross_kg": 1134600,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 3.95,
+          "range_usd_kg": [
+            2.89,
+            7.297
+          ],
+          "observations": 3,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 154003,
+          "confidence": "limited"
+        }
+      }
+    },
+    "medical_consumables": {
+      "hs": "901831",
+      "weighted_usd_kg": 56.548,
+      "range_usd_kg": [
+        34.518,
+        75.995
+      ],
+      "observations": 34,
+      "rejected": 1,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 6839552,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 55.245,
+          "range_usd_kg": [
+            16.497,
+            80.772
+          ],
+          "observations": 11,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 1874732,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 64.338,
+          "range_usd_kg": [
+            51.323,
+            72.302
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 4264623,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 11.808,
+          "range_usd_kg": [
+            7.095,
+            7.507
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 675128,
+          "confidence": "limited"
+        }
+      }
+    },
+    "medical_devices": {
+      "hs": "901890",
+      "weighted_usd_kg": 247.629,
+      "range_usd_kg": [
+        159.644,
+        273.743
+      ],
+      "observations": 39,
+      "rejected": 7,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 43543533,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 207.051,
+          "range_usd_kg": [
+            157.134,
+            316.674
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 11112199,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 254.629,
+          "range_usd_kg": [
+            201.537,
+            262.174
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 31040721,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 452.121,
+          "range_usd_kg": [
+            322.301,
+            496.577
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 1178255,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 177.707,
+          "range_usd_kg": [
+            175.941,
+            218.839
+          ],
+          "observations": 3,
+          "rejected": 7,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3510"
+          ],
+          "gross_kg": 150660,
+          "confidence": "limited"
+        }
+      }
+    },
+    "medicines": {
+      "hs": "300490",
+      "weighted_usd_kg": 921.495,
+      "range_usd_kg": [
+        177.529,
+        1690.172
+      ],
+      "observations": 36,
+      "rejected": 5,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 88052101,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 288.766,
+          "range_usd_kg": [
+            177.529,
+            295.945
+          ],
+          "observations": 10,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 64646099,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 2763.586,
+          "range_usd_kg": [
+            966.535,
+            3524.989
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 22414761,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 1388.785,
+          "range_usd_kg": [
+            83.489,
+            2670.316
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 250267,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 272.687,
+          "range_usd_kg": [
+            178.735,
+            402.994
+          ],
+          "observations": 4,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3510"
+          ],
+          "gross_kg": 441522,
+          "confidence": "limited"
+        }
+      }
+    },
+    "premium_seafood": {
+      "hs": "030632",
+      "weighted_usd_kg": 17.655,
+      "range_usd_kg": [
+        15.047,
+        17.971
+      ],
+      "observations": 7,
+      "rejected": 8,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "3310",
+        "3510",
+        "4190",
+        "5520",
+        "6021"
+      ],
+      "gross_kg": 98049,
+      "confidence": "limited",
+      "regions": {}
+    },
+    "produce": {
+      "hs": "0709",
+      "weighted_usd_kg": 3.565,
+      "range_usd_kg": [
+        2.554,
+        3.298
+      ],
+      "observations": 31,
+      "rejected": 3,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3370",
+        "4120",
+        "4210",
+        "4231",
+        "4279",
+        "4759",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 51366713,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 10.129,
+          "range_usd_kg": [
+            9.736,
+            12.274
+          ],
+          "observations": 8,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 132589,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 4.301,
+          "range_usd_kg": [
+            1.236,
+            2.554
+          ],
+          "observations": 10,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4231",
+            "4279",
+            "4759"
+          ],
+          "gross_kg": 18690102,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 6.195,
+          "range_usd_kg": [
+            5.116,
+            6.152
+          ],
+          "observations": 3,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 56152,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 3.056,
+          "range_usd_kg": [
+            2.79,
+            3.298
+          ],
+          "observations": 8,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370"
+          ],
+          "gross_kg": 32225340,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "reagents": {
+      "hs": "382219",
+      "weighted_usd_kg": 253.678,
+      "range_usd_kg": [
+        105.707,
+        335.492
+      ],
+      "observations": 37,
+      "rejected": 7,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "3010",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 19344561,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 105.265,
+          "range_usd_kg": [
+            63.261,
+            139.778
+          ],
+          "observations": 12,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 6395344,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 317.487,
+          "range_usd_kg": [
+            287.337,
+            343.615
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 12669697,
+          "confidence": "moderate"
+        },
+        "SA": {
+          "weighted_usd_kg": 162.205,
+          "range_usd_kg": [
+            78.845,
+            87.836
+          ],
+          "observations": 5,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 53463,
+          "confidence": "limited"
+        }
+      }
+    },
+    "seafood": {
+      "hs": "030214",
+      "weighted_usd_kg": 7.799,
+      "range_usd_kg": [
+        6.524,
+        8.736
+      ],
+      "observations": 10,
+      "rejected": 1,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "3370",
+        "4120",
+        "4190",
+        "4210",
+        "6021"
+      ],
+      "gross_kg": 73257140,
+      "confidence": "moderate",
+      "regions": {
+        "EU": {
+          "weighted_usd_kg": 8.109,
+          "range_usd_kg": [
+            7.495,
+            8.736
+          ],
+          "observations": 6,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210"
+          ],
+          "gross_kg": 42622189,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "semis": {
+      "hs": "8542",
+      "weighted_usd_kg": 2650.09,
+      "range_usd_kg": [
+        943.928,
+        4331.352
+      ],
+      "observations": 38,
+      "rejected": 5,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 15593664,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 2780.139,
+          "range_usd_kg": [
+            943.928,
+            4331.352
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 12597727,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 2302.812,
+          "range_usd_kg": [
+            656.089,
+            1322.507
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 2624977,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 912.45,
+          "range_usd_kg": [
+            337.435,
+            1469.434
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 265795,
+          "confidence": "limited"
+        }
+      }
+    },
+    "servers": {
+      "hs": "847150",
+      "weighted_usd_kg": 412.389,
+      "range_usd_kg": [
+        418.664,
+        418.664
+      ],
+      "observations": 40,
+      "rejected": 4,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3330",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 215853057,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 414.355,
+          "range_usd_kg": [
+            418.664,
+            418.664
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 207226603,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 363.789,
+          "range_usd_kg": [
+            260.941,
+            487.077
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 6024765,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 377.605,
+          "range_usd_kg": [
+            304.726,
+            418.577
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 2527995,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 20.452,
+          "range_usd_kg": [
+            6.918,
+            6.918
+          ],
+          "observations": 4,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 64820,
+          "confidence": "limited"
+        }
+      }
+    },
+    "spares": {
+      "hs": "848790",
+      "weighted_usd_kg": 53.322,
+      "range_usd_kg": [
+        45.317,
+        65.661
+      ],
+      "observations": 37,
+      "rejected": 7,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3310",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 3722014,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 47.296,
+          "range_usd_kg": [
+            36.545,
+            65.661
+          ],
+          "observations": 12,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 1213486,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 55.112,
+          "range_usd_kg": [
+            47.891,
+            59.239
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 2303856,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 68.98,
+          "range_usd_kg": [
+            56.04,
+            62.456
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 144910,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 71.117,
+          "range_usd_kg": [
+            70.657,
+            74.89
+          ],
+          "observations": 3,
+          "rejected": 6,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3310",
+            "3510"
+          ],
+          "gross_kg": 42819,
+          "confidence": "limited"
+        }
+      }
+    },
+    "specialty_food": {
+      "hs": "210690",
+      "weighted_usd_kg": 20.745,
+      "range_usd_kg": [
+        11.78,
+        26.927
+      ],
+      "observations": 46,
+      "rejected": 0,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3310",
+        "3330",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 19161337,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 25.222,
+          "range_usd_kg": [
+            11.78,
+            30.158
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 6130516,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 18.872,
+          "range_usd_kg": [
+            10.918,
+            22.412
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 10232028,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 88.192,
+          "range_usd_kg": [
+            80.377,
+            83.337
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 43930,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 22.174,
+          "range_usd_kg": [
+            15.336,
+            32.05
+          ],
+          "observations": 10,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 1040905,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "telecom": {
+      "hs": "851762",
+      "weighted_usd_kg": 358.048,
+      "range_usd_kg": [
+        125.115,
+        443.619
+      ],
+      "observations": 41,
+      "rejected": 5,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3010",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 151102750,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 345.224,
+          "range_usd_kg": [
+            125.115,
+            418.541
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 142909738,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 477.492,
+          "range_usd_kg": [
+            319.779,
+            611.455
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 3689297,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 701.8,
+          "range_usd_kg": [
+            557.225,
+            856.748
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 4088548,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 183.629,
+          "range_usd_kg": [
+            159.778,
+            204.009
+          ],
+          "observations": 5,
+          "rejected": 5,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 199502,
+          "confidence": "limited"
+        }
+      }
+    },
+    "tooling": {
+      "hs": "8207",
+      "weighted_usd_kg": 108.749,
+      "range_usd_kg": [
+        59.691,
+        142.16
+      ],
+      "observations": 42,
+      "rejected": 3,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "2010",
+        "3330",
+        "3370",
+        "3510",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5520",
+        "5700",
+        "5800",
+        "5820",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 17916368,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 92.647,
+          "range_usd_kg": [
+            51.713,
+            154.219
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 9411452,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 128.637,
+          "range_usd_kg": [
+            102.541,
+            142.16
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 7463109,
+          "confidence": "moderate"
+        },
+        "NA": {
+          "weighted_usd_kg": 107.838,
+          "range_usd_kg": [
+            66.707,
+            124.64
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 388168,
+          "confidence": "limited"
+        },
+        "SA": {
+          "weighted_usd_kg": 118.375,
+          "range_usd_kg": [
+            122.868,
+            126.097
+          ],
+          "observations": 6,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 601695,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "vaccines": {
+      "hs": "300241",
+      "weighted_usd_kg": 3712.456,
+      "range_usd_kg": [
+        1294.087,
+        6265.125
+      ],
+      "observations": 26,
+      "rejected": 6,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "1220",
+        "4120",
+        "4190",
+        "4210",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5330",
+        "5800",
+        "5830",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 4362569,
+      "confidence": "moderate",
+      "regions": {
+        "AS": {
+          "weighted_usd_kg": 228.823,
+          "range_usd_kg": [
+            109.343,
+            259.728
+          ],
+          "observations": 7,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 558373,
+          "confidence": "moderate"
+        },
+        "EU": {
+          "weighted_usd_kg": 4390.897,
+          "range_usd_kg": [
+            2093.202,
+            6265.125
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 3623461,
+          "confidence": "moderate"
+        }
+      }
+    },
+    "wine": {
+      "hs": "220421",
+      "weighted_usd_kg": 26.091,
+      "range_usd_kg": [
+        10.181,
+        37.818
+      ],
+      "observations": 17,
+      "rejected": 4,
+      "periods": [
+        "2024",
+        "2025"
+      ],
+      "partners": [
+        "3370",
+        "3510",
+        "4120",
+        "4231",
+        "4279",
+        "4280",
+        "4419",
+        "4759",
+        "5880",
+        "6021"
+      ],
+      "gross_kg": 10232723,
+      "confidence": "moderate",
+      "regions": {
+        "EU": {
+          "weighted_usd_kg": 26.141,
+          "range_usd_kg": [
+            10.181,
+            37.818
+          ],
+          "observations": 11,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 9999130,
+          "confidence": "moderate"
+        },
+        "SA": {
+          "weighted_usd_kg": 3.608,
+          "range_usd_kg": [
+            2.88,
+            2.88
+          ],
+          "observations": 3,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 73421,
+          "confidence": "limited"
+        }
+      }
+    }
+  },
+  "manual": [
+    "animals",
+    "aog",
+    "art",
+    "bullion",
+    "company_equipment",
+    "consumer",
+    "ecommerce",
+    "empty_uld",
+    "engines",
+    "express",
+    "fab_tools",
+    "general",
+    "mail",
+    "outsize",
+    "relief",
+    "resupply",
+    "valuables"
+  ]
+}

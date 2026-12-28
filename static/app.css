@@ -3046,6 +3046,15 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .cargo-panel h3,.cargo-panel h4 {margin-top:1.1rem}
 .cargo-actions {justify-content:flex-start;margin:1rem 0;padding-top:.8rem;border-top:1px solid var(--line)}
 .cargo-management [hidden] {display:none!important}
+.cargo-export-editor {border:1px solid var(--line);border-radius:8px;margin-block:.75rem;padding:.75rem;background:var(--card)}
+.cargo-export-editor summary {cursor:pointer}
+.cargo-export-editor .cargo-export-switch {display:flex;align-items:center;gap:.35rem}
+.cargo-export-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:.5rem}
+.cargo-export-grid label {display:block}
+.cargo-export-grid input[type="range"] {display:block;width:100%;margin-inline:0;accent-color:var(--accent)}
+.cargo-export-grid input[type="number"] {width:5.25rem}
+.cargo-export-swatch {display:inline-block;width:.65em;height:.65em;border-radius:50%;margin-inline-end:.25rem}
+.cargo-export-bar {min-height:.6rem;border-radius:.4rem;display:flex;overflow:hidden;background:var(--line)}
 
 /* Cargo Operations and Otto share the existing operations table and filter treatments. */
 .otto-workspace .btn.ghost { border-color: var(--line); color: var(--ink); }

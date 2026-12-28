@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 from functools import lru_cache
 
+import commodity_catalog
 import companies
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -66,29 +67,7 @@ def place(icao):
 
 # ------------------------------------------------------------------ companies
 # Each list is (name, regions it fits). "*" fits anywhere.
-KEYS = [
-    ("plasma", ("plasma",)), ("isotope", ("isotope",)), ("nutrition", ("therapeutic food", "fortified")),
-    ("pharma", ("pharma", "vaccine", "insulin", "biologic", "clinical", "medical consumables")),
-    ("fire", ("fire retardant", "firefighting")),
-    ("automotive", ("automotive", "engine control", "wiring")),
-    ("aog", ("aog", "spare engine", "aircraft engine", "aircraft spares", "aircraft spare", "landing gear", "avionics", "engine change")),
-    ("semis", ("wafer", "semiconductor", "chip fab")),
-    ("electronics", ("consumer electronics", "electronic", "smartphone", "satellite phones")),
-    ("ecommerce", ("e-commerce", "online orders", "peak-season")), ("mail", ("mail",)), ("express", ("express", "parcel", "courier", "documents")),
-    ("flowers", ("flower", "rose", "carnation")), ("seafood", ("seafood", "salmon", "fish", "lobster", "shrimp")),
-    ("wine", ("beaujolais", "wine")), ("produce", ("produce", "fruit", "cherries", "asparagus", "avocado", "blueberry", "blueberries", "vegetable", "meat and dairy")),
-    ("energy", ("oil and gas", "wellhead", "drilling", "transformer", "turbine", "power plant", "power generation")), ("mining", ("mining", "tyre", "tire")),
-    ("helicopter", ("helicopter",)), ("batteries", ("lithium-ion batteries", "lithium ion batteries", "battery packs")),
-    ("valuables", ("bullion", "banknote", "gold", "diamond", "jewelry", "precious metal")), ("livestock", ("cattle", "heifer", "sheep", "goat", "chick", "honeybee", "bee")), ("zoo", ("rhino", "zoo", "tortoise", "wildlife")),
-    ("tour", ("stage, lighting", "touring", "tour's")),
-    ("showcars", ("show car",)),
-    ("fashion", ("garment", "luxury", "retail", "apparel")), ("racehorses", ("racehorse", "live animals", "thoroughbred", "horse", "equine")),
-    ("art", ("painting", "sculpture", "fine art", "artwork")), ("space", ("satellite in", "communications satellite")),
-    ("polar", ("antarctic", "research station", "science")),
-    ("humanitarian", ("relief", "humanitarian", "shelter", "tarpaulin", "water purification", "emergency food", "field hospital",
-                      "generator", "oxygen", "surgical", "rescue", "tents")),
-    ("resupply", ("resupply", "village", "island", "community")),
-]
+KEYS = commodity_catalog.LEGACY["KEYS"]
 
 # the mission board's scenarios (missiongen) and what they carry
 SCENARIO = {"hurricane": "humanitarian", "typhoon": "humanitarian", "monsoon": "humanitarian", "earthquake": "humanitarian",
@@ -103,13 +82,7 @@ SCENARIO = {"hurricane": "humanitarian", "typhoon": "humanitarian", "monsoon": "
 ONE_CUSTOMER = {"aog", "space", "showcars", "art", "racehorses", "zoo", "helicopter", "tour", "polar"}
 COMPATIBLE = [{"express", "ecommerce", "mail"}, {"humanitarian", "pharma", "nutrition"}]
 
-SERVICE = {"aog": "AOG", "isotope": "CRITICAL", "pharma": "TEMP CONTROLLED", "plasma": "TEMP CONTROLLED FROZEN", "humanitarian": "HUMANITARIAN",
-           "nutrition": "HUMANITARIAN", "fire": "EMERGENCY", "express": "EXPRESS", "mail": "MAIL", "ecommerce": "DEFERRED EXPRESS",
-           "flowers": "PERISHABLE", "seafood": "PERISHABLE", "produce": "PERISHABLE", "wine": "TIME DEFINITE", "semis": "HIGH VALUE",
-           "electronics": "HIGH VALUE", "art": "HIGH VALUE ESCORTED", "racehorses": "LIVE ANIMALS", "space": "OUTSIZE / HIGH VALUE",
-           "energy": "HEAVY / OUTSIZE", "mining": "PRIORITY", "automotive": "TIME DEFINITE", "showcars": "HIGH VALUE",
-           "fashion": "STANDARD", "batteries": "DANGEROUS GOODS", "livestock": "LIVE ANIMALS", "zoo": "LIVE ANIMALS",
-           "valuables": "HIGH VALUE ESCORTED", "helicopter": "OUTSIZE", "tour": "TIME DEFINITE", "polar": "PRIORITY", "resupply": "STANDARD", "general": "GENERAL"}
+SERVICE = commodity_catalog.LEGACY["SERVICE"]
 
 # hours after on-block that the consignee gets the freight
 DELIVER_H = {"AOG": 1.5, "CRITICAL": 1.5, "EMERGENCY": 2, "EXPRESS": 2, "TEMP CONTROLLED": 3, "TEMP CONTROLLED FROZEN": 3,
@@ -203,13 +176,19 @@ def add(d):
     used_shippers, customer = set(), {}
     shipments = []
     for n, (contents, units) in enumerate(chunks):
-        sec = "aog" if d.get("aog_case") else sector_for(contents)
+        key = (d.get("commodity_profile") or commodity_catalog.classify(contents)
+               if d.get("commodity_catalogue_version") and not th else None)
+        profile = commodity_catalog.PROFILES.get(key)
+        equipment = bool(profile and profile["valuation"] == "non_commercial")
+        sec = profile["sector"] if profile else "aog" if d.get("aog_case") else sector_for(contents)
         if sec == "general" and ms in ("humanitarian", "pharma", "resupply", "polar", "energy", "mining"):
             sec = ms                     # a plain description on a relief or supply flight still belongs to that customer
         elif ms in ("humanitarian", "nutrition") and sec in ("electronics", "general", "energy", "resupply"):
             sec = "humanitarian"         # satellite phones, generators and the like on a relief flight are relief stock
         # Real companies that do this business where the flight starts and ends (companies.py); the shipment is fictional.
-        if d.get("aog_case"):            # PAC's own grounded aircraft: PAC Engineering ships its own kit to its own team
+        if equipment:
+            shipper, consignee = f"PAC Equipment Control {ocity}", f"PAC Equipment Control {dcity}"
+        elif d.get("aog_case"):            # PAC's own grounded aircraft: PAC Engineering ships its own kit to its own team
             shipper, consignee = "PAC Engineering Stores", f"PAC AOG Team {dcity}"
         elif sec in ONE_CUSTOMER and sec in customer:
             shipper, consignee = customer[sec]
@@ -231,7 +210,7 @@ def add(d):
                     consignee = companies.pick(cons_table, sec, dctry, dreg, rng, (shipper,), dcity, de)
             customer[sec] = (shipper, consignee)
         used_shippers.add(shipper)
-        fwd = companies.forwarder(sec, rng, (oreg, dreg))
+        fwd = None if equipment else companies.forwarder(sec, rng, (oreg, dreg))
         story = f"{shipper} is shipping {contents[0].lower() + contents[1:]} from {ocity} to {consignee} in {dcity}."
         if d.get("aog_case"):
             reg = (re.search(r"\b(N\d{3}[A-Z]{2})\b", d.get("mission_title") or "") or [None, "PAC's aircraft"])[1]
@@ -240,8 +219,10 @@ def add(d):
             story = f"{shipper} is rushing {contents[0].lower() + contents[1:]} to {consignee} in {dcity} to get a grounded aircraft back in service."
         elif sec in ("humanitarian", "nutrition"):
             story = f"{shipper} is moving {contents[0].lower() + contents[1:]} from {ocity} to {consignee} for distribution in and around {dcity}."
-        service = service_for(sec, d.get("priority"))
         shc = sorted({c for u in units for c in u.get("shc", [])})
+        service = profile["service"] if profile else service_for(sec, d.get("priority"))
+        if key == "medicines" and "PIL" in shc:
+            service = "TEMP CONTROLLED"
         handling = [HANDLING[c] for c in shc if c in HANDLING]
         awb = units[0]["awb"]
         for u in units:            # one air waybill per shipment
@@ -255,6 +236,10 @@ def add(d):
             "units": [u["pos"] for u in units], "pieces": sum(u["pieces"] for u in units),
             "weight_lbs": sum(u["weight_lbs"] for u in units), "shc": shc, "handling": handling, "story": story,
             "deliver_h": DELIVER_H.get(service, 6),
+            **({"commodity_id": key, "commodity_group": profile["group"],
+                "commodity_version": d["commodity_catalogue_version"],
+                "valuation_method": profile["valuation"]} if profile else {}),
+            **({"non_commercial": True} if equipment else {}),
         })
     for g in d.get("dg") or []:     # the NOTOC follows the waybill of the unit it sits in
         u = next((p for p in positions if p["pos"] == g.get("pos")), None)
@@ -373,58 +358,11 @@ def timeline(d, rng):
 # HS headings, security methods); the companies, references and values are fictional and deterministic per release.
 
 # (keywords in the contents, HS code, customs description, packaging, density kg/m3)
-GOODS = [
-    (("pharmaceutical", "vaccine"), "3002.41", "VACCINES FOR HUMAN MEDICINE", "ACTIVE TEMPERATURE-CONTROLLED CONTAINERS (ENVIROTAINER TYPE)", 180),
-    (("medical consumables",), "9018.39", "MEDICAL CONSUMABLES: CATHETERS, CANNULAE AND SIMILAR", "CARTONS ON SHRINK-WRAPPED PALLETS", 160),
-    (("field hospital",), "9402.90", "MEDICAL FURNITURE AND FIELD HOSPITAL MODULES", "FLAT-PACKED MODULES ON SKIDS", 140),
-    (("surgical",), "9018.90", "SURGICAL INSTRUMENTS AND APPLIANCES", "STERILE-PACKED CARTONS", 200),
-    (("oxygen",), "2804.40", "OXYGEN, COMPRESSED IN CYLINDERS", "CYLINDERS IN STEEL CRADLES, VALVES CAPPED", 400),
-    (("tarpaulin", "shelter"), "6306.12", "TARPAULINS AND SHELTER KITS", "BALES AND CARTONS, PALLETIZED", 220),
-    (("water purification",), "8421.21", "WATER FILTERING AND PURIFYING MACHINERY", "WOODEN CRATES", 250),
-    (("food ration",), "2106.90", "FOOD PREPARATIONS, EMERGENCY RATIONS", "CARTONS ON PALLETS", 350),
-    (("generator",), "8502.11", "GENERATING SETS, DIESEL, FUEL DRAINED", "SKID-MOUNTED, STRAPPED", 380),
-    (("satellite phone", "radios"), "8517.14", "SATELLITE TELEPHONES AND RADIO SETS", "FIBERBOARD CARTONS", 150),
-    (("spare engine",), "8411.12", "TURBOFAN ENGINE ON TRANSPORT STAND", "ENGINE STAND WITH COVER, BOLTED TO PALLET", 300),
-    (("aircraft spares", "engine change tooling"), "8803.30", "PARTS OF AIRPLANES", "WOODEN CRATES AND ATA 300 CASES", 220),
-    (("consumer electronics",), "8517.13", "SMARTPHONES AND CONSUMER ELECTRONICS", "RETAIL CARTONS ON SHRINK-WRAPPED PALLETS", 170),
-    (("semiconductor",), "8542.31", "ELECTRONIC INTEGRATED CIRCUITS AND WAFERS", "SEALED FOUPS IN SHOCK-ISOLATED CRATES, NITROGEN-PURGED", 150),
-    (("electronic components",), "8541.49", "SEMICONDUCTOR DEVICES AND COMPONENTS", "ANTI-STATIC CARTONS", 180),
-    (("express parcel",), "9999.00", "CONSOLIDATION AS PER ATTACHED MANIFEST", "PARCELS IN AKE CONTAINERS AND NETTED PALLETS", 160),
-    (("e-commerce",), "9999.00", "CONSOLIDATION AS PER ATTACHED MANIFEST", "POLY BAGS AND CARTONS, BULK-LOADED IN CONTAINERS", 140),
-    (("mail",), "", "POSTAL ITEMS (UPU CN 38 DELIVERY BILL)", "MAIL BAGS, SEALED BY THE POSTAL OPERATOR", 150),
-    (("flowers",), "0603.11", "FRESH-CUT ROSES AND FLOWERS", "VENTILATED FLOWER BOXES, PRE-COOLED", 120),
-    (("seafood",), "0302.14", "FRESH ATLANTIC SALMON AND SEAFOOD, CHILLED", "INSULATED POLYSTYRENE BOXES WITH GEL ICE / DRY ICE", 320),
-    (("fresh produce",), "0809.29", "FRESH FRUIT AND VEGETABLES", "VENTILATED CARTONS, PRE-COOLED, ON PALLETS", 280),
-    (("meat and dairy",), "0201.30", "CHILLED BEEF AND DAIRY PRODUCTS", "VACUUM-PACKED IN INSULATED CARTONS", 450),
-    (("industrial machinery",), "8479.89", "INDUSTRIAL MACHINERY", "SEAWORTHY WOODEN CRATES, SKIDDED", 380),
-    (("oil and gas",), "8481.80", "VALVES AND WELLHEAD EQUIPMENT", "STEEL FRAMES AND CRATES", 600),
-    (("spare parts",), "8487.90", "MACHINERY SPARE PARTS", "CARTONS AND CRATES", 300),
-    (("automotive",), "8708.99", "PARTS AND ACCESSORIES OF MOTOR VEHICLES", "RETURNABLE STEEL STILLAGES", 300),
-    (("show car",), "8703.80", "MOTOR CARS, ELECTRIC, FOR EXHIBITION", "CLIMATE-CONTROLLED CAR CRATES, BATTERY ISOLATED", 120),
-    (("garments",), "6204.43", "GARMENTS, WOMEN'S DRESSES", "GARMENTS ON HANGERS IN WARDROBE BOXES", 80),
-    (("luxury",), "4202.21", "HANDBAGS AND LEATHER GOODS", "SEALED CARTONS, TAMPER TAPE", 150),
-    (("apparel inputs",), "6217.10", "CUT GARMENT PANELS, TRIMS AND PACKAGING FOR ASSEMBLY", "CARTONS ON PALLETS", 95),
-    (("textiles and fabric",), "5208.52", "WOVEN COTTON FABRICS AND TRIMS", "ROLLS AND CARTONS ON PALLETS", 220),
-    (("retail stock",), "6109.10", "COTTON T-SHIRTS AND RETAIL STOCK", "CARTONS ON PALLETS", 200),
-    (("live animals",), "0102.29", "LIVE ANIMALS", "IATA LAR-COMPLIANT CONTAINERS / STALLS", 250),
-    (("lithium ion batteries",), "8507.60", "LITHIUM-ION ACCUMULATORS", "UN-SPECIFICATION FIBERBOARD BOXES", 450),
-    (("chemicals",), "3824.99", "CHEMICAL PREPARATIONS FOR OIL-FIELD USE", "UN-SPECIFICATION DRUMS ON PALLETS", 700),
-    (("gas cylinder",), "2804.30", "NITROGEN, COMPRESSED", "CYLINDERS IN STEEL CRADLES", 420),
-    (("valuable",), "7108.13", "GOLD, SEMI-MANUFACTURED", "SEALED STEEL CASES UNDER ESCORT", 900),
-    (("helicopter",), "8802.12", "HELICOPTER, UNLADEN WEIGHT OVER 2,000 KG", "ON SKID FRAME, BLADES REMOVED AND CRATED", 90),
-    (("rotor blades",), "8803.20", "PARTS OF HELICOPTERS: ROTOR BLADES", "LONG WOODEN BLADE BOXES", 80),
-    (("tires",), "4011.80", "NEW TIRES FOR CONSTRUCTION AND MINING VEHICLES", "UNPACKED, STRAPPED TO PALLETS", 500),
-    (("touring production",), "9405.42", "STAGE LIGHTING AND TOURING EQUIPMENT", "ROAD CASES ON WHEELS", 220),
-    (("relief",), "6306.22", "RELIEF SUPPLIES: TENTS AND SHELTER", "BALES AND CARTONS", 220),
-]
-GENERAL_GOODS = ("9999.00", "GENERAL CARGO AS PER ATTACHED INVOICE", "CARTONS ON SHRINK-WRAPPED PALLETS", 167)
+GOODS = commodity_catalog.LEGACY["GOODS"]
+GENERAL_GOODS = tuple(commodity_catalog.LEGACY["GENERAL_GOODS"])
 
 # typical declared value for customs, USD per kg, by sector
-VALUE_KG = {"semis": (900, 2600), "electronics": (120, 320), "pharma": (300, 1400), "plasma": (400, 900), "isotope": (2000, 6000),
-            "aog": (600, 3500), "space": (8000, 20000), "showcars": (300, 900), "art": (5000, 40000), "valuables": (110000, 130000),
-            "fashion": (40, 180), "flowers": (6, 12), "seafood": (12, 28), "produce": (3, 7), "wine": (18, 45), "automotive": (25, 80),
-            "energy": (40, 160), "mining": (15, 40), "batteries": (30, 70), "helicopter": (900, 2500), "tour": (60, 200),
-            "racehorses": (2000, 15000), "livestock": (6, 12), "zoo": (500, 3000), "polar": (60, 250)}
+VALUE_KG = commodity_catalog.LEGACY["VALUE_KG"]
 # rate per chargeable kg, USD, and the IATA rate class (Q quantity, C specific commodity, S surcharged class, R reduced)
 RATE = {"AOG": (9.5, 16.0, "S"), "CRITICAL": (11.0, 18.0, "S"), "EMERGENCY": (3.0, 5.0, "R"), "EXPRESS": (5.5, 8.5, "Q"),
         "DEFERRED EXPRESS": (3.6, 5.2, "Q"), "MAIL": (2.2, 3.4, "C"), "TEMP CONTROLLED": (6.5, 10.5, "C"),
@@ -459,12 +397,7 @@ def _goods(contents):
     return GENERAL_GOODS
 
 
-PACKAGED_ALIASES = {
-    "Human plasma and blood products, frozen": "Frozen plasma on dry ice",
-    "Firefighting pumps and hoses": "Fire pumps and hoses",
-    "Semiconductor production equipment": "Lithography tool modules in shock-isolated crates",
-    "Mining machinery spares": "Industrial machinery",
-}
+PACKAGED_ALIASES = commodity_catalog.LEGACY["PACKAGED_ALIASES"]
 
 
 @lru_cache(maxsize=4096)
@@ -575,7 +508,11 @@ def enrich(d):
         dcity, dctry = place(final)
         intl = bool(octry and dctry and octry != dctry)
         rng = random.Random(f"{d.get('shipment_seed', d.get('release_no', ''))}|awb|{s['awb']}")
+        profile = commodity_catalog.PROFILES.get(s.get("commodity_id")) if not s.get("transfer") else None
         cargo_pack = (d.get("cargo_density") or {}).get("items", {}).get(s["contents"]) if not s.get("transfer") else None
+        if profile and not cargo_pack:
+            cargo_pack = commodity_catalog.pack(s["commodity_id"],
+                random.Random(f"{d.get('shipment_seed')}|pack|{s['contents']}"))
         if cargo_pack:
             hs, desc, pack, dens = (cargo_pack[key] for key in ("hs", "description", "packaging", "kg_m3"))
         else:
@@ -604,8 +541,26 @@ def enrich(d):
         sec = s.get("sector", "general")
         vlo, vhi = VALUE_KG.get(sec, (10, 45))
         value = round(kg * rng.uniform(vlo, vhi), 2)
-        humanitarian = s["service"] in ("HUMANITARIAN",) or sec in ("humanitarian", "nutrition", "resupply")
+        humanitarian = s["service"] == "HUMANITARIAN" or sec in ("humanitarian", "nutrition", "resupply")
+        valuation_source = None
+        if profile:
+            value, valuation_source = commodity_catalog.declaration(s["commodity_id"], kg,
+                random.Random(f"{d.get('shipment_seed')}|value|{s['awb']}"), o, final,
+                evidence=s.get("valuation_evidence"))
+        documentary = {"non_commercial": "COMPANY EQUIPMENT. PRO FORMA VALUE REQUIRED FOR CUSTOMS WHERE APPLICABLE.",
+                       "postal": "POSTAL DISPATCH. REFER TO POSTAL DOCUMENTATION.",
+                       "pro_forma": "HUMANITARIAN SUPPLIES. REFER TO PRO FORMA CUSTOMS DOCUMENTATION."}
+        treatment = documentary.get(valuation_source)
+        if intl:
+            customs_value = ("REFER TO SUPPORTING DOCUMENTS" if treatment else
+                             f"USD {value:,.2f}" if value is not None else "DECLARATION REQUIRED")
+            if not profile and humanitarian:
+                customs_value = "NCV"
+        else:
+            customs_value = "NOT REQUIRED (DOMESTIC)"
         temp = next((t for c, t in TEMPS if c in (s.get("shc") or [])), "AMBIENT")
+        if profile and "PIL" not in (s.get("shc") or []) and profile["temperature"] not in (None, "Product specific"):
+            temp = profile["temperature"].upper()
         if s["service"] == "TEMP CONTROLLED FROZEN" or ("ICE" in (s.get("shc") or []) and temp == "AMBIENT"):
             temp = "FROZEN -20 C OR BELOW"
         method = next(((m, why) for c, m, why in SCREEN if c in (s.get("shc") or [])), None)
@@ -625,8 +580,15 @@ def enrich(d):
             ("SECURITY SCREENING", f"{method[0]}: {method[1]}. STATUS SCO (SECURE FOR CARGO AIRCRAFT ONLY)."),
         ]
         if intl:
-            checks.append(("COMMERCIAL INVOICE", f"HS {hs or 'N/A'}, DECLARED VALUE USD {value:,.2f}." if not humanitarian else "PRO FORMA INVOICE, NO COMMERCIAL VALUE (HUMANITARIAN)."))
-            checks.append(("EXPORT CUSTOMS", f"EXPORT DECLARATION FILED. ROUTING {o}-{de} TO {s['consignee']['name'].upper()}."))
+            if treatment:
+                checks.append(("SUPPORTING DOCUMENTATION", treatment))
+            elif value is None:
+                checks.append(("COMMERCIAL INVOICE", "USE THE SHIPPER'S COMMODITY AND VALUE DECLARATION."))
+            else:
+                checks.append(("COMMERCIAL INVOICE", f"HS {hs or 'PER SHIPPER'}, DECLARED VALUE USD {value:,.2f}."
+                               if not humanitarian or profile else "PRO FORMA INVOICE, NO COMMERCIAL VALUE (HUMANITARIAN)."))
+            if not treatment and value is not None:
+                checks.append(("EXPORT CUSTOMS", f"EXPORT DECLARATION FILED. ROUTING {o}-{de} TO {s['consignee']['name'].upper()}."))
         else:
             checks.append(("DOMESTIC MOVEMENT", "NO EXPORT DECLARATION REQUIRED."))
         if set(s.get("shc") or []) & {"RLI", "RCM", "RNG", "RFL", "RMD", "ICE"}:
@@ -657,13 +619,16 @@ def enrich(d):
             "kg": kg, "vol_m3": vol, "vol_kg": vol_kg, "chg_kg": chg, "dims": dims, "rate_class": rclass, "rate": rate,
             "freight": freight, "others": [{"code": c, "what": w, "amt": a} for c, w, a in others],
             "total": round(freight + sum(a for _, _, a in others), 2), "currency": "USD", "terms": "PP",
-            "dv_carriage": f"USD {value:,.0f}" if "VAL" in (s.get("shc") or []) else "NVD",
-            "dv_customs": ("NCV" if humanitarian else f"USD {value:,.2f}") if intl else "NOT REQUIRED (DOMESTIC)",
+            "dv_carriage": f"USD {value:,.0f}" if value is not None and "VAL" in (s.get("shc") or []) else "NVD",
+            "dv_customs": customs_value,
             "value": value, "insurance": "XXX", "hs": hs, "hs_desc": desc, "packaging": pack, "temp": temp, "handling_info": handling_info,
             "origin_handler": (hd.get("origin") or "").upper(), "dest_handler": (hd.get("destination") or "").upper(),
             "screen": {"method": method[0], "why": method[1], "status": "SCO", "by": (hd.get("origin") or "").upper(),
                        "at": stamp(accept_t + dt.timedelta(minutes=step * 5)), "ecsd": f"{code}-RA-{rng.randrange(10000, 99999)}"},
-            "export": _ref(rng, "US" if octry == "US" else "EU" if octry in EU else "OTHER", octry, day) if intl and not humanitarian else ("HUMANITARIAN EXEMPTION" if intl else ""),
+            "export": (_ref(rng, "US" if octry == "US" else "EU" if octry in EU else "OTHER", octry, day)
+                       if intl and not treatment and value is not None and (not humanitarian or profile)
+                       else "HUMANITARIAN EXEMPTION" if intl and humanitarian and not profile else ""),
+            **({"valuation_source": valuation_source} if valuation_source else {}),
             "checks": [{"what": a, "note": b, "at": stamp(accept_t + dt.timedelta(minutes=step * i))} for i, (a, b) in enumerate(checks)],
             "release_at": stamp(accept_t + dt.timedelta(minutes=step * len(checks))),
             # IATA Cargo-IMP status codes, planned against the schedule; the debrief shows what happened

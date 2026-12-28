@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "measured_start_utc": "2026-11-10",
+  "warmup_days": 14,
+  "measured_days": 30,
+  "seeds": [231, 946],
+  "published_baseline_revision": "71f4e3754c64ac3b5e35b89e852f06f690a64dfc",
+  "overrides": {
+    "KCVG": {"origin_pct": 100, "dest_pct": 125},
+    "KLAX": {"origin_pct": 80, "dest_pct": 150},
+    "RKSI": {"origin_pct": 150, "dest_pct": 10},
+    "VHHH": {"origin_pct": 175, "dest_pct": 10},
+    "ZGGG": {"origin_pct": 175, "dest_pct": 5},
+    "ZGSZ": {"origin_pct": 175, "dest_pct": 5},
+    "ZHCC": {"origin_pct": 150, "dest_pct": 5},
+    "ZSPD": {"origin_pct": 175, "dest_pct": 5}
+  },
+  "demand": {
+    "balanced": {},
+    "outstation150": {"station_pct": 150},
+    "expanded_proxy": {"station_pct": 150, "global_pct": 125},
+    "sparse": {},
+    "outstation200": {"station_pct": 200}
+  },
+  "experimental_published_floors_per_week": [0.5, 1],
+  "fuel_usd_per_gallon": 3.25,
+  "expense_sensitivity": {
+    "existing": {},
+    "ownership_75": {"ownership": 0.75},
+    "dry_lease_proxy_60": {"ownership": 0.60},
+    "allocated_90": {"all": 0.90},
+    "fuel_125": {"fuel": 1.25},
+    "low_use_ownership_150": {"ownership": 1.50}
+  },
+  "schedule_source": "tools/cargo_calibrate.py ROTATIONS and fixed Basic catalogue alternatives, plus tools/cargo_sustainability.py declared fixtures",
+  "expanded_proxy_note": "The preceding Expanded demand settings were unavailable. The documented 125% global plus 150% other-station proxy is a separate matched assumption.",
+  "prior_observed": {
+    "seed": 231,
+    "warmup_days": 7,
+    "measured_days": 7,
+    "flights": 246,
+    "otto_flights": 52,
+    "balanced": {"payload_pct": 45.67, "outstation_payload_pct": 53.06, "profitable_otto": 41, "otto_profit": 679117, "margin_pct": 15.61, "operating_result": 2641812, "delivered": 1218, "withdrawn": 121},
+    "outstation150": {"payload_pct": 46.40, "outstation_payload_pct": 53.61, "profitable_otto": 44, "otto_profit": 639154, "margin_pct": 16.91, "operating_result": 2910909, "delivered": 1193, "withdrawn": 163},
+    "expanded": {"payload_pct": 44.85, "outstation_payload_pct": 53.13, "profitable_otto": 39, "otto_profit": 382784, "margin_pct": 14.74, "operating_result": 2468852, "delivered": 1239, "withdrawn": 207},
+    "panc_vhhh": {"round_trips": 5, "revenue": 1416358, "expenses": 1722916, "result": -306558}
+  }
+}

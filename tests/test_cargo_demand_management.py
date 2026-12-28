@@ -66,6 +66,11 @@ def test_staff_configuration_and_preview():
     assert admin.post(MANAGE, json={"action":"preset", "confirmed":True}).status_code == 403
     assert admin.post("/api/settings", json={M.KEY:{}}).status_code == 403
     assert admin.post("/api/settings", json={"cargo_intermediate_rollover_enabled":False}).status_code == 403
+    distribution = dict.fromkeys(("NA", "EU", "ME", "AS", "AF", "SA", "OC"), 0) | {"NA": 100}
+    export = {"VHHH": {"organic_export_enabled": True, "organic_export_lbs_day": 30_000,
+                       "organic_export_distribution": distribution, "reason": "Pacific export trial"}}
+    assert save(delegate, action="save", edits={"overrides": export}).status_code == 403
+    assert save(action="save", edits={"overrides": {"VHHH": export["VHHH"] | {"reason": ""}}}).status_code == 400
 
     feature = json_ok(ceo.get("/api/staff/features"))
     assert {r["id"] for r in feature["features"]} == {

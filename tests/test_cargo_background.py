@@ -262,12 +262,17 @@ def test_public_service_entry_starts_stocking_without_a_request(tmp_path):
                     raise AssertionError((tmp_path/"process.log").read_text())
                 db = tmp_path/"logbook.db"
                 if db.exists():
-                    with closing(sqlite3.connect(db, timeout=.1)) as con:
-                        has_state = con.execute("SELECT 1 FROM sqlite_master WHERE name='cargo_orders_state'").fetchone()
-                        if has_state:
-                            row = con.execute("SELECT last,last_result FROM cargo_orders_state").fetchone()
-                            if row and row[0] >= start and row[1]:
-                                break
+                    try:
+                        with closing(sqlite3.connect(db, timeout=.1)) as con:
+                            has_state = con.execute("SELECT 1 FROM sqlite_master WHERE name='cargo_orders_state'").fetchone()
+                            if has_state:
+                                row = con.execute("SELECT last,last_result FROM cargo_orders_state").fetchone()
+                                if row and row[0] >= start and row[1]:
+                                    break
+                    except sqlite3.OperationalError as error:
+                        # The service may still be committing its first writer transaction.
+                        if "locked" not in str(error).lower():
+                            raise
                 time.sleep(.25)
             else:
                 raise AssertionError((tmp_path/"process.log").read_text())

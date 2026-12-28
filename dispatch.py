@@ -13,6 +13,7 @@ import random
 import re
 
 import cargo_manifest
+import commodity_catalog
 
 AWB_PREFIX = "901"
 
@@ -73,125 +74,7 @@ DG = {
 # a word: "pharma*" finds "pharmaceuticals"). "not": skip it when any of these appear. "needs": only with one of these.
 # "with": items that come along with it (a race car's pit equipment). Parts of the description that no item covers go on
 # the manifest in the mission's own words, so "shelter kits and solar lanterns" carries both, and nothing else.
-CATALOG = [
-    # medical
-    {"keys": ["vaccine*", "pharma*", "insulin", "biologic*", "clinical trial*", "cold-chain medicine*", "medicines"],
-     "item": ("Pharmaceuticals, +2/+8 °C active containers", ["PIL", "COL"], "ice")},
-    {"keys": ["plasma", "blood product*", "blood"], "item": ("Human plasma and blood products, frozen", ["PIL"], "ice")},
-    {"keys": ["medical supplies", "medical stock", "medical consumables", "medicine", "clinic", "hospital supplies"],
-     "item": ("Medical consumables", ["GEN"], None)},
-    {"keys": ["field hospital*"], "item": ("Field hospital modules", ["BIG"], None)},
-    {"keys": ["surgical"], "item": ("Surgical instruments", ["GEN"], None)},
-    {"keys": ["oxygen"], "not": ["concentrator*"], "item": ("Oxygen cylinders", ["GEN"], "oxy", 2)},
-    {"keys": ["oxygen concentrator*"], "item": ("Oxygen concentrators", ["GEN"], None)},
-    {"keys": ["isotope*"], "item": ("Medical isotopes in shielded containers", ["RRY"], "rry", 99)},
-    {"keys": ["laboratory", "field lab*", "mobile lab*"], "item": ("Containerized field laboratory", ["BIG"], None, 1)},
-    {"keys": ["reagent*", "test kit*", "testing equipment"], "item": ("Test kits and reagents", ["PIL", "COL"], "ice")},
-    {"keys": ["rehydration"], "item": ("Oral rehydration salts", ["GEN"], None)},
-    {"keys": ["protective equipment", "protective gear", "respirator*"], "item": ("Protective equipment", ["GEN"], None)},
-    # relief
-    {"keys": ["tarpaulin*", "tarps", "shelter kit*", "emergency shelter", "shelter", "relief stock", "relief supplies", "relief"],
-     "not": ["firefighting"], "item": ("Relief supplies: tarpaulins and shelter kits", ["GEN"], None)},
-    {"keys": ["tent*"], "item": ("Family tents", ["GEN"], None)},
-    {"keys": ["blanket*"], "item": ("Blankets and sleeping mats", ["GEN"], None)},
-    {"keys": ["water purification", "water treatment", "purification unit*"], "item": ("Water purification units", ["HEA"], None)},
-    {"keys": ["food ration*", "emergency food", "rations", "rice", "fortified food", "therapeutic food", "food kit*", "food aid"],
-     "item": ("Emergency food rations", ["EAT"], None)},
-    {"keys": ["generator*"], "item": ("Portable generators, fuel drained", ["GEN"], None)},
-    {"keys": ["satellite phone*", "radios"], "item": ("Satellite phones and radios", ["RLI"], "rli")},
-    {"keys": ["hygiene kit*", "jerrycan*"], "item": ("Hygiene kits and jerrycans", ["GEN"], None)},
-    {"keys": ["search and rescue", "search-and-rescue", "rescue equipment", "rescue kit"], "item": ("Search and rescue equipment", ["HEA"], None)},
-    {"keys": ["fire retardant*"], "item": ("Fire retardant concentrate", ["HEA"], None)},
-    {"keys": ["firefighting", "fire pump*", "hoses", "pump*"], "needs": ["fire*"], "item": ("Firefighting pumps and hoses", ["GEN"], None)},
-    {"keys": ["pump*"], "not": ["fire*"], "item": ("Pumps", ["GEN"], None)},
-    {"keys": ["boats"], "item": ("Rescue boats", ["BIG"], None)},
-    {"keys": ["water"], "not": ["purification", "treatment", "tanks", "seafood"], "item": ("Bottled drinking water", ["EAT"], None)},
-    # aviation and marine
-    {"keys": ["spare engine*", "replacement engine*", "aircraft engine*"], "not": ["race", "motorsport", "stock car*", "motorcycle*", "ship*", "marine"],
-     "item": ("Spare engine on transport stand", ["AOG", "HEA"], "eng", 1), "with": ["Engine change tooling"]},
-    {"keys": ["aircraft spare*", "aircraft part*", "aog", "landing gear", "avionics", "actuator*"], "item": ("Aircraft spares", ["AOG"], None)},
-    {"keys": ["engine change"], "item": ("Engine change tooling", ["AOG"], None)},
-    {"keys": ["turbocharger*", "marine engine*", "propeller", "ship's"], "item": ("Marine engine spares", ["HEA"], None)},
-    # electronics and semiconductors
-    {"keys": ["consumer electronics", "smartphone*", "electronics", "power bank*", "game console*"], "item": ("Consumer electronics", ["ELI", "VAL"], "rli")},
-    {"keys": ["wafer*", "semiconductors", "chips", "microchip*"], "not": ["fab tool*", "wafer-fab", "tooling", "equipment"], "item": ("Semiconductor wafers", ["VAL", "CRT"], None)},
-    {"keys": ["wafer-fab", "fab tool*", "semiconductor production", "semiconductor equipment", "lithography", "chip-fab"],
-     "item": ("Semiconductor production equipment", ["VAL", "BIG", "CRT"], None)},
-    {"keys": ["electronic components", "electronics components"], "item": ("Electronic components", ["GEN"], None)},
-    {"keys": ["aerospace*"], "item": ("Aerospace components", ["GEN"], None)},
-    {"keys": ["server*", "storage array*", "gpu*", "data-center", "data center"], "item": ("Servers and storage arrays", ["ELI", "VAL"], None)},
-    # parcels and mail
-    {"keys": ["express parcel*", "express freight", "overnight express", "express", "courier parcel*", "documents", "parcel*"],
-     "not": ["e-commerce"], "item": ("Express parcels", ["COU"], None)},
-    {"keys": ["e-commerce", "online order*", "cross-border"], "item": ("E-commerce parcels", ["ECC"], "id8000")},
-    {"keys": ["mail"], "item": ("Mail bags", ["MAL"], None)},
-    # perishables
-    {"keys": ["flower*", "rose*", "carnation*", "tulip*", "bulbs"], "item": ("Fresh-cut flowers", ["PEF", "PER", "COL"], None)},
-    {"keys": ["seafood", "salmon", "fish", "tuna", "shrimp", "perch", "crayfish", "prawn*"], "item": ("Fresh seafood on ice", ["PES", "PER", "COL"], "ice")},
-    {"keys": ["lobster*"], "item": ("Live lobsters in chilled boxes", ["PES", "PER", "COL"], None)},
-    {"keys": ["crab*"], "item": ("Live crab in chilled tanks", ["PES", "PER", "COL"], None)},
-    {"keys": ["fruit*", "cherries", "asparagus", "blueberr*", "berries", "avocado*", "kiwifruit", "produce", "citrus", "grapes",
-              "vegetable*", "mango*", "durian*", "mangosteen*", "perishables", "bananas", "pineapple*"], "not": ["dried"], "item": ("Fresh produce", ["PER", "EAT", "COL"], None)},
-    {"keys": ["meat", "beef", "lamb", "dairy", "chilled meat"], "not": ["heifer*", "cattle", "cow*", "livestock"], "item": ("Chilled meat and dairy", ["PER", "EAT", "COL"], "ice")},
-    {"keys": ["wine*", "champagne"], "not": ["beaujolais"], "item": ("Wine in insulated pallet covers", ["EAT", "CRT"], None)},
-    {"keys": ["beaujolais"], "item": ("Beaujolais Nouveau wine, palletized", ["EAT"], None)},
-    {"keys": ["food", "groceries"], "not": ["ration*", "emergency", "fortified", "therapeutic", "seafood", "aid"], "item": ("Foodstuffs", ["EAT"], None)},
-    # industry and energy
-    {"keys": ["machinery", "industrial equipment", "construction equipment"], "item": ("Industrial machinery", ["HEA"], None)},
-    {"keys": ["crusher*", "drilling tool*", "mine", "mining"], "not": ["truck tire*", "mining-truck"], "item": ("Mining machinery spares", ["HEA"], None)},
-    {"keys": ["oil and gas", "oilfield", "oil-field", "wellhead*", "drilling", "offshore platform"], "not": ["chemical*", "mine", "mining", "copper"],
-     "item": ("Oil and gas equipment", ["HEA"], None)},
-    {"keys": ["spare parts", "spares"], "not": ["aircraft", "race", "team", "motorsport"], "item": ("Spare parts", ["GEN"], None)},
-    {"keys": ["transformer*"], "item": ("Power transformer on a transport frame", ["HEA", "BIG"], None, 1)},
-    {"keys": ["turbine component*", "turbine section*", "industrial turbine*"], "item": ("Turbine components", ["HEA", "BIG"], None)},
-    {"keys": ["wind turbine*", "gearbox*"], "item": ("Wind turbine gearbox", ["HEA", "BIG"], None, 1), "with": ["Blade hub assembly", "Turbine spares"]},
-    {"keys": ["blade hub*"], "item": ("Blade hub assembly", ["HEA", "BIG"], None, 1)},
-    {"keys": ["turbine spares"], "item": ("Turbine spares", ["GEN"], None)},
-    {"keys": ["solar panel*", "solar lantern*"], "item": ("Solar equipment", ["GEN"], None)},
-    {"keys": ["building material*"], "item": ("Building materials", ["GEN"], None)},
-    # vehicles
-    {"keys": ["automotive", "auto parts", "car parts", "wiring harness*", "engine control unit*"], "item": ("Automotive components", ["GEN"], "acid")},
-    {"keys": ["show car*", "motor show", "concept car*"], "item": ("Show cars in climate-controlled crates", ["VAL", "BIG"], None, 3)},
-    # fashion and retail
-    {"keys": ["garment*", "fashion", "apparel", "collection*", "hanging rail*"], "not": ["apparel inputs"], "item": ("Garments on hangers", ["GEN"], None)},
-    {"keys": ["luxury", "designer", "accessories"], "item": ("Luxury goods", ["VAL"], None)},
-    {"keys": ["retail", "consumer goods"], "item": ("Retail stock", ["GEN"], None)},
-    {"keys": ["textile input*", "apparel input*"], "item": ("Apparel inputs: cut panels, trims and packaging", ["GEN"], None)},
-    {"keys": ["textile*", "fabric*"], "not": ["textile input*"], "item": ("Textiles and fabric", ["GEN"], None)},
-    # live animals: the mission's own words go on the manifest (racehorses, chicks, bees, tortoises...), never generic freight
-    {"keys": ["racehorse*", "horse*", "thoroughbred*", "equine"], "item": ("{cargo}", ["AVI"], None), "with": ["Tack, feed and grooms' equipment"]},
-    {"keys": ["tack"], "item": ("Tack, feed and grooms' equipment", ["GEN"], None, 1)},
-    {"keys": ["livestock", "cattle", "heifer*", "rhino*", "zoo", "sheep", "goat*", "chick*", "honeybee*", "bee", "tortoise*", "bird*",
-              "wildlife", "animal*", "dogs"], "not": ["horse*", "racehorse*"], "item": ("{cargo}", ["AVI"], None)},
-    # special and valuable
-    {"keys": ["artwork*", "museum", "painting*", "sculpture*"], "item": ("Artworks in climate-controlled crates, escorted", ["VAL"], None)},
-    {"keys": ["communications satellite", "a satellite", "satellite in"], "item": ("Satellite in a clean-room container", ["BIG", "HEA", "VAL"], None, 1),
-     "with": ["Satellite ground support equipment"]},
-    {"keys": ["ground support equipment"], "item": ("Satellite ground support equipment", ["GEN"], None)},
-    {"keys": ["paints", "resin*", "flammable liquid*"], "item": ("Paints and resins", ["RFL"], "paint", 99)},
-    {"keys": ["diamond*", "jewelry", "jewellery", "precious metal*"], "not": ["mine", "mining"], "item": ("{cargo}, escorted", ["VAL"], None)},
-    {"keys": ["bullion", "banknote*", "gold"], "item": ("Valuable cargo, escorted", ["VAL"], None)},
-    {"keys": ["lithium*", "battery pack*", "un3480"], "item": ("Lithium ion batteries", ["RLI"], "rli0", 99)},
-    {"keys": ["corrosive*", "chemicals"], "item": ("Oil-field chemicals", ["RCM"], "corr", 99)},
-    {"keys": ["industrial gas*", "gas cylinder*", "cylinders"], "not": ["oxygen"], "item": ("Industrial gas cylinders", ["RNG"], "gas", 99)},
-    {"keys": ["helicopter*"], "item": ("Helicopter on skid frame, blades removed", ["BIG", "HEA"], None, 1), "with": ["Rotor blades and spares"]},
-    {"keys": ["rotor blade*"], "item": ("Rotor blades and spares", ["BIG"], None)},
-    {"keys": ["tyre*", "tire*"], "not": ["race", "motorsport"], "item": ("Mining-truck tires", ["BIG", "HEA"], None)},
-    # touring, sport and motorsport
-    {"keys": ["stage", "staging", "lighting", "touring production", "concert", "backline", "sound rig", "video screen*"], "not": ["motorsport"],
-     "item": ("{cargo}", ["GEN"], None)},
-    {"keys": ["formula 1", "formula team", "grand prix", "race team*", "race car*", "motorsport", "paddock", "pit crew", "stock car*",
-              "pit equipment", "racing freight"], "not": ["motorcycle*"],
-     "item": ("Race cars in fitted transport cradles", ["BIG", "VAL"], None, 2),
-     "with": ["Pit wall, garage and paddock equipment", "Tyres, drained fuel cells and spares", "Team hospitality and freight"]},
-    {"keys": ["motorcycle*"], "needs": ["race", "racing", "grand prix", "team*", "paddock"], "item": ("Race motorcycles in transport crates", ["VAL"], None),
-     "with": ["Pit wall, garage and paddock equipment", "Team hospitality and freight"]},
-    {"keys": ["garage equipment", "pit wall"], "item": ("Pit wall, garage and paddock equipment", ["GEN"], None)},
-    {"keys": ["drained fuel cells"], "item": ("Tyres, drained fuel cells and spares", ["GEN"], None, 2)},
-    {"keys": ["hospitality"], "item": ("Team hospitality and freight", ["GEN"], None)},
-    {"keys": ["spare engine*", "race engine*"], "needs": ["race", "motorsport", "stock car*", "motorcycle*", "grand prix"],
-     "item": ("Race engines in transport crates", ["VAL"], None)},
-]
+CATALOG = [dict(entry, item=tuple(entry["item"])) for entry in commodity_catalog.LEGACY["CATALOG"]]
 
 
 def _catalog_item(contents):
@@ -255,6 +138,8 @@ def pool_for(cargo, category, mission=None):
     t = cargo_themes.theme(mission)
     if t:
         return cargo_themes.pool(t)
+    if mission and mission.get("commodity_profile"):
+        return [commodity_catalog.item(mission["commodity_profile"])]
     text = str(cargo or "").lower()
     what = str(cargo or "").strip()
     what = (what[0].upper() + what[1:]) if what else "General cargo"
@@ -277,6 +162,10 @@ def pool_for(cargo, category, mission=None):
             pool.append(it)
             spots.append(first_mention(c))
     if not pool:
+        key = commodity_catalog.classify(what) if (mission or {}).get("commodity_catalogue_version") else None
+        if key and commodity_catalog.PROFILES[key]["valuation"] != "non_commercial":
+            profile = commodity_catalog.PROFILES[key]
+            return [(what, profile["handling"], profile.get("dg"))]
         return [(what, ["GEN"], None)] if cargo and str(cargo).strip() else GENERAL
     # parts of the description that nothing above covers ("solar lanterns" in "shelter kits and solar lanterns")
     if not any("{cargo}" in c["item"][0] for c in chosen):
@@ -396,6 +285,8 @@ def generate(booking, fleet, pilot, now=None):
         reserve_main = min(main_count, int(booking.get("cargo_transfer_unit_count") or 0))
         n_main = max(1, min(main_count - reserve_main, round(main_count * fill)))
         n_low = min(len(lower), round(len(lower) * fill * 0.8))
+        if m.get("empty_uld_stack"):
+            n_main, n_low = 1, 0
         import wb  # documented per-position limits where PAC has the aircraft's weight-and-balance data
         caps = wb.position_limits_lbs(code)
         budget = main_deck_budget(code)
@@ -481,7 +372,7 @@ def generate(booking, fleet, pilot, now=None):
         for n, ((pos, uld, cap), w) in enumerate(zip(slots, wts)):
             item = pick(n == 0)
             desc, shc, dgkey = item[0], item[1], item[2]
-            pcs = max(1, round(w / rng.uniform(60, 420)))
+            pcs = 2 if m.get("empty_uld_stack") else max(1, round(w / rng.uniform(60, 420)))
             if uld == "BULK":
                 unit_id = "BULK"
             else:
@@ -556,6 +447,9 @@ def generate(booking, fleet, pilot, now=None):
     d["shipment_seed"] = seed
     if m.get("cargo_density"):
         d["cargo_density"] = m["cargo_density"]
+    if m.get("commodity_catalogue_version"):
+        d["commodity_catalogue_version"] = m["commodity_catalogue_version"]
+        d["commodity_profile"] = m.get("commodity_profile")
     shipments.add(d)
     import group  # freight for Pagani Remote Aviation on flights into its gateways (Anchorage, Athens, Port Moresby, Boise, Keflavík)
     return group.add_onward(d, booking)

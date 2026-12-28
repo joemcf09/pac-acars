@@ -18,6 +18,7 @@ import cargo_markets
 import cargo_orders
 import cargo_supply
 import company
+import commodity_reporting
 import finance_reporting
 import lanes
 import otto_priorities
@@ -144,8 +145,23 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
     after = sum(row["shared_lbs_day"] for _, _, row in rows)
     origin_stock = warehouses.station_capacity(origin, config, physical.get(origin, (0,0))[1],
                                                 occupied.get(origin, (0,0))[1], unified=True)
+    strategic = None
+    strategy = config["overrides"].get(origin, {})
+    if strategy.get("organic_export_distribution"):
+        strategic = dict(enabled=bool(management.organic_export_target(strategy)),
+                         configured_lbs_day=strategy["organic_export_lbs_day"],
+                         distribution={region: dict(configured_pct=pct) for region, pct in strategy["organic_export_distribution"].items()})
+        target = cargo_supply.export_target(config, origin, cargo_orders.HUBS)
+        if target:
+            reference = cargo_supply.tender_choices(graph, model, origin, history, {}, now,
+                                                     context["FLEET"], published, {}, config, cargo_orders.HUBS)
+            plan = cargo_supply.strategic_plan(graph, model, origin, occupied, waiting, config, context["FLEET"],
+                                                target, choices, reference, fit)
+            strategic.update(plan.report)
+            strategic["expected_admitted_lbs_day"] = plan.report["standard_after_pressure_lbs_day"] + sum(
+                row["expected_supplemental_lbs_day"] for row in plan.report["distribution"].values())
     return dict(origin=origin, destination=destination, model=model.context(), factors=factors,
-                origin_inventory=origin_stock,
+                origin_inventory=origin_stock, strategic_export=strategic,
                 combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
                 origin_occupied_lbs=occupied.get(origin, (0, 0))[1], before_lbs_day=max(
                     (r["baseline_lbs_day"] + r["profiled_lbs_day"] for _, _, r in rows), default=0),
@@ -162,6 +178,71 @@ def inventory(con, config, *, now=None, days=7, unified=True):
         row["turnover_days"] = round(days*row["waiting_lbs"]/turnaround["moved_lbs"], 1) if (
             days >= 7 and turnaround.get("days", 0) >= 4 and turnaround.get("moved_lbs", 0) > 0) else None
     return sorted(rows.values(), key=lambda row: (-row["physical_lbs"], row["icao"]))
+
+
+def strategic_export_performance(con, config, start, end, *, station=None, region=None):
+    """Follow each accepted export AWB once, using its original commercial endpoints."""
+    configured = {code: strategy for code, strategy in config["overrides"].items()
+                  if strategy.get("organic_export_distribution") and (station is None or code == station)}
+    if not configured and station is None:
+        # The receipt event remains available after the last strategy is removed.
+        receipt = con.execute("""SELECT 1 FROM cargo_movements WHERE event_type='ORDER_RECEIVED'
+            AND event_time>=? AND event_time<? AND
+            CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL
+                OR json_extract(details,'$.strategic_native')=1 END
+            LIMIT 1""", (start, end)).fetchone()
+        if not receipt:
+            return []
+    rows = con.execute("""WITH cohort AS (
+        SELECT s.origin,s.destination,s.id,s.status,s.gross_weight_lbs,
+               CASE WHEN json_valid(a.details) THEN json_type(a.details,'$.organic_export_lbs') IS NOT NULL END supplement
+        FROM cargo_movements a JOIN cargo_shipments s ON s.id=a.shipment_id
+        WHERE a.event_type='ORDER_RECEIVED' AND a.event_time>=:start AND a.event_time<:end
+        AND (:station IS NULL OR s.origin=:station)
+        AND CASE WHEN json_valid(a.details) THEN json_type(a.details,'$.organic_export_lbs') IS NOT NULL
+            OR json_extract(a.details,'$.strategic_native')=1 END
+    )
+    SELECT c.origin,c.destination,SUM(c.gross_weight_lbs) generated_lbs,
+           SUM(c.gross_weight_lbs*c.supplement) supplemental_lbs,
+           SUM(c.gross_weight_lbs*EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=c.id
+               AND m.event_type='FLIGHT_ARRIVAL' AND m.event_time<:end AND (
+                   EXISTS(SELECT 1 FROM pireps p WHERE p.id=m.pirep_id AND p.review_status='Accepted' AND p.demo=0)
+                   OR (m.event_key LIKE 'OTTO:%' AND EXISTS(SELECT 1 FROM otto_flights o
+                       WHERE o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1) AND o.status='Completed')))
+               )) transported_lbs,
+           SUM(c.gross_weight_lbs*(c.status LIKE 'DELIVERED%')) delivered_lbs,
+           SUM(c.gross_weight_lbs*(c.status='WITHDRAWN')) expired_lbs,
+           SUM(c.gross_weight_lbs*(c.status NOT LIKE 'DELIVERED%' AND c.status!='WITHDRAWN')) outstanding_lbs
+    FROM cohort c GROUP BY c.origin,c.destination""", dict(start=start,end=end,station=station))
+    fields = ("generated_lbs", "supplemental_lbs", "transported_lbs", "delivered_lbs", "expired_lbs", "outstanding_lbs")
+    history, totals = {}, {}
+    for row in rows:
+        final_region = cargo_demand.market_region(row["destination"])
+        if final_region is None:
+            continue
+        values = history.setdefault((row["origin"], final_region), dict.fromkeys(fields, 0))
+        totals[row["origin"]] = totals.get(row["origin"], 0) + row["generated_lbs"]
+        for key in fields:
+            values[key] += row[key]
+    sources = sorted(configured.keys() | totals.keys(), key=lambda source: (-totals.get(source, 0), source))
+    result = []
+    for source in sources:
+        strategy = configured.get(source, {})
+        distribution = strategy.get("organic_export_distribution", {})
+        if region and region != cargo_demand.market_region(source) and not (
+                distribution.get(region) or (source, region) in history):
+            continue
+        metrics = []
+        for code in cargo_markets.REGION_NAMES:
+            if region and region not in (code, cargo_demand.market_region(source)):
+                continue
+            values = history.get((source, code), dict.fromkeys(fields, 0))
+            metrics.append(dict(region=code, configured_pct=distribution.get(code),
+                realized_pct=finance_reporting.ratio(values["generated_lbs"], totals.get(source, 0), 100), **values))
+        result.append(dict(source=source, target_lbs_day=management.organic_export_target(strategy), regions=metrics))
+        if len(result) == 25:
+            break
+    return result
 
 
 def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None, unified=True):
@@ -341,6 +422,8 @@ def register(app, context):
                 if request_data.get("revision") != revision:
                     return jsonify(error="Cargo demand changed. Reload the saved profile before applying changes."), 409
                 updated, reason = management.change(saved, request_data, context["AIRPORTS"])
+                if not auth.scheduling_administrator(con, pilot) and management.export_activation_changed(saved, updated):
+                    return jsonify(error="A Site Administrator or CEO must approve enabling or changing an active export strategy."), 403
                 if request_data.get("confirm_capacity") is not True:
                     warnings = warehouses.capacity_reductions(con, saved, updated, unified=cargo_orders.enabled(st))
                     if warnings:
@@ -469,11 +552,20 @@ def register(app, context):
                 if not pilot:
                     return jsonify(error="Sign in on the PAC website."), 403
                 settings, _, (config, _, _) = read(con)
-                return jsonify(retained(con,context["AIRPORTS"],config,time.time(),int(days),
-                    money=otto_priorities.can_see_finance(con,pilot),
-                    executive=otto_priorities.can_see_finance(con,pilot,"overview"),
-                    detail=request.args.get("detail")=="1",station=station or None,region=region or None,
-                    unified=cargo_orders.enabled(settings))), 200, PRIVATE
+                now = time.time()
+                money = otto_priorities.can_see_finance(con, pilot)
+                detail = request.args.get("detail") == "1"
+                result = retained(con, context["AIRPORTS"], config, now, int(days), money=money,
+                    executive=otto_priorities.can_see_finance(con, pilot, "overview"),
+                    detail=detail, station=station or None, region=region or None,
+                    unified=cargo_orders.enabled(settings))
+                if detail and (money or can_manage(con, pilot)):
+                    result["commodities"] = commodity_reporting.report(
+                        con, now-int(days)*86400, now, station=station or None, region=region or None, money=money)
+                    result["commodity_reference"] = commodity_reporting.reference()
+                    result["strategic_exports"] = strategic_export_performance(
+                        con, config, now-int(days)*86400, now, station=station or None, region=region or None)
+                return jsonify(result), 200, PRIVATE
         except (finance_reporting.Unavailable, sqlite3.Error, OSError):
             return jsonify(error="The retained report is temporarily unavailable. Try again."), 503
 

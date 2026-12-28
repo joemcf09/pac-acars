@@ -13,6 +13,8 @@ import acmi_settings
 import auth
 import cargo_demand
 import cargo_orders
+import cargo_tariffs
+import commodity_catalog
 import staff_roles
 import volume
 
@@ -37,6 +39,12 @@ FEATURES = (
             "Generates warehouse AWBs in the background and uses them to load new scheduled flights. "
             "Existing bookings and released flights retain their cargo.",
             cargo_orders.enabled, page="cargostock"),
+    Feature(commodity_catalog.SETTING, "Directional commodity assortment", "Cargo & Commercial",
+            "Uses the versioned commodity catalogue for new native warehouse tenders.",
+            commodity_catalog.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_tariffs.SETTING, "Calibrated commercial tariffs", "Cargo & Commercial",
+            "Applies market-calibrated quotes when eligible native warehouse AWBs are issued.",
+            cargo_tariffs.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
     Feature("cargo_orders_enabled", "Customer cargo orders", "Cargo & Commercial",
             "Controls legacy customer-order stocking. Unified Persistent Cargo uses the active commercial network.",
             lambda s: cargo_orders.policy(s)["enabled"], page="cargostock"),
