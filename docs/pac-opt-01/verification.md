@@ -1,6 +1,6 @@
 # Verification, deployment and owner acceptance
 
-For current concurrency and hosting acceptance, see the [PAC-OPT-01B results](01b-concurrency.md) and [owner staging procedure](01b-staging.md).
+For current reporting, ACARS and hosting acceptance, see the [PAC-OPT-01C results](01c-responsiveness.md) and [final owner staging procedure](01c-staging.md). The [PAC-OPT-01B results](01b-concurrency.md) record the contention and journal-mode control.
 
 For PAC-OPT-01A, use the [corrective verification results](01a-remediation.md) and [owner staging and disaster recovery procedure](01a-recovery-and-staging.md). The historical verification below records the original PR scope.
 

@@ -2,6 +2,8 @@
 
 Base revision is `808cdca11ab8ad8a40eaa637f9b2d4d56c365e61`. It contains merged PRs #237–#243. Deferred PR #177 was unmerged and remained outside this work.
 
+The [PAC-OPT-01C release addendum](01c-responsiveness.md) covers dashboard availability, native ACARS contention, browser responsiveness and final capacity. Use the [01C owner checklist](01c-staging.md) for staging and recovery acceptance.
+
 The [PAC-OPT-01B concurrency addendum](01b-concurrency.md) continues the corrective work in draft PR #244. It reports transaction contention, SQLite journal comparisons, Otto settlement under load and hosting capacity. The [01B owner checklist](01b-staging.md) covers staged journal changes and recovery.
 
 The [PAC-OPT-01A corrective addendum](01a-remediation.md) supersedes the capacity and recovery conclusions below. It covers the three-way performance comparison, Otto settlement and the [complete backup and owner staging procedure](01a-recovery-and-staging.md).

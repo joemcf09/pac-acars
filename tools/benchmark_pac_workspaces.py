@@ -61,7 +61,7 @@ def background(app, otto, arrival, enabled):
                 counts["stock_created"] += (stock or {}).get("created", 0)
                 counts["worker_cycles"] += 1
             except sqlite3.OperationalError as exc:
-                if not otto.busy_error(exc):
+                if ((getattr(exc, "sqlite_errorcode", 0) or 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                     raise
                 counts["worker_sqlite_busy"] += 1
             stop.wait(15)
@@ -130,7 +130,7 @@ def measure(page, act, ready, *, new_document=False):
     }""")
 
 
-def exercise(browser, origin, frame, cargo_frame, take_booking):
+def exercise(browser, origin, frame, cargo_frame, take_booking, *, spot_check=False):
     with browser.new_context(base_url=origin, viewport={"width": 1366, "height": 900}, timezone_id="UTC") as context:
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort())
         context.add_init_script("localStorage.setItem('pac-consent','1')")
@@ -162,6 +162,11 @@ def exercise(browser, origin, frame, cargo_frame, take_booking):
 
         go("home_cold_document", "home", visible("#homeRoot .hero"), cold=True)
         go("live_map", "live", lambda: page.wait_for_function("S.live?.parkedAt && !S.live.parkedBusy", timeout=9000))
+        if spot_check:
+            go("cargo_operations", "cargo", visible("#cargoList tr"))
+            go("staff_finance", "staff/finance", visible("[data-fin-results] .fin-table, [data-fin-results] .finance-kpi"))
+            go("network_dashboard", "staff/networkdashboard", dashboard_ready)
+            return {"steps": results, "javascript_errors": errors, "local_console_errors": dict(console_errors)}
         go("pilot_dashboard", "dashboard", visible(".brief-overview"))
         results["pilot_manual_refresh"] = measure(page, lambda: page.locator("[data-brief-refresh]").click(), visible(".brief-overview"))
         started = time.perf_counter()
@@ -212,17 +217,18 @@ def main():
     parser.add_argument("--epoch", type=int, required=True)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--loaded", action="store_true")
+    parser.add_argument("--spot-check", action="store_true", help="Repeat the loaded landing, map, cargo and report entry points")
     options = parser.parse_args()
     checkout = options.checkout.resolve()
     for key in tuple(os.environ):
         if key.startswith("PAC_"):
             del os.environ[key]
-    original_connect = socket.socket.connect
-
-    def local_only(sock, address):
-        if isinstance(address, tuple) and address[0] not in ("127.0.0.1", "::1"):
-            raise OSError("PAC browser benchmark uses loopback only")
-        return original_connect(sock, address)
+    def local_only(connect):
+        def guarded(sock, address):
+            if isinstance(address, tuple) and address[0] not in ("127.0.0.1", "::1"):
+                raise OSError("PAC browser benchmark uses loopback only")
+            return connect(sock, address)
+        return guarded
 
     def take_booking(client, frame):
         response = client.post("/api/booking", data={"mission_id": "PAC1022", "aircraft": "B738F",
@@ -230,7 +236,9 @@ def main():
         assert response.ok, response.text()
         return response.json()
 
-    with (TemporaryDirectory(prefix="pac-opt-workspace-") as data, patch.object(socket.socket, "connect", local_only),
+    with (TemporaryDirectory(prefix="pac-opt-workspace-") as data,
+          patch.object(socket.socket, "connect", local_only(socket.socket.connect)),
+          patch.object(socket.socket, "connect_ex", local_only(socket.socket.connect_ex)),
           website(checkout, data) as origin):
         import app
         otto, arrival, booking, picker = install_fixture(app, checkout, options.epoch)
@@ -238,13 +246,14 @@ def main():
               background(app, otto, arrival, options.loaded) as counts):
             samples = []
             for index in range(options.repeats):
-                sample = exercise(browser, origin, booking, picker, take_booking)
+                sample = exercise(browser, origin, booking, picker, take_booking, spot_check=options.spot_check)
                 samples.append(sample)
                 print(index + 1, [(key, value.get("usable_ms", value.get("error")))
                                   for key, value in sample["steps"].items()], flush=True)
         result = {"revision": subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip(),
                   "chromium": browser.version, "loaded": options.loaded, "epoch": options.epoch,
-                  "viewport": [1366, 900], "background": dict(counts), "samples": samples}
+                  "viewport": [1366, 900], "cpu_affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+                  "background": dict(counts), "samples": samples}
     options.output.write_text(json.dumps(result, indent=2) + "\n")
 
 
