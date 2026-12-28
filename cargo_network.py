@@ -183,6 +183,31 @@ def eligible_sector(routes, origin, destination, final, data):
     return reachable(routes, destination, final)
 
 
+def automatic_progress(item, origin, destination):
+    """Require progress for an inferred connection on an already eligible sector."""
+    final = item["destination"]
+    if destination == final:
+        return True
+    if final == origin or destination == item["origin"]:
+        return False
+
+    data = item["data"]
+    if item.get("truck") and data.get("truck_from") == destination:
+        return True
+    if data.get("unified_persistent_cargo"):
+        if origin == item["origin"] and destination == data.get("connection"):
+            return True
+        path = data.get("organic_export_path") or data.get("strategic_export_path")
+        if isinstance(path, list) and path and path[-1] == final:
+            stops = [item["origin"], *path]
+            if origin in stops and destination in stops[stops.index(origin) + 1:]:
+                return True
+
+    before = station_distance(origin, final)
+    after = station_distance(destination, final)
+    return before is not None and after is not None and after < before
+
+
 def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, release_fields=False):
     """Station inventory before applying a flight's routing policy."""
     chosen = "" if shipment_ids is None else "AND id IN (SELECT value FROM json_each(?))"
