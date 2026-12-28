@@ -1733,7 +1733,7 @@ function dayNightSync() {
   const m = live.base?.map;
   if (m) {
     // one canvas with a wide margin, kept between updates: panning and zooming don't redraw it from scratch (no blinking)
-    live.nightRenderer ||= L.canvas({ padding: 1.5, pane: "overlayPane" });
+    live.nightRenderer ||= new MapCanvas({ padding: 1.5, pane: "overlayPane" });
     live.nightLayers ||= [];
     rings.forEach((r, i) => {
       const ll = r.map(([x, y]) => [y, x]);
