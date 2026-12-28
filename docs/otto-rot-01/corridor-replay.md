@@ -1,5 +1,7 @@
 # VHHH 747-8F corridor replay
 
+The verification after PAC-OPT-01 includes the latest controlled comparisons and sustained 747 runs. This page retains the earlier development measurements and the original DC-04H reference. [Reconciled verification](reconciled-verification.md).
+
 These synthetic runs use the checked-in fleet and schedule catalogue, calibrated tariff and demand code, and isolated databases. Opening inventory is empty. An owner-authorized representative snapshot was unavailable. The 150,000 lb/day comparison allocates 100% to North America, matching PR #245's sensitivity. An airport-wide target of 150,000 lb/day at 80% North America corresponds to 120,000 lb/day in the region. Targets exceeding the Staff limit are available only in the runner.
 
 The initial combined replays were collected before PRs #245 and #246 merged into upstream. They remain as development evidence. The draft incorporates both merged changes, including the conservative queue calculation and inference guard, and runs those checks against each rotation's commercial unloading point.
@@ -51,7 +53,7 @@ Repeat the controlled pair with seed 946. Use the full-network switch for the br
 - [Seed 231 commercial AWB and flight trace](evidence/paired-unload-231.json.gz) and [seed 231 technical trace](evidence/paired-D-231.json.gz).
 - [Seed 946 commercial AWB and flight trace](evidence/paired-unload-946.json.gz) and [seed 946 technical trace](evidence/paired-D-946.json.gz).
 
-## 30-day coupled network runs
+## Development checkpoint · 30-day coupled network runs
 
 The coupled runs let generation, admission, expiry and observed service respond to the published network. The broader background fixture uses the scheduled catalogue's fixed synthetic roster and 80 sampled Basic offers. Scenario A represents background human and Otto activity without the dedicated 747 duties. In the fixed-AWB pair the background roster completed the same 272 sectors in both arms. In the coupled comparison the baseline retains its VHHH service, while the dedicated cases replace the background trunk roster. Adding widebody movements and changing commercial destinations are distinct from the execution comparison above.
 
@@ -78,13 +80,13 @@ The fixed-admission trial processed 224 due-worker calls per arm. Median wall ti
 
 Automated settlement checks reconcile independently recorded AWB effects against the stored flight settlement. The tested financial bridge balances against the existing PAC treasury reporting. The application upgrade and rollback probe preserved the old timetable, history, bookings, frozen AWB terms and treasury rows.
 
-## Complete-cycle alternatives
+## Development checkpoint · Complete-cycle alternatives
 
 Scenario E tested the published VHHH–PANC–KCVG–EGSS–KJFK–LIMC–VGHS–VHHH itinerary. It used catalogue-eligible sectors and three prepositioned synthetic aircraft. Each duty took about 65 hours from first departure to return arrival, before turnaround for the next duty. It completed 30 VHHH departures and 210 sectors with no missed duty. It earned $36,043,846 against $30,173,937 in recorded operating costs, leaving $5,869,909 before aircraft ownership and lease allocation. Fully allocated contribution was −$356,441. The treasury cash bridge balanced and recorded $4,560,000 of fixture-wide lease cash during the reporting window. Lease cash is a separate measure from expenses allocated to this itinerary.
 
 The cycle carried 14,540,900 unique pounds from origins other than VHHH. Only 15,040 lb of VHHH-origin North America freight reached its destination. The extra commercial stops can improve use of the aircraft while leaving the VHHH export objective almost entirely unmet. The checked-in fleet has two available 747-8Fs at the opening locations, so this three-tail case also requires an additional aircraft or equivalent released lift.
 
-## Demand sensitivity
+## Development checkpoint · Demand sensitivity
 
 Each 14-day sensitivity case used seed 231 and a two-day runout, with two daily technical PANC duties. All cases completed 28 actual VHHH 747-8F departures and 112 dedicated sectors. The replay used a 100% North America regional allocation to vary the effective North American floor directly. Treasury bridge differences were zero in all seven cases.
 
@@ -101,7 +103,7 @@ Each 14-day sensitivity case used seed 231 and a two-day runout, with two daily 
 Ordinary freight satisfied the low configured floors. Across all seven cases, increasing the target produced at most 75,450 more final-delivered pounds than the 15,000 lb/day case and did not create a break-even case. The two dedicated widebodies remained under 30% outbound payload utilization. The commercial-stop comparison and the long onward cycle offer distinct ways to serve additional markets. Neither justifies increasing the VHHH strategic floor by itself.
 
 
-## 90-day daily VHHH assessment
+## Development checkpoint · 90-day daily VHHH assessment
 
 Scenario B authorized one actual outbound B748F duty per UTC day, with a technical PANC stop, commercial KCVG arrival, and a commercial return via PANC. Two synthetic tails were prepositioned at VHHH. The route uses approximately 38 hours 58 minutes from departure to return arrival, including 5 hours 30 minutes of intermediate ground time. The tails alternated every 48 hours.
 
@@ -130,3 +132,44 @@ The dedicated settled AWB effects totaled 861,742,518 cents before per-flight ac
 - [All scenario summaries, cycles, airframes and daily custody](evidence/replay-summary.json).
 - [Sustained daily 747 sectors, AWBs and treasury](evidence/B-231-90-150000-representative.json.gz).
 - [Coupled 30-day runs and seven demand sensitivities](evidence/coupled-network-runs.tar.gz).
+
+## Matched-AWB verification on merged upstream b7bd54b
+
+The merged-base recheck fed the archived synthetic receipts to both execution arms. Within each seed, the issued AWBs, admission timestamps, frozen charges, dedicated aircraft, 112 dedicated movements and 240 completed background sectors matched. The merged scheduled-cargo progress guard and the revised fixture eligibility rules apply uniformly. These runs measure handling and selection with the same receipt stream.
+
+| Seed | VHHH NA intake | Commercial PANC final delivered | Technical PANC final delivered | Commercial contribution | Technical contribution |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 231 | 3,059,185 lb | 2,392,288 lb | 1,544,503 lb | −$3,564,155 | −$7,389,995 |
+| 946 | 3,094,286 lb | 2,347,365 lb | 1,603,174 lb | −$3,263,983 | −$7,048,919 |
+
+PANC was the actual final destination for 1,053,434 lb and 1,066,372 lb delivered exclusively in the commercial arm. An additional 23,602 lb and 18,858 lb bound for PABE used PANC warehouse pooling and delivered exclusively in the commercial arm. The technical arm delivered 229,251 lb and 341,039 lb that did not reach final in the commercial arm. Each arm's treasury bridge balanced, and all 1,544,503 lb and 1,603,174 lb of native through freight reached final delivery after remaining aboard.
+
+In the merged-base comparison, the commercial arm collected 1,154,211 lb and 1,262,763 lb more unique freight from other origins. On its PANC connections, 19,754 lb and 19,180 lb had no documented timely direct onward window. Another 105,386 lb and 184,836 lb had a timed opportunity without completed delivery. Those figures capture different connection outcomes. They do not measure a loss on the sealed technical manifest, where each boarded VHHH North American AWB reached final delivery.
+
+For example, the seed-231 AWB 901-10000266 contained 9,140 lb from VHHH to KCVG. It was admitted at 01:30 UTC on 10 November. Both arms reserved it for ORT01 from VHHH at 00:00 UTC on 11 November. It arrived at PANC at 10:12 UTC. The technical arm kept it aboard ORT01, while the commercial arm released it into station custody. Both arms recorded its subsequent reservation at 11:42 UTC and final delivery at KCVG at 18:14 UTC. In the technical arm the onward reservation transferred ownership of the protected manifest. The first arrival did not create a delivery or a second charge. [Technical event trace](evidence/merged-paired-D-231.json.gz), [commercial event trace](evidence/merged-paired-unload-231.json.gz).
+
+The raw merged-base comparisons are also available for [seed 946 technical service](evidence/merged-paired-D-946.json.gz) and [seed 946 commercial service](evidence/merged-paired-unload-946.json.gz).
+
+The 30-day through cases on this development base are retained for [seed 231](evidence/merged-D-231-30.json.gz) and [seed 946](evidence/merged-D-946-30.json.gz).
+
+## Demand sensitivity on merged upstream
+
+All seven 14-day cases used seed 231, the merged access-only credit and conservative queue model, and the same two published through rotations. Each case completed 28 actual VHHH departures and 112 sectors. Every treasury bridge balanced.
+
+| North American target | Admitted lb | Final delivered lb | VHHH outbound payload use | Dedicated operating contribution |
+| ---: | ---: | ---: | ---: | ---: |
+| 15,000 lb/day | 3,295,891 | 1,513,574 | 24.21% | −$7,188,713 |
+| 50,000 lb/day | 3,342,641 | 1,498,287 | 23.44% | −$7,458,058 |
+| 100,000 lb/day | 3,372,427 | 1,515,634 | 24.05% | −$7,203,018 |
+| 120,000 lb/day | 3,446,761 | 1,502,032 | 23.81% | −$7,363,673 |
+| 150,000 lb/day | 3,445,404 | 1,503,811 | 23.83% | −$7,356,862 |
+| 200,000 lb/day | 3,538,378 | 1,594,653 | 24.32% | −$7,184,153 |
+| 300,000 lb/day | 3,470,118 | 1,576,217 | 24.46% | −$7,148,348 |
+
+The best delivery case added 81,079 lb over the 15,000 lb/day case. No target put outbound utilization above 25% or produced an operating profit.
+
+## Additional routes on merged upstream
+
+The scheduled human/Otto baseline delivered 619,568 lb and 846,167 lb in seeds 231 and 946. Scenario C completed 30 daily widebody duties, including 120 dedicated sectors, alongside human widebody support. It delivered 2,112,927 VHHH-origin NA pounds and recorded −$8,409,478 in dedicated contribution. Scenario F completed 60 departures and all 240 dedicated sectors with the mixed Basic/Advanced plan and human support. It delivered 5,508,483 lb and recorded −$12,991,453. Both treasury bridges balanced.
+
+Scenario E repeated the seven-sector onward itinerary with three prepositioned aircraft. It completed 30 VHHH departures and 210 sectors. It earned $3,325,226 in operating contribution and lost $2,901,124 after aircraft allocation. It delivered 15,040 lb of VHHH-origin North American freight and carried 13,403,116 unique pounds from other origins. The long-cycle option still depends on other commercial markets and an additional aircraft.

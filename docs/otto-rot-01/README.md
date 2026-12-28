@@ -1,6 +1,6 @@
 # SOC and Otto operational rotations
 
-This extends [PR #247](https://github.com/joemcf09/pac-acars/pull/247) from the verified SOC checkpoint `ae64880be85dd23f9a7431b9ddbc16ab6096bf2b` originally verified against upstream `808cdca11ab8ad8a40eaa637f9b2d4d56c365e61`. The current draft incorporates merged upstream `b7bd54b073e484ff9a36f393e72f7ae9d4b33fc4`. The [SOC verification and staging instructions](../soc-rot-01/README.md) retain that checkpoint's tests, screenshots and replays. The owner controls rollout and individual operational releases.
+PR #247 combines SOC-ROT-01 and OTTO-ROT-01 and incorporates upstream `eb0315bccc9018388d90bd609827137d21bffd66`. The original SOC checkpoint `ae64880be85dd23f9a7431b9ddbc16ab6096bf2b` was verified against upstream `808cdca11ab8ad8a40eaa637f9b2d4d56c365e61`. The owner controls rollout and individual operational releases. [PR #247](https://github.com/joemcf09/pac-acars/pull/247) · [Original SOC verification and staging](../soc-rot-01/README.md) · [Verification after PAC-OPT-01](reconciled-verification.md).
 
 ## Staff workflow
 
@@ -46,4 +46,4 @@ The private PAC Roadmap inventory returned `Resource not accessible by integrati
 The migration probe started from the verified SOC build, ran the new startup migration twice, then reopened the same database with the previous application. Timetable, rotation, booking, flight, AWB, frozen-term, recognition and company ledger rows matched across all three phases. SQLite integrity and foreign-key checks passed on the drained synthetic database.
 
 
-The draft combines the existing SOC rotation work with merged PR #245's DC-04G/H queue, inventory and access-only behavior and PR #246's scheduled cargo routing checks. Automatic loading applies the progress check at the downstream commercial stop. PR #244 remains separate. Maintenance and FIN-03 continue to use merged upstream services.
+PAC-OPT-01's Otto worker retains its own interval, bounded polling and commit and recovery metrics. It processes both due flights and due ground-stop continuations. DC-04G/H retains its capacity-based queue pressure, dynamic strategic tender bounds and access-only demand. A real rotation commitment can raise the queue's achievable lift up to its through-sector payload limit. The calculation uses one allocation per tail and uses the greater of current committed lift and the existing queue reference. Standalone timed departures covered by a rotation are removed from the standalone evidence, and completed activity is measured separately. Automatic loading applies the scheduled cargo progress check at the downstream commercial stop. PAC retains the existing once-only settlement service.

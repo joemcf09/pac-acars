@@ -1,0 +1,183 @@
+[
+  {
+    "commit": "eb0315bccc9018388d90bd609827137d21bffd66",
+    "foreign_key_errors": 0,
+    "integrity": "ok",
+    "rotation_tables_present": [],
+    "tables": {
+      "airframes": {
+        "rows": 35,
+        "sha256": "c3321e7c767ae2adb22088a358fa6434ae63e49d77975a69d8970bc3613ccbb7"
+      },
+      "bookings": {
+        "rows": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "cargo_commercial_effects": {
+        "rows": 1,
+        "sha256": "ee69b6587c036dc966411c4615c950ae8510ebf0be6554b66cc31b77b4cfe629"
+      },
+      "cargo_commercial_terms": {
+        "rows": 1,
+        "sha256": "008be773f370aab9b9b3941ea009dcb8381bd9a0c27e913259819462f58591c0"
+      },
+      "cargo_movements": {
+        "rows": 3,
+        "sha256": "a82c7f8bf82a573c3642560197ad06ac7ae832102dcd592afd5ad9b15f61621d"
+      },
+      "cargo_shipments": {
+        "rows": 1,
+        "sha256": "842662103d33c00e5669991645bd2ee151d9225ff1be82e0afea7bf4d08a5426"
+      },
+      "company_ledger": {
+        "rows": 1,
+        "sha256": "1ede2815246f466916c6fcdf2031caa2121678211ff4b567feeaa6358499aaeb"
+      },
+      "otto_flights": {
+        "rows": 1,
+        "sha256": "0ed24c1ca9c6c18ec9b71bc41f07f1d752fdf0bfff3b1b3e81a47041454b0c19"
+      },
+      "soc_revision": {
+        "rows": 1,
+        "sha256": "dd830b2b7623c8a1efde8942a4db89b08b96b00b209234c68ccd50d4fbe903cb"
+      },
+      "soc_rotation": {
+        "rows": 1,
+        "sha256": "9c4d6a3419af5c2cbfa160d60dcbb7062eefd59f281ad0c6f149cc1fe535ae05"
+      },
+      "soc_sector": {
+        "rows": 58,
+        "sha256": "9a7abd28daba72cc23ec9b28497fd7e2770097ce44ebc5948f247ab4a8d88084"
+      },
+      "soc_service": {
+        "rows": 1,
+        "sha256": "074cd53bea9c3de0524541ad097a56ffc4901b4c151de2bbb7054224e6112d10"
+      }
+    },
+    "workflow": "seed"
+  },
+  {
+    "commit": "3b2a7dd9c8ded73086ac030ce78a690309ce8358",
+    "foreign_key_errors": 0,
+    "integrity": "ok",
+    "rotation_tables_present": [
+      "otto_preferred_route",
+      "otto_rotation_dispatch",
+      "soc_rotation_execution",
+      "soc_rotation_instance"
+    ],
+    "tables": {
+      "airframes": {
+        "rows": 35,
+        "sha256": "c3321e7c767ae2adb22088a358fa6434ae63e49d77975a69d8970bc3613ccbb7"
+      },
+      "bookings": {
+        "rows": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "cargo_commercial_effects": {
+        "rows": 1,
+        "sha256": "ee69b6587c036dc966411c4615c950ae8510ebf0be6554b66cc31b77b4cfe629"
+      },
+      "cargo_commercial_terms": {
+        "rows": 1,
+        "sha256": "008be773f370aab9b9b3941ea009dcb8381bd9a0c27e913259819462f58591c0"
+      },
+      "cargo_movements": {
+        "rows": 3,
+        "sha256": "a82c7f8bf82a573c3642560197ad06ac7ae832102dcd592afd5ad9b15f61621d"
+      },
+      "cargo_shipments": {
+        "rows": 1,
+        "sha256": "842662103d33c00e5669991645bd2ee151d9225ff1be82e0afea7bf4d08a5426"
+      },
+      "company_ledger": {
+        "rows": 1,
+        "sha256": "1ede2815246f466916c6fcdf2031caa2121678211ff4b567feeaa6358499aaeb"
+      },
+      "otto_flights": {
+        "rows": 1,
+        "sha256": "0ed24c1ca9c6c18ec9b71bc41f07f1d752fdf0bfff3b1b3e81a47041454b0c19"
+      },
+      "soc_revision": {
+        "rows": 1,
+        "sha256": "dd830b2b7623c8a1efde8942a4db89b08b96b00b209234c68ccd50d4fbe903cb"
+      },
+      "soc_rotation": {
+        "rows": 1,
+        "sha256": "9c4d6a3419af5c2cbfa160d60dcbb7062eefd59f281ad0c6f149cc1fe535ae05"
+      },
+      "soc_sector": {
+        "rows": 58,
+        "sha256": "9a7abd28daba72cc23ec9b28497fd7e2770097ce44ebc5948f247ab4a8d88084"
+      },
+      "soc_service": {
+        "rows": 1,
+        "sha256": "074cd53bea9c3de0524541ad097a56ffc4901b4c151de2bbb7054224e6112d10"
+      }
+    },
+    "workflow": "upgrade"
+  },
+  {
+    "commit": "eb0315bccc9018388d90bd609827137d21bffd66",
+    "foreign_key_errors": 0,
+    "integrity": "ok",
+    "rotation_tables_present": [
+      "otto_preferred_route",
+      "otto_rotation_dispatch",
+      "soc_rotation_execution",
+      "soc_rotation_instance"
+    ],
+    "tables": {
+      "airframes": {
+        "rows": 35,
+        "sha256": "c3321e7c767ae2adb22088a358fa6434ae63e49d77975a69d8970bc3613ccbb7"
+      },
+      "bookings": {
+        "rows": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "cargo_commercial_effects": {
+        "rows": 1,
+        "sha256": "ee69b6587c036dc966411c4615c950ae8510ebf0be6554b66cc31b77b4cfe629"
+      },
+      "cargo_commercial_terms": {
+        "rows": 1,
+        "sha256": "008be773f370aab9b9b3941ea009dcb8381bd9a0c27e913259819462f58591c0"
+      },
+      "cargo_movements": {
+        "rows": 3,
+        "sha256": "a82c7f8bf82a573c3642560197ad06ac7ae832102dcd592afd5ad9b15f61621d"
+      },
+      "cargo_shipments": {
+        "rows": 1,
+        "sha256": "842662103d33c00e5669991645bd2ee151d9225ff1be82e0afea7bf4d08a5426"
+      },
+      "company_ledger": {
+        "rows": 1,
+        "sha256": "1ede2815246f466916c6fcdf2031caa2121678211ff4b567feeaa6358499aaeb"
+      },
+      "otto_flights": {
+        "rows": 1,
+        "sha256": "0ed24c1ca9c6c18ec9b71bc41f07f1d752fdf0bfff3b1b3e81a47041454b0c19"
+      },
+      "soc_revision": {
+        "rows": 1,
+        "sha256": "dd830b2b7623c8a1efde8942a4db89b08b96b00b209234c68ccd50d4fbe903cb"
+      },
+      "soc_rotation": {
+        "rows": 1,
+        "sha256": "9c4d6a3419af5c2cbfa160d60dcbb7062eefd59f281ad0c6f149cc1fe535ae05"
+      },
+      "soc_sector": {
+        "rows": 58,
+        "sha256": "9a7abd28daba72cc23ec9b28497fd7e2770097ce44ebc5948f247ab4a8d88084"
+      },
+      "soc_service": {
+        "rows": 1,
+        "sha256": "074cd53bea9c3de0524541ad097a56ffc4901b4c151de2bbb7054224e6112d10"
+      }
+    },
+    "workflow": "rollback"
+  }
+]
