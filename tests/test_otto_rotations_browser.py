@@ -29,6 +29,7 @@ def exercise(app, url, clock):
                        json=dict(id=unified["id"], revision=unified["revision"], enabled=True, confirmed=True,
                                  reason="Browser rotation fixture")))
     (tail, _, _), = stock(app, 1, now=at, destination="KCVG")
+    (other_tail, _, _), = stock(app, 1, now=at, destination="KLAX")
     target = os.environ.get("PAC_OTTO_SCREENSHOTS")
 
     def capture(page, label):
@@ -73,16 +74,31 @@ def exercise(app, url, clock):
         expect(page.get_by_role("heading", name="Review first sector")).to_be_visible()
         capture(page, "rotation-dispatch")
         page.get_by_role("button", name="Authorize whole rotation").click()
-        expect(page.locator(".otto-rotation-card").get_by_text("Awaiting departure", exact=True)).to_be_visible()
-        assert app.otto.advance(app.db, app.app.logger, clock=clock, context=vars(app)) == (1,0)
+        card = page.locator(".otto-rotation-card").filter(has_text="to KCVG")
+        expect(card.get_by_text("Awaiting departure", exact=True)).to_be_visible()
+        option = select.locator("option").filter(has_text="to KLAX").first.get_attribute("value")
+        select.select_option(option)
+        page.get_by_label("Assigned registration").fill(other_tail)
+        page.get_by_role("button", name="Review rotation release").click()
+        page.get_by_role("button", name="Authorize whole rotation").click()
+        expect(page.locator(".otto-rotation-card").get_by_text("Awaiting departure", exact=True)).to_have_count(2)
+        assert app.otto.advance(app.db, app.app.logger, clock=clock, context=vars(app)) == (2,0)
         page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(page.get_by_text("Airborne", exact=True)).to_be_visible()
+        expect(page.locator(".otto-rotation-card").get_by_text("Airborne", exact=True)).to_have_count(2)
         capture(page, "rotation-airborne")
+        if target:
+            map_page = context.new_page()
+            clock.return_value += 4*3600
+            map_page.goto("/#live")
+            map_page.locator("#liveList .live-item").filter(has_text=tail).click()
+            expect(map_page.locator("#liveMap .occ-waypoint")).not_to_have_count(0)
+            capture(map_page, "airborne-waypoints")
+            map_page.close()
         with app.db() as con:
             clock.return_value = con.execute("SELECT in_at FROM otto_flights WHERE registration=?", (tail,)).fetchone()[0]
         app.otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
         page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(page.get_by_text("Ground stop · next sector planning queued")).to_be_visible()
+        expect(card.get_by_text("Ground stop · next sector planning queued")).to_be_visible()
         capture(page, "rotation-ground-stop")
         page.set_viewport_size({"width":390,"height":844})
         capture(page, "rotation-ground-stop-mobile")
@@ -93,8 +109,8 @@ def exercise(app, url, clock):
             clock.return_value = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE registration=?", (tail,)).fetchone()[0]
         app.otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
         page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(page.get_by_text("Completed", exact=True)).to_be_visible()
-        expect(page.get_by_text("Contribution", exact=True)).to_be_visible()
+        expect(card.get_by_text("Completed", exact=True)).to_be_visible()
+        expect(card.get_by_text("Contribution", exact=True)).to_be_visible()
         capture(page, "rotation-settlement")
         assert not errors, errors
         browser.close()

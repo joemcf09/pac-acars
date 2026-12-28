@@ -284,7 +284,7 @@ def navigation(con, frame, mission, body, context):
 
 
 def prepare_release(con, body, context, now, actor, release, projected_fuel=None, previous_quotes=(), *,
-                    nav=None, fitted_plan=None):
+                    nav=None, fitted_plan=None, approved_caution=None):
     rules, mission, frame = release.rules, release.mission, release.frame
     network, source_id = release.schedule["network"], release.schedule["id"]
     reg, code = frame["reg"], frame["type"]
@@ -298,7 +298,7 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     elif nav is None:
         nav = navigation(con, frame, mission, body, context)
     assessment, caution = assess_plan(context, release, ofp or nav, actor)
-    if caution and body.get("zone_ack") != caution and body.get("approved_caution") != assessment["zones"]:
+    if caution and body.get("zone_ack") != caution and approved_caution != assessment["zones"]:
         raise otto_planning.AirspaceError(assessment, caution)
     frame_profile, mission, plan, block_min, room, fob, fuel_reason = fitted_plan or flight_plan(
         con, frame, mission, network, context, rules, now, ofp, projected_fuel, nav=nav)

@@ -64,7 +64,7 @@ function openLive() {
   if (!S.live) {
     root.innerHTML = `<div class="profile-bar"><h1>Live map</h1><span class="muted" id="liveCount">Looking for PAC flights…</span></div>
       <div class="live-wrap"><div id="liveMap" class="live-map"></div><aside class="live-list"><section id="occLiveDetails" hidden></section><div id="liveList"></div></aside></div>
-      <p class="muted" style="font-size:13px;margin-top:8px">Human positions come from PAC ACARS. Otto positions are estimates between airports based on elapsed time. Both refresh every 10 seconds.</p>`;
+      <p class="muted" style="font-size:13px;margin-top:8px">Human positions come from PAC ACARS. Otto positions follow the released route and modeled flight time. Positions refresh every 10 seconds.</p>`;
     const base = makeBaseMap($("#liveMap"), { theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: S.settings?.map_style });
     base.map.setView([39.05, -84.66], 3);
     S.live = { base, markers: {}, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat", ottoPlans: {} };
@@ -181,8 +181,10 @@ function syncOttoLiveRoute(flights) {
   const data = {planned: f.plan.points, route:"DCT", actual: [],
     departure:{icao:f.dep, position:f.origin}, destination:{icao:f.arr, position:f.destination}};
   const options = {planned:true, actual:false, labels:true};
-  live.ottoRoute = {id:f.id, key:liveFlightKey(f), data, options, near:f.lon,
-    layer:mountOccRoute(live.base.map, data, options, f.lon)};
+  const layer = mountOccRoute(live.base.map, data, options, f.lon);
+  live.ottoRoute = {id:f.id, key:liveFlightKey(f), data, options, near:f.lon, layer};
+  const points = layer.geometry.route.flat().map(point => point.slice(0,2));
+  if (points.length > 1 && live.view === "flat") live.base.map.fitBounds(points, {padding:[32,32], maxZoom:7});
 }
 function ottoMapDetails(f) {
   if (f.status === "Ground") return `<div>${esc(f.dep)} · ${esc(f.stop)} stop</div>

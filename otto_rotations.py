@@ -51,8 +51,7 @@ def prepare(con, context, plan, step, registration, options, actor, now):
     route_id = options["preferred_routes"].get(str(step))
     inputs = dict(planning_method="preferred" if route_id else options["planning_method"],
                   preferred_route=route_id, allow_estimated=options["allow_estimated"], rotation=True,
-                  zone_ack=options.get("zone_ack") if step == 0 else None,
-                  approved_caution=options.get("caution", {}).get(str(step)))
+                  zone_ack=options.get("zone_ack") if step == 0 else None)
     nav = otto.navigation(con, frame, mission, inputs, context)
     flight = otto.flight_plan(con, frame, mission, "soc", context, rules, now, nav=nav)
     room = flight[4]
@@ -82,7 +81,8 @@ def prepare(con, context, plan, step, registration, options, actor, now):
                               versions=otto_cargo.versions(selected), payload=payload, mode="commercial",
                               schedule=dict(network="soc", id=source_id, out=sector["dep"], in_at=sector["arr"]),
                               number=f"{sector['namespace']}{sector['number']}")
-    detail = otto.prepare_release(con, inputs, context, now, actor, release, nav=nav, fitted_plan=flight)
+    detail = otto.prepare_release(con, inputs, context, now, actor, release, nav=nav, fitted_plan=flight,
+                                  approved_caution=options.get("caution", {}).get(str(step)))
     manifest = detail["booking"]["dispatch"]
     _, occupied = volume.consignment(manifest)
     usable = volume.effective_capacity_m3(flight[0])
