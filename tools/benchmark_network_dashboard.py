@@ -131,7 +131,7 @@ def measure_snapshots(app, module, baseline=False):
         if baseline:
             call = lambda: module.collect(app.DB_PATH, key)
         else:
-            period, source, sections = key
+            period, source, sections, *_ = key
             call = lambda: module.collect(app.DB_PATH, period, source, sections, settings=app.settings())
         return timed(backend, call)
 

@@ -266,6 +266,7 @@ state = {"thread": None, "rec": None, "booking": None, "source": None, "hello": 
          "server_error": None, "handed_over": False, "draft": None, "result": None, "last_push": 0, "acked": 0,
          "window": None, "tray": None, "compact": False, "server_detail": None, "site_notice": None}
 lock_fallback = threading.Lock()
+start_tracking_lock = threading.Lock()
 
 
 def lock():
@@ -1391,6 +1392,15 @@ def api_start():
 def start_tracking(b):
     """Start (or resume) tracking the booked flight. Returns (reply, HTTP status). Used by the Start button and by
     1.1.7's auto-start."""
+    if not start_tracking_lock.acquire(blocking=False):
+        return {"error": "A flight start is already in progress."}, 409
+    try:
+        return _start_tracking(b)
+    finally:
+        start_tracking_lock.release()
+
+
+def _start_tracking(b):
     reminder_release()
     state["finished_saved"] = False
     if state.get("thread") and state["thread"].is_alive():
@@ -1447,7 +1457,7 @@ def start_tracking(b):
     try:
         r = server("POST", "/api/acars/app/start", {"source": name, "requested_at": booking.get("requested_at")})
     except ServerError as e:
-        return ({"error": str(e)}), 409
+        return {"error": str(e)}, 503 if e.status == 503 else 409
     if resuming:
         rec = resume_rec
         rec.booking = booking

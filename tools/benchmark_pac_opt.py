@@ -275,7 +275,12 @@ def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault
                     failure = "rate_limited"
                 else:
                     failure = "http_" + str(response.status_code)
-            results.append((name, response.status_code, ms, len(response.data), failure))
+            quality = None
+            if name.startswith("network_") and response.status_code == 200:
+                payload = response.get_json(silent=True) or {}
+                quality = "incomplete" if not payload.get("history") or payload.get("unavailable") else \
+                    "stale" if payload.get("stale") else "complete"
+            results.append((name, response.status_code, ms, len(response.data), failure, quality))
             next_at += 1
             time.sleep(min(max(0, deadline-time.monotonic()), max(0, next_at-time.monotonic())))
         return results
@@ -389,7 +394,7 @@ def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault
         ready.wait(timeout=15)
         actions = []
         owner = logged_in(app)
-        for index, (client, frame) in enumerate(operations["human"]):
+        for index, (client, frame, native) in enumerate(operations["human"]):
             tick = start + 10 + index*60
             if tick >= deadline:
                 break
@@ -399,7 +404,7 @@ def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault
             record = {"cycle": index+1}
             try:
                 with actor("human_flight"):
-                    record["human"] = file_human(app, client, owner, frame)
+                    record["human"] = file_human(app, client, owner, frame, native=native)
             except (ValueError, AssertionError, sqlite3.Error) as exc:
                 record["human_error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
             try:
@@ -510,11 +515,14 @@ with closing(sqlite3.connect(sys.argv[1], timeout=.25)) as con:
     per_path = defaultdict(list)
     statuses = Counter()
     failure_by_path = defaultdict(Counter)
-    for name, status, ms, size, failure in results:
+    dashboard_quality = defaultdict(Counter)
+    for name, status, ms, size, failure, quality in results:
         per_path[name].append(ms)
         statuses[str(status)] += 1
         if failure:
             failure_by_path[name][failure] += 1
+        if quality:
+            dashboard_quality[name][quality] += 1
     io_after = proc_values("/proc/self/io")
     flights = []
     if endurance:
@@ -559,7 +567,8 @@ with closing(sqlite3.connect(sys.argv[1], timeout=.25)) as con:
             "requests_per_s": round(len(results)/elapsed, 2),
             "latency": distribution([sample[2] for sample in results]),
             "paths": {name: distribution(samples) for name, samples in sorted(per_path.items())},
-            "failures": dict(failure_by_path), "operational_actions": actions,
+            "failures": dict(failure_by_path), "dashboard_quality": dict(dashboard_quality),
+            "operational_actions": actions,
             "error_count": sum(count for code, count in statuses.items() if int(code) >= 400)}
 
 
@@ -630,8 +639,14 @@ def run(args, directory):
             pilot_id = "PAC" + str(1000+index)
             auth._set_password(pilot_id, PASSWORD)
             pilot = app.app.test_client()
-            check(pilot.post("/api/auth/login", json={"pilot_id": pilot_id, "password": PASSWORD}))
-            human.append((pilot, frame))
+            credentials = {"pilot_id": pilot_id, "password": PASSWORD}
+            check(pilot.post("/api/auth/login", json=credentials))
+            native = None
+            if args.bearer_start:
+                desktop = app.app.test_client(use_cookies=False)
+                token = check(desktop.post("/api/auth/token", json=credentials))["token"]
+                native = desktop, {"Authorization": "Bearer " + token}
+            human.append((pilot, frame, native))
         with closing(app.db()) as con:
             arrival = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0]
         operations = {"human": human, "arrival": arrival+120, "force_stock": args.force_stock, "flight_ids": flight_ids}
@@ -695,7 +710,8 @@ def run(args, directory):
             del rows
             with closing(readonly(app.DB_PATH)) as con:
                 cargo_samples["plans"] = [[row[3] for row in con.execute("EXPLAIN QUERY PLAN " + query)] for query in queries]
-        mix = ("home", "map", "pilot", "acars", "network_7d", "personnel", "maintenance", "acmi")
+        dashboard = "network_90d" if args.long_dashboard_window else "network_7d"
+        mix = ("home", "map", "pilot", "acars", dashboard, "personnel", "maintenance", "acmi")
         if args.endurance:
             mix += ("fin_ledger", "soc", "otto_history", "cargo_stock", "campaigns")
         before_bytes = app.DB_PATH.stat().st_size
@@ -739,6 +755,8 @@ def main():
     parser.add_argument("--serialize", action="store_true", help="Measure full inventory JSON projection as a separate step")
     parser.add_argument("--endurance", action="store_true", help="Include recurring maintenance and more operational reads")
     parser.add_argument("--force-stock", action="store_true", help="Force each accelerated endurance stock pass to generate orders")
+    parser.add_argument("--bearer-start", action="store_true", help="Start and complete human flights through a separate synthetic ACARS token")
+    parser.add_argument("--long-dashboard-window", action="store_true", help="Use 90 instead of 7 days for each mixed-workload dashboard request")
     parser.add_argument("--wal", action="store_true", help="Enable WAL only on the fresh benchmark logbook")
     parser.add_argument("--workload-only", action="store_true", help="Run the mixed workload without separate quiet probes")
     parser.add_argument("--server-slots", type=int, default=0, help="Model this many Waitress handler slots including request queue time")

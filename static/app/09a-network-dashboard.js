@@ -26,8 +26,9 @@ async function staffNetworkDashboard() {
   const results = host.querySelector("#nmdResults");
   picker.value = S.networkDashboardDays || "7";
   source.value = S.networkDashboardSource || "all";
-  let request;
-  const load = async (force = false) => {
+  let request, retryTimer;
+  const load = async (force = false, attempt = 0) => {
+    clearTimeout(retryTimer);
     request?.abort();
     const current = request = new AbortController();
     const isCurrent = () => current === request && visit === staffNavigationVisit && results.isConnected && !$("#view-staff").hidden;
@@ -36,23 +37,35 @@ async function staffNetworkDashboard() {
     status.classList.remove("nmd-sr");
     status.textContent = "Loading network snapshot…";
     results.setAttribute("aria-busy", "true");
-    if (!force) results.replaceChildren();
+    if (!force && attempt === 0) results.replaceChildren();
+    const retry = seconds => {
+      if (attempt >= 2) return false;
+      retryTimer = setTimeout(() => {
+        if (isCurrent()) load(force, attempt + 1);
+      }, Math.max(1, Math.min(5, Number(seconds) || 2)) * 1000);
+      return true;
+    };
     try {
       const params = new URLSearchParams({period: picker.value, source: source.value});
       if (force) params.set("refresh", "1");
       const data = await api("/api/staff/network-dashboard?" + params, {signal: current.signal});
       if (!isCurrent()) return;
-      status.classList.toggle("nmd-sr", !data.stale);
-      status.textContent = data.stale ? "Showing the last successful snapshot. Updated data is temporarily unavailable." : "Snapshot ready.";
+      status.classList.toggle("nmd-sr", !data.stale && data.state !== "partial");
+      status.textContent = data.stale ? "Showing the last successful snapshot. Updated data is temporarily unavailable."
+        : data.state === "partial" ? "Some reporting sections are unavailable. Use Refresh to try again." : "Snapshot ready.";
       results.innerHTML = renderNetworkSnapshot(data);
       bindNetworkTables(results, data);
+      if (data.stale) retry(data.retry_after);
     } catch (error) {
       if (!isCurrent()) return;
       if ([401, 403].includes(error.status)) {
         results.replaceChildren();
         status.textContent = "Staff access is required. Sign in with an authorized account.";
       } else {
-        status.textContent = "Network snapshot temporarily unavailable. Use Refresh to try again.";
+        results.replaceChildren();
+        status.textContent = error.status === 503 && retry(error.data?.retry_after)
+          ? "Network snapshot temporarily unavailable. Retrying shortly."
+          : "Network snapshot temporarily unavailable. Use Refresh to try again.";
       }
     } finally {
       if (isCurrent()) results.removeAttribute("aria-busy");

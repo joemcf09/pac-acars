@@ -64,6 +64,9 @@ def migrate(con):
                   ON cargo_movements(pirep_id) WHERE event_type='FLIGHT_ARRIVAL'""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_latest_arrival
                   ON cargo_movements(shipment_id,id) WHERE event_type='FLIGHT_ARRIVAL'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_reporting_period
+                  ON cargo_movements(event_type,event_time,shipment_id,status,pirep_id)
+                  WHERE event_type='ORDER_RECEIVED' OR event_type='FLIGHT_ARRIVAL'""")
     columns = {row["name"] for row in con.execute("PRAGMA table_info(cargo_shipments)")}
     if "reserved_booking_key" not in columns:
         con.execute("ALTER TABLE cargo_shipments ADD COLUMN reserved_booking_key TEXT")

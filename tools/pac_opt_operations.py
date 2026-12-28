@@ -68,7 +68,7 @@ def book_human(client, frame):
                       airframe=registration, cargo_transfer_ids=[sid], ofp={"payload_lbs": 4000})))
 
 
-def file_human(app, client, owner, frame):
+def file_human(app, client, owner, frame, *, native=None):
     import analysis
     from flightgen import fly
     from tracker import FlightRecorder
@@ -76,18 +76,21 @@ def file_human(app, client, owner, frame):
     start = time.monotonic()
     booking = book_human(client, frame)
     launch = {"source": "MSFS", "requested_at": booking["requested_at"]}
-    check(client.post("/api/acars/app/start", json=launch))
+    desktop, headers = native or (client, {})
+    start_request = time.monotonic()
+    check(desktop.post("/api/acars/app/start", json=launch, headers=headers))
+    start_ms = round((time.monotonic()-start_request)*1000)
     runways = analysis.runways(app.DATA)
     recorder = FlightRecorder(booking)
     for sample in fly("KCVG", runways["KCVG"][0][0], "KCLT", runways["KCLT"][0][0],
                       zfw=round(app.FLEET["B738F"]["mtow_lbs"] * .55), fuel0=25000):
         recorder.update(sample)
-    check(client.post("/api/acars/app/complete", json=launch | {"record": recorder.export()}))
+    check(desktop.post("/api/acars/app/complete", json=launch | {"record": recorder.export()}, headers=headers))
     report = check(client.post("/api/pirep", json={}))
     if report["review_status"] == "Pending":
         check(owner.post(f"/api/staff/reviews/{report['id']}", json={"action": "accept"}))
     with closing(app.db()) as con:
         filed = con.execute("SELECT review_status,revenue,cost FROM pireps WHERE id=?", (report["id"],)).fetchone()
     assert filed["review_status"] == "Accepted"
-    return {"accepted": 1, "revenue": filed["revenue"], "cost": filed["cost"],
+    return {"accepted": 1, "revenue": filed["revenue"], "cost": filed["cost"], "acars_start_ms": start_ms,
             "elapsed_ms": round((time.monotonic()-start)*1000)}

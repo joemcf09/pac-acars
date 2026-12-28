@@ -2741,6 +2741,9 @@ def api_error(e):
         app.logger.warning("Logbook contention endpoint=%s sqlite=%s", request.endpoint,
                            getattr(e, "sqlite_errorname", "busy"))
         return jsonify(error="The logbook is busy. Try again shortly.", state="database_busy"), 503, {"Retry-After": "1"}
+    if isinstance(e, sqlite3.OperationalError) and otto.busy_error(e) and request.endpoint == "acars_app_start":
+        app.logger.warning("ACARS start contention outside transaction sqlite=%s", getattr(e, "sqlite_errorname", "busy"))
+        return acars_start_unavailable()
     traceback.print_exc()
     msg = f"Server error in {request.path}: {type(e).__name__}: {e}. Details are in the ACARS console window."
     if request.path.startswith("/api/"):
@@ -6462,55 +6465,89 @@ def acars_app_hello():
                     "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})
 
 
+def acars_start_unavailable():
+    return jsonify(error="The logbook is busy. Try Start again shortly.", state="database_busy"), 503, {"Retry-After": "1"}
+
+
 @app.post("/api/acars/app/start")
 @releases.serialized
 def acars_app_start():
     b = request.json or {}
     source = str(b.get("source") or "MSFS")[:20]
     pid = va.current_pilot_id()
-    with closing(db()) as con, con:
-        con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=?",(pid,)).fetchone()
-        if not row:
-            return jsonify(error="No flight is booked. Book one on the PAC website first."), 400
-        booking = BookingSnapshot(row)
-        if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
-            return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
-        if not has_dated_departure(booking) and con.execute(
-                "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(booking["requested_at"]))).fetchone():
-            return jsonify(error="A PIREP has already been submitted for this booking."), 409
-        if has_dated_departure(booking):
-            window = booked_departure_window(con, pid, booking, time.time())
-            if error := dated.departure_error(booking["mission"]["soc"], window):
-                return jsonify(error=error, departure_window=window), 409
-            if window["state"] == "in_progress" and not booking.get("soc_started_at"):
-                booking["soc_started_at"] = time.time()
-            booking["soc_session_demo"] = source.casefold() == "demo"
-        if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and releases.started(booking)):
-            why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \
-                  "The captain signs the dispatch release before the flight starts."
-            return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
-                            "needs_signature": True}), 409
-        if mx.enabled(con) and not releases.started(booking) and booking.get("airframe") and not booking["mission"].get("contract"):
-            frame = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
-            if not frame or booking.get("asset_id") not in (None, frame["asset_id"]):
-                return jsonify(error="The booked aircraft is no longer in the fleet."), 409
-            problem = maintenance_planning.dispatch_problem(con, dict(frame), booking["mission"], globals(),
-                                                           settings(), held=True)
-            if problem:
-                return jsonify(error=problem), 409
-        releases.mark_started(booking)
-        booking["release_start"]["at"] = time.time()
-        booking.saved_data = persist_booking(con, booking, pid)
-        acars_checkpoints.reopen(con, pid, booking["requested_at"])
-    if "SI" in globals():
-        SI.notify(pid, "flight booked or changed")
-    if not booking.get("hoppie_edno"):
-        hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
-                                         # after a reconnect or site restart doesn't issue an identical new edition)
-    state.update(remote={"source": source, "started": time.time(), "requested_at": booking.get("requested_at"),
-                         "flight": booking["flight_number"]}, remote_status=None, remote_seen=time.time(), recorder=None, source_name=source)
-    clear_flight_state()
+    phase = "acquire"
+    try:
+        with closing(db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            phase = "write"
+            row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=?",(pid,)).fetchone()
+            if not row:
+                return jsonify(error="No flight is booked. Book one on the PAC website first."), 400
+            booking = BookingSnapshot(row)
+            if b.get("requested_at") is not None and b["requested_at"] != booking.get("requested_at"):
+                return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
+            if not has_dated_departure(booking) and con.execute(
+                    "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(booking["requested_at"]))).fetchone():
+                return jsonify(error="A PIREP has already been submitted for this booking."), 409
+            started = releases.started(booking)
+            changed = not started
+            if has_dated_departure(booking):
+                window = booked_departure_window(con, pid, booking, time.time())
+                if error := dated.departure_error(booking["mission"]["soc"], window):
+                    return jsonify(error=error, departure_window=window), 409
+                if window["state"] == "in_progress" and not booking.get("soc_started_at"):
+                    booking["soc_started_at"] = time.time()
+                    changed = True
+                demo = source.casefold() == "demo"
+                if booking.get("soc_session_demo") is not demo:
+                    booking["soc_session_demo"] = demo
+                    changed = True
+            if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and started):
+                why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \
+                      "The captain signs the dispatch release before the flight starts."
+                return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
+                                "needs_signature": True}), 409
+            if mx.enabled(con) and not started and booking.get("airframe") and not booking["mission"].get("contract"):
+                frame = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
+                if not frame or booking.get("asset_id") not in (None, frame["asset_id"]):
+                    return jsonify(error="The booked aircraft is no longer in the fleet."), 409
+                problem = maintenance_planning.dispatch_problem(con, dict(frame), booking["mission"], globals(),
+                                                               settings(), held=True)
+                if problem:
+                    return jsonify(error=problem), 409
+            if not started:
+                releases.mark_started(booking)
+                acars_checkpoints.reopen(con, pid, booking["requested_at"])
+            if changed:
+                booking.saved_data = persist_booking(con, booking, pid)
+            phase = "commit"
+    except sqlite3.OperationalError as exc:
+        if not otto.busy_error(exc):
+            raise
+        # The transaction has rolled back. No local or external start effects run before commit.
+        app.logger.warning("ACARS start contention phase=%s sqlite=%s", phase, getattr(exc, "sqlite_errorname", "busy"))
+        return acars_start_unavailable()
+
+    previous_remote = state.get("remote") or {}
+    matching_session = started and previous_remote.get("requested_at") == booking["requested_at"]
+    if not started:
+        clear_flight_state()
+    if not matching_session:
+        state.update(remote={"source": source, "started": booking["release_start"]["at"],
+                             "requested_at": booking["requested_at"], "flight": booking["flight_number"]},
+                     remote_status=None, remote_seen=time.time(), recorder=None, source_name=source)
+        try:
+            if "SI" in globals():
+                SI.notify(pid, "flight booked or changed")
+            if not booking.get("hoppie_edno"):
+                hoppie_auto_send(booking)
+        except sqlite3.OperationalError as exc:
+            if not otto.busy_error(exc):
+                raise
+            app.logger.warning("ACARS start notification deferred by contention sqlite=%s",
+                               getattr(exc, "sqlite_errorname", "busy"))
+    elif previous_remote.get("source") != source:
+        state.update(remote=dict(previous_remote, source=source), source_name=source)
     ac_sim = FLEET.get(booking["aircraft"], {}).get("sim", "")
     warning = (f"PAC flies the {FLEET[booking['aircraft']]['name']} in {ac_sim}, but ACARS is connecting to {source}. Tracking works either way."
                if source in ("MSFS", "X-Plane") and ac_sim and source not in ac_sim else None)
