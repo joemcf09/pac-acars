@@ -8488,6 +8488,8 @@ schedule_admin.register(app, db, {
     "airports": AIRPORTS, "routes": ROUTES, "missions": MISSIONS,
     "directions": {(r["origin"]["icao"], r["destination"]["icao"]): key for key, r in ROUTES.items()},
     "distance": gc_distance_nm, "fleet": schedule_fleet,
+    "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "planning_fuel": planning_fuel,
+    "fleet_division": fleet_division,
     "divisions": {division["name"] for division in DIVISIONS},
 })
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)

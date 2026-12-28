@@ -1,6 +1,6 @@
 # FLEET-01 — Fleet Management and Scheduling Usability Improvements
 
-FLEET-01 covers Heritage override persistence, the Staff Fleet & Maintenance workspace, and Staff Scheduled Operations Center (SOC) usability. Deliver the combined changes in the existing draft PR #240.
+FLEET-01 covers Heritage override persistence, the Staff Fleet & Maintenance workspace, and Staff Scheduled Operations Center (SOC) usability. The combined changes are in PR #240.
 
 ## Fleet & Maintenance
 
@@ -42,3 +42,12 @@ See [nominal range verification](nominal-range.md) for the before-and-after CSV 
 - Keep the source key and associate the original CSV definition with the resolved draft in the existing audit history. Reimporting that source keeps the existing service and assignment. ACMI-managed allocation and publication continue through their existing workflows. The CSV format and service and sector limits stay the same.
 
 See [CSV conflict resolution verification](csv-number-conflicts.md) for the 25-service ABX fixture and transaction coverage.
+
+## Network Health
+
+- Open the audit on demand from the SOC Schedules toolbar. Default to seven days of published Basic and Advanced services. Offer proposed drafts, an inclusive period of 1 to 31 days, aircraft type and fleet division filters.
+- Summarize unique directed airport pairs and keep schedule and sector totals separate. Include all applicable sectors of a multi-sector service. Show missing inbound and outbound links, limited connectivity, isolated components, no-return paths and eligible aircraft types with no outbound option.
+- Follow published effective revisions, seasonal validity, operating days, exceptions and cancellations. For proposed results, overlay a usable draft from its proposed effective date. Keep retirements effective and identify omitted incomplete drafts.
+- Use the existing SOC View permission, fleet eligibility rules and contextual help. An airport action filters the existing schedule list. Findings remain advisory and the request uses a read-only snapshot of existing data.
+
+[Network Health implementation, screenshots and full-catalogue evidence](network-health.md)

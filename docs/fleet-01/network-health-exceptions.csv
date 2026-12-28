@@ -1,0 +1,612 @@
+filter,airport_icao,inbound_airports,outbound_airports,affected_aircraft,advisories
+All aircraft,AGGH,1,1,,Limited
+All aircraft,BGGH,1,1,,Limited
+All aircraft,BGTL,1,1,,Limited
+All aircraft,CYBK,1,1,,Limited
+All aircraft,CYCB,1,1,,Limited
+All aircraft,CYHM,1,1,,Limited
+All aircraft,CYHZ,1,1,,Limited
+All aircraft,CYOA,1,1,,Limited
+All aircraft,CYUX,1,1,,Limited
+All aircraft,CYVP,1,1,,Limited
+All aircraft,CYYC,1,1,,Limited
+All aircraft,CYYQ,1,1,,Limited
+All aircraft,CYZS,1,1,,Limited
+All aircraft,DNAA,1,1,,Limited
+All aircraft,DTTA,1,1,,Limited
+All aircraft,EETN,1,1,,Limited
+All aircraft,EGAA,1,1,,Limited
+All aircraft,EGLL,1,1,,Limited
+All aircraft,EINN,1,1,,Limited
+All aircraft,EKVG,1,1,,Limited
+All aircraft,ELLX,1,1,,Limited
+All aircraft,ENSB,1,1,,Limited
+All aircraft,ENVA,1,1,,Limited
+All aircraft,EPKT,1,1,,Limited
+All aircraft,EVRA,1,1,,Limited
+All aircraft,EYVI,1,1,,Limited
+All aircraft,FBSK,1,1,,Limited
+All aircraft,FMEE,1,1,,Limited
+All aircraft,FQMA,1,1,,Limited
+All aircraft,FVRG,1,1,,Limited
+All aircraft,FWKI,1,1,,Limited
+All aircraft,FYWH,1,1,,Limited
+All aircraft,FZQA,1,1,,Limited
+All aircraft,GCLP,1,1,,Limited
+All aircraft,HKMO,1,1,,Limited
+All aircraft,HTKJ,1,1,,Limited
+All aircraft,HTMW,1,1,,Limited
+All aircraft,KABQ,1,1,,Limited
+All aircraft,KAFW,1,1,,Limited
+All aircraft,KBNA,1,1,,Limited
+All aircraft,KBOI,1,1,,Limited
+All aircraft,KBWI,1,1,,Limited
+All aircraft,KCLT,1,1,,Limited
+All aircraft,KDTW,1,1,,Limited
+All aircraft,KELP,1,1,,Limited
+All aircraft,KLAS,1,1,,Limited
+All aircraft,KLCK,1,1,,Limited
+All aircraft,KMCI,1,1,,Limited
+All aircraft,KMCO,1,1,,Limited
+All aircraft,KMSP,1,1,,Limited
+All aircraft,KOMA,1,1,,Limited
+All aircraft,KPDX,1,1,,Limited
+All aircraft,KPHL,1,1,,Limited
+All aircraft,KPHX,1,1,,Limited
+All aircraft,KRDU,1,1,,Limited
+All aircraft,KRFD,1,1,,Limited
+All aircraft,KSAN,1,1,,Limited
+All aircraft,KSAT,1,1,,Limited
+All aircraft,KSFO,1,1,,Limited
+All aircraft,KSLC,1,1,,Limited
+All aircraft,KSTL,1,1,,Limited
+All aircraft,KTPA,1,1,,Limited
+All aircraft,LATI,1,1,,Limited
+All aircraft,LBSF,1,1,,Limited
+All aircraft,LDZA,1,1,,Limited
+All aircraft,LGIR,1,1,,Limited
+All aircraft,LHBP,1,1,,Limited
+All aircraft,LICC,1,1,,Limited
+All aircraft,LIEE,1,1,,Limited
+All aircraft,LMML,1,1,,Limited
+All aircraft,LPLA,1,1,,Limited
+All aircraft,LPMA,1,1,,Limited
+All aircraft,LQSA,1,1,,Limited
+All aircraft,LUKK,1,1,,Limited
+All aircraft,LWSK,1,1,,Limited
+All aircraft,LXGB,1,1,,Limited
+All aircraft,MBPV,1,1,,Limited
+All aircraft,MDPC,1,1,,Limited
+All aircraft,MDST,1,1,,Limited
+All aircraft,MHLM,1,1,,Limited
+All aircraft,MKJP,1,1,,Limited
+All aircraft,MMQT,1,1,,Limited
+All aircraft,MMTJ,1,1,,Limited
+All aircraft,MNMG,1,1,,Limited
+All aircraft,MSLP,1,1,,Limited
+All aircraft,MTPP,1,1,,Limited
+All aircraft,MWCR,1,1,,Limited
+All aircraft,MYNN,1,1,,Limited
+All aircraft,MZBZ,1,1,,Limited
+All aircraft,NCRG,1,1,,Limited
+All aircraft,NFTF,1,1,,Limited
+All aircraft,NSFA,1,1,,Limited
+All aircraft,NSTU,1,1,,Limited
+All aircraft,NTGJ,1,1,,Limited
+All aircraft,NVVV,1,1,,Limited
+All aircraft,NWWW,1,1,,Limited
+All aircraft,NZWN,1,1,,Limited
+All aircraft,OEDF,1,1,,Limited
+All aircraft,OJAI,1,1,,Limited
+All aircraft,OOMS,1,1,,Limited
+All aircraft,OPKC,1,1,,Limited
+All aircraft,ORBI,1,1,,Limited
+All aircraft,ORER,1,1,,Limited
+All aircraft,OYAA,1,1,,Limited
+All aircraft,PABE,1,1,,Limited
+All aircraft,PADG,1,1,,Limited
+All aircraft,PADQ,1,1,,Limited
+All aircraft,PAKN,1,1,,Limited
+All aircraft,PAKT,1,1,,Limited
+All aircraft,PAOM,1,1,,Limited
+All aircraft,PAOT,1,1,,Limited
+All aircraft,PHOG,1,1,,Limited
+All aircraft,PHTO,1,1,,Limited
+All aircraft,PKMJ,1,1,,Limited
+All aircraft,PTRO,1,1,,Limited
+All aircraft,RCKH,1,1,,Limited
+All aircraft,RJCC,1,1,,Limited
+All aircraft,RJFF,1,1,,Limited
+All aircraft,RKPK,1,1,,Limited
+All aircraft,RPMD,1,1,,Limited
+All aircraft,RPVM,1,1,,Limited
+All aircraft,SAME,1,1,,Limited
+All aircraft,SAWH,1,1,,Limited
+All aircraft,SBCF,1,1,,Limited
+All aircraft,SBGL,1,1,,Limited
+All aircraft,SBPA,1,1,,Limited
+All aircraft,SBTT,1,1,,Limited
+All aircraft,SCCI,1,1,,Limited
+All aircraft,SCFA,1,1,,Limited
+All aircraft,SCIP,1,1,,Limited
+All aircraft,SEGS,1,1,,Limited
+All aircraft,SGAS,1,1,,Limited
+All aircraft,SKCL,1,1,,Limited
+All aircraft,SKRG,1,1,,Limited
+All aircraft,SLLP,1,1,,Limited
+All aircraft,SMJP,1,1,,Limited
+All aircraft,SOCA,1,1,,Limited
+All aircraft,SPZO,1,1,,Limited
+All aircraft,SYCJ,1,1,,Limited
+All aircraft,TAPA,1,1,,Limited
+All aircraft,TFFF,1,1,,Limited
+All aircraft,TFFR,1,1,,Limited
+All aircraft,TGPY,1,1,,Limited
+All aircraft,TIST,1,1,,Limited
+All aircraft,TLPL,1,1,,Limited
+All aircraft,TNCA,1,1,,Limited
+All aircraft,TNCM,1,1,,Limited
+All aircraft,UGTB,1,1,,Limited
+All aircraft,VAAH,1,1,,Limited
+All aircraft,VDPP,1,1,,Limited
+All aircraft,VEGT,1,1,,Limited
+All aircraft,VLVT,1,1,,Limited
+All aircraft,VNKT,1,1,,Limited
+All aircraft,VOCI,1,1,,Limited
+All aircraft,VOHS,1,1,,Limited
+All aircraft,VOMM,1,1,,Limited
+All aircraft,VQPR,1,1,,Limited
+All aircraft,VYYY,1,1,,Limited
+All aircraft,WADD,1,1,,Limited
+All aircraft,WBGG,1,1,,Limited
+All aircraft,WBKK,1,1,,Limited
+All aircraft,WIII,1,1,,Limited
+All aircraft,YPDN,1,1,,Limited
+All aircraft,YPKA,1,1,,Limited
+All aircraft,YPPD,1,1,,Limited
+All aircraft,ZBTJ,1,1,,Limited
+All aircraft,ZHEC,1,1,,Limited
+All aircraft,ZHHH,1,1,,Limited
+All aircraft,ZLXY,1,1,,Limited
+All aircraft,ZSAM,1,1,,Limited
+All aircraft,ZSHC,1,1,,Limited
+All aircraft,ZSNJ,1,1,,Limited
+All aircraft,ZSQD,1,1,,Limited
+All aircraft,ZUCK,1,1,,Limited
+All aircraft,ZUUU,1,1,,Limited
+All aircraft,ZYTL,1,1,,Limited
+B738F,AGGH,1,1,,Limited
+B738F,BGGH,1,1,,Limited
+B738F,CYFB,1,1,,Limited
+B738F,CYHM,1,1,,Limited
+B738F,CYHZ,1,1,,Limited
+B738F,CYYC,1,1,,Limited
+B738F,CYYQ,1,1,,Limited
+B738F,CYZF,1,1,,Limited
+B738F,DNAA,1,1,,Limited
+B738F,DTTA,1,1,,Limited
+B738F,EETN,1,1,,Limited
+B738F,EGAA,1,1,,Limited
+B738F,EGLL,1,1,,Limited
+B738F,EINN,1,1,,Limited
+B738F,ELLX,1,1,,Limited
+B738F,ENBR,1,1,,Limited
+B738F,ENSB,1,1,,Limited
+B738F,ENVA,1,1,,Limited
+B738F,EPKT,1,1,,Limited
+B738F,EVRA,1,1,,Limited
+B738F,EYVI,1,1,,Limited
+B738F,FBSK,1,1,,Limited
+B738F,FMEE,1,1,,Limited
+B738F,FQMA,1,1,,Limited
+B738F,FVRG,1,1,,Limited
+B738F,FWKI,1,1,,Limited
+B738F,FYWH,1,1,,Limited
+B738F,FZQA,1,1,,Limited
+B738F,GCLP,1,1,,Limited
+B738F,HKMO,1,1,,Limited
+B738F,HTKJ,1,1,,Limited
+B738F,HTMW,1,1,,Limited
+B738F,KABQ,1,1,,Limited
+B738F,KAFW,1,1,,Limited
+B738F,KBNA,1,1,,Limited
+B738F,KBOI,1,1,,Limited
+B738F,KBWI,1,1,,Limited
+B738F,KCLT,1,1,,Limited
+B738F,KDTW,1,1,,Limited
+B738F,KELP,1,1,,Limited
+B738F,KLAS,1,1,,Limited
+B738F,KLCK,1,1,,Limited
+B738F,KMCI,1,1,,Limited
+B738F,KMCO,1,1,,Limited
+B738F,KMSP,1,1,,Limited
+B738F,KOMA,1,1,,Limited
+B738F,KPDX,1,1,,Limited
+B738F,KPHL,1,1,,Limited
+B738F,KPHX,1,1,,Limited
+B738F,KRDU,1,1,,Limited
+B738F,KRFD,1,1,,Limited
+B738F,KSAN,1,1,,Limited
+B738F,KSAT,1,1,,Limited
+B738F,KSFO,1,1,,Limited
+B738F,KSLC,1,1,,Limited
+B738F,KSTL,1,1,,Limited
+B738F,KTPA,1,1,,Limited
+B738F,LATI,1,1,,Limited
+B738F,LBSF,1,1,,Limited
+B738F,LDZA,1,1,,Limited
+B738F,LGIR,1,1,,Limited
+B738F,LHBP,1,1,,Limited
+B738F,LICC,1,1,,Limited
+B738F,LIEE,1,1,,Limited
+B738F,LMML,1,1,,Limited
+B738F,LPLA,1,1,,Limited
+B738F,LPMA,1,1,,Limited
+B738F,LQSA,1,1,,Limited
+B738F,LUKK,1,1,,Limited
+B738F,LWSK,1,1,,Limited
+B738F,MBPV,1,1,,Limited
+B738F,MDPC,1,1,,Limited
+B738F,MDST,1,1,,Limited
+B738F,MHLM,1,1,,Limited
+B738F,MKJP,1,1,,Limited
+B738F,MMQT,1,1,,Limited
+B738F,MMTJ,1,1,,Limited
+B738F,MNMG,1,1,,Limited
+B738F,MSLP,1,1,,Limited
+B738F,MTPP,1,1,,Limited
+B738F,MWCR,1,1,,Limited
+B738F,MYNN,1,1,,Limited
+B738F,MZBZ,1,1,,Limited
+B738F,NCRG,1,1,,Limited
+B738F,NFTF,1,1,,Limited
+B738F,NSFA,1,1,,Limited
+B738F,NSTU,1,1,,Limited
+B738F,NTAA,1,1,,Limited
+B738F,NVVV,1,1,,Limited
+B738F,NWWW,1,1,,Limited
+B738F,NZCH,1,1,,Limited
+B738F,OEDF,1,1,,Limited
+B738F,OJAI,1,1,,Limited
+B738F,OOMS,1,1,,Limited
+B738F,OPKC,1,1,,Limited
+B738F,ORBI,1,1,,Limited
+B738F,ORER,1,1,,Limited
+B738F,OYAA,1,1,,Limited
+B738F,PADQ,1,1,,Limited
+B738F,PAKN,1,1,,Limited
+B738F,PAKT,1,1,,Limited
+B738F,PHTO,1,1,,Limited
+B738F,PKMJ,1,1,,Limited
+B738F,PTRO,1,1,,Limited
+B738F,RCKH,1,1,,Limited
+B738F,RJCC,1,1,,Limited
+B738F,RJFF,1,1,,Limited
+B738F,RKPK,1,1,,Limited
+B738F,RPMD,1,1,,Limited
+B738F,RPVM,1,1,,Limited
+B738F,SAME,1,1,,Limited
+B738F,SAWH,1,1,,Limited
+B738F,SBCF,1,1,,Limited
+B738F,SBGL,1,1,,Limited
+B738F,SBPA,1,1,,Limited
+B738F,SBTT,1,1,,Limited
+B738F,SCCI,1,1,,Limited
+B738F,SCFA,1,1,,Limited
+B738F,SCIP,1,1,,Limited
+B738F,SEGS,1,1,,Limited
+B738F,SGAS,1,1,,Limited
+B738F,SKCL,1,1,,Limited
+B738F,SKRG,1,1,,Limited
+B738F,SLLP,1,1,,Limited
+B738F,SMJP,1,1,,Limited
+B738F,SOCA,1,1,,Limited
+B738F,SPZO,1,1,,Limited
+B738F,SYCJ,1,1,,Limited
+B738F,TAPA,1,1,,Limited
+B738F,TFFF,1,1,,Limited
+B738F,TFFR,1,1,,Limited
+B738F,TGPY,1,1,,Limited
+B738F,TIST,1,1,,Limited
+B738F,TLPL,1,1,,Limited
+B738F,TNCA,1,1,,Limited
+B738F,TNCM,1,1,,Limited
+B738F,UGTB,1,1,,Limited
+B738F,VAAH,1,1,,Limited
+B738F,VDPP,1,1,,Limited
+B738F,VEGT,1,1,,Limited
+B738F,VLVT,1,1,,Limited
+B738F,VNKT,1,1,,Limited
+B738F,VOCI,1,1,,Limited
+B738F,VOHS,1,1,,Limited
+B738F,VOMM,1,1,,Limited
+B738F,VQPR,1,1,,Limited
+B738F,VYYY,1,1,,Limited
+B738F,WADD,1,1,,Limited
+B738F,WBGG,1,1,,Limited
+B738F,WBKK,1,1,,Limited
+B738F,WIII,1,1,,Limited
+B738F,YPDN,1,1,,Limited
+B738F,YPKA,1,1,,Limited
+B738F,YPPD,1,1,,Limited
+B738F,ZBTJ,1,1,,Limited
+B738F,ZHEC,1,1,,Limited
+B738F,ZHHH,1,1,,Limited
+B738F,ZLXY,1,1,,Limited
+B738F,ZSAM,1,1,,Limited
+B738F,ZSHC,1,1,,Limited
+B738F,ZSNJ,1,1,,Limited
+B738F,ZSQD,1,1,,Limited
+B738F,ZUCK,1,1,,Limited
+B738F,ZUUU,1,1,,Limited
+B738F,ZYTL,1,1,,Limited
+B744F,CYEG,1,1,,Limited
+B744F,CYHZ,1,1,,Limited
+B744F,CYWG,1,1,,Limited
+B744F,CYYC,1,1,,Limited
+B744F,DNAA,1,1,,Limited
+B744F,EDDK,1,1,,Limited
+B744F,EETN,1,1,,Limited
+B744F,EGLL,1,1,,Limited
+B744F,EKCH,1,1,,Limited
+B744F,ELLX,1,1,,Limited
+B744F,FBSK,1,1,,Limited
+B744F,FIMP,1,1,,Limited
+B744F,FQMA,1,1,,Limited
+B744F,FVRG,1,1,,Limited
+B744F,FWKI,1,1,,Limited
+B744F,FYWH,1,1,,Limited
+B744F,FZQA,1,1,,Limited
+B744F,HKMO,1,1,,Limited
+B744F,HTKJ,1,1,,Limited
+B744F,KABQ,1,1,,Limited
+B744F,KAFW,1,1,,Limited
+B744F,KBNA,1,1,,Limited
+B744F,KBWI,1,1,,Limited
+B744F,KDTW,1,1,,Limited
+B744F,KELP,1,1,,Limited
+B744F,KLAS,1,1,,Limited
+B744F,KLCK,1,1,,Limited
+B744F,KMCI,1,1,,Limited
+B744F,KMCO,1,1,,Limited
+B744F,KMSP,1,1,,Limited
+B744F,KPDX,1,1,,Limited
+B744F,KPHL,1,1,,Limited
+B744F,KPHX,1,1,,Limited
+B744F,KSFO,1,1,,Limited
+B744F,KSLC,1,1,,Limited
+B744F,KSTL,1,1,,Limited
+B744F,KTPA,1,1,,Limited
+B744F,LBSF,1,1,,Limited
+B744F,LDZA,1,1,,Limited
+B744F,LHBP,1,1,,Limited
+B744F,LLBG,1,1,,Limited
+B744F,LMML,1,1,,Limited
+B744F,LOWW,1,1,,Limited
+B744F,LPLA,1,1,,Limited
+B744F,LUKK,1,1,,Limited
+B744F,MDSD,1,1,,Limited
+B744F,MMQT,1,1,,Limited
+B744F,MSLP,1,1,,Limited
+B744F,MYNN,1,1,,Limited
+B744F,NTAA,1,1,,Limited
+B744F,NWWW,1,1,,Limited
+B744F,NZCH,1,1,,Limited
+B744F,OEDF,1,1,,Limited
+B744F,OJAI,1,1,,Limited
+B744F,OOMS,1,1,,Limited
+B744F,OPKC,1,1,,Limited
+B744F,ORBI,1,1,,Limited
+B744F,ORER,1,1,,Limited
+B744F,PAFA,1,1,,Limited
+B744F,RPVM,1,1,,Limited
+B744F,SBCF,1,1,,Limited
+B744F,SBGL,1,1,,Limited
+B744F,SCIP,1,1,,Limited
+B744F,SEQM,1,1,,Limited
+B744F,SGAS,1,1,,Limited
+B744F,SKRG,1,1,,Limited
+B744F,SLLP,1,1,,Limited
+B744F,SMJP,1,1,,Limited
+B744F,SPZO,1,1,,Limited
+B744F,SYCJ,1,1,,Limited
+B744F,TFFR,1,1,,Limited
+B744F,TNCC,1,1,,Limited
+B744F,VAAH,1,1,,Limited
+B744F,VECC,1,1,,Limited
+B744F,VNKT,1,1,,Limited
+B744F,VOCI,1,1,,Limited
+B744F,VOHS,1,1,,Limited
+B744F,VOMM,1,1,,Limited
+B744F,VYYY,1,1,,Limited
+B744F,WBGG,1,1,,Limited
+B744F,WBKK,1,1,,Limited
+B744F,WIII,1,1,,Limited
+B744F,YPDN,1,1,,Limited
+B744F,ZBTJ,1,1,,Limited
+B744F,ZHEC,1,1,,Limited
+B744F,ZHHH,1,1,,Limited
+B744F,ZLXY,1,1,,Limited
+B744F,ZSAM,1,1,,Limited
+B744F,ZSHC,1,1,,Limited
+B744F,ZSNJ,1,1,,Limited
+B744F,ZSQD,1,1,,Limited
+B744F,ZUCK,1,1,,Limited
+B744F,ZUUU,1,1,,Limited
+B744F,ZYTL,1,1,,Limited
+PAC Heritage,AGGH,1,1,,Limited
+PAC Heritage,BGGH,1,1,,Limited
+PAC Heritage,BGTL,1,1,,Limited
+PAC Heritage,CYBK,1,1,,Limited
+PAC Heritage,CYCB,1,1,,Limited
+PAC Heritage,CYHM,1,1,,Limited
+PAC Heritage,CYHZ,1,1,,Limited
+PAC Heritage,CYOA,1,1,,Limited
+PAC Heritage,CYUX,1,1,,Limited
+PAC Heritage,CYVP,1,1,,Limited
+PAC Heritage,CYYC,1,1,,Limited
+PAC Heritage,CYYQ,1,1,,Limited
+PAC Heritage,CYZS,1,1,,Limited
+PAC Heritage,DNAA,1,1,,Limited
+PAC Heritage,DTTA,1,1,,Limited
+PAC Heritage,EETN,1,1,,Limited
+PAC Heritage,EGAA,1,1,,Limited
+PAC Heritage,EGLL,1,1,,Limited
+PAC Heritage,EINN,1,1,,Limited
+PAC Heritage,EKVG,1,1,,Limited
+PAC Heritage,ELLX,1,1,,Limited
+PAC Heritage,ENSB,1,1,,Limited
+PAC Heritage,ENVA,1,1,,Limited
+PAC Heritage,EPKT,1,1,,Limited
+PAC Heritage,EVRA,1,1,,Limited
+PAC Heritage,EYVI,1,1,,Limited
+PAC Heritage,FBSK,1,1,,Limited
+PAC Heritage,FMEE,1,1,,Limited
+PAC Heritage,FQMA,1,1,,Limited
+PAC Heritage,FVRG,1,1,,Limited
+PAC Heritage,FWKI,1,1,,Limited
+PAC Heritage,FYWH,1,1,,Limited
+PAC Heritage,FZQA,1,1,,Limited
+PAC Heritage,GCLP,1,1,,Limited
+PAC Heritage,HKMO,1,1,,Limited
+PAC Heritage,HTKJ,1,1,,Limited
+PAC Heritage,HTMW,1,1,,Limited
+PAC Heritage,KABQ,1,1,,Limited
+PAC Heritage,KAFW,1,1,,Limited
+PAC Heritage,KBNA,1,1,,Limited
+PAC Heritage,KBOI,1,1,,Limited
+PAC Heritage,KBWI,1,1,,Limited
+PAC Heritage,KCLT,1,1,,Limited
+PAC Heritage,KDTW,1,1,,Limited
+PAC Heritage,KELP,1,1,,Limited
+PAC Heritage,KLAS,1,1,,Limited
+PAC Heritage,KLCK,1,1,,Limited
+PAC Heritage,KMCI,1,1,,Limited
+PAC Heritage,KMCO,1,1,,Limited
+PAC Heritage,KMSP,1,1,,Limited
+PAC Heritage,KOMA,1,1,,Limited
+PAC Heritage,KPDX,1,1,,Limited
+PAC Heritage,KPHL,1,1,,Limited
+PAC Heritage,KPHX,1,1,,Limited
+PAC Heritage,KRDU,1,1,,Limited
+PAC Heritage,KRFD,1,1,,Limited
+PAC Heritage,KSAN,1,1,,Limited
+PAC Heritage,KSAT,1,1,,Limited
+PAC Heritage,KSFO,1,1,,Limited
+PAC Heritage,KSLC,1,1,,Limited
+PAC Heritage,KSTL,1,1,,Limited
+PAC Heritage,KTPA,1,1,,Limited
+PAC Heritage,LATI,1,1,,Limited
+PAC Heritage,LBSF,1,1,,Limited
+PAC Heritage,LDZA,1,1,,Limited
+PAC Heritage,LGIR,1,1,,Limited
+PAC Heritage,LHBP,1,1,,Limited
+PAC Heritage,LICC,1,1,,Limited
+PAC Heritage,LIEE,1,1,,Limited
+PAC Heritage,LMML,1,1,,Limited
+PAC Heritage,LPLA,1,1,,Limited
+PAC Heritage,LPMA,1,1,,Limited
+PAC Heritage,LQSA,1,1,,Limited
+PAC Heritage,LUKK,1,1,,Limited
+PAC Heritage,LWSK,1,1,,Limited
+PAC Heritage,LXGB,1,1,,Limited
+PAC Heritage,MBPV,1,1,,Limited
+PAC Heritage,MDPC,1,1,,Limited
+PAC Heritage,MDST,1,1,,Limited
+PAC Heritage,MHLM,1,1,,Limited
+PAC Heritage,MKJP,1,1,,Limited
+PAC Heritage,MMQT,1,1,,Limited
+PAC Heritage,MMTJ,1,1,,Limited
+PAC Heritage,MNMG,1,1,,Limited
+PAC Heritage,MSLP,1,1,,Limited
+PAC Heritage,MTPP,1,1,,Limited
+PAC Heritage,MWCR,1,1,,Limited
+PAC Heritage,MYNN,1,1,,Limited
+PAC Heritage,MZBZ,1,1,,Limited
+PAC Heritage,NCRG,1,1,,Limited
+PAC Heritage,NFTF,1,1,,Limited
+PAC Heritage,NSFA,1,1,,Limited
+PAC Heritage,NSTU,1,1,,Limited
+PAC Heritage,NTGJ,1,1,,Limited
+PAC Heritage,NVVV,1,1,,Limited
+PAC Heritage,NWWW,1,1,,Limited
+PAC Heritage,NZWN,1,1,,Limited
+PAC Heritage,OEDF,1,1,,Limited
+PAC Heritage,OJAI,1,1,,Limited
+PAC Heritage,OOMS,1,1,,Limited
+PAC Heritage,OPKC,1,1,,Limited
+PAC Heritage,ORBI,1,1,,Limited
+PAC Heritage,ORER,1,1,,Limited
+PAC Heritage,OYAA,1,1,,Limited
+PAC Heritage,PABE,1,1,,Limited
+PAC Heritage,PADG,1,1,,Limited
+PAC Heritage,PADQ,1,1,,Limited
+PAC Heritage,PAKN,1,1,,Limited
+PAC Heritage,PAKT,1,1,,Limited
+PAC Heritage,PAOM,1,1,,Limited
+PAC Heritage,PAOT,1,1,,Limited
+PAC Heritage,PHOG,1,1,,Limited
+PAC Heritage,PHTO,1,1,,Limited
+PAC Heritage,PKMJ,1,1,,Limited
+PAC Heritage,PTRO,1,1,,Limited
+PAC Heritage,RCKH,1,1,,Limited
+PAC Heritage,RJCC,1,1,,Limited
+PAC Heritage,RJFF,1,1,,Limited
+PAC Heritage,RKPK,1,1,,Limited
+PAC Heritage,RPMD,1,1,,Limited
+PAC Heritage,RPVM,1,1,,Limited
+PAC Heritage,SAME,1,1,,Limited
+PAC Heritage,SAWH,1,1,,Limited
+PAC Heritage,SBCF,1,1,,Limited
+PAC Heritage,SBGL,1,1,,Limited
+PAC Heritage,SBPA,1,1,,Limited
+PAC Heritage,SBTT,1,1,,Limited
+PAC Heritage,SCCI,1,1,,Limited
+PAC Heritage,SCFA,1,1,,Limited
+PAC Heritage,SCIP,1,1,,Limited
+PAC Heritage,SEGS,1,1,,Limited
+PAC Heritage,SGAS,1,1,,Limited
+PAC Heritage,SKCL,1,1,,Limited
+PAC Heritage,SKRG,1,1,,Limited
+PAC Heritage,SLLP,1,1,,Limited
+PAC Heritage,SMJP,1,1,,Limited
+PAC Heritage,SOCA,1,1,,Limited
+PAC Heritage,SPZO,1,1,,Limited
+PAC Heritage,SYCJ,1,1,,Limited
+PAC Heritage,TAPA,1,1,,Limited
+PAC Heritage,TFFF,1,1,,Limited
+PAC Heritage,TFFR,1,1,,Limited
+PAC Heritage,TGPY,1,1,,Limited
+PAC Heritage,TIST,1,1,,Limited
+PAC Heritage,TLPL,1,1,,Limited
+PAC Heritage,TNCA,1,1,,Limited
+PAC Heritage,TNCM,1,1,,Limited
+PAC Heritage,UGTB,1,1,,Limited
+PAC Heritage,VAAH,1,1,,Limited
+PAC Heritage,VDPP,1,1,,Limited
+PAC Heritage,VEGT,1,1,,Limited
+PAC Heritage,VLVT,1,1,,Limited
+PAC Heritage,VNKT,1,1,,Limited
+PAC Heritage,VOCI,1,1,,Limited
+PAC Heritage,VOHS,1,1,,Limited
+PAC Heritage,VOMM,1,1,,Limited
+PAC Heritage,VQPR,1,1,,Limited
+PAC Heritage,VYYY,1,1,,Limited
+PAC Heritage,WADD,1,1,,Limited
+PAC Heritage,WBGG,1,1,,Limited
+PAC Heritage,WBKK,1,1,,Limited
+PAC Heritage,WIII,1,1,,Limited
+PAC Heritage,YPDN,1,1,,Limited
+PAC Heritage,YPKA,1,1,,Limited
+PAC Heritage,YPPD,1,1,,Limited
+PAC Heritage,ZBTJ,1,1,,Limited
+PAC Heritage,ZHEC,1,1,,Limited
+PAC Heritage,ZHHH,1,1,,Limited
+PAC Heritage,ZLXY,1,1,,Limited
+PAC Heritage,ZSAM,1,1,,Limited
+PAC Heritage,ZSHC,1,1,,Limited
+PAC Heritage,ZSNJ,1,1,,Limited
+PAC Heritage,ZSQD,1,1,,Limited
+PAC Heritage,ZUCK,1,1,,Limited
+PAC Heritage,ZUUU,1,1,,Limited
+PAC Heritage,ZYTL,1,1,,Limited

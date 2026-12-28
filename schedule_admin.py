@@ -20,6 +20,7 @@ import schedule_basic
 import schedule_bulk
 import schedule_calendar as cal
 import schedule_csv
+import schedule_network_health
 import schedule_planning as planning
 import schedules as store
 from staff_capabilities import ACMI_VIEW
@@ -86,6 +87,7 @@ def register(app, db, context):
         full, current = permissions(con)
         if not full and not {VIEW, *grants} <= current:
             raise cal.Denied("Your Staff account does not have the required scheduling grants.")
+        return full, current
 
     def detailed(con):
         full, grants = permissions(con)
@@ -175,6 +177,14 @@ def register(app, db, context):
     def timetable():
         with closing(connect()) as con:
             return jsonify(store.timetable(con, request.args, clock()))
+
+    @bp.get("/network-health")
+    def network_health():
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            full, grants = require(con)
+            return jsonify(schedule_network_health.audit(con, request.args, clock(), fleet(), context,
+                                                         commercial=full or ACMI_VIEW in grants))
 
     @bp.get("/workspace")
     def workspace():

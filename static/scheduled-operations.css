@@ -58,6 +58,11 @@
 .soc-summary dt,.soc-summary small,.soc-name-summary span { color:var(--muted); font-size:.85rem; }
 .soc-summary dd { margin:0; }
 .soc-summary small { display:block; }
+.soc-network-metrics { gap:.35rem; }
+.soc-network-metrics > div { padding:.45rem .55rem; border:1px solid var(--line); background:var(--paper); }
+.soc-network-metrics dd { color:var(--ink); font-size:1.2rem; font-weight:700; }
+.soc-network-health [data-network-report] h3 { font-size:1rem; margin:.8rem 0 .45rem; }
+.soc-network-health td:nth-child(4) { min-width:6rem; }
 .soc-name-summary { margin:.25rem 0; }
 .soc-name-summary strong { margin-inline-start:.3rem; }
 .soc-editor-section > h3 { margin:.6rem 0 .2rem; font-size:1rem; }
@@ -114,6 +119,13 @@ html .soc .soc-tabs .btn.ghost { color:var(--muted); border-color:transparent; b
 html .soc .soc-tabs [aria-current="page"].btn.ghost { color:var(--ink); border-bottom-color:var(--accent); }
 .soc-table input[type="checkbox"] { width:auto; min-width:0; margin:0 .2rem 0 0; vertical-align:middle; }
 .soc-table table { min-width:560px; }
+.soc-network-health .soc-table table { min-width:0; }
+@media (max-width:600px) {
+  .soc-network-health .soc-table :is(th,td) { padding:.3rem; font-size:.78rem; }
+  .soc-network-health .soc-table th { white-space:normal; }
+  .soc-network-health .soc-table td:nth-child(4) { min-width:3rem; }
+  .soc-network-health .soc-table td:last-child { min-width:5.5rem; overflow-wrap:anywhere; }
+}
 .soc-selection[data-has-selection="false"] .soc-bulk-actions { display:none; }
 
 /* Dated booking controls use the shared board inputs and the planner's dark header. */

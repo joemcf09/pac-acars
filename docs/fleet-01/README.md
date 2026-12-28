@@ -41,3 +41,9 @@ The following views use identical synthetic fixtures on the original FLEET-01 he
 `python tests/test_staff_fleet_soc_browser.py` checks ownership filters, hover, keyboard focus and touch help, custom and automatic names, model switching, inspection, cross-page selection and confirmed bulk normalization.
 
 [Nominal range verification](nominal-range.md) records the EDDK–KCVG CSV comparison and the fuel, weight and cargo checks that apply at release.
+
+## Network Health
+
+Staff can open **Network Health** from the SOC Schedules toolbar to audit published or proposed schedules. [Run and interpret the audit](../scheduled-operations.md#network-health).
+
+The [Network Health report](network-health.md) records the full 1,078-route PAC catalogue replay, its airport-by-airport exceptions, elapsed request times, desktop and phone screenshots, and isolated verification.

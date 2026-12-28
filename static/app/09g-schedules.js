@@ -73,7 +73,7 @@ async function staffSchedules(host = $("#staffBody")) {
   const rowData = form => Object.fromEntries(new FormData(form));
   const messages = (rows, style) => rows?.length
     ? `<ul class="${style}">${rows.map(row => `<li>${esc(typeof row === "string" ? row : [row.date, row.row && `Row ${row.row}`, row.field, row.message].filter(Boolean).join(" · "))}</li>`).join("")}</ul>` : "";
-  const table = (headers, rows) => `<div class="table-wrap soc-table" tabindex="0" role="region" aria-label="Schedule results"><table class="staff-table">
+  const table = (headers, rows, label = "Schedule results") => `<div class="table-wrap soc-table" tabindex="0" role="region" aria-label="${esc(label)}"><table class="staff-table">
     <thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>
     ${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   const click = (target, handler) => {
@@ -177,6 +177,7 @@ async function staffSchedules(host = $("#staffBody")) {
       ${can("create") ? btn("new", "New schedule", "primary") + fleetActions("schedule creation",
         fleetCommand("pair", "New outbound and return") + fleetCommand("convert", "From existing routes"), "More creation options", "More creation options") : ""}
       ${can("edit") && data.matching ? btn("regenerate-matching", "Regenerate Service Names") : ""}
+      ${can("view") ? btn("network-health", "Network Health") : ""}
       </div>
       <form class="soc-search" data-soc-search>
         <div class="soc-fields soc-quick">
@@ -319,6 +320,7 @@ async function staffSchedules(host = $("#staffBody")) {
       }
     }));
     clickAction(panel, "new", () => editor(null));
+    clickAction(panel, "network-health", () => networkHealth(panel.querySelector('[data-soc-action="network-health"]')));
     bindFleetActions(panel, (action, _, trigger) => {
       const index = trigger.closest("[data-soc-menu-index]")?.dataset.socMenuIndex;
       return socSecondary(action, data.services[Number(index)]);
@@ -798,6 +800,92 @@ async function staffSchedules(host = $("#staffBody")) {
     node.querySelector("h2").focus({preventScroll:true});
     node.scrollIntoView({block:"start"});
     return node;
+  }
+
+  async function networkHealth(returnTo) {
+    const pane = dialog("Network Health", returnTo);
+    pane.classList.add("soc-network-health");
+    const body = pane.querySelector(".soc-dialog-body");
+    body.innerHTML = `<form class="soc-fields" aria-label="Network analysis filters">
+      ${select("Network", "scope", [["published", "Published services"], ["proposed", "Proposed network"]], "published")}
+      ${select("Scheduling model", "scheduling_model", [["", "Basic and Advanced"], ["basic", "Basic"], ["advanced", "Advanced"]])}
+      ${select("Aircraft type", "type", [["", "All active types"], ...Object.keys(workspace.aircraft || {}).sort().map(code => [code, code])])}
+      ${select("Fleet division", "division", [["", "All divisions"], ...(workspace.divisions || []).map(name => [name, name])])}
+      ${field("Analysis start", "start", "date", date, 'required')}
+      ${field("Days", "days", "number", 7, 'required min="1" max="31"')}
+      <button type="submit" class="btn primary">Run audit</button>
+      </form><div class="staff-help-caption"><small>Advisory · Scheduled connectivity</small>${staffHelp("Network Health",
+        "The audit counts distinct directed airport pairs. Advanced services use their anchor service date and include every scheduled sector. Proposed drafts replace the released service from their proposed effective date. Findings can reflect intentional one-way flights. Bookings, real-time aircraft availability, managed ACMI preparations and unrestricted ferry options are outside the audit.")}</div>
+      <p role="status" data-network-status></p><div data-network-report></div>`;
+    const form = body.querySelector("form"), report = body.querySelector("[data-network-report]");
+    const status = body.querySelector("[data-network-status]");
+    const advisories = {
+      no_entry: "No entry", no_exit: "No exit", limited: "Limited connectivity", isolated: "Isolated network",
+      directional_isolation: "No scheduled path back to the main network", aircraft_exceptions: "Aircraft type has no eligible departure"
+    };
+    const metrics = {
+      airports: "Airports served", connections: "Directed connections", both: "Inbound and outbound",
+      no_entry: "No inbound", no_exit: "No outbound", limited: "Limited connectivity",
+      aircraft_exceptions: "Airports with aircraft-type exceptions", isolated_components: "Isolated components",
+      directional_isolation: "Directionally isolated airports"
+    };
+    async function run(filters) {
+      status.textContent = "Analyzing scheduled connections…";
+      report.replaceChildren();
+      let data;
+      try { data = await api(queries("/network-health", filters)); }
+      catch (error) {
+        if (pane.isConnected) status.textContent = error.message;
+        if (error.status === 403) refreshStaffAuthorization();
+        return;
+      }
+      if (!active() || !pane.isConnected) return;
+      const start = aviation.date(data.start), end = aviation.date(data.end);
+      status.textContent = (data.scope === "proposed" ? "Proposed network" : "Published services") +
+        " · " + (start === end ? start : start + " – " + end);
+      const summary = data.summary;
+      report.innerHTML = `<dl class="soc-summary soc-network-metrics">${Object.entries(metrics).map(([key, label]) =>
+        `<div><dt>${label}</dt><dd>${summary[key].toLocaleString()}</dd></div>`).join("")}</dl>
+        <p class="muted">${summary.services.toLocaleString()} schedules · ${summary.scheduled_sectors.toLocaleString()} scheduled sectors in the period</p>
+        ${data.omitted_drafts ? `<p>${data.omitted_drafts} incomplete or ineligible drafts were omitted. Their applicable published services were retained.</p>` : ""}
+        ${data.isolated_components.length ? `<details class="soc-advanced"><summary>Isolated network components</summary>
+          <ul>${data.isolated_components.map(codes => `<li>${codes.map(airportLink).join(" ")}</li>`).join("")}</ul></details>` : ""}
+        <div class="staff-help-caption"><h3>Connectivity exceptions</h3>${staffHelp("connectivity exceptions",
+          "Limited means exactly one distinct inbound or outbound airport. Aircraft exceptions list types that can arrive but have no eligible scheduled departure in this period. An isolated component has no connection in either direction to the largest network. Directionally isolated airports can be reached from the main network’s largest mutually connected group, but have no scheduled path back to it.")}</div>
+        <div data-network-exceptions></div>`;
+      const here = report.querySelector("[data-network-exceptions]");
+      const pageSize = 15;
+      const show = (page, focus = false) => {
+        const total = data.exceptions.length;
+        const offset = page * pageSize;
+        const rows = data.exceptions.slice(offset, offset + pageSize);
+        here.innerHTML = rows.length ? table(["Airport", "Inbound", "Outbound", "Affected aircraft", "Advisories"], rows.map(row => [
+          airportLink(row.airport), row.inbound, row.outbound, esc(row.types.join(", ") || "—"),
+          esc(row.advisories.map(key => advisories[key]).join(" · "))
+        ]), "Connectivity exceptions") +
+          `<div class="row soc-toolbar"><span tabindex="-1" data-network-count>${offset + 1}–${offset + rows.length} of ${total} airports</span>
+          ${page ? btn("network-back", "Previous exceptions") : ""}${offset + pageSize < total ? btn("network-next", "Next exceptions") : ""}</div>` :
+          `<p class="muted">${summary.airports ? "No connectivity exceptions in this period." : "No eligible scheduled sectors match these filters."}</p>`;
+        clickAction(here, "network-back", () => show(page - 1, true));
+        clickAction(here, "network-next", () => show(page + 1, true));
+        if (focus) here.querySelector("[data-network-count]")?.focus();
+      };
+      report.onclick = async event => {
+        const code = event.target.closest("[data-network-airport]")?.dataset.networkAirport;
+        if (!code) return;
+        scheduleQuery = {airport:code, expiry:"all", sort:scheduleQuery.sort || "name", direction:scheduleQuery.direction || "asc"};
+        if (data.scope === "published") Object.assign(scheduleQuery, {released:"1", state:"published"});
+        pane.close();
+        await view("schedules");
+        panel.querySelector('input[name="airport"]')?.focus();
+      };
+      show(0);
+    }
+    function airportLink(airport) {
+      return `<button class="soc-service-link" type="button" data-network-airport="${esc(airport)}" aria-label="Filter schedules to ${esc(airport)}">${esc(airport)}</button>`;
+    }
+    submit(form, run);
+    await run(rowData(form));
   }
 
   async function copyItem(row, mode) {
