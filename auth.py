@@ -13,6 +13,7 @@ from __future__ import annotations
 from contextlib import closing
 import hashlib
 import secrets
+import sqlite3
 import time
 
 from flask import Blueprint, current_app, g, jsonify, request, session
@@ -27,6 +28,7 @@ C = {}  # db, settings, founder_id: set by init()
 MIN_PASSWORD = 8
 SESSION_DAYS = 30
 INVITE_DAYS = 7
+API_KEY_USAGE_INTERVAL = 60
 
 # Requests anyone may make (the public pages: Home, Fleet, Handbook, applying, downloading PAC ACARS)
 PUBLIC_GET = ("/api/academy/", "/api/group/", "/api/conflict-zones", "/api/bootstrap", "/api/va/home", "/api/va/board", "/api/fleet", "/api/news", "/api/gallery",
@@ -183,11 +185,23 @@ def current():
     auth = request.headers.get("Authorization", "")
     if not pid and auth.startswith("Bearer "):
         kh = _hash_token(auth[7:].strip())
-        with C["db"]() as con:
-            k = con.execute("SELECT pilot_id FROM api_keys WHERE key_hash=?", (kh,)).fetchone()
+        with closing(C["db"]()) as con:
+            k = con.execute("SELECT pilot_id,last_used FROM api_keys WHERE key_hash=?", (kh,)).fetchone()
             if k:
                 pid = k["pilot_id"]
-                con.execute("UPDATE api_keys SET last_used=? WHERE key_hash=?", (time.time(), kh))
+                now = time.time()
+                cutoff = now - API_KEY_USAGE_INTERVAL
+                if k["last_used"] is None or k["last_used"] < cutoff:
+                    # Last-used is telemetry. Verify the key on every request and
+                    # give operational writers priority over this optional touch.
+                    con.execute("PRAGMA busy_timeout=0")
+                    try:
+                        with con:
+                            con.execute("""UPDATE api_keys SET last_used=? WHERE key_hash=?
+                                           AND (last_used IS NULL OR last_used<?)""", (now, kh, cutoff))
+                    except sqlite3.OperationalError as exc:
+                        if ((getattr(exc, "sqlite_errorcode", 0) or 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                            raise
     if pid:
         session_pid = session.get("pid")
         r = _session_pilot(pid) if session_pid else pilot_row(pid)

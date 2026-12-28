@@ -545,6 +545,11 @@ def validate_booking(con, mission, now, config):
     return row
 
 
+def has_prune_candidates(con, now):
+    cutoff = now - RETENTION_SECONDS
+    return con.execute("SELECT 1 FROM soc_sector WHERE dep<? AND arr<? LIMIT 1", (cutoff, cutoff)).fetchone() is not None
+
+
 def prune(con, now):
     # Remove entire unused occurrences together, keeping service/day/state totals.
     # Publication and extension both reject projection of a service day that has started.

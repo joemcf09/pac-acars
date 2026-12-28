@@ -206,7 +206,7 @@ def definitions(con, first, last):
         (last.isoformat(), first.isoformat()))]
 
 
-def opportunities(con, first, last, fleet, resolve=None):
+def opportunities(con, first, last, fleet, resolve=None, *, allocations=False):
     if dated.mode(con)["mode"] != "soc":
         return
     selected = definitions(con, first, last)
@@ -214,6 +214,16 @@ def opportunities(con, first, last, fleet, resolve=None):
     cache = {}
     held = {(row["rotation"], row["service_day"]): row for row in con.execute(
         "SELECT * FROM soc_rotation_instance WHERE service_day BETWEEN ? AND ?", (first.isoformat(), last.isoformat()))}
+    live = {}
+    if allocations and held:
+        live = {row["id"]: dict(asset=row["asset"], aircraft=row["aircraft"], next_sector=row["next_sector"])
+                for row in con.execute("""SELECT i.id,i.asset,i.aircraft,MIN(e.sector) AS next_sector
+                    FROM soc_rotation_instance i JOIN soc_rotation_execution e ON e.instance=i.id
+                    WHERE i.service_day BETWEEN ? AND ? AND i.status='active'
+                      AND e.status IN ('waiting','booked')
+                      AND NOT EXISTS (SELECT 1 FROM otto_rotation_dispatch j
+                          WHERE j.instance=i.id AND j.status='hold')
+                    GROUP BY i.id""", (first.isoformat(), last.isoformat()))}
     for item in selected:
         terms = item["terms"]
         for day in cal.dates(max(first, cal.local_date(terms["start"])), min(last, cal.local_date(terms["end"]))):
@@ -226,7 +236,7 @@ def opportunities(con, first, last, fleet, resolve=None):
                 if not plan or errors:
                     continue
             yield dict(plan, id=identity, rotation=item["id"], version=instance["version"] if instance else item["version"],
-                       instance_status=instance["status"] if instance else None)
+                       instance_status=instance["status"] if instance else None, allocation=live.get(identity))
 
 
 def instance(con, identity):
@@ -423,11 +433,13 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
     """Commercial edges plus service opportunities, distinct from actual fleet movements."""
     first = store.today(now)
     last = first + (days-1)*cal.DAY
-    plans = list(opportunities(con, first, last, fleet, resolve))
+    # Offset legs can cover today's schedule even when the rotation started earlier.
+    plans = [plan for plan in opportunities(con, first - 7*cal.DAY, last, fleet, resolve, allocations=True)
+             if any(first.isoformat() <= row["service_day"] <= last.isoformat() for row in plan["sectors"])]
     if not plans:
         return routes
     consumed = {r["id"] for p in plans for r in p["sectors"]}
-    used = {(r["service"], r["leg"]): r["model"] for p in plans for r in p["sectors"]}
+    used = {(r["service"], r["leg"]) for p in plans for r in p["sectors"]}
     retained = []
     for route in routes:
         ref = route.get("soc_ref")
@@ -435,7 +447,7 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
             retained.append(route)
             continue
         service, leg = ref
-        if used[ref] == "basic":
+        if route.get("soc_basic"):
             available = f"{service}:{first}:{leg}" not in consumed
         else:
             available = any(row["id"] not in consumed for row in con.execute("""SELECT s.id
@@ -448,7 +460,7 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
     for plan in plans:
         for span in commercial_spans(plan):
             a, b = span[0]["origin"], span[-1]["destination"]
-            if a != b:
+            if a != b and first.isoformat() <= span[0]["service_day"] <= last.isoformat():
                 markets[a, b, span[0]["customer_ref"]].append((span, plan))
     def physical_path(span, types):
         results = []
@@ -472,6 +484,14 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                                    path=[r["destination"] for r in rs], sectors=[r["id"] for r in rs],
                                    allocation_state=p["instance_status"])
                               for rs, p in choices]
+        commitments = {}
+        for legs, candidate in choices:
+            allocation = candidate["allocation"]
+            if (allocation and legs[0]["service_day"] == first.isoformat()
+                    and legs[0]["load_sector"] >= allocation["next_sector"]):
+                code = allocation["aircraft"]
+                commitments[allocation["asset"]] = dict(aircraft=code, instance=candidate["id"],
+                                                        sectors=physical_path(legs, [code]))
         first_leg = physical[0]
         aircraft = sorted({code for choice in opportunities_data for code in choice["types"]})
         retained.append(dict(first_leg, id=f"ROT-LANE:{a}:{b}:{customer or ''}", category="Scheduled",
@@ -480,6 +500,9 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                              distance_nm=sum(r["distance_nm"] for r in physical), rotation_path=physical,
                              rotation_paths=list(variants.values()),
                              rotation_opportunities=opportunities_data,
+                             rotation_daily_available=any(p["mode"] == "basic" and legs[0]["service_day"] == first.isoformat()
+                                                          for legs, p in choices),
+                             rotation_commitments=commitments,
                              rotation_frequency=len({p["id"] for _, p in choices if p["mode"] != "basic"}) / days))
     return retained
 
@@ -531,14 +554,22 @@ def pilot_holds(con, row, pilot):
 
 def expire_waiting(con, now, config, idle_seconds):
     """Free a tail after a missed connection or an abandoned on-demand duty."""
-    rows = con.execute("""SELECT i.id,i.updated,i.plan,MIN(e.sector) AS next
-        FROM soc_rotation_instance i JOIN soc_rotation_execution e ON e.instance=i.id
-        WHERE i.status='active' AND e.status='waiting' AND (i.pilot IS NULL OR i.pilot NOT LIKE 'OTTO:%') AND NOT EXISTS (
-            SELECT 1 FROM soc_rotation_execution b WHERE b.instance=i.id AND b.status='booked')
-        GROUP BY i.id""").fetchall()
-    for row in rows:
-        sector = json.loads(row["plan"])["sectors"][row["next"]]
-        expires = (sector["dep"] + config.late_hours*3600 if sector["dep"] is not None
-                   else row["updated"] + idle_seconds)
-        if expires <= now:
-            interrupt(con, row["id"], now)
+    def expired():
+        rows = con.execute("""SELECT i.id,i.updated,i.plan,MIN(e.sector) AS next
+            FROM soc_rotation_instance i JOIN soc_rotation_execution e ON e.instance=i.id
+            WHERE i.status='active' AND e.status='waiting' AND (i.pilot IS NULL OR i.pilot NOT LIKE 'OTTO:%') AND NOT EXISTS (
+                SELECT 1 FROM soc_rotation_execution b WHERE b.instance=i.id AND b.status='booked')
+            GROUP BY i.id""")
+        for row in rows:
+            sector = json.loads(row["plan"])["sectors"][row["next"]]
+            expires = (sector["dep"] + config.late_hours*3600 if sector["dep"] is not None
+                       else row["updated"] + idle_seconds)
+            if expires <= now:
+                yield row["id"]
+
+    if not con.in_transaction:
+        if next(expired(), None) is None:
+            return
+        con.execute("BEGIN IMMEDIATE")
+    for identity in list(expired()):
+        interrupt(con, identity, now)

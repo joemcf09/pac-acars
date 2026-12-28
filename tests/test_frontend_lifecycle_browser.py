@@ -82,6 +82,40 @@ def booking_maps(page):
     expect(page.locator("#netMap .leaflet-control-zoom")).to_be_visible()
 
 
+def close_map_with_pending_canvas_redraw(page):
+    page.evaluate("""async () => {
+        const host = document.body.appendChild(document.createElement("div"));
+        host.style.cssText = "position: fixed; width: 320px; height: 240px";
+        const {map} = makeBaseMap(host, {style: "offline"});
+        map.setView([39, -84], 4);
+        await loadWorld();
+        const renderer = Object.values(map._layers).find(layer => layer instanceof L.Canvas);
+        const line = L.polyline([[39, -84], [39.5, -84.5]], {renderer}).addTo(map);
+        renderer._requestRedraw(line);
+        renderer._updatePaths();
+        removeMap(map);
+        host.remove();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }""")
+
+
+def live_map_parked_render(page):
+    go(page, "live")
+    page.wait_for_function("S.live?.parkedAt && !S.live.parkedBusy")
+    renders = page.evaluate("""async () => {
+        const render = pacParkedRender;
+        let count = 0;
+        pacParkedRender = () => { count++; render(); };
+        try {
+            await pollLive();
+            return count;
+        } finally {
+            pacParkedRender = render;
+        }
+    }""")
+    assert renders == 1, f"Fresh parked fleet rendered {renders} times per live poll"
+
+
 def replay_and_history(page, pirep):
     page.evaluate("window.previousFleet = document.querySelector('#fleetRoot h1')")
     go(page, "fleet")
@@ -341,7 +375,9 @@ def exercise(app, url):
             };
         }""")
         try:
+            close_map_with_pending_canvas_redraw(page)
             booking_maps(page)
+            live_map_parked_render(page)
             replay_and_history(page, pirep)
             station_weather(page)
             delayed_revisits(page, context)

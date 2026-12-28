@@ -723,7 +723,13 @@ def due(con, now, *, unified=False, force=False):
     return (force and not guarded) or not last or now - last >= TICK_S
 
 
-def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None):
+def lane_reputation(con, now, unified, config, *, rotation_history=False):
+    return lane_rep.compute(con, now, include_otto=unified, rotation_history=rotation_history,
+                            service_days=config["fields"]["history_days"] if unified else 14)
+
+
+def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,
+         reputation=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
     pol = policy(st, config)
@@ -742,8 +748,9 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
     if config is None:
         config, _ = cargo_management.inherited(st, pol)
     try:
-        reps = lane_rep.compute(con, now, include_otto=unified, rotation_history=unified and cargo_supply.availability_enabled(st),
-                                service_days=config["fields"]["history_days"] if unified else 14)
+        reps = (lane_reputation(con, now, unified, config,
+                                rotation_history=unified and cargo_supply.availability_enabled(st))
+                if reputation is None else reputation)
         accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking
         print("lane reputation:", e)

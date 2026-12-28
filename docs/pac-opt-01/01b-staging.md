@@ -1,0 +1,32 @@
+# PAC-OPT-01B owner staging and recovery
+
+The deployment default remains the repository's existing SQLite policy. Journal mode is an explicit, persistent property of each logbook. Evaluate WAL only on a private copy of the staging logbook after the following checks. Use the [complete backup and recovery procedure](01a-recovery-and-staging.md) for persistent records, uploaded artwork, publications and private support data.
+
+1. Record the final PR revision, baseline staging release, current journal mode, available CPU and RAM, and disk headroom. Confirm the logbook and its sidecars reside on a local filesystem on the same host as every process that opens them. Test with representative, owner-authorized staging records and block outbound messages, email and partner traffic.
+2. Confirm the SQLite library version used by the web process, mission and Discord jobs, staging-refresh and backup tools, and any other SQLite client that will open this logbook. WAL trials require SQLite 3.51.3 or newer or a release of the fixed 3.50 or 3.44 backport branch accepted by the recovery tool. The version displayed by a standalone `sqlite3` binary may differ from Python's linked library. Check both where both are used. Verify `PRAGMA synchronous` is FULL or stricter for writers. Use a fixed runtime for checkpoint, backup and rollback operations on the WAL logbook. [SQLite WAL requirements and reset fix](https://sqlite.org/wal.html)
+3. Stop `pac-staging` and confirm it is inactive. Pause scheduled mission jobs, Discord polling, staging data refresh, backup jobs and any other process or user with the staging logbook open. Record the currently serving release and make a verified offline recovery point outside the live data directory. Use the commands below as examples with the candidate utility and an owner-approved private path.
+
+   ```sh
+   python3 deploy/recovery.py capture /home/pac/pac-staging/shared/data /private/backups/pac-01b-before.zip \
+       --writers-stopped --revision PRE_UPDATE_REVISION
+   python3 deploy/recovery.py restore /private/backups/pac-01b-before.zip /private/drills/pac-01b-before
+   ```
+
+4. Apply the approved staging-only release procedure. Confirm the schema migration, `/up`, public and Staff permissions and reporting. Reconcile retained PIREPs, Otto sectors, awards, AWB movement chains, treasury amounts, maintenance history, SOC revisions, ACMI commitments and active bookings with the pre-update restore. Run a representative peak workload in the existing journal mode first.
+5. For the authorized WAL trial, stop all processes again and confirm a verified recovery point is available. It takes one explicit command to change the stopped **staging** logbook. A different mode requires another stopped service window. Stage the existing rollback-journal mode as the control.
+
+   ```sh
+   python3 deploy/recovery.py journal /home/pac/pac-staging/shared/data/logbook.db wal --writers-stopped
+   ```
+
+6. Start staging and verify that authenticated Operations Health reports the expected journal mode, SQLite library, WAL footprint and recent Otto poll. Keep the existing checkpoint policy during the comparison. Record peak physical WAL bytes together with logbook size and disk headroom. If the log continues to grow after load subsides, investigate long-lived readers and the difference between log and checkpointed page counts from `PRAGMA wal_checkpoint(PASSIVE)` in a controlled diagnostic window. Keep database sidecars with their database and use SQLite's backup API for copies.
+7. Run the same timed user workload on the same staging data with one, two and four CPUs as resources permit. Maintain representative active human, Otto, Dynamic Cargo, Interline, SOC and ACMI traffic. Record response latency and error categories by endpoint, include cold Staff Network Dashboard and Finance refreshes, and record writer wait, commit duration, busy phase and the oldest due Otto row. Record time of each modeled arrival, its observed commit time, and subsequent cargo, maintenance, aircraft and financial effects. Check any failed request against current booking, PIREP and settlement records before retrying it.
+8. Interrupt an isolated worker while work is pending. Resume after releasing a temporary competing writer and verify each recovery pending operation and its audit. Include scheduled and unscheduled Otto flights, interline custody, a technical stop, and a human flight booked and filed while reporting is active. Reconcile single cargo and maintenance movements, retained frozen amounts, available stock and treasury. Repeat periods of peak load long enough to see ordinary stock and timetable cycles and confirm that backlog and WAL growth subside.
+9. Capture a complete post-trial snapshot while the staging service and all writers are stopped. Verify the privately transferred archive on the authorized off-host destination and restore into a new directory. Boot with outbound integrations blocked. Check archived statements, support records and screenshots, actual asset files, settings and outstanding commitments before replaying. The recovery output contains standalone rollback-journal SQLite snapshots. Verify that the restored service serves its health endpoint and resumes eligible work without a duplicate transaction. Record the backup and recovery times and compare them to owner-approved targets. Treat portable export as a different scope. A portable upload that would replace a running WAL logbook is refused and should be handled in the stopped maintenance window.
+10. For code rollback, first stop staging and preserve a fresh recovery point with any newly committed records. With a fixed SQLite runtime, return a WAL staging logbook to rollback-journal mode before switching to the previous release. Follow the staging-only rollback commands in the [recovery procedure](01a-recovery-and-staging.md), and verify journal mode and health before admitting requests. An older data snapshot requires a separate owner decision about writes after that recovery point.
+
+    ```sh
+    python3 deploy/recovery.py journal /home/pac/pac-staging/shared/data/logbook.db delete --writers-stopped
+    ```
+
+The owner determines acceptable latency, maximum overdue age, expected rate of business operations and recovery objectives using staging observations. The local synthetic rehearsal uses no production data. Representative staging and the approved off-host transfer remain outstanding.

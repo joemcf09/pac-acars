@@ -97,6 +97,12 @@ def exercise(app, mode):
             assert sorted(m.final for m in strategic) == ["KCVG", "KLAX"]
             opportunities = [o for r in routes for o in r.get("rotation_opportunities", []) if r["origin"]["icao"] == "VHHH"]
             assert len(opportunities) == 2 and len({o["sectors"][0] for o in opportunities}) == 1
+            assert all(o["allocation_state"] is None for o in opportunities)
+            assert all(not r.get("rotation_commitments") for r in routes)
+            assert all(r.get("rotation_frequency") == (0 if mode == "basic" else 1/14)
+                       for r in routes if r.get("rotation_opportunities"))
+            assert (("VHHH", "KCVG", None) in graph.daily) == (mode == "basic")
+            assert not cargo_supply.published_frequencies(con, at, routes=routes)
             con.execute("UPDATE soc_operating_mode SET mode='legacy'")
             assert not list(rot.opportunities(con, day, day, app.FLEET))
             assert all(not r.get("rotation_opportunities") for r in app.commercial_connectivity(con, at))
@@ -129,6 +135,15 @@ def exercise(app, mode):
             claims = con.execute("SELECT pilot,asset FROM soc_rotation_instance ORDER BY pilot IS NULL").fetchall()
             assert [row["pilot"] for row in claims] == ["PAC0002", None]
             assert not any(app.va.claim_airframe(con, reg, "B77F", "VHHH") for reg in frames)
+            projected = app.commercial_connectivity(con, at)
+            committed = {r["destination"]["icao"]: r["rotation_commitments"]
+                         for r in projected if r.get("rotation_opportunities")}
+            assert set(committed) == {"KCVG", "KLAX"}
+            assert {dest: set(tails) for dest, tails in committed.items()} == {
+                dest: {booking["asset_id"]} for dest, booking in zip(("KCVG", "KLAX"), bookings)}
+            assert all(allocation["aircraft"] == "B77F"
+                       for tails in committed.values() for allocation in tails.values())
+            assert not cargo_supply.published_frequencies(con, at, routes=projected)
         deactivated = json_ok(staff.post(URL + "/rotation", headers=headers,
                                         json=dict(action="deactivate", id=a["id"], version=a["version"])))
         assert deactivated["status"] == "inactive"
@@ -138,6 +153,7 @@ def exercise(app, mode):
             json_ok(client.delete("/api/booking", json=dict(requested_at=booking["requested_at"])))
         with closing(app.db()) as con:
             assert con.execute("SELECT COUNT(*) FROM soc_rotation_instance").fetchone()[0] == 0
+            assert not any(r.get("rotation_commitments") for r in app.commercial_connectivity(con, at))
         archived = json_ok(staff.post(URL + "/rotation", headers=headers, json=dict(action="archive",
                            id=a["id"], version=deactivated["version"])))
         assert archived["status"] == "archived"

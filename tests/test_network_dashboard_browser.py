@@ -168,6 +168,8 @@ def exercise(app, url):
         picker.select_option("90")
         expect(pane.get_by_role("status")).to_contain_text("temporarily unavailable")
         page.unroute("**" + API + "?*")
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        expect(pane.locator(".nmd-activity li")).to_have_count(13)
         empty = original | {"days": 30, "stale": False, "lanes": [],
                             "history": original["history"] | {"flights": 0},
                             "cargo": original["cargo"] | {"delivered": 0, "deadline_deliveries": 0, "on_time_pct": None}}
@@ -180,10 +182,10 @@ def exercise(app, url):
         picker.select_option("90")
         expect(pane.get_by_role("status")).to_contain_text("Staff access is required")
         expect(pane.get_by_role("table")).to_have_count(0)
-        assert len(requests) == 13
+        assert len(requests) == 14
         open_staff_page(page, "cargostock")
         expect(pane.get_by_role("heading", name="Network Dashboard")).to_have_count(0)
-        assert len(requests) == 13 and not errors, errors
+        assert len(requests) == 14 and not errors, errors
         browser.close()
 
 

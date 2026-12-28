@@ -64,6 +64,11 @@ def migrate(con):
                   ON cargo_movements(pirep_id) WHERE event_type='FLIGHT_ARRIVAL'""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_latest_arrival
                   ON cargo_movements(shipment_id,id) WHERE event_type='FLIGHT_ARRIVAL'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_receipt_report_period
+                  ON cargo_movements(event_time,shipment_id) WHERE event_type='ORDER_RECEIVED'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_delivery_report_period
+                  ON cargo_movements(event_time,shipment_id,pirep_id)
+                  WHERE event_type='FLIGHT_ARRIVAL' AND status IN ('DELIVERED','DELIVERED_LATE')""")
     columns = {row["name"] for row in con.execute("PRAGMA table_info(cargo_shipments)")}
     if "reserved_booking_key" not in columns:
         con.execute("ALTER TABLE cargo_shipments ADD COLUMN reserved_booking_key TEXT")
@@ -134,11 +139,14 @@ def service_customer(mission):
     return sector.get("customer_ref")
 
 
-def allocation_problem(con, item, mission):
+def allocation_problem(con, item, mission, *, confirmed_custody=None):
     """Check custody and service ownership before offering a whole AWB."""
     data = item["data"]
-    if external_custody(item["booking_key"], data) and not local_bridge_custody(con, item["id"]):
-        return f"AWB {item['awb']} needs confirmed local Interline custody."
+    if external_custody(item["booking_key"], data):
+        sid = item["id"]
+        confirmed = local_bridge_custody(con, sid) if confirmed_custody is None else sid in confirmed_custody
+        if not confirmed:
+            return f"AWB {item['awb']} needs confirmed local Interline custody."
     if item["security_status"] and item["security_status"] not in ("SPX", "SCO", "SHR"):
         return f"AWB {item['awb']} needs a supported cargo security status."
     customer = service_customer(mission)
@@ -155,6 +163,8 @@ def eligible_sector(routes, origin, destination, final, data):
             return True, True
         if destination == origin or destination == (data.get("origin") or {}).get("icao"):
             return False, False
+        if destination == final:
+            return True, False
         # A new connection uses the commercial network. If its planned connection
         # changes, another eligible onward flight or the road feeder can take it.
         routes = [r for r in routes if not r.get("contract_id")
@@ -466,24 +476,25 @@ def valid_deadline(value):
     return type(value) in (int, float) and 0 < value < DEADLINE_LIMIT
 
 
-def waiting_clocks_sql(*, unreserved=False):
+def waiting_clocks_sql(*, unreserved=False, stock_only=False, include_dwell=True):
     """Station-entry and original customer promise expressions used in reports."""
     materialization = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35, 0) else ""
-    fields = ",s.status,s.booking_key,s.origin,s.data,s.claimed_by,s.claimed_until" if unreserved else ""
+    fields = ",s.status,s.booking_key,s.origin,s.data,s.claimed_by,s.claimed_until" if unreserved and not stock_only else ""
     reservations = " AND s.reserved_booking_key IS NULL" if unreserved else ""
     # Claim, booking and release updates are not station-entry events.
-    return """WITH waiting_rows AS """ + materialization + """ (
-    SELECT s.current_station AS station, s.destination, s.gross_weight_lbs,s.updated_at""" + fields + """,
-        CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS legacy_due,
-        (SELECT CASE WHEN json_valid(o.details) THEN json_extract(o.details,'$.deadline') END
-         FROM cargo_movements o WHERE s.booking_key LIKE 'ORDER:%' AND o.shipment_id=s.id
-         AND o.event_type='ORDER_RECEIVED' ORDER BY o.event_time,o.id LIMIT 1) AS receipt_due,
+    dwell = """,
         COALESCE((SELECT m.event_time FROM cargo_movements m WHERE m.shipment_id=s.id
                   AND m.to_station=s.current_station AND m.from_station IS NOT m.to_station
                   AND m.event_type IN ('FLIGHT_ARRIVAL','FLIGHT_REJECTED','FLIGHT_REINSTATED','FLIGHT_NOT_CREDITED',
                       'ORDER_RECEIVED','INTERLINE_RECEIVED','SPLIT_LOAD_WAITING','BOOKED')
                   ORDER BY m.event_time DESC,m.id DESC LIMIT 1),
-                 CASE WHEN s.current_station=s.origin THEN s.created_at END) AS station_since
+                 CASE WHEN s.current_station=s.origin THEN s.created_at END) AS station_since""" if include_dwell else ""
+    return """WITH waiting_rows AS """ + materialization + """ (
+    SELECT s.current_station AS station, s.destination, s.gross_weight_lbs,s.updated_at""" + fields + """,
+        CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS legacy_due,
+        (SELECT CASE WHEN json_valid(o.details) THEN json_extract(o.details,'$.deadline') END
+         FROM cargo_movements o WHERE s.booking_key LIKE 'ORDER:%' AND o.shipment_id=s.id
+         AND o.event_type='ORDER_RECEIVED' ORDER BY o.event_time,o.id LIMIT 1) AS receipt_due""" + dwell + """
     FROM cargo_shipments s WHERE s.status IN ('AT_STATION','HELD_AT_STATION')""" + reservations + """
 ), normalized AS (
     SELECT *, CASE WHEN typeof(receipt_due) IN ('integer','real') AND receipt_due>0 AND receipt_due<253402300800
@@ -989,13 +1000,17 @@ def create_volume_recovery(con, booking, pirep, pirep_id, pilot_id, fleet, pilot
 IDLE_RELEASE_S = 72 * 3600
 
 
+def idle_release_due(booking, now, idle_s=IDLE_RELEASE_S):
+    requested = booking.get("requested_at")
+    return requested is not None and now - float(requested) >= idle_s
+
+
 def release_idle(con, bookings, flying=(), now=None, idle_s=IDLE_RELEASE_S, *, protect=None):
     """Return idle transfers while the existing bid and its own load remain available to its pilot."""
-    now = now or time.time()
+    now = time.time() if now is None else now
     out = {}
     for pilot_id, booking in bookings:
-        req = booking.get("requested_at")
-        if req is None or pilot_id in flying or now - float(req) < idle_s or booking.get("rotation_aboard"):
+        if pilot_id in flying or booking.get("rotation_aboard") or not idle_release_due(booking, now, idle_s):
             continue
         key = booking_cargo_key(booking, pilot_id)
         if protect is not None and con.execute("""SELECT 1 FROM cargo_shipments
@@ -1016,9 +1031,25 @@ _RELEASE_EVENTS = {
 }
 
 
+def bridge_inbound_exists(con):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone() is not None
+
+
+def station_bridge_custody(con, station):
+    """Confirmed local custody for available station stock, including duplicate-receipt checks."""
+    if not bridge_inbound_exists(con):
+        return set()
+    return {row[0] for row in con.execute("""
+        SELECT b.shipment_id FROM cargo_shipments s JOIN bridge_inbound b ON b.shipment_id=s.id
+        WHERE s.current_station=? AND s.status IN ('AT_STATION','HELD_AT_STATION')
+          AND s.reserved_booking_key IS NULL
+        GROUP BY b.shipment_id HAVING COUNT(*)=1 AND MIN(b.status)='taken'
+        """, (str(station or "").upper(),))}
+
+
 def local_bridge_custody(con, shipment_id):
     """Check the local custody acknowledgement without contacting a partner."""
-    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone():
+    if not bridge_inbound_exists(con):
         return False
     rows = con.execute("SELECT status FROM bridge_inbound WHERE shipment_id=? LIMIT 2",
                        (shipment_id,)).fetchall()

@@ -234,6 +234,10 @@ class AnalyticsTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
                 nmd.collect(self.path, 7)
         self.assertLess(time.monotonic() - began, .5)
+        with patch.object(nmd, "flight_history", expensive_query), patch.object(nmd, "LONG_CPU_BUDGET", .03):
+            with self.assertRaises(nmd.SnapshotInterrupted) as limited:
+                nmd.collect(self.path, 90)
+        self.assertEqual((limited.exception.reason, limited.exception.section), ("read_cpu_budget", "history"))
         self.conn.execute("BEGIN EXCLUSIVE")
         began = time.monotonic()
         with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
@@ -293,7 +297,7 @@ class CacheTests(unittest.TestCase):
         initial_failure = nmd.SnapshotCache(Mock(side_effect=OSError), Mock())
         self.assertEqual(initial_failure.get(30), (None, "retry"))
 
-    def test_single_flight_across_periods_returns_stale_or_unavailable(self):
+    def test_single_flight_across_periods_serves_stale_and_admits_next_cold_key(self):
         self.cache.get(30)
         self.clock += nmd.TTL
         started, resume = Event(), Event()
@@ -312,11 +316,49 @@ class CacheTests(unittest.TestCase):
                 stale = pool.submit(self.cache.get, 30)
                 other = pool.submit(self.cache.get, 90)
                 self.assertEqual(stale.result(timeout=.5), ({"days": 30}, "refreshing"))
-                self.assertEqual(other.result(timeout=.5), (None, "refreshing"))
                 self.assertEqual(self.load.call_count, 2)
             finally:
                 resume.set()
             self.assertEqual(worker.result(), ({"days": 30, "new": True}, "fresh"))
+            self.assertEqual(other.result(timeout=2), ({"days": 90, "new": True}, "fresh"))
+        self.assertEqual(self.load.call_count, 3)
+
+    def test_equivalent_cold_requests_join_and_limit_waiters(self):
+        started, resume = Event(), Event()
+
+        def blocked_loader(days):
+            started.set()
+            self.assertTrue(resume.wait(3))
+            return {"days": days}
+
+        self.load.side_effect = blocked_loader
+        with ThreadPoolExecutor() as pool, patch.object(nmd, "JOIN_LIMIT", 1):
+            winner = pool.submit(self.cache.get, 7)
+            waiter = None
+            try:
+                self.assertTrue(started.wait(2))
+                waiter = pool.submit(self.cache.get, 7)
+                until = time.monotonic() + 1
+                while not self.cache.waiters and time.monotonic() < until:
+                    time.sleep(.005)
+                self.assertEqual(self.cache.waiters, 1)
+                self.assertEqual(self.cache.get(7), (None, "refreshing"))
+            finally:
+                resume.set()
+            self.assertEqual(winner.result(), ({"days": 7}, "fresh"))
+            self.assertEqual(waiter.result(), ({"days": 7}, "fresh"))
+        self.load.assert_called_once_with(7)
+
+    def test_expired_snapshot_cannot_substitute_for_incomplete_refresh(self):
+        self.cache.get(7)
+        self.load.side_effect = None
+        partial = {"days": 7, "unavailable": ["cargo_history"]}
+        self.load.return_value = partial
+        self.clock += nmd.TTL
+        self.assertEqual(self.cache.get(7), ({"days": 7}, "retry"))
+        self.clock += nmd.MAX_AGE - nmd.TTL
+        self.assertEqual(self.cache.get(7), (partial, "partial"))
+        self.assertEqual(self.cache.get(7), (None, "retry"))
 
 
 class AccessTests(unittest.TestCase):
@@ -378,13 +420,12 @@ class AccessTests(unittest.TestCase):
             self.assertIn("flights", public.json)
 
     def test_finance_denied_before_query_and_cache(self):
-        from unittest.mock import patch
         observer = self.client("P5")
-        admin = self.client("PAC0001")
-        with patch.object(nmd, "can_see_finance", return_value=False), \
+        with patch.object(nmd, "can_see_finance", side_effect=(True, False)), \
                 patch.object(nmd, "financial_snapshot", wraps=nmd.financial_snapshot) as report:
-            self.assertIn("finance", admin.get(ENDPOINT + "?period=24h&refresh=1").json)
-            restricted = observer.get(ENDPOINT + "?period=24h&refresh=1")
+            path = ENDPOINT + "?period=24h&source=human"
+            self.assertIn("finance", observer.get(path).json)
+            restricted = observer.get(path)
             self.assertEqual(restricted.status_code, 200)
             self.assertNotIn("finance", restricted.json)
             self.assertNotIn("finance", restricted.json["sections"])

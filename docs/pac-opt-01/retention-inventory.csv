@@ -1,0 +1,186 @@
+database,table,classification,retention guidance,schema source,normal synthetic rows,table bytes,index bytes,growth synthetic rows,growth table bytes,growth index bytes,stress synthetic rows,stress table bytes,stress index bytes
+logbook.db,academy_attachments,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,academy_content.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,academy_content,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,academy_content.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acars_aborts,diagnostics,Keep under current lifecycle; review bounded retention for resolved data with owner approval.,app.py,,,,,,,,,
+logbook.db,acars_checkpoints,transient data,Protect in-flight and recovery state; only terminal or expired checkpoints are candidates.,acars_checkpoints.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,account_adjust,permanent business record,"Permanent; records underpin flight, economic or compliance history.",ceo.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,achievement_artwork,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,shop_art.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,achievement_artwork_history,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_art.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_aircraft_commitments,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_fleet.py,0,4096,20480,0,4096,20480,0,4096,20480
+logbook.db,acmi_aircraft_identities,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_fleet.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,acmi_contract_terms,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_contracts,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_customers,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_draft_revisions,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,acmi.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,acmi_history,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_operational_plan,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_operations.py,0,4096,16384,0,4096,16384,0,4096,16384
+logbook.db,acmi_plan_approval,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_operations.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_plan_withdrawal,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_operations.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,acmi_prepared_sector,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_operations.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_routes,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,acmi_successor,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_lifecycle.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,acmi_terms_models,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,acmi_tier_routes,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,acmi_tiers,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,airframes,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,39,4096,8192,44,4096,8192,54,12288,8192
+logbook.db,aog_cases,permanent business record,"Permanent; records underpin flight, economic or compliance history.",aog.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,api_keys,operational state,Sensitive active credentials and revocation state; use existing key lifecycle.,auth.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,applications,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,awards,permanent business record,"Permanent; records underpin flight, economic or compliance history.",ceo.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,badge_tokens,transient data,Respect existing application lifecycle; verify active references and retry dependencies before any proposal.,auth.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,bookings,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,16384,0,4096,16384,0,4096,16384
+logbook.db,bot_events,transient data,Respect existing application lifecycle; verify active references and retry dependencies before any proposal.,botlink.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,bridge_handoffs,permanent business record,"Permanent; records underpin flight, economic or compliance history.",interline_handoffs.py,0,4096,16384,0,4096,16384,0,4096,16384
+logbook.db,bridge_inbound,permanent business record,"Permanent; records underpin flight, economic or compliance history.",bridge.py,295,28672,24576,1471,118784,90112,5883,458752,315392
+logbook.db,bridge_intake,operational state,Protect pending synchronization and retry rows; review terminal receipts after custody reconciliation.,bridge.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,bridge_meta,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,bridge.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,bridge_pieces,permanent business record,"Permanent; records underpin flight, economic or compliance history.",bridge.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,cargo_awb_sequence,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_network.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,cargo_campaign_deliveries,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_programs.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,cargo_campaign_wrapups,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_programs.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,cargo_campaigns,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_programs.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,cargo_commercial_effects,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_revenue.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,cargo_commercial_operations,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_revenue.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,cargo_commercial_review_decisions,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_revenue.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,cargo_commercial_reviews,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_revenue.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,cargo_commercial_terms,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_revenue.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,cargo_features,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,cargo_experience.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,cargo_integrity_findings,diagnostics,Protect unresolved accounting/custody findings; published repair evidence is retained separately.,cargo_reconciliation.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,cargo_integrity_snapshot,diagnostics,Operational scan results may be replaceable after checking dependencies.,cargo_reconciliation.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,cargo_manifest_repairs,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_reconciliation.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,cargo_movements,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_network.py,45010,4775936,4591616,225020,24174592,23764992,600040,65150976,63631360
+logbook.db,cargo_notes,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,cargo_network.py,,,,,,,,,
+logbook.db,cargo_orders_route,operational state,Stock counters and generation state; preserve active sequence and replay behavior.,cargo_orders.py,,,,,,,,,
+logbook.db,cargo_orders_state,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,cargo_orders.py,,,,,,,,,
+logbook.db,cargo_seasons_announced,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,cargo_orders.py,,,,,,,,,
+logbook.db,cargo_shipments,permanent business record,"Permanent; records underpin flight, economic or compliance history.",cargo_network.py,25005,11984896,3977216,125010,62181376,20623360,350020,173404160,58417152
+logbook.db,ceo_letters,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,ceo.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,ceo_visits,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,ceo.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,company_ledger,permanent business record,"Permanent; records underpin flight, economic or compliance history.",company.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,complaints,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,ceo.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,crew_plan_members,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,crew_planning.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,crew_plans,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,crew_planning.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,crew_rest,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,hotels.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,discord_codes,transient data,Respect existing application lifecycle; verify active references and retry dependencies before any proposal.,botlink.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,downloads,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,engagement_meta,transient data,Respect existing application lifecycle; verify active references and retry dependencies before any proposal.,engagement.py,,,,,,,,,
+logbook.db,engagement_nudges,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,engagement.py,,,,,,,,,
+logbook.db,events,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,3,4096,4096,3,4096,4096,3,4096,4096
+logbook.db,fleet_recs,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,ceo.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,flight_incidents,permanent business record,"Permanent; records underpin flight, economic or compliance history.",staff_flight_ops.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,flight_interventions,permanent business record,"Permanent; records underpin flight, economic or compliance history.",staff_flight_ops.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,fuel_market,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,fuel_market.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,gallery,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,goals,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,group_flight_config,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,group_flight.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,group_flight_signups,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,group_flight.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,holiday_logos,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,holiday_logos.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,holiday_schedule,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,holiday_logos.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,hoppie_flight_context,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,staff_hoppie.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,hoppie_inbox,historical detail,"Keep linked flight, custody, or reviewed evidence; respect current settings and hold unresolved entries.",app.py,0,4096,16384,0,4096,16384,0,4096,16384
+logbook.db,hoppie_inbox_warning,diagnostics,Keep under current lifecycle; review bounded retention for resolved data with owner approval.,hoppie_retention.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,hoppie_oooi,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,app.py,0,4096,12288,0,4096,12288,0,4096,12288
+logbook.db,hoppie_outbound,historical detail,"Pending, retried, reviewed and audit-linked rows require case-specific retention.",staff_hoppie.py,0,4096,16384,0,4096,16384,0,4096,16384
+logbook.db,hoppie_review,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,staff_hoppie.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,hoppie_station,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,app.py,2,4096,4096,2,4096,4096,2,4096,4096
+logbook.db,hoppie_station_policy,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,staff_hoppie.py,2,4096,4096,2,4096,4096,2,4096,4096
+logbook.db,hubs_opened,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,hubs.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,insurance_bills,permanent business record,"Permanent; records underpin flight, economic or compliance history.",insurance.py,1,4096,4096,1,4096,4096,1,4096,4096
+logbook.db,insurance_checked,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,insurance.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,invites,transient data,Respect existing application lifecycle; verify active references and retry dependencies before any proposal.,auth.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,jobs,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,legacy_partner_withdrawal,permanent business record,"Permanent; records underpin flight, economic or compliance history.",legacy_partner.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,live_missions,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,maint,permanent business record,"Permanent; records underpin flight, economic or compliance history.",va.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,manual_pirep_booking_snapshots,permanent business record,"Permanent; records underpin flight, economic or compliance history.",manual_pireps.py,0,4096,12288,0,4096,12288,0,4096,12288
+logbook.db,manual_pirep_evidence,permanent business record,Preserve original submissions and evidence for retained PIREPs.,manual_pireps.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,mentorships,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,growth.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,messages,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,messaging.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,monthly_reports,permanent business record,"Permanent; records underpin flight, economic or compliance history.",monthly_report.py,,,,,,,,,
+logbook.db,mx_baselines,permanent business record,Preserve links to last authoritative maintenance events and calendar starts.,maintenance.py,234,24576,16384,264,28672,16384,324,32768,20480
+logbook.db,mx_control,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,maintenance.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,mx_events,permanent business record,"Permanent; records underpin flight, economic or compliance history.",maintenance.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,mx_facilities,permanent business record,"Permanent; records underpin flight, economic or compliance history.",maintenance.py,5,4096,4096,5,4096,4096,5,4096,4096
+logbook.db,mx_movements,permanent business record,"Permanent; records underpin flight, economic or compliance history.",maintenance.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,mx_orders,permanent business record,"Permanent; records underpin flight, economic or compliance history.",maintenance.py,0,4096,20480,0,4096,20480,0,4096,20480
+logbook.db,mx_programs,permanent business record,"Permanent; records underpin flight, economic or compliance history.",maintenance.py,1,4096,8192,1,4096,8192,1,4096,8192
+logbook.db,mx_providers,permanent business record,"Permanent; records underpin flight, economic or compliance history.",maintenance.py,1,4096,4096,1,4096,4096,1,4096,4096
+logbook.db,native_communications,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,communications.py,0,4096,24576,0,4096,24576,0,4096,24576
+logbook.db,news,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,2,4096,0,2,4096,0,2,4096,0
+logbook.db,operational_programme,permanent business record,"Permanent; records underpin flight, economic or compliance history.",programme_catalogue.py,22,4096,4096,22,4096,4096,22,4096,4096
+logbook.db,operational_programme_audit,permanent business record,"Permanent; records underpin flight, economic or compliance history.",programme_catalogue.py,22,4096,0,22,4096,0,22,4096,0
+logbook.db,operational_programme_cache,operational state,Rebuildable read cache generation marker; protect invalidation semantics.,programme_catalogue.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,operational_programme_leg,permanent business record,"Permanent; records underpin flight, economic or compliance history.",programme_catalogue.py,95,4096,8192,95,4096,8192,95,4096,8192
+logbook.db,operational_programme_revision,permanent business record,"Permanent; records underpin flight, economic or compliance history.",programme_catalogue.py,22,16384,8192,22,16384,8192,22,16384,8192
+logbook.db,operational_programme_schema,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,programme_catalogue.py,2,4096,0,2,4096,0,2,4096,0
+logbook.db,ops_exception_actions,permanent business record,"Permanent; records underpin flight, economic or compliance history.",ops_exception_desk.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,otto_audit,permanent business record,"Permanent; records underpin flight, economic or compliance history.",otto_state.py,10011,512000,258048,50021,2686976,1359872,125041,6840320,3538944
+logbook.db,otto_flights,permanent business record,Permanent for every historical sector and settlement; preserve active releases and retries.,otto_state.py,10005,2465792,2015232,50010,12775424,10567680,125020,32104448,27156480
+logbook.db,otto_policy,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,otto_state.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,otto_simbrief_clock,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,otto_state.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,payroll_runs,permanent business record,"Permanent; records underpin flight, economic or compliance history.",payroll.py,256,20480,12288,256,20480,12288,256,20480,12288
+logbook.db,pilot_rotation_plans,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,rotation_planner.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,pilots,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,65,12288,4096,65,12288,4096,65,12288,4096
+logbook.db,pirep_effects,permanent business record,"Permanent; records underpin flight, economic or compliance history.",va.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,pireps,permanent business record,"Permanent for all human flight histories and accepted reports, including detail, identity and PIREP effects.",app.py,20000,78258176,4218880,100000,391360512,22437888,250000,978436096,56647680
+logbook.db,press,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,growth.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,ramp_checks,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,growth.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,relief_drafts,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,relief.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,relief_events,permanent business record,"Permanent; records underpin flight, economic or compliance history.",relief.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,relief_meta,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,relief.py,2,4096,4096,2,4096,4096,2,4096,4096
+logbook.db,relief_patch_earned,permanent business record,"Permanent; records underpin flight, economic or compliance history.",relief.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,role_pay_runs,permanent business record,"Permanent; records underpin flight, economic or compliance history.",payroll.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,roles,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,company.py,1,4096,8192,1,4096,8192,1,4096,8192
+logbook.db,route_proposals,historical detail,Retain pending domain and dependency review; some rows support operations or audit.,growth.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,shop_admin_audit,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_admin.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,shop_archived_names,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_catalogue.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,shop_asset,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_art.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,shop_owned,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,shop_product,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_catalogue.py,40,4096,4096,40,4096,4096,40,4096,4096
+logbook.db,shop_purchase,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_catalogue.py,0,4096,12288,0,4096,12288,0,4096,12288
+logbook.db,shop_revision,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_catalogue.py,40,12288,16384,40,12288,16384,40,12288,16384
+logbook.db,shop_schema,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,shop_catalogue.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,shop_subject,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_catalogue.py,65,4096,12288,65,4096,12288,65,4096,12288
+logbook.db,shop_unresolved,permanent business record,"Permanent; records underpin flight, economic or compliance history.",shop_catalogue.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,soc_acmi_block,permanent business record,"Permanent; records underpin flight, economic or compliance history.",acmi_numbers.py,0,4096,12288,0,4096,12288,0,4096,12288
+logbook.db,soc_airport_zone,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,schedules.py,9,4096,4096,9,4096,4096,9,4096,4096
+logbook.db,soc_audit,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,4096,1,4096,4096,0,4096,4096
+logbook.db,soc_cancellation,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,soc_command,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,soc_draft_generation,transient data,Draft generation state; only expired or superseded artifacts with no active references qualify.,schedules.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,soc_generation,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,schedules.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,soc_import_source,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,soc_legacy_migration,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,soc_model_policy,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,schedules.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,soc_number_block,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,soc_operating_mode,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,schedule_operations.py,1,4096,0,1,4096,0,1,4096,0
+logbook.db,soc_retention,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,schedule_operations.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,soc_revision,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,soc_revision_number,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,0,0,4096,0,0,4096,0
+logbook.db,soc_rotation,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,soc_schema,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,schedules.py,5,4096,0,5,4096,0,5,4096,0
+logbook.db,soc_sector,permanent business record,"Preserve dated sectors linked to operations, PIREPs, Otto or commercial commitments; existing maintenance is separate.",schedules.py,0,4096,28672,0,4096,28672,0,4096,28672
+logbook.db,soc_service,permanent business record,"Permanent; records underpin flight, economic or compliance history.",schedules.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,sqlite_sequence,operational state,Keep engine-owned sequence state; existing IDs must stay stable.,SQLite engine,5,4096,0,5,4096,0,5,4096,0
+logbook.db,staff_role_audit,permanent business record,"Permanent; records underpin flight, economic or compliance history.",staff_roles.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,staff_role_definitions,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,staff_roles.py,12,12288,4096,12,12288,4096,12,12288,4096
+logbook.db,staff_role_migrations,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,staff_roles.py,3,4096,0,3,4096,0,3,4096,0
+logbook.db,staff_role_permissions,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,staff_roles.py,26,4096,4096,26,4096,4096,26,4096,4096
+logbook.db,staff_role_rates,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,staff_roles.py,12,4096,4096,12,4096,4096,12,4096,4096
+logbook.db,staff_role_tombstones,permanent business record,"Permanent; records underpin flight, economic or compliance history.",staff_roles.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,system_flight_operations,permanent business record,"Permanent; records underpin flight, economic or compliance history.",system_flights.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,system_flights,permanent business record,"Permanent; records underpin flight, economic or compliance history.",system_flights.py,0,4096,24576,0,4096,24576,0,4096,24576
+logbook.db,tablet_keys,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,tablet.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,transfer_requests,permanent business record,"Permanent; records underpin flight, economic or compliance history.",transfers.py,0,4096,8192,0,4096,8192,0,4096,8192
+logbook.db,trips,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,trips.py,,,,,,,,,
+logbook.db,type_ratings,permanent business record,"Permanent; records underpin flight, economic or compliance history.",va.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,urgent,operational state,Keep current state and compatibility metadata; lifecycle-specific review required.,va.py,0,4096,4096,0,4096,4096,0,4096,4096
+logbook.db,wallet,permanent business record,"Permanent; records underpin flight, economic or compliance history.",va.py,256,32768,0,256,32768,0,256,28672,0
+problem_reports.sqlite3,reports,diagnostics,Private support reports and screenshots; retain unresolved investigations and audit-linked evidence.,problem_reports.py,0,4096,12288,0,4096,12288,0,4096,12288
+problem_reports.sqlite3,sqlite_sequence,operational state,Keep engine-owned sequence state; existing IDs must stay stable.,SQLite engine,0,4096,0,0,4096,0,0,4096,0
+usage.db,day_keys,transient data,Existing daily key rotation follows anonymous usage privacy policy.,usage.py,0,4096,4096,0,4096,4096,0,4096,4096
+usage.db,errors,diagnostics,Keep under current lifecycle; review bounded retention for resolved data with owner approval.,usage.py,0,4096,4096,0,4096,4096,0,4096,4096
+usage.db,loads,diagnostics,Keep under current lifecycle; review bounded retention for resolved data with owner approval.,usage.py,0,4096,4096,0,4096,4096,0,4096,4096
+usage.db,seen,transient data,Existing per-day deduplication follows anonymous usage privacy policy.,usage.py,0,4096,4096,0,4096,4096,0,4096,4096
+usage.db,views,diagnostics,Keep under current lifecycle; review bounded retention for resolved data with owner approval.,usage.py,0,4096,4096,0,4096,4096,0,4096,4096
+usage.db,visitors,diagnostics,Keep under current lifecycle; review bounded retention for resolved data with owner approval.,usage.py,0,4096,4096,0,4096,4096,0,4096,4096

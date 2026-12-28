@@ -98,7 +98,7 @@ class Network:
             key = (dest, route.get("customer_ref"))
             lane = origin, *key
             self.alternatives[lane].append(route)
-            if route.get("soc_basic") or route.get("cargo_legacy_available"):
+            if route.get("rotation_daily_available", route.get("soc_basic")) or route.get("cargo_legacy_available"):
                 daily.add(lane)
             previous = self.edges[origin].get(key)
             if not previous or _route_key(route) < _route_key(previous):
@@ -275,16 +275,19 @@ def local_factor(origin, final, factor=ANCHORAGE_LOCAL_FACTOR):
     return factor if other and not other.startswith("PA") else 1.0
 
 
-def published_frequencies(con, now, days=SERVICE_DAYS):
-    """Scheduled departures per day, without considering bookings or freight."""
+def published_frequencies(con, now, days=SERVICE_DAYS, *, routes=()):
+    """Standalone scheduled departures per day, excluding sectors sold by a rotation."""
+    covered = {sector for route in routes for opportunity in route.get("rotation_opportunities", ())
+               for sector in opportunity["sectors"]}
     rows = con.execute(f"""SELECT s.origin,s.destination,json_extract(r.terms,'$.customer_ref') AS customer,
             COUNT(DISTINCT s.dep) AS departures
         FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev
         WHERE s.dep>=? AND s.dep<? AND s.state='planned' AND r.state='published'
         AND COALESCE(json_extract(r.terms,'$.contract_id'),'')=''
         AND NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id)
+        AND s.id NOT IN (SELECT value FROM json_each(?))
         AND {schedule_operations.current_advanced_clause()}
-        GROUP BY s.origin,s.destination,customer""", (now, now + days * DAY))
+        GROUP BY s.origin,s.destination,customer""", (now, now + days * DAY, json.dumps(sorted(covered))))
     return {(row['origin'], row['destination'], row['customer']): row['departures'] / days for row in rows}
 
 
@@ -387,7 +390,14 @@ def achievable_queue_load(graph, fleet, payload_limit, reputations, published, n
         planned = max(published.get((origin, destination, customer), 0),
                       max((offer.get("rotation_frequency", 0) for offer in offers), default=0))
         frequency = service_frequency(reputations.get((origin, destination), {}), planned, now, fields)
-        return room * max(1, frequency)
+        committed = {}
+        for offer in offers:
+            for asset, allocation in offer.get("rotation_commitments", {}).items():
+                code = allocation["aircraft"]
+                if code in fleet and not fleet[code].get("retired"):
+                    lift = min(payload_limit(leg, code) for leg in allocation["sectors"])
+                    committed[asset] = max(committed.get(asset, 0), lift)
+        return max(room * max(1, frequency), sum(committed.values()))
 
     def queue_load(route):
         return by_lane(route["origin"]["icao"], route["destination"]["icao"], route.get("customer_ref"))

@@ -32,19 +32,26 @@ def page_arg():
         raise ValueError("Choose a valid page.") from exc
 
 
-def frame_view(con, frame, now, *, forecast=True, expanded=None):
-    program = mx.program(con, frame["type"])
+def frame_view(con, frame, now, *, forecast=True, expanded=None, program=None):
+    program = mx.program(con, frame["type"]) if program is None else program
     checks = mx.progress(con, frame, now, forecast=forecast, selected=program)
-    orders = {r["check_code"]: r for r in con.execute("""SELECT id, check_code, state, ends FROM mx_orders
-        WHERE asset_id=? AND state NOT IN ('completed','cancelled')""", (frame["asset_id"],))}
+    active_orders = con.execute("""SELECT id, check_code, state, ends FROM mx_orders
+        WHERE asset_id=? AND state NOT IN ('completed','cancelled')""", (frame["asset_id"],)).fetchall()
+    orders = {row["check_code"]: row for row in active_orders}
     for check in checks:
         if (order := orders.get(check["code"])) is not None:
             check["order"] = dict(order)
         if check["last_event"]:
             check["last_completed"] = con.execute("SELECT recorded FROM mx_events WHERE id=?", (check["last_event"],)).fetchone()[0]
-    reasons = mx.restrictions(con, frame, now, expanded=expanded)
-    defects = [dict(row) for row in con.execute("""SELECT id,ata,description,severity,due FROM maint
-        WHERE asset_id=? AND status='open' ORDER BY time""", (frame["asset_id"],))]
+    defects = [dict(row) for row in con.execute("""SELECT id,ata,description,severity,due,
+        (severity='grounding' OR due<?) AS blocking FROM maint
+        WHERE asset_id=? AND status='open' ORDER BY time""", (now, frame["asset_id"]))]
+    blocking = any(defect["blocking"] for defect in defects)
+    for defect in defects:
+        del defect["blocking"]
+    held = any(order["state"] in mx.OCCUPIED for order in active_orders)
+    reasons = mx.restrictions(con, frame, now, expanded=expanded, checks=checks,
+                              evidence=(blocking, mx.aog_open(con, frame), held))
     visits = [order["ends"] for order in orders.values() if order["state"] in mx.LIVE and order["ends"] is not None]
     return dict(asset_id=frame["asset_id"], reg=frame["reg"], type=frame["type"], location=frame["location"],
                 status="Maintenance restricted" if reasons and frame["status"] == "Available" else frame["status"],
@@ -124,8 +131,13 @@ def register(app, context):
         args = (query, query, query)
         total = con.execute(f"SELECT COUNT(*) FROM airframes {where}", args).fetchone()[0]
         active = mx.enabled(con)
-        rows = [frame_view(con, row, now, expanded=active) for row in con.execute(
-            f"SELECT * FROM airframes {where} ORDER BY reg LIMIT 30 OFFSET ?", (*args, (page - 1) * 30))]
+        programs, rows = {}, []
+        for frame in con.execute(f"SELECT * FROM airframes {where} ORDER BY reg LIMIT 30 OFFSET ?",
+                                 (*args, (page - 1) * 30)):
+            code = frame["type"]
+            if code not in programs:
+                programs[code] = mx.program(con, code)
+            rows.append(frame_view(con, frame, now, expanded=active, program=programs[code]))
         return dict(aircraft=rows, total=total, page=page, per_page=30, enabled=active, as_of=now,
                     confirmation=auth.ensure_website_csrf_scope(),
                     administrator=auth.scheduling_administrator(con, auth.session_pilot(con)))

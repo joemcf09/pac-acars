@@ -41,7 +41,7 @@ def open_explorer(browser, pid):
     page = context.new_page()
     requests, errors = [], []
     page.on("request", lambda request: requests.append(request) if "/api/staff/cargo-demand" in request.url else None)
-    page.on("pageerror", errors.append)
+    page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url + "/#staff")
     expect(page.locator("#staffRoot h1").first).to_have_text("Staff", timeout=30000)
     if page.locator("#consentOk").is_visible():

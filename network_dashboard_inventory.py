@@ -24,7 +24,7 @@ def cargo_stock(con, tables, args):
     if "cargo_movements" not in tables:
         return None, {}
     # Use the same unreserved stock, station-entry and deadline clocks as Cargo Demand.
-    rows = con.execute(cargo_network.waiting_clocks_sql(unreserved=True) + """
+    rows = con.execute(cargo_network.waiting_clocks_sql(unreserved=True, stock_only=True) + """
         SELECT station, COUNT(*) waiting_shipments, COALESCE(SUM(gross_weight_lbs),0) waiting_lbs,
             COUNT(customer_deadline) deadline_covered,
             COUNT(CASE WHEN customer_deadline<=:end THEN 1 END) overdue,

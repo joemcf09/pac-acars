@@ -9,6 +9,8 @@ penalized personally.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+from itertools import chain
 import json
 import time
 
@@ -29,28 +31,38 @@ def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S 
     rows = con.execute("""SELECT m.pirep_id AS flight, m.from_station, m.to_station, m.status, m.details, m.event_time
         FROM cargo_movements m JOIN pireps p ON p.id=m.pirep_id
         WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND COALESCE(p.demo,0)=0
-          AND COALESCE(p.review_status,'') != 'Rejected'""", (now - WINDOW_S,)).fetchall()
+          AND COALESCE(p.review_status,'') != 'Rejected'""", (now - WINDOW_S,))
     has_otto = include_otto and con.execute("SELECT 1 FROM sqlite_master WHERE name='otto_flights'").fetchone()
     if has_otto:
-        rows += con.execute("""SELECT 'OTTO:' || o.id AS flight, m.from_station, m.to_station,
+        rows = chain(rows, con.execute("""SELECT 'OTTO:' || o.id AS flight, m.from_station, m.to_station,
                 m.status, m.details, m.event_time
             FROM cargo_movements m JOIN otto_flights o ON o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1)
             WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND m.pirep_id IS NULL
-              AND m.event_key LIKE 'OTTO:%' AND o.status='Completed'""", (now - WINDOW_S,)).fetchall()
+              AND m.event_key LIKE 'OTTO:%' AND o.status='Completed'""", (now - WINDOW_S,)))
+
+    @lru_cache(maxsize=256)
+    def care_status(raw):
+        try:
+            data = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            return None
+        care = data.get("care") if isinstance(data, dict) else None
+        return care.get("status") if isinstance(care, dict) else None
+
     flights = {}
     for r in rows:
-        f = flights.setdefault(r["flight"], {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
-                                               "late": False, "delivered": False, "exception": False, "bad": 0, "watch": 0})
+        key = r["flight"]
+        f = flights.get(key)
+        if f is None:
+            f = flights[key] = {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
+                                "late": False, "delivered": False, "exception": False, "bad": 0, "watch": 0}
         st = r["status"] or ""
         f["late"] |= st == "DELIVERED_LATE"
         f["delivered"] |= st.startswith("DELIVERED") or st == "AT_STATION"
         f["exception"] |= st == "EXCEPTION"
-        try:
-            care = (json.loads(r["details"] or "{}") or {}).get("care") or {}
-        except (TypeError, ValueError):
-            care = {}
-        f["bad"] += care.get("status") == "excursion"
-        f["watch"] += care.get("status") == "watch"
+        status = care_status(r["details"])
+        f["bad"] += status == "excursion"
+        f["watch"] += status == "watch"
     lanes = {}
     for f in flights.values():
         a, b = f["lane"]

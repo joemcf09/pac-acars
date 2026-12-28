@@ -93,6 +93,14 @@ def authorized_ferry(row, mission):
                 and mission.get("job_kind") == "ferry" and may_book(row, mission))
 
 
+def has_tick_candidates(con, now):
+    return con.execute(f"""SELECT 1 FROM airframes
+        WHERE (status=? AND heavy_until<=?)
+           OR (status=? AND location IN ({",".join("?" for _ in MX_BASES)}))
+           OR (status='Available' AND hours_since_heavy>=?) LIMIT 1""",
+                       (IN_CHECK, now, DUE, *MX_BASES, HEAVY_CHECK_HOURS)).fetchone() is not None
+
+
 def tick(con, now=None):
     """Returns airframes whose heavy check has finished to service, as fresh as after any check."""
     now = now or time.time()

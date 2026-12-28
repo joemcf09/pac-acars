@@ -183,6 +183,41 @@ def test_daily_availability_never_counts_as_established_service():
     assert credit == {"KCVG":25000}
 
 
+def test_committed_rotation_queue_counts_distinct_aircraft_once():
+    import cargo_management
+    import cargo_supply
+
+    data = Path(__file__).resolve().parents[1] / "data"
+    routes = {r["id"]: r for r in json.loads((data / "routes.json").read_text())}
+    fleet = json.loads((data / "fleet.json").read_text())
+    trunk, onward = routes["PAC7001"], routes["PAC7008"]
+    rotation = dict(trunk, id="ROT-LANE:VHHH:KCVG:", destination=onward["destination"],
+                    aircraft=["B748F"], rotation_daily_available=True, rotation_frequency=0,
+                    cargo_schedule_availability_enabled=True)
+    allocated = {"aircraft": "B748F", "sectors": [trunk, onward]}
+    key = ("VHHH", "KCVG", None)
+    now = 1_800_000_000
+    config, _ = cargo_management.inherited({}, {"hub_target": 6, "station_target": 2, "stations": 12})
+
+    def fit(offer, code):
+        assert code == "B748F"
+        return 65_000 if offer["id"] == trunk["id"] else 40_000
+
+    def reference(*offers, published=None, observed=None):
+        graph = cargo_supply.network(offers)
+        queue = cargo_supply.achievable_queue_load(graph, fleet, fit, observed or {}, published or {},
+                                                   now, config["fields"])
+        return queue(rotation)
+
+    one = dict(rotation, rotation_commitments={"tail-1": allocated})
+    repeated = dict(one, id="later-rotation-alternative", rotation_frequency=2)
+    two = dict(rotation, rotation_commitments={"tail-2": allocated})
+    assert reference(rotation) == reference(one) == 40_000
+    assert reference(one, repeated, published={key: 2}) == 44_000
+    assert reference(one, repeated, two, published={key: 2}) == 80_000
+    assert reference(one, repeated, two, observed={key[:2]: {"service_flights": 28, "service_last": now}}) == 80_000
+
+
 def test_export_paths_check_equipment_alternatives_per_final_market():
     import cargo_supply
 

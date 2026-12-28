@@ -219,8 +219,9 @@ def plan_stock(con, context, config, inv, request_data, now):
         return preview, None
 
     routes = context["commercial_connectivity"](con, now)
-    history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
-    published = (cargo_supply.published_frequencies(con, now, fields["history_days"])
+    history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"],
+                            rotation_history=any(route.get(cargo_supply.AVAILABILITY_SETTING) for route in routes))
+    published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
     waiting = cargo_supply.waiting_by_sector(con)

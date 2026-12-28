@@ -55,14 +55,15 @@ class Pilot:
     def request(self, method, path, body=None, **kwargs):
         return self.desktop.open(path, method=method, json=body, headers=self.headers, **kwargs)
 
-    def book_and_start(self, tail):
+    def book_and_start(self, tail, *, start=True):
         booking = ok(self.web.post("/api/booking", json={
             "mission_id": "PAC1022", "aircraft": "B733F", "airframe": tail, "zone_ack": True,
         }))
         self.at = booking["requested_at"]
         ok(self.web.post("/api/dispatch/sign", json={"requested_at": self.at, "reviewed": True,
             "revision": A.releases.revision(booking), "notoc": True}))
-        self.start()
+        if start:
+            self.start()
         return booking
 
     def start(self):
@@ -99,6 +100,40 @@ def records(booking, cruise_ft):
             target = next(stages, None)
     assert len(checkpoints) == 4 and recorder.complete
     return checkpoints, recorder.export()
+
+
+def verify_start_contention(pilot):
+    db = A.db
+    body = {"requested_at": pilot.at, "source": "X-Plane"}
+
+    def short_wait_for_fixture():
+        con = db()
+        con.execute("PRAGMA busy_timeout=60")
+        return con
+
+    with closing(db()) as blocker, patch.object(A, "db", short_wait_for_fixture):
+        for kind in ("BEGIN IMMEDIATE", "BEGIN"):
+            blocker.execute(kind)
+            blocker.execute("SELECT count(*) FROM bookings").fetchone()
+            try:
+                response = pilot.request("POST", START, body)
+                assert response.status_code == 503 and response.json["state"] == "database_busy", response.json
+                assert response.headers["Retry-After"] == "1"
+            finally:
+                blocker.rollback()
+            assert not A.releases.started(A.load_booking(pilot.pid))
+            assert not (A.SESSIONS.get(pilot.pid) or {}).get("remote")
+    with patch.object(A, "hoppie_auto_send") as printer:
+        # Ignore the first success as a client would after a dropped response.
+        pilot.start()
+        marker = A.load_booking(pilot.pid)["release_start"]
+        remote = A.SESSIONS[pilot.pid]["remote"]
+        pilot.start()
+        assert A.load_booking(pilot.pid)["release_start"] == marker
+        assert A.SESSIONS[pilot.pid]["remote"] is remote
+        printer.assert_called_once()
+        assert pilot.request("POST", START, body | {"requested_at": pilot.at - 1}).status_code == 409
+    print("ok  real SQLite acquire and commit contention roll back; replay reuses the committed start")
 
 
 def verify_restart_and_web_resume(expected):
@@ -168,13 +203,15 @@ def main():
     for pid in ("PAC0002", "PAC0003"):
         auth._set_password(pid, PASSWORD)
     a, b = Pilot("PAC0002"), Pilot("PAC0003")
-    ab, bb = a.book_and_start("N210PC"), b.book_and_start("N310PC")
+    ab, bb = a.book_and_start("N210PC"), b.book_and_start("N310PC", start=False)
+    verify_start_contention(b)
     ar, completed = records(ab, 34000)
     br, _ = records(bb, 35000)
     a.check(None)
     ok(a.save({"complete": True}))
     a.check(None)
     ok(a.save(ar[0]))
+    a.start()
     a.check(ar[0])
     b.check(None)
     assert A.app.test_client().get(CHECKPOINT).status_code == 401

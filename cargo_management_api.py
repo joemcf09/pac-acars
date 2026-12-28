@@ -88,7 +88,7 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
     model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"],
                             rotation_history=any(route.get(cargo_supply.AVAILABILITY_SETTING) for route in routes))
-    published = (cargo_supply.published_frequencies(con, now, fields["history_days"])
+    published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
     queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
