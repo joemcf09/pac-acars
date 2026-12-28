@@ -259,6 +259,7 @@ function generatedPatch(p, size = 64) {
   </svg>`;
 }
 function patchSVG(p, size = 64) {
+  if (p.kind === "relief") return achievementImage(p.artwork, p.name + " patch", "patch relief-patch-image", size);
   const fallback = generatedPatch(p, size);
   if (!p.artwork) return fallback;
   // Use the existing SVG dimensions to size the slot, including 22px badges.
@@ -266,7 +267,7 @@ function patchSVG(p, size = 64) {
 }
 const frameCls = flair => flair?.frame ? `frame-${flair.frame_style || flair.frame}` : "";
 // a patch with a hover (and keyboard-focus) card saying what it is
-const patchTip = (p, size) => `<span class="patch-tip" tabindex="0">${patchSVG(p, size)}<span class="tip" role="tooltip"><b>${esc(p.name)}</b>${p.blurb ? `<span>${esc(p.blurb)}</span>` : ""}<small>PAC shop patch</small></span></span>`;
+const patchTip = (p, size) => `<span class="patch-tip" tabindex="0">${patchSVG(p, size)}<span class="tip" role="tooltip"><b>${esc(p.name)}</b>${p.blurb ? `<span>${esc(p.blurb)}</span>` : ""}<small>${p.kind === "relief" ? "Earned humanitarian operation patch" : "PAC shop patch"}</small></span></span>`;
 const patchStrip = (flair, size = 40) => flair?.patches?.length ? `<div class="patch-strip">${flair.patches.map(p => patchTip(p, size)).join("")}</div>` : "";
 
 function generatedCollectible(i){let shape='';

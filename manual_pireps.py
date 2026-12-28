@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from flask import request, jsonify, Response
 
 import acmi_fleet
+import relief
 
 
 class ManualReportValidationError(ValueError):
@@ -122,6 +123,9 @@ def complete(con, r):
         if problem:
             return dict(out, aircraft_restriction=problem)
     if matches:
+        event_id = relief.event_key(m)
+        if event_id and (matching_at != booking["requested_at"] or manual.get("departed", 0) < matching_at):
+            return out
         if matching_at is None and r.get('booking_key') is None:
             # Legacy manual requests had no booking identity. Only complete a held commitment if
             # its own saved snapshot is the sole matching booking known before the report.
@@ -140,6 +144,11 @@ def complete(con, r):
         if (booking.get('dispatch') or {}).get('shipments'):
             cargo_network.record_flight(con, booking, {'arr': arr, 'status': 'Delivered', 'flight_number': r['flight_number']}, r['id'], pilot)
             out['cargo'] = con.execute("SELECT COUNT(*) FROM cargo_movements WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'", (r['id'],)).fetchone()[0]
+        if event_id:
+            import economics
+            con.execute("UPDATE pireps SET payload_lbs=? WHERE id=?",
+                        (economics.manifested_payload_lbs(booking, 0), r["id"]))
+            relief.record_flight(con, r["id"], m)
         con.execute('DELETE FROM bookings WHERE pilot_id=? AND requested_at=?', (pilot, booking['requested_at']))
         out['booking_closed'] = True
     if frame and not va.airframe_has_booking(con, r['registration']):

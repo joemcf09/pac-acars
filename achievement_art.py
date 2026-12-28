@@ -48,6 +48,9 @@ def subject(con, kind, key, *, public=False):
             return Subject(row["title"], row["state"] in ("published", "archived"),
                            time.strftime("%Y", time.gmtime(row["starts"])), row["patch"] or "")
     if kind == "relief":
+        event = con.execute("SELECT name,operation_date FROM relief_events WHERE id=?", (key,)).fetchone()
+        if event:
+            return Subject(event["name"], True, time.strftime("%Y", time.gmtime(event["operation_date"])))
         row = con.execute("SELECT data,status,created,mission_id FROM relief_drafts WHERE id=?", (key,)).fetchone()
         if row:
             info = json.loads(row["data"])
@@ -90,11 +93,19 @@ def render_generated(kind, key, item):
     color = colors[int(key) % len(colors)] if kind == "campaign" else colors[0]
     year = f"{item.year} · {int(key)}" if kind == "campaign" else (
         "RELIEF" if kind == "relief" else "ROTATION" if key in SHARED_BADGES else "TOUR")
+    if kind == "relief" and key.startswith("gdacs:"):
+        code = sha256(key.encode()).hexdigest()
+        color = colors[int(code[0], 16) % len(colors)]
+        year = f"{item.year} · {code[:5].upper()}"
+        label = f"RELIEF · {key.split(':')[1]}"
+    else:
+        label = "PAC"
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img">'
             f'<title>{escape(item.title)}</title>'
             f'<circle cx="60" cy="60" r="55" fill="{color}" stroke="#d9ba6e" stroke-width="5"/>'
             '<circle cx="60" cy="60" r="48" fill="none" stroke="#d9ba6e" stroke-dasharray="2 3"/>'
-            '<text x="60" y="33" text-anchor="middle" fill="white" font-size="17" font-weight="800">PAC</text>'
+            f'<text x="60" y="33" text-anchor="middle" fill="white" font-size="{12 if label != "PAC" else 17}" '
+            f'font-weight="800">{escape(label)}</text>'
             '<path d="M60 44l8 15 28 5-28 7-8 15-8-15-28-7 28-5z" fill="#d9ba6e"/>'
             f'<text x="60" y="101" text-anchor="middle" fill="white" font-size="10">{escape(year)}</text></svg>')
 
@@ -211,6 +222,9 @@ def register(app, db, root):
                     return jsonify(error="Artwork changed. Reopen the editor to review the current image."), 409
                 asset = shop_art.save(con, root, *normalized) if normalized else None
                 if asset != old:
+                    if old and kind == "relief" and con.execute(
+                            "SELECT 1 FROM relief_patch_earned WHERE event_id=? LIMIT 1", (key,)).fetchone():
+                        con.execute("INSERT OR IGNORE INTO achievement_artwork_history VALUES(?,?,?)", (kind, key, old))
                     if asset:
                         con.execute("""INSERT INTO achievement_artwork(kind,subject,asset) VALUES(?,?,?)
                             ON CONFLICT(kind,subject) DO UPDATE SET asset=excluded.asset""", (kind, key, asset))
@@ -231,7 +245,12 @@ def register(app, db, root):
         if version != "generated":
             stored = asset_for(con, kind, key)
             if version not in ("custom", "current", stored[0]):
-                abort(404)
+                historic = con.execute("""SELECT s.hashes FROM achievement_artwork_history a
+                    JOIN shop_asset s ON s.id=a.asset WHERE a.kind=? AND a.subject=? AND a.asset=?""",
+                                       (kind, key, version)).fetchone()
+                if not historic:
+                    abort(404)
+                stored = (version, json.loads(historic["hashes"]))
             effective = resolve(root, static_root, "" if version == "custom" else item.legacy, stored)
             if effective.image:
                 payload = (verified_variant(root, *stored, "master") if attachment else None) or effective.image

@@ -2463,6 +2463,8 @@ def after_file(p, booking, rec, pirep_id):
 
 def apply_pirep_effects(con, p, booking, rec, pirep_id):
     """Commit airframe and booking effects with the filed record when called by ACARS."""
+    import relief
+
     reg = booking.get("airframe")
     pid = current_pilot_id()
     tc = p.get("type_checkride") or {}
@@ -2471,6 +2473,7 @@ def apply_pirep_effects(con, p, booking, rec, pirep_id):
     applied = con.execute("INSERT OR IGNORE INTO pirep_effects (pirep_id, applied) VALUES (?,?)",
                           (pirep_id, time.time())).rowcount == 1
     if applied:
+        relief.record_flight(con, pirep_id, booking["mission"])
         if tc.get("passed") and not p.get("demo") and p.get("review_status") == "Accepted" and p.get("status") in ("Delivered", "Delivered late"):
             record_accepted_type_pass(con, pirep_id)
         if reg and not p.get("demo"):
@@ -2524,7 +2527,14 @@ def apply_pirep_effects(con, p, booking, rec, pirep_id):
                 status = "retired" if legacy_partner.offer(booking["mission"]) else "open"
             con.execute("UPDATE jobs SET status=? WHERE id=?", (status, booking["mission"]["id"]))
         if booking["mission"].get("urgent"):
-            con.execute("UPDATE urgent SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
+            mission = booking["mission"]
+            status = "completed" if not p.get("demo") else "open"
+            if event_id := relief.event_key(mission):
+                # Only an old single-claim relief offer can still be booked.
+                con.execute("""UPDATE urgent SET status=?,pilot_id=NULL WHERE id=? AND status='booked'
+                    AND json_extract(data,'$.relief.draft')=?""", (status, mission["id"], event_id))
+            else:
+                con.execute("UPDATE urgent SET status=? WHERE id=?", (status, mission["id"]))
             if booking["mission"].get("aog_case") and not p.get("demo") and p.get("status") in ("Delivered", "Delivered late"):
                 import aog
                 ev = aog.parts_delivered(con, booking["mission"]["aog_case"], p["flight_number"], pid)
@@ -2573,11 +2583,17 @@ def badge_artwork(badge_ids):
     return artwork
 
 
-def badges(pilot_id, *, include_art=False):
+def badges(pilot_id, *, include_art=False, operation_patches=None):
+    import relief
+
     with C["db"]() as con:
         rows = [dict(r) for r in con.execute(
-            "SELECT * FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted' ORDER BY filed_at", (pilot_id,))]
+            """SELECT status,block_min,aircraft,dep,arr,grade,category,landing_rate,bonus_points
+            FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted' ORDER BY filed_at""", (pilot_id,))]
         p = pilot_record(pilot_id, con)
+        relief_credit = relief.legacy_badge_credit(con, pilot_id)
+        if operation_patches is None:
+            operation_patches = relief.patches(con, pilot_id, include_art=include_art)
     definitions = programme_snapshot().badges
     artwork = badge_artwork({badge for badge, _, _ in definitions}) if include_art else {}
     ok = [r for r in rows if r["status"] != "Failed"]
@@ -2591,7 +2607,7 @@ def badges(pilot_id, *, include_art=False):
     for r in rows:
         streak = streak + 1 if r["grade"] == "A" else 0
         best = max(best, streak)
-    relief = sum(1 for r in ok if r["category"] in ("Humanitarian", "Medical"))
+    relief_flights = relief_credit + sum(1 for r in ok if r["category"] in ("Humanitarian", "Medical"))
     tours = tour_progress(pilot_id)
     laps = sum(x["laps"] for x in rotation_progress(pilot_id).values())
     have = {
@@ -2600,7 +2616,7 @@ def badges(pilot_id, *, include_art=False):
         "flights_10": (len(ok), 10), "flights_50": (len(ok), 50), "flights_100": (len(ok), 100),
         "hours_100": (round(hours, 1), 100), "hours_500": (round(hours, 1), 500),
         "butter": (1 if any(r["landing_rate"] is not None and r["landing_rate"] >= -100 for r in ok) else 0, 1),
-        "streak_a": (best, 5), "relief_10": (relief, 10), "heavy": (1 if "B748F" in types else 0, 1),
+        "streak_a": (best, 5), "relief_10": (relief_flights, 10), "heavy": (1 if "B748F" in types else 0, 1),
         "all_types": (len(types & set(C["FLEET"])), len(C["FLEET"])),
         "himalaya": (1 if any(r["arr"] == "VNKT" for r in ok) else 0, 1),
         "arctic": (1 if any(a and a["lat"] >= 60 for a in arrivals) else 0, 1),
@@ -2618,7 +2634,9 @@ def badges(pilot_id, *, include_art=False):
         have[f"tour_{t['id']}"] = (pr["completed"], pr["total"])
     return [{"id": b, "name": n, "description": d, "value": have[b][0], "target": have[b][1], "earned": have[b][0] >= have[b][1],
              **({"artwork": artwork[b]} if b in artwork and have[b][0] >= have[b][1] else {})}
-            for b, n, d in definitions]
+            for b, n, d in definitions] + [
+                {**patch, "description": "Humanitarian operation patch", "value": 1, "target": 1, "earned": True}
+                for patch in operation_patches]
 
 
 # ---------------------------------------------------------------- type ratings and type checkrides
@@ -3805,6 +3823,7 @@ def staff_pilot_delete(pid):
             company.assignment_changed(con, pid, held["role"], {"note": held["note"], "since": held["since"]}, None, me)
         counts = {}
         if keep:   # the flights stay in PAC's history, no longer tied to a person
+            con.execute("""UPDATE OR IGNORE relief_patch_earned SET pilot_id=? WHERE pilot_id=?""", (f"EX-{pid}", pid))
             counts["pireps_kept"] = con.execute("UPDATE pireps SET pilot_id=? WHERE pilot_id=?", (f"EX-{pid}", pid)).rowcount
             con.execute("UPDATE gallery SET pilot_id=? WHERE pilot_id=?", (f"EX-{pid}", pid))
         else:
@@ -3820,6 +3839,7 @@ def staff_pilot_delete(pid):
             for report_id, in report_ids:
                 aog.reconcile_incident(con, report_id)
             con.execute("DELETE FROM gallery WHERE pilot_id=?", (pid,))
+        con.execute("DELETE FROM relief_patch_earned WHERE pilot_id=?", (pid,))
         for t in ("type_ratings", "goals", "wallet", "invites", "api_keys"):
             con.execute(f"DELETE FROM {t} WHERE pilot_id=?", (pid,))
         for t in ("jobs", "live_missions", "urgent"):            # release anything they had booked

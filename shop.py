@@ -246,17 +246,23 @@ def flair(pid):
             have = owned(pid, con)
             frame = _prefs(pid, con).get("frame")
             shelf = _shelf(pid, con, have, products["collectible"])
-            featured = _featured_patches(pid, con, have, products["patch"])
+            import relief
+            relief_patches = relief.patches(con, pid)
+            featured = _featured_patches(pid, con, have, products["patch"], relief_patches)
     except Exception:
         return {"patches": [], "frame": None}
     frame_style = products["frame"][frame].get("style", frame) if frame in products["frame"] and frame in have else None
     patches = [{"id": k, **{x: v[x] for x in ("name", "colour", "accent", "mark", "blurb")}, **shop_art.projections(v)} for k, v in products["patch"].items() if k in have]
-    return {"patches": [next(p for p in patches if p["id"] == k) for k in featured], "patch_count": len(patches), "frame": frame if frame_style else None, "frame_style": frame_style,
+    available = {p["id"]: p for p in patches + relief_patches}
+    return {"patches": [available[k] for k in featured], "patch_count": len(patches), "relief_patches": relief_patches,
+            "frame": frame if frame_style else None, "frame_style": frame_style,
             "frame_art": shop_art.projections(products["frame"][frame]) if frame_style else {},
             "shelf": [{"id": k, **{x: products["collectible"][k][x] for x in ("name", "art", "price", "blurb")}, **shop_art.projections(products["collectible"][k])} for k in shelf]}
 
 
 def catalogue(pid):
+    import relief
+
     with closing(_db()) as con:
         con.execute("BEGIN")
         products = store.resolve(con)
@@ -266,7 +272,8 @@ def catalogue(pid):
         have = owned(pid, con)
         frame = _prefs(pid, con).get("frame")
         shelf = _shelf(pid, con, have, products["collectible"])
-        featured = _featured_patches(pid, con, have, products["patch"])
+        relief_patches = relief.patches(con, pid)
+        featured = _featured_patches(pid, con, have, products["patch"], relief_patches)
         named = [dict(r) for r in con.execute("SELECT reg, type, name FROM airframes WHERE named_by=? AND name IS NOT NULL", (pid,))]
         balance = va.balance(pid, con)
         exp = expiries(pid, con)
@@ -284,7 +291,7 @@ def catalogue(pid):
                 "revision": v["revision"], "on_sale": store.available(v, now), "start": v.get("start"), "end": v.get("end"), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **shop_art.projections(v), **extra}
     return {"enabled": _enabled(), "automatic_repositioning": va.C["settings"]().get("auto_ferry_enabled", True), "balance": balance,
             "collectibles": [entry("collectible", k, v, art=v["art"], displayed=k in shelf) for k,v in products["collectible"].items()],
-            "shelf": shelf, "featured_patches": featured,
+            "shelf": shelf, "featured_patches": featured, "relief_patches": relief_patches,
             "patches": [entry("patch", k, v, colour=v["colour"], accent=v["accent"], mark=v["mark"]) for k, v in products["patch"].items()],
             "frames": [entry("frame", k, v, worn=frame == k, style=v.get("style", k)) for k, v in products["frame"].items()],
             "perks": [entry("perk", k, v, max=v["max"], effect=v.get("effect", k),
@@ -1026,30 +1033,38 @@ def shop_shelf():
 
 
 
-def _featured_patches(pid, con, have, patches):
+def _featured_patches(pid, con, have, patches, relief_patches):
     saved = _prefs(pid, con).get("featured_patches")
     if saved is None:
         return [k for k in sorted(patches, key=lambda k: patches[k]["seed_order"]) if have.get(k)][:3]
     if not isinstance(saved, list):
         return []
+    available = featured_patch_ids(have, patches, relief_patches)
     result = []
     for k in saved:
-        if isinstance(k, str) and k in patches and have.get(k) and k not in result:
+        if isinstance(k, str) and k in available and k not in result:
             result.append(k)
     return result[:3]
 
 
+def featured_patch_ids(have, patches, relief_patches):
+    return {k for k in patches if have.get(k)} | {p["id"] for p in relief_patches}
+
+
 def set_featured_patches(pid, items):
+    import relief
+
     if not isinstance(items, list) or len(items) > 3 or any(not isinstance(k, str) for k in items):
-        raise ValueError("Choose up to three owned patches.")
+        raise ValueError("Choose up to three purchased or earned patches.")
     if len(set(items)) != len(items):
         raise ValueError("Each patch can appear only once.")
     with _db() as con:
         con.execute("BEGIN IMMEDIATE")
         have = owned(pid, con)
         definitions = store.resolve(con)["patch"]
-        if any(k not in definitions or not have.get(k) for k in items):
-            raise ValueError("You can only feature patches you own.")
+        available = featured_patch_ids(have, definitions, relief.patches(con, pid, include_art=False))
+        if not set(items) <= available:
+            raise ValueError("You can only feature patches you purchased or earned.")
         prefs = _prefs(pid, con)
         prefs["featured_patches"] = items
         con.execute("UPDATE pilots SET prefs=? WHERE id=?", (json.dumps(prefs), pid))

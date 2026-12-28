@@ -31,6 +31,9 @@ def migrate(con):
         kind TEXT NOT NULL, subject TEXT NOT NULL, asset TEXT NOT NULL REFERENCES shop_asset(id),
         PRIMARY KEY(kind,subject))""")
     con.execute("CREATE INDEX IF NOT EXISTS achievement_artwork_asset ON achievement_artwork(asset)")
+    con.execute("""CREATE TABLE IF NOT EXISTS achievement_artwork_history(
+        kind TEXT NOT NULL, subject TEXT NOT NULL, asset TEXT NOT NULL REFERENCES shop_asset(id),
+        PRIMARY KEY(kind,subject,asset))""")
     for slot in SLOTS:
         con.execute(f"CREATE INDEX IF NOT EXISTS shop_asset_ref_{slot} ON shop_revision(json_extract(terms,'$.{slot}'))")
 
@@ -150,7 +153,8 @@ def referenced(con, asset, latest=False):
 def collect(con, root, now):
     """Caller holds the writer lock. Protect every revision, including historical drafts."""
     count = 0
-    achievements = {row[0] for row in con.execute("SELECT DISTINCT asset FROM achievement_artwork")}
+    achievements = {row[0] for row in con.execute(
+        "SELECT asset FROM achievement_artwork UNION SELECT asset FROM achievement_artwork_history")}
     for (asset,) in con.execute("SELECT id FROM shop_asset WHERE created<?", (now - 86400,)).fetchall():
         if not valid_id(asset) or asset in achievements or referenced(con, asset):
             continue

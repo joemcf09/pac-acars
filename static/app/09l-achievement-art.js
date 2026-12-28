@@ -92,8 +92,24 @@ function earnedBadgeArtwork(badge) {
   return badge.artwork ? achievementImage(badge.artwork, "", "earned-artwork") : "PAC";
 }
 
-function achievementImage(src, alt, cssClass = "") {
-  return `<img src="${esc(src)}" data-achievement-current="${esc(src)}" alt="${esc(alt)}" class="${esc(cssClass)}">`;
+function achievementImage(src, alt, cssClass = "", size = 0) {
+  return `<img src="${esc(src)}" data-achievement-current="${esc(src)}" alt="${esc(alt)}" class="${esc(cssClass)}"
+    ${size ? `width="${size}" height="${size}" loading="lazy"` : ""}>`;
+}
+
+function reliefPatchDetails(patch) {
+  const date = value => new Date(value * 1000).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+  return `<small>${esc(patch.region)} · ${esc(date(patch.operation_date))}</small>
+    <small>${fmt(patch.flights)} ${patch.flights === 1 ? "flight" : "flights"} · ${fmt(patch.cargo_lbs)} lb delivered</small>
+    <small>First earned ${esc(date(patch.first_earned))}</small>`;
+}
+
+function reliefPatchShelf(patches, customize = false) {
+  if (!patches?.length) return "";
+  return `<section class="ce-awards relief-awards"><h3>Earned humanitarian operation patches</h3>
+    <div>${patches.map(p => `<figure>${achievementImage(p.artwork, p.name + " patch", "relief-patch-image", 80)}
+      <figcaption><b>${esc(p.name)}</b>${reliefPatchDetails(p)}</figcaption></figure>`).join("")}</div>
+    ${customize ? `<button type="button" class="btn ghost small" onclick="S.shopTab='mine'; show('shop')">Choose featured patches</button>` : ""}</section>`;
 }
 
 function reloadAchievementImage(img) {

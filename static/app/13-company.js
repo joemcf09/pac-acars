@@ -669,14 +669,15 @@ async function staffRoles() {
   selectTab(tabs.some(([key]) => key === S.rolesTab) ? S.rolesTab : "catalogue");
 }
 
-async function staffRelief(host = $("#staffBody")) {
+async function staffRelief(host = $("#staffBody"), page = 1) {
   const body = host;
   body.innerHTML = `<p class="muted">Checking disaster alerts…</p>`;
   let d;
-  try { d = await api("/api/staff/relief"); } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
+  try { d = await api(`/api/staff/relief?page=${page}`); } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const when = t => t ? new Date(t * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never";
   const tag = { draft: '<span class="tag amber">Waiting for review</span>', later: '<span class="tag amber">Remind later</span>', posted: '<span class="tag green">Posted</span>',
-    held: '<span class="tag">Held</span>', dismissed: '<span class="tag dark">Dismissed</span>', closed: '<span class="tag dark">Closed</span>' };
+    held: '<span class="tag">Held</span>', dismissed: '<span class="tag dark">Dismissed</span>', closed: '<span class="tag dark">Closed</span>',
+    archived: '<span class="tag dark">Archived</span>' };
   const checks = [["facts", "The facts match the linked source, and nothing is exaggerated or guessed."],
     ["help", "The affected country has asked for, or accepted, international relief flights, so an airlift from a UN depot is realistic."],
     ["tone", "The wording is calm and respectful: no hype, nothing that makes it sound exciting."],
@@ -684,33 +685,48 @@ async function staffRelief(host = $("#staffBody")) {
     ["timing", "The timing is right: the event is active or recent and relief flights are relevant now. For something that just happened and may not need an airlift yet, waiting a day or two is fine."]];
   const draftHTML = x => {
     const open = x.status === "draft" || x.status === "later";
+    const completed = x.participation;
+    const artwork = `/api/staff/relief-art/${encodeURIComponent(x.id)}/current`;
     return `<details class="relief-draft" ${open && x === d.drafts.find(y => y.status === "draft" || y.status === "later") ? "open" : ""}>
     <summary><b>${esc(x.label || x.title)}</b> <span class="muted mono">· ${esc(x.alert)} · drafted ${esc(when(x.created))}</span> ${tag[x.status] || ""}</summary>
     <div class="relief-draft-body">
+      <div class="relief-patch-preview">
+        ${achievementImage(artwork, "Operation patch preview", "relief-patch-image", 80)}
+        <div>${artworkButton("relief", x.id, "Relief mission artwork")}<small>Recommended · 1024 × 1024 with transparency</small></div>
+      </div>
+      <div class="relief-facts"><div><small>Participating pilots</small><b>${fmt(completed.pilots)}</b></div>
+        <div><small>Qualifying flights</small><b>${fmt(completed.flights)}</b></div>
+        <div><small>Cargo delivered</small><b>${fmt(completed.cargo_lbs)} lb</b></div>
+        <div><small>Event patches earned</small><b>${fmt(completed.patches)}</b></div></div>
+        ${completed.recognition_enabled === 0 ? '<p class="muted">Operation patches were disabled at publication.</p>' : ""}
       ${x.held ? `<p><b>Held:</b> ${esc(x.reason)}</p>` : `
       <div class="relief-facts"><div><small>Route</small><b class="mono">${esc(x.origin)} → ${esc(x.destination)}</b></div><div><small>Distance</small><b>${fmt(x.distance_nm)} nm</b></div>
         <div><small>Aircraft</small><b>${esc(S.fleet[x.aircraft]?.name || x.aircraft)}</b></div><div><small>Payload</small><b>${fmt(x.payload_kg)} kg</b></div></div>
       <p class="muted" style="font-size:14px">From the humanitarian depot at ${esc(x.depot_city)} to ${esc(x.dest_name || x.dest_city)}, ${fmt(x.event_to_airport_nm)} nm from the event. ${esc(x.severity || "")}</p>
-      <p style="font-size:14px">Cargo: ${x.cargo.map(i => `${esc(i.item)} (${esc(i.pieces)})`).join(" · ")}</p>`}
+      <p style="font-size:14px">Cargo: ${(x.cargo || []).map(i => `${esc(i.item)} (${esc(i.pieces)})`).join(" · ")}</p>`}
       <p style="font-size:14px">Source: <a href="${esc(x.report_url)}" target="_blank" rel="noopener">GDACS alert</a>${x.mission_id ? ` · Mission <b class="mono">${esc(x.mission_id)}</b>` : ""}${x.status === "later" && x.post_after ? ` · Remind after ${esc(when(x.post_after))}` : ""}</p>
       ${open ? `<form class="relief-form" data-id="${esc(x.id)}">
         <label>Aircraft <select name="aircraft">${(x.aircraft_options || []).map(t => `<option value="${esc(t)}" ${t === x.aircraft ? "selected" : ""}>${esc(S.fleet[t]?.name || t)}</option>`).join("")}</select></label>
         <label>Note added to the briefing (optional)<textarea name="note" rows="2" maxlength="600">${esc(x.note || "")}</textarea></label>
         <fieldset><legend>How to help links (title | https:// link, one per line)</legend><textarea name="helplinks" rows="3">${esc(x.help.map(h => h.join(" | ")).join("\n"))}</textarea></fieldset>
+        <label><input type="checkbox" name="recognition" ${x.recognition_enabled === false ? "" : "checked"}> Award an operation patch to each qualifying pilot</label>
         <button class="btn ghost small" type="button" data-act="edit">Save changes</button>
         <fieldset class="relief-checks"><legend>Before you post: all five must be ticked</legend>${checks.map(([k, t]) => `<label><input type="checkbox" name="${k}"> ${t}</label>`).join("")}</fieldset>
         <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn small" type="button" data-act="post" disabled>Post mission</button>
           <button class="btn ghost small" type="button" data-act="later">Remind me in 24 hours</button><button class="btn ghost small" type="button" data-act="dismiss">Dismiss</button></div>
         <p class="muted" style="font-size:13px">Dismissed drafts never come back for the same event.</p></form>`
       : x.status === "posted" ? `<button class="btn ghost small" type="button" data-close="${esc(x.id)}">Close this mission now</button>` : ""}
-      <div class="row">${artworkButton("relief", x.id, "Relief mission artwork")}</div>
     </div></details>`;
   };
   body.innerHTML = `<p class="muted" style="max-width:90ch">Drafts come from real <a href="https://www.gdacs.org/" target="_blank" rel="noopener">GDACS</a> alerts at Orange or Red level for earthquakes, tropical cyclones, floods and volcanoes from the last two weeks. Nothing is posted until you review it. Events that ended more than three days ago are skipped, and events in PAC's conflict zones are held. Last checked: ${esc(when(d.fetched))}.</p>
     <div class="row">${artworkButton("relief", "badge:relief_10", "Relief pilot badge artwork")}</div>
     ${d.error ? `<div class="notice err">Couldn't reach GDACS on the last check (${esc(d.error)}). It tries again within the hour.</div>` : ""}
-    ${d.drafts.length ? d.drafts.map(draftHTML).join("") : `<p>No drafts. When a serious disaster is reported, a draft appears here for you to review.</p>`}`;
+    ${d.drafts.length ? d.drafts.map(draftHTML).join("") : `<p>No drafts on this page.</p>`}
+    ${d.page > 1 || d.has_more ? `<div class="row">
+      <button class="btn ghost small" data-relief-page="${d.page - 1}" ${d.page <= 1 ? "disabled" : ""}>Newer events</button>
+      <button class="btn ghost small" data-relief-page="${d.page + 1}" ${d.has_more ? "" : "disabled"}>Older events</button></div>` : ""}`;
   bindArtworkEditor(body);
+  body.querySelectorAll("[data-relief-page]").forEach(b => b.onclick = () => staffRelief(host, Number(b.dataset.reliefPage)));
   const send = async (id, act, payload) => {
     try { await api(`/api/staff/relief/${encodeURIComponent(id)}/${act}`, { method: "POST", body: payload || {} }); return true; } catch (e) { toast(e.message); return false; }
   };
@@ -718,7 +734,7 @@ async function staffRelief(host = $("#staffBody")) {
     const id = f.dataset.id, post = f.querySelector('[data-act="post"]');
     const ready = () => { post.disabled = !checks.every(([k]) => f[k].checked); };
     checks.forEach(([k]) => f[k].onchange = ready);
-    const edits = () => ({ aircraft: f.aircraft.value, note: f.note.value,
+    const edits = () => ({ aircraft: f.aircraft.value, note: f.note.value, recognition_enabled: f.recognition.checked,
       help: f.helplinks.value.split("\n").map(l => l.split("|").map(x => x.trim())).filter(p => p.length >= 2).map(p => [p[0], p.slice(1).join("|")]) });
     f.querySelector('[data-act="edit"]').onclick = async () => { if (await send(id, "edit", edits())) { toast("Draft saved."); staffRelief(host); } };
     post.onclick = async () => {
@@ -729,5 +745,5 @@ async function staffRelief(host = $("#staffBody")) {
     f.querySelector('[data-act="later"]').onclick = async () => { if (await send(id, "later", { hours: 24 })) { toast("We'll keep it for later."); staffRelief(host); } };
     f.querySelector('[data-act="dismiss"]').onclick = async () => { if (await send(id, "dismiss")) { toast("Dismissed."); staffRelief(host); } };
   });
-  body.querySelectorAll("[data-close]").forEach(b => b.onclick = async () => { if (await send(b.dataset.close, "close")) { toast("Mission closed."); staffRelief(host); } });
+  body.querySelectorAll("[data-close]").forEach(b => b.onclick = async () => { if (await send(b.dataset.close, "close")) { toast("Mission closed."); staffRelief(host, page); } });
 }

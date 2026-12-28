@@ -724,10 +724,24 @@ function missionCargoBrief(m){
   const deadline=Number(m.deliver_by)>0?`Arrive by ${date(m.deliver_by)}`:'No fixed delivery deadline listed';
   return `<section class="px-cargo"><span class="kicker">THE CARGO BEHIND THE FLIGHT</span><h3>${esc(m.cargo || m.title)}</h3><p>${esc(m.briefing || 'Review the cargo, route and aircraft requirements below before requesting this flight.')}</p>${purpose[m.category]?`<div class="px-purpose"><b>Why it matters</b><p>${esc(purpose[m.category])}</p></div>`:''}<div class="px-deadline"><b>${esc(deadline)}</b>${Number(m.expires)>0?`<small>Booking offer closes ${esc(date(m.expires))}. This is separate from any arrival deadline.</small>`:''}</div><details><summary>Before you request this flight</summary><ul><li>Check your qualification and the selected aircraft’s payload and range.</li><li>Review pilot location and aircraft availability below.</li><li>${m.handling?'Read the shipment handling instructions below.':'No additional shipment handling instructions are listed in this mission.'}</li>${m.challenge?'<li>Review the airport challenge notes below.</li>':''}</ul></details></section>`;
 }
-function patchShowcase(c){
-  const own=c.patches.filter(p=>p.owned),ids=c.featured_patches||[];
-  if(!own.length)return '<section class="px-prep"><h2>Your patch showcase</h2><p>Your purchased patches will appear here. Choose up to three to feature on your profile.</p></section>';
-  return `<section class="px-prep"><span class="kicker">YOUR PROFILE SHOWCASE</span><h2>Make it your own</h2><p>Feature up to three patches. Removing one from display keeps it in your collection.</p><div class="px-showcase"><div class="px-patch-grid">${own.map(p=>`<article>${patchSVG(p,80)}<b>${esc(p.name)}</b><button class="btn ghost small" data-feature-patch="${esc(p.id)}" aria-pressed="${ids.includes(p.id)}">${ids.includes(p.id)?'✓ Featured · remove':'Feature patch'}</button></article>`).join('')}</div><aside><h3>On your profile</h3><div class="patch-strip">${ids.map(id=>{const p=own.find(p=>p.id===id);return p?patchSVG(p,64):''}).join('')}</div>${!ids.length?'<p>No patches featured.</p>':''}${ids.map((id,i)=>`<div class="px-order"><span>${esc(own.find(p=>p.id===id)?.name||id)}</span><button class="btn ghost small" data-patch-move="${esc(id)}" data-direction="-1" aria-label="Move ${esc(own.find(p=>p.id===id)?.name)} earlier" ${i===0?'disabled':''}>↑</button><button class="btn ghost small" data-patch-move="${esc(id)}" data-direction="1" aria-label="Move ${esc(own.find(p=>p.id===id)?.name)} later" ${i===ids.length-1?'disabled':''}>↓</button></div>`).join('')}<p class="muted">Changes save immediately. Your earned campaign awards and rank stay separate.</p></aside></div></section>`;
+function patchShowcase(c) {
+  const purchased = c.patches.filter(p => p.owned);
+  const earned = c.relief_patches || [];
+  const available = new Map([...purchased, ...earned].map(p => [p.id, p]));
+  const featured = (c.featured_patches || []).map(id => available.get(id)).filter(Boolean);
+  const group = (title, patches) => patches.length ? `<h3>${title}</h3><div class="px-patch-grid">${patches.map(p => {
+    const chosen = featured.includes(p);
+    return `<article>${patchSVG(p, 80)}<b>${esc(p.name)}</b><button class="btn ghost small" data-feature-patch="${esc(p.id)}"
+      aria-pressed="${chosen}">${chosen ? "✓ Featured · remove" : "Feature patch"}</button></article>`;
+  }).join("")}</div>` : "";
+  return `<section class="px-prep"><h2>Your patch showcase</h2><p>Choose up to three patches for your profile and crew badge.</p>
+    ${available.size ? `<div class="px-showcase"><div>
+      ${group("Earned humanitarian operation patches", earned)}${group("Purchased Shop patches", purchased)}
+    </div><aside><h3>Featured patches</h3><div class="patch-strip">${featured.map(p => patchSVG(p, 64)).join("")}</div>
+    ${featured.length ? featured.map((p, i) => `<div class="px-order"><span>${esc(p.name)}</span>
+      <button class="btn ghost small" data-patch-move="${esc(p.id)}" data-direction="-1" aria-label="Move ${esc(p.name)} earlier" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="btn ghost small" data-patch-move="${esc(p.id)}" data-direction="1" aria-label="Move ${esc(p.name)} later" ${i === featured.length - 1 ? "disabled" : ""}>↓</button></div>`).join("") : "<p>No patches featured.</p>"}
+    </aside></div>` : "<p>Your purchased and earned patches will appear here.</p>"}</section>`;
 }
 let patchSaving=false;
 document.addEventListener('click',async e=>{

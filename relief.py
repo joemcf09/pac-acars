@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -30,6 +31,9 @@ OPEN_DAYS = 7                        # a posted mission stays open this long unl
 RELIEF_IDS = range(8900, 9000)       # PAC8900-8999: clear of AOG recoveries (8800-8899) and the PAC9xxx specials
 KIND = "Humanitarian relief"
 CHECKS = ("facts", "help", "tone", "links", "timing")
+EVENT_ID = re.compile(r"gdacs:(?:EQ|TC|FL|VO):[1-9][0-9]{0,29}")
+PATCH_PREFIX = "relief:"
+PAGE_SIZE = 60
 
 # The six UN Humanitarian Response Depot (UNHRD) locations and the airport PAC uses for each.
 DEPOTS = [("MPTO", "Panama"), ("GCLP", "Las Palmas"), ("LIBR", "Brindisi"), ("DGAA", "Accra"), ("OMDB", "Dubai"),
@@ -63,7 +67,7 @@ CARGO = {
 
 NOTICE = ("This flight is based on a real disaster: {event}. Real people have lost their lives, homes and livelihoods, and many "
           "are still suffering. PAC creates this mission as a tribute to the aid workers, flight crews and volunteers carrying "
-          "out the real relief effort, not as entertainment. It earns no bonus points or rewards.")
+          "out the real relief effort, not as entertainment. It earns no bonus points.")
 
 
 def migrate(con):
@@ -71,6 +75,113 @@ def migrate(con):
         id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
         post_after REAL, mission_id TEXT)""")
     con.execute("CREATE TABLE IF NOT EXISTS relief_meta (k TEXT PRIMARY KEY, v TEXT)")
+
+
+def migrate_recognition(con):
+    """Register published events and recover only reports still tied to their exact saved booking."""
+    con.execute("""CREATE TABLE IF NOT EXISTS relief_events (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT NOT NULL, operation_date REAL NOT NULL,
+        recognition_enabled INTEGER NOT NULL CHECK (recognition_enabled IN (0,1)))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS relief_patch_earned (
+        pilot_id TEXT NOT NULL, event_id TEXT NOT NULL REFERENCES relief_events(id), first_earned REAL NOT NULL,
+        PRIMARY KEY(pilot_id, event_id))""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_relief_earned_event ON relief_patch_earned(event_id)")
+    if not any(row[1] == "relief_event_id" for row in con.execute("PRAGMA table_info(pireps)")):
+        con.execute("ALTER TABLE pireps ADD COLUMN relief_event_id TEXT REFERENCES relief_events(id)")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_relief_pireps_event ON pireps(relief_event_id, pilot_id)
+        WHERE relief_event_id IS NOT NULL""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_relief_pireps_pilot ON pireps(pilot_id, relief_event_id)
+        WHERE relief_event_id IS NOT NULL""")
+    con.execute("""CREATE VIEW IF NOT EXISTS relief_qualifying_flights AS
+        SELECT id, relief_event_id AS event_id, pilot_id, category, MAX(0, COALESCE(payload_lbs, 0)) AS cargo_lbs
+        FROM pireps WHERE relief_event_id IS NOT NULL AND pilot_id IS NOT NULL AND pilot_id!=''
+        AND pilot_id NOT LIKE 'OTTO%' AND demo=0 AND review_status='Accepted'
+        AND LOWER(COALESCE(source,'')) NOT IN ('otto','demo') AND arr=planned_arr
+        AND (status IN ('Delivered','Delivered late') OR (source='Manual' AND status='Manual'))""")
+    # The live view handles corrections and deletions. Keep the first grant date
+    # separately so that retries or a restored report cannot issue another patch.
+    for name, action in (
+        ("insert", "INSERT"),
+        ("update", "UPDATE OF relief_event_id,pilot_id,source,demo,review_status,status,arr,planned_arr"),
+    ):
+        con.execute(f"""CREATE TRIGGER IF NOT EXISTS relief_grant_{name} AFTER {action} ON pireps
+            WHEN NEW.relief_event_id IS NOT NULL
+            BEGIN
+                INSERT OR IGNORE INTO relief_patch_earned(pilot_id,event_id,first_earned)
+                SELECT q.pilot_id,q.event_id,COALESCE(NEW.reviewed_at,NEW.filed_at,strftime('%s','now'))
+                FROM relief_qualifying_flights q JOIN relief_events e ON e.id=q.event_id
+                WHERE q.id=NEW.id AND e.recognition_enabled=1;
+            END""")
+    for row in con.execute("""SELECT id,data,created FROM relief_drafts
+            WHERE status IN ('posted','closed','archived') AND mission_id IS NOT NULL AND json_valid(data)
+            AND NOT EXISTS(SELECT 1 FROM relief_events WHERE id=relief_drafts.id)"""):
+        record_event(con, row["id"], json.loads(row["data"]), row["created"])
+    for row in con.execute("""SELECT pilot_id,requested_at,data FROM bookings
+            WHERE CASE WHEN json_valid(data) THEN json_extract(data,'$.mission.relief.draft') END IS NOT NULL"""):
+        booking = json.loads(row["data"])
+        mission = booking["mission"]
+        booking_key = str(booking.get("requested_at") or row["requested_at"] or "")
+        report = con.execute("""SELECT id FROM pireps WHERE pilot_id=? AND booking_key=? AND mission_id=?
+            AND relief_event_id IS NULL AND COALESCE(source,'')!='Manual'""",
+                             (row["pilot_id"], booking_key, mission["id"])).fetchone()
+        if report:
+            record_flight(con, report["id"], mission)
+
+
+def record_event(con, event_id, info, when):
+    if not EVENT_ID.fullmatch(event_id):
+        return
+    region = ", ".join(info.get("countries") or []) or info.get("country") or "Affected area"
+    name = info.get("name") or info.get("title") or info.get("label") or "Humanitarian relief operation"
+    con.execute("""INSERT OR IGNORE INTO relief_events(id,name,region,operation_date,recognition_enabled)
+        VALUES(?,?,?,?,?)""", (event_id, name, region, info.get("start") or when,
+                               int(info.get("recognition_enabled", True))))
+
+
+def event_key(mission):
+    """Read PAC's disaster key from a saved server-side mission snapshot."""
+    if mission.get("urgent_kind") != KIND:
+        return None
+    event_id = (mission.get("relief") or {}).get("draft")
+    return event_id if isinstance(event_id, str) and EVENT_ID.fullmatch(event_id) else None
+
+
+def record_flight(con, pirep_id, mission):
+    event_id = event_key(mission)
+    if event_id:
+        con.execute("""UPDATE pireps SET relief_event_id=? WHERE id=? AND relief_event_id IS NULL
+            AND EXISTS(SELECT 1 FROM relief_events WHERE id=?)""", (event_id, pirep_id, event_id))
+
+
+def legacy_badge_credit(con, pilot_id):
+    return con.execute("""SELECT COUNT(*) FROM relief_qualifying_flights WHERE pilot_id=?
+        AND COALESCE(category,'') NOT IN ('Humanitarian','Medical')""", (pilot_id,)).fetchone()[0]
+
+
+def patches(con, pilot_id, *, include_art=True):
+    from achievement_art import image_url
+
+    rows = con.execute("""SELECT e.id,e.name,e.region,e.operation_date,a.first_earned,
+            COUNT(*) AS flights,SUM(q.cargo_lbs) AS cargo_lbs
+        FROM relief_qualifying_flights q
+        JOIN relief_patch_earned a ON a.pilot_id=q.pilot_id AND a.event_id=q.event_id
+        JOIN relief_events e ON e.id=q.event_id
+        WHERE q.pilot_id=? GROUP BY e.id ORDER BY a.first_earned DESC,e.id""", (pilot_id,))
+    return [{**dict(row), "id": PATCH_PREFIX + row["id"], "kind": "relief",
+             **({"artwork": image_url("relief", row["id"])} if include_art else {})} for row in rows]
+
+
+def participation(con, event_ids):
+    if not event_ids:
+        return {}
+    marks = ",".join("?" for _ in event_ids)
+    rows = con.execute(f"""SELECT e.id,e.recognition_enabled,
+            COUNT(DISTINCT q.pilot_id) AS pilots,COUNT(q.id) AS flights,
+            COALESCE(SUM(q.cargo_lbs),0) AS cargo_lbs,COUNT(DISTINCT a.pilot_id) AS patches
+        FROM relief_events e LEFT JOIN relief_qualifying_flights q ON q.event_id=e.id
+        LEFT JOIN relief_patch_earned a ON a.event_id=q.event_id AND a.pilot_id=q.pilot_id
+        WHERE e.id IN ({marks}) GROUP BY e.id""", event_ids)
+    return {row["id"]: dict(row) for row in rows}
 
 
 # ---------------------------------------------------------------- GDACS
@@ -97,7 +208,8 @@ def parse_gdacs(raw, now):
     for f in (raw or {}).get("features", []):
         p = f.get("properties") or {}
         kind = p.get("eventtype")
-        if kind not in EVENT_TYPES or p.get("alertlevel") not in ("Orange", "Red"):
+        key = f"gdacs:{kind}:{p.get('eventid')}"
+        if not EVENT_ID.fullmatch(key) or p.get("alertlevel") not in ("Orange", "Red"):
             continue
         try:
             lon, lat = (f.get("geometry") or {}).get("coordinates")[:2]
@@ -113,7 +225,7 @@ def parse_gdacs(raw, now):
         if str(p.get("iscurrent")).lower() != "true" and end and end < now - ENDED_GRACE_DAYS * 86400:
             continue   # over for days already: too late for a relief airlift
         countries = [c.get("countryname") for c in p.get("affectedcountries") or [] if c.get("countryname")]
-        out.append({"key": f"gdacs:{kind}:{p.get('eventid')}", "type": kind, "type_name": EVENT_TYPES[kind],
+        out.append({"key": key, "type": kind, "type_name": EVENT_TYPES[kind],
                     "name": p.get("eventname") or "", "title": p.get("name") or "", "alert": p.get("alertlevel"),
                     "country": countries[0] if countries else (p.get("country") or ""), "countries": countries,
                     "iso2": [c.get("iso2") for c in p.get("affectedcountries") or [] if c.get("iso2")],
@@ -206,19 +318,22 @@ def refresh(con, ctx, now=None, events=None):
     return added
 
 
-def listing(con, now=None):
-    now = now or time.time()
+def listing(con, now=None, page=1):
     migrate(con)
     rows = con.execute("SELECT * FROM relief_drafts ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'later' THEN 1 WHEN 'posted' THEN 2 "
-                       "WHEN 'held' THEN 3 ELSE 4 END, created DESC LIMIT 60").fetchall()
+                       "WHEN 'held' THEN 3 ELSE 4 END, created DESC,id LIMIT ? OFFSET ?",
+                       (PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)).fetchall()
+    summaries = participation(con, [r["id"] for r in rows[:PAGE_SIZE]])
     meta = dict(con.execute("SELECT k, v FROM relief_meta").fetchall())
     out = []
-    for r in rows:
+    for r in rows[:PAGE_SIZE]:
         d = json.loads(r["data"])
         d.update(id=r["id"], status=r["status"], created=r["created"], post_after=r["post_after"], mission_id=r["mission_id"])
+        d["participation"] = summaries.get(r["id"], {"pilots": 0, "flights": 0, "cargo_lbs": 0, "patches": 0})
         out.append(d)
     return {"drafts": out, "fetched": float(meta["fetched"]) if meta.get("fetched") else None, "error": meta.get("error"),
-            "waiting": sum(1 for d in out if d["status"] == "draft")}
+            "waiting": con.execute("SELECT COUNT(*) FROM relief_drafts WHERE status='draft'").fetchone()[0],
+            "page": page, "has_more": len(rows) > PAGE_SIZE}
 
 
 def edit(con, did, body):
@@ -235,6 +350,10 @@ def edit(con, did, body):
         d["aircraft"] = body["aircraft"]
     if "note" in body:
         d["note"] = str(body["note"]).strip()[:600]
+    if "recognition_enabled" in body:
+        if not isinstance(body["recognition_enabled"], bool):
+            raise ValueError("Choose whether participants can earn an operation patch.")
+        d["recognition_enabled"] = body["recognition_enabled"]
     con.execute("UPDATE relief_drafts SET data=?, updated=? WHERE id=?", (json.dumps(d), time.time(), did))
     return d
 
@@ -254,6 +373,8 @@ def post(con, did, checks, ctx, now=None):
     now = now or time.time()
     if not all((checks or {}).get(c) for c in CHECKS):
         raise ValueError("Tick all five checks before posting.")
+    if not EVENT_ID.fullmatch(did):
+        raise ValueError("This draft has no valid GDACS event ID.")
     r = con.execute("SELECT data, status FROM relief_drafts WHERE id=?", (did,)).fetchone()
     if not r or r["status"] not in ("draft", "later"):
         raise ValueError("This draft can't be posted.")
@@ -286,13 +407,15 @@ def post(con, did, checks, ctx, now=None):
     con.execute("DELETE FROM urgent WHERE id=?", (m["id"],))
     con.execute("INSERT INTO urgent (id, data, created, expires, status) VALUES (?,?,?,?, 'open')", (m["id"], json.dumps(m), now, expires))
     con.execute("UPDATE relief_drafts SET status='posted', mission_id=?, updated=? WHERE id=?", (m["id"], now, did))
+    record_event(con, did, d, now)
     return m
 
 
 def close(con, did):
     r = con.execute("SELECT mission_id FROM relief_drafts WHERE id=? AND status='posted'", (did,)).fetchone()
     if r and r["mission_id"]:
-        con.execute("UPDATE urgent SET status='expired' WHERE id=? AND status='open'", (r["mission_id"],))
+        con.execute("""UPDATE urgent SET status='expired' WHERE id=? AND status IN ('open','booked')
+            AND json_extract(data,'$.relief.draft')=?""", (r["mission_id"], did))
     con.execute("UPDATE relief_drafts SET status='closed', updated=? WHERE id=? AND status='posted'", (time.time(), did))
 
 
@@ -314,13 +437,15 @@ def register(app, g):
             migrate(con)
             if auth.is_staff() or "cargo.relief.manage" in company.grants_of(con, auth.current_id()):
                 refresh(con, ctx())
-            return jsonify(listing(con))
+            page = max(1, min(request.args.get("page", 1, type=int), 1_000_000))
+            return jsonify(listing(con, page=page))
 
     @app.post("/api/staff/relief/<path:did>/<action>")
     def relief_action(did, action):
         b = request.get_json(silent=True) or {}
         try:
             with g["db"]() as con:
+                con.execute("BEGIN IMMEDIATE")
                 migrate(con)
                 if action == "post":
                     return jsonify({"mission": post(con, did, b.get("checks"), ctx())})
