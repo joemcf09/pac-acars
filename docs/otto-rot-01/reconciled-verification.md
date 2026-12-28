@@ -1,5 +1,7 @@
 # SOC and Otto verification after PAC-OPT-01
 
+The later commercial service correction has a separate 32-day matched Scenario B assessment. [Corrected one-daily-departure results](scenario-b-commercial-correction.md).
+
 The candidate incorporates upstream `eb0315bccc9018388d90bd609827137d21bffd66`, including PRs #244, #245 and #246. The replay uses isolated synthetic PAC databases, checked-in tariffs and schedules, and a fixed background roster per seed. An owner-authorized staging snapshot was unavailable. Earlier measurements remain linked for comparison. [Development replay history](corridor-replay.md) · [Staff and rollback workflow](README.md).
 
 ## SOC-ROT-01
