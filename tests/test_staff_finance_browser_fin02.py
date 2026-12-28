@@ -55,7 +55,7 @@ def context(browser, pid=None):
         assert browser_context.request.post("/api/auth/login", data={"pilot_id": pid, "password": PASSWORD}).ok
     page = browser_context.new_page()
     failures = []
-    page.on("pageerror", failures.append)
+    page.on("pageerror", lambda error: failures.append(str(error)))
     return browser_context, page, failures
 
 

@@ -73,7 +73,7 @@ try:
         browser = pw.chromium.launch()
         desk, page = render(browser, 1)
         errors = []
-        page.on("pageerror", errors.append)
+        page.on("pageerror", lambda error: errors.append(str(error)))
         expect(page.locator("#staffNav [aria-current=page]")).to_have_attribute("data-st", "reviews")
         capture(page, "staff-desktop")
         shop = staff_page_link(page, "shopadmin")

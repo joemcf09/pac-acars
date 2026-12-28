@@ -246,10 +246,14 @@ def history(con, page, size=25):
     return dict(campaigns=result, more=len(rows)>size)
 
 
+LAUNCH_DUE = "state='draft' AND launch_at IS NOT NULL AND launch_at<=?"
+
+
 def auto_launch(con, now=None, cid=None):
     """Publishes drafts set to launch themselves once their launch time comes, with a news post for the crews."""
     now=now or time.time();done=[]
-    for row in con.execute("SELECT * FROM cargo_campaigns WHERE state='draft' AND launch_at IS NOT NULL AND launch_at<=? AND (? IS NULL OR id=?)",(now,cid,cid)).fetchall():
+    for row in con.execute(f"SELECT * FROM cargo_campaigns WHERE {LAUNCH_DUE} AND (? IS NULL OR id=?)",
+                           (now, cid, cid)).fetchall():
         c = dict(row)
         dest = ' · '.join(json.loads(c['destinations'])) or 'any eligible airport'
         changed = con.execute("UPDATE cargo_campaigns SET state='published' WHERE id=? AND state='draft'", (c['id'],))
@@ -336,8 +340,9 @@ def maintain(db, add_tx, logger, now=None):
     now = time.time() if now is None else now
     try:
         with closing(db()) as con, con:
-            con.execute('BEGIN IMMEDIATE')
-            auto_launch(con, now)
+            if con.execute(f"SELECT 1 FROM cargo_campaigns WHERE {LAUNCH_DUE} LIMIT 1", (now,)).fetchone():
+                con.execute('BEGIN IMMEDIATE')
+                auto_launch(con, now)
             due = con.execute("""SELECT id FROM cargo_campaigns c WHERE state='published' AND ends<=?
                 AND NOT EXISTS (SELECT 1 FROM cargo_campaign_wrapups w WHERE w.campaign_id=c.id)""", (now,)).fetchall()
     except Exception:

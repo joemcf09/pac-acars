@@ -30,6 +30,7 @@ from threading import Lock
 from uuid import uuid4
 import training
 
+from concurrent.futures import Future
 from contextlib import closing
 from typing import NamedTuple
 
@@ -2008,14 +2009,40 @@ def heal_booked(con, now=None):
     return freed
 
 
-def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
-    if con is None:
+_fleet_refresh_lock = Lock()
+_fleet_refresh = None
+
+
+def refresh_fleet_state():
+    """Share overlapping housekeeping calls without extending its refresh interval."""
+    global _fleet_refresh
+    with _fleet_refresh_lock:
+        first = _fleet_refresh is None
+        if first:
+            _fleet_refresh = Future()
+        refresh = _fleet_refresh
+    if not first:
+        return refresh.result()
+    try:
         enforce_overdue()
         try:
-            with C["db"]() as hc:
-                heal_booked(hc)
+            with closing(C["db"]()) as con, con:
+                heal_booked(con)
         except Exception as e:          # never let housekeeping break the fleet list
             print("heal_booked:", e)
+    except BaseException as exc:
+        refresh.set_exception(exc)
+        raise
+    else:
+        refresh.set_result(None)
+    finally:
+        with _fleet_refresh_lock:
+            _fleet_refresh = None
+
+
+def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
+    if con is None:
+        refresh_fleet_state()
     own = con is None
     con = con or C["db"]()
     args = (reg,) if reg else ()
@@ -3406,15 +3433,18 @@ def va_home():
     with C["db"]() as con:
         tot = dict(con.execute("""SELECT COUNT(*) flights, COALESCE(SUM(block_min),0)/60.0 hours,
             COALESCE(SUM(CASE WHEN status!='Failed' THEN payload_lbs ELSE 0 END),0) cargo, COALESCE(SUM(distance_nm),0) distance
-            FROM pireps WHERE demo=0 AND review_status='Accepted'""").fetchone())
+            FROM pireps INDEXED BY idx_pireps_home_totals WHERE demo=0 AND review_status='Accepted'""").fetchone())
         pilots = con.execute("SELECT COUNT(*) FROM pilots WHERE status='Active'").fetchone()[0]
         recent = [dict(r) for r in con.execute(
             """SELECT p.flight_number, p.dep, p.arr, p.aircraft, p.landing_rate, p.filed_at, p.grade, r.name FROM pireps p
                LEFT JOIN pilots r ON r.id=p.pilot_id WHERE p.demo=0 AND p.review_status='Accepted' ORDER BY p.filed_at DESC LIMIT 6""")]
     routes = C["scheduled_connectivity"]()
     stations = {r[key]["icao"] for r in routes for key in ("origin", "destination")}
+    refresh_fleet_state()
+    with closing(C["db"]()) as con:
+        aircraft = con.execute("SELECT COUNT(*) FROM airframes").fetchone()[0]
     return jsonify({"site": site(), "totals": {**tot, "hours": round(tot["hours"], 1), "pilots": pilots,
-                                                 "routes": len(routes), "stations": len(stations), "airframes": len(airframes())},
+                                                 "routes": len(routes), "stations": len(stations), "airframes": aircraft},
                     "network_logos": network_logos(),
                     "recent": recent, "events": active_events(), "featured": featured_routes(), "founder": C["load_profile"](C["settings"]().get("pilot_id") or "PAC0001")})
 
@@ -3931,12 +3961,15 @@ def enforce_overdue():
     events = []
     try:
         import aog
-        with C["db"]() as con:
-            con.execute("BEGIN IMMEDIATE")
-            events = [("aog_resolved", e) for e in aog.tick(con, now)]
-            events.extend(("aog_staff_alert", e) for e in aog.reconcile_staff_alerts(con, now))
-            import heavy_check
-            heavy_check.tick(con, now)
+        import heavy_check
+        with closing(C["db"]()) as con, con:
+            active = con.execute("""SELECT 1 FROM aog_cases
+                WHERE status IN ('awaiting_parts','repairing') LIMIT 1""").fetchone()
+            if active or heavy_check.has_tick_candidates(con, now):
+                con.execute("BEGIN IMMEDIATE")
+                events = [("aog_resolved", e) for e in aog.tick(con, now)]
+                events.extend(("aog_staff_alert", e) for e in aog.reconcile_staff_alerts(con, now))
+                heavy_check.tick(con, now)
     except Exception as e:
         print("AOG tick:", e)
     try:

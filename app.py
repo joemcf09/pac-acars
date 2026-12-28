@@ -547,6 +547,13 @@ def prepare_database(con, *, legacy_checkpoint=None):
         # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_feed ON pireps(demo, review_status, filed_at)")
+        # Cover retained-history aggregates without reading each flight's recorder payload.
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_home_totals
+            ON pireps(filed_at,id,block_min,payload_lbs,distance_nm,status)
+            WHERE demo=0 AND review_status='Accepted'""")
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_personnel
+            ON pireps(pilot_id,filed_at,id,block_min,score)
+            WHERE demo=0 AND review_status='Accepted'""")
         import manual_pireps
         manual_pireps.migrate(con)
         import auth
@@ -2712,6 +2719,10 @@ class BookingConflict(ValueError):
     pass
 
 
+class BookingStorageBusy(RuntimeError):
+    """The reservation writer could not start, so this attempt saved no booking."""
+
+
 @app.errorhandler(BookingConflict)
 def booking_conflict(error):
     return jsonify({"error": str(error)}), 409
@@ -2725,6 +2736,14 @@ def api_error(e):
         if request.path.startswith("/api/"):
             return jsonify({"error": f"{e.code} {e.name}: {request.path}"}), e.code
         return e
+    if (isinstance(e, sqlite3.OperationalError) and otto.busy_error(e)
+            and request.method in ("GET", "HEAD") and request.path.startswith("/api/")):
+        app.logger.warning("Logbook contention endpoint=%s sqlite=%s", request.endpoint,
+                           getattr(e, "sqlite_errorname", "busy"))
+        return jsonify(error="The logbook is busy. Try again shortly.", state="database_busy"), 503, {"Retry-After": "1"}
+    if isinstance(e, sqlite3.OperationalError) and otto.busy_error(e) and request.endpoint == "acars_app_start":
+        app.logger.warning("ACARS start contention outside transaction sqlite=%s", getattr(e, "sqlite_errorname", "busy"))
+        return acars_start_unavailable()
     traceback.print_exc()
     msg = f"Server error in {request.path}: {type(e).__name__}: {e}. Details are in the ACARS console window."
     if request.path.startswith("/api/"):
@@ -3397,6 +3416,9 @@ def create_booking():
     booking["arr_stand"] = va.assign_stand(m["destination"]["icao"], ac, fn, "arr", _reg)
     try:
         commit_booking(booking, frame, rules, offer)
+    except BookingStorageBusy:
+        return jsonify(error="Booking could not start because the logbook is busy. Try again shortly.",
+                       state="database_busy"), 503, {"Retry-After": "1"}
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     start_ofp_watch(booking)
@@ -4564,8 +4586,14 @@ def commit_booking(booking, frame, rules, offer=None):
     mission = booking["mission"]
     if (booking.get("dispatch") or {}).get("shipments"):
         shipments.enrich(booking["dispatch"])
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
+    with closing(db()) as con, con:
+        try:
+            con.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if not otto.busy_error(exc):
+                raise
+            app.logger.warning("Booking writer not acquired sqlite=%s", getattr(exc, "sqlite_errorname", "busy"))
+            raise BookingStorageBusy() from exc
         if legacy_partner.offer(mission):
             raise BookingConflict(legacy_partner.RETIRED)
         dated.require_mode(con, mission, ROUTES.get(mission["id"]))
@@ -4743,12 +4771,16 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
 
 def maintain_dated_bookings():
     now = time.time()
+    policy = dated.policy(settings())
     released = []
     batch_size = 24
     complete = False
     for _ in range(4):
         with closing(db()) as con, con:
             con.execute("PRAGMA busy_timeout=500")
+            if not dated.cancellation_candidates(con, now, policy, limit=1):
+                complete = True
+                break
             con.execute("BEGIN IMMEDIATE")
             candidates = dated.cancellation_candidates(con, now, dated.policy(settings()), limit=batch_size)
             for row in candidates:
@@ -4769,8 +4801,9 @@ def maintain_dated_bookings():
         notify_booking_cleared(pid)
     with closing(db()) as con, con:
         con.execute("PRAGMA busy_timeout=500")
-        con.execute("BEGIN IMMEDIATE")
-        dated.prune(con, now)
+        if dated.has_prune_candidates(con, now):
+            con.execute("BEGIN IMMEDIATE")
+            dated.prune(con, now)
     return complete
 
 
@@ -4930,20 +4963,22 @@ BACKUP_DIR = DATA / "backups"
 BACKUP_KEEP = 14
 
 
+def portable_logbook_snapshot(target):
+    """Create a standalone download that can also be opened by a rollback-journal installation."""
+    with closing(sqlite3.connect(DB_PATH)) as source, closing(sqlite3.connect(target)) as snapshot:
+        source.backup(snapshot)
+        if snapshot.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            raise ValueError("Could not prepare a standalone backup logbook.")
+
+
 def backup_data(reason="startup"):
     """Copies the logbook database (safely, with SQLite's backup API) and the settings files into data/backups."""
-    import sqlite3 as _sq
     if not DB_PATH.exists():
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = BACKUP_DIR / f"{stamp}-{reason}"
     dest.mkdir(parents=True, exist_ok=True)
-    src = _sq.connect(DB_PATH)
-    dst = _sq.connect(dest / "logbook.db")
-    with dst:
-        src.backup(dst)
-    src.close()
-    dst.close()
+    portable_logbook_snapshot(dest / "logbook.db")
     for f in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key", "stand_positions.json",
               "liveries.json", acars_checkpoints.LEGACY_NAME):
         if (DATA / f).exists():
@@ -4972,21 +5007,16 @@ BACKUP_MARK = "pac-backup.json"
 def full_backup_zip(path):
     """Everything that's yours, in one zip: logbook, settings, profile and photo, home-page text, fleet edits and photos,
     gallery and the sign-in key. The logbook is copied with SQLite's backup API, so it's safe while the site runs."""
-    import sqlite3 as _sq
     import tempfile
     import zipfile
     files = []
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         if DB_PATH.exists():
-            tmp = Path(tempfile.mkdtemp(dir=str(DATA))) / "logbook.db"
-            src, dst = _sq.connect(DB_PATH), _sq.connect(tmp)
-            with dst:
-                src.backup(dst)
-            src.close()
-            dst.close()
-            z.write(tmp, "logbook.db")
-            files.append("logbook.db")
-            shutil.rmtree(tmp.parent, ignore_errors=True)
+            with tempfile.TemporaryDirectory(dir=DATA) as folder:
+                tmp = Path(folder) / "logbook.db"
+                portable_logbook_snapshot(tmp)
+                z.write(tmp, "logbook.db")
+                files.append("logbook.db")
         for f in USER_FILES[1:]:
             if (DATA / f).exists():
                 z.write(DATA / f, f)
@@ -5064,6 +5094,10 @@ def backup_restore():
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
+    wal_restore_error = "Restore the logbook offline while PAC uses WAL. See the recovery procedure."
+    with closing(db()) as con:
+        if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+            return jsonify(error=wal_restore_error), 409
     tmpdir = Path(tempfile.mkdtemp(prefix="restore-", dir=DATA))
     zpath = tmpdir / "backup.zip"
     try:
@@ -5087,6 +5121,8 @@ def backup_restore():
                     con.row_factory = _sq.Row
                     ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()[0]
                     if ok:
+                        ok = con.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+                    if ok:
                         prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
                         if not staff_roles.has_administrator(con):
                             return jsonify(error="The backup needs an eligible CEO with Site Administrator authority."), 400
@@ -5100,6 +5136,8 @@ def backup_restore():
                 with closing(db()) as con:
                     if not staff_roles.can_administer(con, actor):
                         return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
+                    if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+                        return jsonify(error=wal_restore_error), 409
                     if release_changes and (acars_release_actor(con) != actor or not valid_acars_release_request(actor)):
                         return acars_release_denied()
                 if release_changes:
@@ -5520,9 +5558,13 @@ def _learned_dow(code, pilot_id, *, con=None):
     vals = []
     try:
         with (closing(db()) if con is None else nullcontext(con)) as source:
+            # The 60-row cutoff applies before recorder JSON decoding. Sort
+            # identifiers first so older tracks never enter the SQL sorter.
             rows = source.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
-                               "FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL" + (" AND pilot_id=?" if pilot_id else "") +
-                               " ORDER BY filed_at DESC LIMIT 60", (code, pilot_id) if pilot_id else (code,)).fetchall()
+                               "FROM pireps WHERE id IN (SELECT id FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL"
+                               + (" AND pilot_id=?" if pilot_id else "")
+                               + " ORDER BY filed_at DESC LIMIT 60) ORDER BY filed_at DESC",
+                               (code, pilot_id) if pilot_id else (code,)).fetchall()
         for r in rows:
             try:
                 zfw, pl = float(r["zfw"] or 0), float(r["pl"] or 0)
@@ -6425,55 +6467,89 @@ def acars_app_hello():
                     "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})
 
 
+def acars_start_unavailable():
+    return jsonify(error="The logbook is busy. Try Start again shortly.", state="database_busy"), 503, {"Retry-After": "1"}
+
+
 @app.post("/api/acars/app/start")
 @releases.serialized
 def acars_app_start():
     b = request.json or {}
     source = str(b.get("source") or "MSFS")[:20]
     pid = va.current_pilot_id()
-    with closing(db()) as con, con:
-        con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=?",(pid,)).fetchone()
-        if not row:
-            return jsonify(error="No flight is booked. Book one on the PAC website first."), 400
-        booking = BookingSnapshot(row)
-        if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
-            return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
-        if not has_dated_departure(booking) and con.execute(
-                "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(booking["requested_at"]))).fetchone():
-            return jsonify(error="A PIREP has already been submitted for this booking."), 409
-        if has_dated_departure(booking):
-            window = booked_departure_window(con, pid, booking, time.time())
-            if error := dated.departure_error(booking["mission"]["soc"], window):
-                return jsonify(error=error, departure_window=window), 409
-            if window["state"] == "in_progress" and not booking.get("soc_started_at"):
-                booking["soc_started_at"] = time.time()
-            booking["soc_session_demo"] = source.casefold() == "demo"
-        if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and releases.started(booking)):
-            why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \
-                  "The captain signs the dispatch release before the flight starts."
-            return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
-                            "needs_signature": True}), 409
-        if mx.enabled(con) and not releases.started(booking) and booking.get("airframe") and not booking["mission"].get("contract"):
-            frame = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
-            if not frame or booking.get("asset_id") not in (None, frame["asset_id"]):
-                return jsonify(error="The booked aircraft is no longer in the fleet."), 409
-            problem = maintenance_planning.dispatch_problem(con, dict(frame), booking["mission"], globals(),
-                                                           settings(), held=True)
-            if problem:
-                return jsonify(error=problem), 409
-        releases.mark_started(booking)
-        booking["release_start"]["at"] = time.time()
-        booking.saved_data = persist_booking(con, booking, pid)
-        acars_checkpoints.reopen(con, pid, booking["requested_at"])
-    if "SI" in globals():
-        SI.notify(pid, "flight booked or changed")
-    if not booking.get("hoppie_edno"):
-        hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
-                                         # after a reconnect or site restart doesn't issue an identical new edition)
-    state.update(remote={"source": source, "started": time.time(), "requested_at": booking.get("requested_at"),
-                         "flight": booking["flight_number"]}, remote_status=None, remote_seen=time.time(), recorder=None, source_name=source)
-    clear_flight_state()
+    phase = "acquire"
+    try:
+        with closing(db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            phase = "write"
+            row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=?",(pid,)).fetchone()
+            if not row:
+                return jsonify(error="No flight is booked. Book one on the PAC website first."), 400
+            booking = BookingSnapshot(row)
+            if b.get("requested_at") is not None and b["requested_at"] != booking.get("requested_at"):
+                return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
+            if not has_dated_departure(booking) and con.execute(
+                    "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(booking["requested_at"]))).fetchone():
+                return jsonify(error="A PIREP has already been submitted for this booking."), 409
+            started = releases.started(booking)
+            changed = not started
+            if has_dated_departure(booking):
+                window = booked_departure_window(con, pid, booking, time.time())
+                if error := dated.departure_error(booking["mission"]["soc"], window):
+                    return jsonify(error=error, departure_window=window), 409
+                if window["state"] == "in_progress" and not booking.get("soc_started_at"):
+                    booking["soc_started_at"] = time.time()
+                    changed = True
+                demo = source.casefold() == "demo"
+                if booking.get("soc_session_demo") is not demo:
+                    booking["soc_session_demo"] = demo
+                    changed = True
+            if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and started):
+                why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \
+                      "The captain signs the dispatch release before the flight starts."
+                return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
+                                "needs_signature": True}), 409
+            if mx.enabled(con) and not started and booking.get("airframe") and not booking["mission"].get("contract"):
+                frame = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
+                if not frame or booking.get("asset_id") not in (None, frame["asset_id"]):
+                    return jsonify(error="The booked aircraft is no longer in the fleet."), 409
+                problem = maintenance_planning.dispatch_problem(con, dict(frame), booking["mission"], globals(),
+                                                               settings(), held=True)
+                if problem:
+                    return jsonify(error=problem), 409
+            if not started:
+                releases.mark_started(booking)
+                acars_checkpoints.reopen(con, pid, booking["requested_at"])
+            if changed:
+                booking.saved_data = persist_booking(con, booking, pid)
+            phase = "commit"
+    except sqlite3.OperationalError as exc:
+        if not otto.busy_error(exc):
+            raise
+        # The transaction has rolled back. No local or external start effects run before commit.
+        app.logger.warning("ACARS start contention phase=%s sqlite=%s", phase, getattr(exc, "sqlite_errorname", "busy"))
+        return acars_start_unavailable()
+
+    previous_remote = state.get("remote") or {}
+    matching_session = started and previous_remote.get("requested_at") == booking["requested_at"]
+    if not started:
+        clear_flight_state()
+    if not matching_session:
+        state.update(remote={"source": source, "started": booking["release_start"]["at"],
+                             "requested_at": booking["requested_at"], "flight": booking["flight_number"]},
+                     remote_status=None, remote_seen=time.time(), recorder=None, source_name=source)
+        try:
+            if "SI" in globals():
+                SI.notify(pid, "flight booked or changed")
+            if not booking.get("hoppie_edno"):
+                hoppie_auto_send(booking)
+        except sqlite3.OperationalError as exc:
+            if not otto.busy_error(exc):
+                raise
+            app.logger.warning("ACARS start notification deferred by contention sqlite=%s",
+                               getattr(exc, "sqlite_errorname", "busy"))
+    elif previous_remote.get("source") != source:
+        state.update(remote=dict(previous_remote, source=source), source_name=source)
     ac_sim = FLEET.get(booking["aircraft"], {}).get("sim", "")
     warning = (f"PAC flies the {FLEET[booking['aircraft']]['name']} in {ac_sim}, but ACARS is connecting to {source}. Tracking works either way."
                if source in ("MSFS", "X-Plane") and ac_sim and source not in ac_sim else None)
@@ -7777,19 +7853,29 @@ cargo_network.set_context(near=_airport_nm, routes=scheduled_connectivity,
                           partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue)
 
 
-def release_idle_cargo():
+def release_idle_cargo(*, now=None):
     """Waiting freight reserved by bookings nobody has flown in three days goes back on the shelf."""
     try:
         flying = {f.get("pilot_id") for f in live_flights(True) if f.get("pilot_id")}
-        with db() as con:
+        with closing(db()) as con, con:
+            now = time.time() if now is None else now
+            query = "SELECT pilot_id,data,requested_at FROM bookings"
+
+            def candidates():
+                for row in con.execute(query):
+                    booking = BookingSnapshot(row)
+                    if row["pilot_id"] not in flying and cargo_network.idle_release_due(booking, now):
+                        yield row["pilot_id"], booking
+
+            if not list(candidates()):
+                return {}
             con.execute("BEGIN IMMEDIATE")
-            bookings = [(row["pilot_id"], BookingSnapshot(row)) for row in
-                        con.execute("SELECT pilot_id,data,requested_at FROM bookings")]
+            bookings = list(candidates())
             def protect(pid, booking):
                 return (releases.started(booking) or booking_cargo_in_use(con, pid, booking)
                         or con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?",
                                        (pid, str(booking["requested_at"]))).fetchone())
-            done = cargo_network.release_idle(con, bookings, flying, protect=protect)
+            done = cargo_network.release_idle(con, bookings, flying, now=now, protect=protect)
             for pid, ids in done.items():
                 row = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
                 if not row:
@@ -7880,14 +7966,21 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")
-            if not force:
-                # A routine poll before the next stock cycle needs only a read snapshot.
-                # Recheck the clock after obtaining the writer when a cycle may be due.
-                con.execute("BEGIN")
-                due = cargo_orders.due(con, time.time(), unified=unified)
-                con.rollback()
-                if not due:
-                    return {"created": 0, "withdrawn": 0}
+            planning_time = time.time()
+            version = con.execute("PRAGMA data_version").fetchone()[0]
+            con.execute("BEGIN")
+            if not cargo_orders.due(con, planning_time, unified=unified, force=force):
+                return {"created": 0, "withdrawn": 0}
+            planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+            reputation = None
+            if background:
+                try:
+                    reputation = cargo_orders.lane_reputation(con, planning_time, unified, planned_config)
+                except (sqlite3.Error, ValueError, TypeError, AttributeError):
+                    # The stock transaction still runs its established fallback if planning fails.
+                    pass
+            planned_mode = unified
+            con.rollback()
             con.execute("BEGIN IMMEDIATE")
             rules = settings()
             unified = cargo_orders.enabled(rules)
@@ -7898,6 +7991,15 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             if (not unified and not cargo_orders.policy(rules, config)["enabled"]
                     or not cargo_orders.due(con, now, unified=unified, force=force)):
                 return {"created": 0, "withdrawn": 0}
+            # Rollover emits withdrawals, while lane reputation uses arrival events and their flight records.
+            # Reuse the earlier view only when the writer sees the same database and calculation policy.
+            if (reputation is None or unified != planned_mode
+                    or config["fields"]["history_days"] != planned_config["fields"]["history_days"]
+                    or now // cargo_orders.TICK_S != planning_time // cargo_orders.TICK_S
+                    or con.execute("PRAGMA data_version").fetchone()[0] != version):
+                reputation = None
+            else:
+                now = planning_time
             _report_stock_attempt(identity, attempt, "running")
             if unified:
                 routes = commercial_connectivity(con, now)
@@ -7909,7 +8011,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 published = None
             payload_limit = (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                       payload_limit=payload_limit, published=published, config=config)
+                                       payload_limit=payload_limit, published=published, config=config, reputation=reputation)
         _report_stock_attempt(identity, attempt, "success")
         return result
     except Exception:
@@ -7999,11 +8101,9 @@ def staff_cargo_stock():
                                                  stations=cargo_warehouse_stations(routes) | set(names))
         rollover = cargo_orders.intermediate_rollover_report(con, time.time())
         last = None
-        try:
+        if cargo_orders._table(con, "cargo_orders_state"):
             r = con.execute("SELECT last FROM cargo_orders_state WHERE id=1").fetchone()
             last = r[0] if r else None
-        except Exception:
-            pass
     page = warehouses.station_page(inventory, AIRPORTS, request.args)
     if request.args.get("page") is None:
         page["stations"] = [dict(inventory[name], city=(AIRPORTS.get(name) or {}).get("city"),
@@ -8847,11 +8947,11 @@ def start_background_workers():
         _background_started = True
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
-                                                                    lambda: otto.advance(db, app.logger, clock=time.time)),
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings),
                      kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
                              "maintain_cargo": lambda: stock_cargo_orders(background=True)},
                      daemon=True).start()
+    threading.Thread(target=schedules.otto_watcher, args=(db, app.logger), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     try:

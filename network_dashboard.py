@@ -6,8 +6,9 @@ from math import ceil
 import json
 from pathlib import Path
 import sqlite3
-from threading import Lock
+from threading import Condition
 import time
+from time import thread_time
 
 from flask import jsonify, request, session
 
@@ -26,9 +27,14 @@ DAY = 86400
 PERIODS = ("24h", "7", "30", "90", "qtd")
 SOURCES = ("all", "human", "otto")
 TTL = 60
-RETRY = 10
+MAX_AGE = 180
+RETRY = 3
+JOIN_TIMEOUT = 2.4
+JOIN_LIMIT = 3
 BUSY_TIMEOUT = 0.075
-BUDGET = 0.5
+BUDGET = 2.25
+LONG_BUDGET = 8
+LONG_CPU_BUDGET = 2.5
 WRITER_CHECK_INTERVAL = 0.025
 MATERIALIZED = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35) else ""
 COMPLETED = "status IN ('Delivered','Delivered late','Diverted','Manual')"
@@ -295,41 +301,68 @@ def management_attention(stations, cargo, fleet, sections, extra):
     return sorted(items, key=lambda item: item["level"] != "high")[:8]
 
 
+class SnapshotInterrupted(sqlite3.OperationalError):
+    """Controlled reporting interruption with a bounded diagnostic reason."""
+
+    def __init__(self, reason, section=None):
+        super().__init__("Network snapshot interrupted")
+        self.reason = reason
+        self.section = section
+
+
 def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None, sessions=None,
             live_stale=0, airport_codes=(), logger=None):
     now = time.time()
     start, planned_end, step = bounds(str(period), now)
     args = dict(start=start, end=now, step=step, bucket_start=start // step * step if str(period) == "24h" else start)
-    deadline = time.monotonic() + BUDGET
+    long_window = now-start > 30*DAY
+    deadline = time.monotonic() + (LONG_BUDGET if long_window else BUDGET)
+    cpu_deadline = thread_time() + LONG_CPU_BUDGET if long_window else None
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     failures = []
+    interruption = None
+
+    def out_of_budget(clock):
+        if clock >= deadline:
+            return "read_budget"
+        if cpu_deadline is not None and thread_time() >= cpu_deadline:
+            return "read_cpu_budget"
+        return None
 
     def section(name, read, fallback=None):
         try:
-            return read()
+            result = read()
         except (sqlite3.Error, ValueError, KeyError, OverflowError) as exc:
-            if time.monotonic() >= deadline or (isinstance(exc, sqlite3.OperationalError) and
-                                                 str(exc) in ("interrupted", "database is locked")):
+            if interruption:
+                raise SnapshotInterrupted(interruption, name) from exc
+            if reason := out_of_budget(time.monotonic()):
+                raise SnapshotInterrupted(reason, name) from exc
+            if isinstance(exc, sqlite3.OperationalError) and str(exc) in ("interrupted", "database is locked"):
                 raise
             failures.append(name)
             if logger:
                 logger.warning("Network dashboard section %s unavailable (%s)", name, type(exc).__name__)
             return fallback
+        if reason := out_of_budget(time.monotonic()):
+            raise SnapshotInterrupted(reason, name)
+        return result
 
     with closing(sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)) as con, \
             closing(sqlite3.connect(uri, uri=True, timeout=0)) as probe:
         check_at = time.monotonic() + WRITER_CHECK_INTERVAL
 
         def interrupted():
-            nonlocal check_at
+            nonlocal check_at, interruption
             clock = time.monotonic()
-            if clock >= deadline:
+            if reason := out_of_budget(clock):
+                interruption = reason
                 return True
             if clock >= check_at:
                 check_at = clock + WRITER_CHECK_INTERVAL
                 try:
                     probe.execute("PRAGMA schema_version").fetchone()
                 except sqlite3.OperationalError:
+                    interruption = "waiting_writer"
                     return True
             return False
 
@@ -370,14 +403,7 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
             if count:
                 extra.append(dict(kind="acmi", level="review", count=count))
         if cargo is not None:
-            # A large delivery ledger or a waiting writer can interrupt optional
-            # history after the current snapshot and core flight figures are ready.
-            try:
-                cargo.update(inventory.cargo_history(con, tables, args))
-            except sqlite3.OperationalError as exc:
-                if str(exc) not in ("interrupted", "database is locked") and logger:
-                    logger.warning("Network dashboard cargo history unavailable (%s)", type(exc).__name__)
-                failures.append("cargo_history")
+            cargo.update(section("cargo_history", lambda: inventory.cargo_history(con, tables, args), {}))
     stations = station_overview(movements, stock, positioned)
     attention = management_attention(stations, cargo, fleet, sections, extra)
     if "otto" in sections:
@@ -387,8 +413,8 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
             if item["kind"] == "stranded":
                 item["otto_station"] = item["icao"] in airport_codes
     display_sections = sections if acmi_visible else sections - {"acmi"}
-    if time.monotonic() >= deadline and "cargo_history" not in failures:
-        raise TimeoutError("Dashboard analytics deadline exceeded")
+    if reason := out_of_budget(time.monotonic()):
+        raise SnapshotInterrupted(reason, "projection")
     result = dict(period=str(period), source=source, snapshot_at=now, since=start, end=now, planned_end=planned_end,
                   partial=now < planned_end, history=history, activity=activity, lanes=lanes,
                   stations=prioritized_stations(stations), attention=attention, unavailable=failures,
@@ -410,38 +436,73 @@ class SnapshotCache:
         self.load = load
         self.logger = logger
         self.snapshots = {}
-        self.refresh = Lock()
+        self.ready = Condition()
+        self.loading = False
+        self.waiters = 0
         self.retry_at = {}
 
+    def previous(self, key, now):
+        expires, snapshot = self.snapshots.get(key, (0, None))
+        if now >= expires + MAX_AGE - TTL:
+            self.snapshots.pop(key, None)
+            return 0, None
+        return expires, snapshot
+
     def get(self, key, *, force=False):
-        now = time.monotonic()
-        expires, previous = self.snapshots.get(key, (0, None))
-        if not force and now < expires:
-            return previous, "fresh"
-        if now < self.retry_at.get(key, 0):
-            return previous, "retry"
-        if not self.refresh.acquire(blocking=False):
-            return previous, "refreshing"
-        try:
-            expires, snapshot = self.snapshots.get(key, (0, None))
+        with self.ready:
             now = time.monotonic()
-            if now < expires and (not force or snapshot is not previous):
+            expires, snapshot = self.previous(key, now)
+            if not force and now < expires:
                 return snapshot, "fresh"
             if now < self.retry_at.get(key, 0):
                 return snapshot, "retry"
+            if self.loading:
+                if snapshot is not None or self.waiters >= JOIN_LIMIT:
+                    return snapshot, "refreshing"
+                self.waiters += 1
+                try:
+                    self.ready.wait_for(lambda: not self.loading or key in self.snapshots
+                                        or time.monotonic() < self.retry_at.get(key, 0), timeout=JOIN_TIMEOUT)
+                finally:
+                    self.waiters -= 1
+                now = time.monotonic()
+                expires, snapshot = self.previous(key, now)
+                if now < expires:
+                    return snapshot, "fresh"
+                if now < self.retry_at.get(key, 0):
+                    return snapshot, "retry"
+                if self.loading:
+                    return snapshot, "refreshing"
+            self.loading = True
+        try:
             try:
                 result = self.load(key)
             except (sqlite3.Error, OSError, TimeoutError) as exc:
-                self.retry_at[key] = time.monotonic() + RETRY
-                self.logger.warning("Network dashboard refresh failed (%s)", type(exc).__name__)
-                return snapshot, "retry"
-            if len(self.snapshots) >= 40 and key not in self.snapshots:
-                del self.snapshots[next(iter(self.snapshots))]
-            self.snapshots[key] = (time.monotonic() + TTL, result)
-            self.retry_at = {item: expires for item, expires in self.retry_at.items() if expires > now}
-            return result, "fresh"
+                reason = exc.reason if isinstance(exc, SnapshotInterrupted) else getattr(
+                    exc, "sqlite_errorname", type(exc).__name__)
+                if isinstance(exc, SnapshotInterrupted) and exc.section:
+                    reason = f"{reason}/{exc.section}"
+                self.logger.warning("Network dashboard refresh failed (%s)", reason)
+                result = None
+            with self.ready:
+                now = time.monotonic()
+                self.retry_at = {item: until for item, until in self.retry_at.items() if until > now}
+                if result is None or result.get("unavailable"):
+                    if len(self.retry_at) >= 40:
+                        self.retry_at.pop(next(iter(self.retry_at)))
+                    self.retry_at[key] = now + RETRY
+                    _, snapshot = self.previous(key, now)
+                    if snapshot is None and result is not None:
+                        return result, "partial"
+                    return snapshot, "retry"
+                if len(self.snapshots) >= 40 and key not in self.snapshots:
+                    del self.snapshots[next(iter(self.snapshots))]
+                self.snapshots[key] = (now + TTL, result)
+                return result, "fresh"
         finally:
-            self.refresh.release()
+            with self.ready:
+                self.loading = False
+                self.ready.notify_all()
 
 
 def register(app, context):
@@ -451,11 +512,21 @@ def register(app, context):
 
     endpoint = "/api/staff/network-dashboard"
 
+    def database_identity(path):
+        try:
+            stat = path.stat()
+            return stat.st_dev, stat.st_ino
+        except FileNotFoundError:
+            return None
+
     def load(key):
-        period, source, sections = key
-        return collect(context["DB_PATH"], period, source, sections, settings=context["settings"](),
-                       sessions=context["SESSIONS"], live_stale=context["LIVE_STALE_S"],
-                       airport_codes=context.get("AIRPORTS", ()), logger=app.logger)
+        period, source, sections, acmi_enabled, path, database = key
+        result = collect(path, period, source, sections, settings={"acmi_enabled": acmi_enabled},
+                         sessions=context["SESSIONS"], live_stale=context["LIVE_STALE_S"],
+                         airport_codes=context.get("AIRPORTS", ()), logger=app.logger)
+        if database != database_identity(path):
+            raise SnapshotInterrupted("database_replaced")
+        return result
 
     cache = SnapshotCache(load, app.logger)
 
@@ -467,6 +538,8 @@ def register(app, context):
 
     @app.get(endpoint)
     def staff_network_dashboard():
+        path = Path(context["DB_PATH"]).resolve()
+        database = database_identity(path)
         pilot = auth.current()
         if not pilot:
             return jsonify(error="Please sign in to view Staff reporting."), 401
@@ -496,7 +569,14 @@ def register(app, context):
                         sections.add("finance")
             except sqlite3.Error:
                 return jsonify(error="Staff reporting access is temporarily unavailable."), 503
-        snapshot, state = cache.get((period, source, frozenset(sections)), force=force == "1")
+        acmi_enabled = "acmi" in sections and acmi.enabled(context["settings"]())
+        key = period, source, frozenset(sections), acmi_enabled, path, database
+        snapshot, state = cache.get(key, force=force == "1")
+        if database != database_identity(path):
+            snapshot, state = None, "retry"
         if snapshot is None:
-            return jsonify(error="Network snapshot temporarily unavailable. Try again shortly.", state=state), 503
-        return jsonify(snapshot | {"stale": state != "fresh", "state": state})
+            retry = RETRY if state == "retry" else 1
+            return jsonify(error="Network snapshot temporarily unavailable. Try again shortly.", state=state,
+                           retry_after=retry), 503, {"Retry-After": str(retry)}
+        return jsonify(snapshot | {"stale": state in ("refreshing", "retry"), "state": state,
+                                   "retry_after": RETRY if state == "retry" else 1 if state == "refreshing" else None})

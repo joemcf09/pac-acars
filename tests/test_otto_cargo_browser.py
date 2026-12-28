@@ -78,22 +78,32 @@ def exercise(A, browser, origin, pilot):
         expect(direct_awb).to_be_hidden()
         page.get_by_role("combobox", name="Final destination", exact=True).select_option("")
 
-        def check_local(at, zone):
-            local = datetime.fromtimestamp(at, ZoneInfo(zone))
-            expect(clocks).to_contain_text(f"{local.day} {local:%b %Y %H:%M}")
+        def check_local(local, day_offset=0):
+            rollover = " (+1)" if day_offset else ""
+            expect(clocks).to_contain_text(f"{local.day} {local:%b %Y}{rollover} {local:%H:%M}")
 
         page.get_by_role("combobox", name="Departure", exact=True).select_option("later")
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2)
-        for hours in (0, 2):
+        origin_zone = ZoneInfo("Australia/Adelaide")
+        destination_zone = ZoneInfo("Australia/Sydney")
+        now = datetime.now(origin_zone)
+        local_start = now.replace(hour=22, minute=30, second=0, microsecond=0)
+        if local_start <= now + timedelta(hours=1):
+            local_start += timedelta(days=1)
+        start = local_start.astimezone(timezone.utc)
+        for hours, expected_day_offset in ((0, 1), (2, 0)):
             departure = start + timedelta(hours=hours)
+            local_departure = departure.astimezone(origin_zone)
             page.get_by_label("Scheduled departure (UTC)").fill(departure.strftime("%Y-%m-%dT%H:%M"))
-            check_local(departure.timestamp(), "Australia/Adelaide")
+            check_local(local_departure)
             with page.expect_response(lambda response: response.url.endswith("/api/staff/otto/plan")) as planned:
                 page.get_by_role("button", name="Plan cargo itinerary").click()
             assert planned.value.ok
             itinerary = planned.value.json()["route"]
             assert itinerary["sectors"][0]["planned_out"] == departure.timestamp()
-            check_local(itinerary["sectors"][-1]["planned_in"], "Australia/Sydney")
+            local_arrival = datetime.fromtimestamp(itinerary["sectors"][-1]["planned_in"], destination_zone)
+            day_offset = (local_arrival.date() - local_departure.date()).days
+            assert day_offset == expected_day_offset
+            check_local(local_arrival, day_offset)
         page.get_by_role("button", name="Review release").click()
         expect(page.get_by_role("heading", name="Review Unscheduled Cargo release")).to_be_visible()
         expect(page.locator("[data-positioning-review] .otto-itinerary-local")).to_contain_text("UTC+")

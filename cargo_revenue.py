@@ -342,10 +342,11 @@ def interline_estimates(con, items, dep, arr, distance):
     reviews = {row["shipment_id"]: row for row in con.execute(
         "SELECT * FROM cargo_effective_commercial_reviews WHERE shipment_id IN (SELECT value FROM json_each(?))",
         (json.dumps(ids),))}
+    included = set(ids)
     lines = []
     for item in items:
         sid = item["id"]
-        if sid not in ids:
+        if sid not in included:
             continue
         terms = rows.get(sid)
         review = reviews.get(sid)

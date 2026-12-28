@@ -104,10 +104,7 @@ A.release_idle_cargo()
 with A.db() as con:
     still = con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (r2["id"],)).fetchone()[0]
 check("a fresh booking keeps it", still == held)
-saved = A.cargo_network.release_idle.__defaults__
-A.cargo_network.release_idle.__defaults__ = ((), None, -1)       # pretend three days have passed
-A.release_idle_cargo()
-A.cargo_network.release_idle.__defaults__ = saved
+A.release_idle_cargo(now=b2["requested_at"] + A.cargo_network.IDLE_RELEASE_S + 1)
 with A.db() as con:
     f2 = con.execute("SELECT status, reserved_booking_key FROM cargo_shipments WHERE id=?", (r2["id"],)).fetchone()
     h2 = [x[0] for x in con.execute("SELECT event_type FROM cargo_movements WHERE shipment_id=? ORDER BY id", (r2["id"],))]

@@ -170,7 +170,7 @@ def station_inventory(con, config, *, now, unified=True, stations=()):
         if item["settling"]:
             deck_settling[item["station"]] = deck_settling.get(item["station"], 0)+item["lbs"]
     waiting = {row["station"]: dict(row) for row in con.execute(
-        cargo_network.waiting_clocks_sql(unreserved=True) + """
+        cargo_network.waiting_clocks_sql(unreserved=True, include_dwell=False) + """
         SELECT station, COUNT(*) AS waiting_awbs, SUM(gross_weight_lbs) AS waiting_lbs,
                COUNT(CASE WHEN booking_key LIKE 'ORDER:%' THEN 1 END) AS native_orders,
                SUM(CASE WHEN claimed_by IS NULL OR COALESCE(claimed_until,0) < :now

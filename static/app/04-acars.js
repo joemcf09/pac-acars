@@ -106,7 +106,7 @@ const MapCanvas = HAS_MAP ? L.Canvas.extend({
   _redraw() {
     // A synchronous redraw can clear Leaflet's frame ID before map teardown cancels it.
     L.Util.cancelAnimFrame(this._redrawRequest);
-    L.Canvas.prototype._redraw.call(this);
+    if (this._ctx) L.Canvas.prototype._redraw.call(this);
   }
 }) : null;
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
