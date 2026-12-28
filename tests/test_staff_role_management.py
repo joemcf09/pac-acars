@@ -312,6 +312,13 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert company.capability_for(integrity_admin[1], integrity_admin[0]) is None
     staff_routes -= integrity_operations | {integrity_admin}
     reviewed_extensions.update(integrity_operations)
+    diagnostics = "/api/staff/diagnostic-backups"
+    diagnostic_routes = {("GET", diagnostics), ("GET", diagnostics + "/progress"),
+                         ("POST", diagnostics + "/analysis"), ("POST", diagnostics + "/download")}
+    assert diagnostic_routes <= staff_routes
+    assert all(not observer_access.observer_read_allowed(path, method)
+               and company.capability_for(path, method) is None for method, path in diagnostic_routes)
+    staff_routes -= diagnostic_routes
     fleet_economics_routes = {
         ("GET", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "privileged_read"),
         ("POST", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "mutation"),
