@@ -11,7 +11,7 @@ from werkzeug.serving import make_server
 
 from staff_navigation import open_staff_page
 from test_nav_fsbuild import package as fsbuild_package
-from test_nav_reference import declaration, fixture_files, zip_files
+from test_nav_reference import fixture_files, zip_files
 from test_soc_operations import PASSWORD, setup
 from test_soc_rotations import isolated
 
@@ -84,7 +84,7 @@ def exercise(site, url, folder):
         editor.get_by_label("FIR boundaries",exact=True).check()
         # Move the map to the selected airway, at lat/lon reached by the route.
         map_panel.get_by_role("button",name="Zoom out").click()
-        expect(editor.locator("[data-map-source]")).to_contain_text("Fixture")
+        expect(editor.locator("[data-map-source]")).to_contain_text("PAC normalized CSV")
         expect(editor.locator("[data-map-status]")).to_contain_text("nm")
         expect(map_panel.locator('path[stroke="#6cdcaa"]').first).to_be_attached()
         expect(map_panel.locator('path[stroke="#f29bcc"]').first).to_be_attached()
