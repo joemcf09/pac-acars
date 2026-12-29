@@ -2878,12 +2878,13 @@ STAGING = __import__("site_mode").staging()
 
 @app.after_request
 def no_stale_app_files(resp):
-    if request.path in ("/static/app.js", "/static/app.css", "/static/problem-reports.js") and resp.status_code == 200:
+    if request.path in {"/static/app.js", "/static/app.css", "/static/problem-reports.js",
+                        "/static/theme-loadsheet.css", "/static/usability.css", "/static/navigation.css"}:
         resp.headers["Cache-Control"] = "no-cache"  # revalidate scripts and styles shared by Staff changes
     elif request.path.startswith("/static/") and request.args.get("v") and resp.status_code == 200:
-        # Other versioned static assets keep their long lifetime; app.js and app.css revalidate above.
+        # Other versioned static assets keep their long lifetime.
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif request.path in ("/", "/dispatch") or request.path.endswith(("/app.js", "/app.css", "/theme-loadsheet.css", "index.html", "dispatch.html")):
+    elif request.path in ("/", "/dispatch") or request.path.endswith(("index.html", "dispatch.html")):
         resp.headers["Cache-Control"] = "no-cache"  # always revalidate, so an update shows up on the next load
     elif request.path.startswith(("/static/fonts/", "/static/ranks/", "/static/partners/", "/static/vendor/", "/static/illustrations/",
                                   "/static/tools/")) and resp.status_code == 200:
