@@ -48,9 +48,11 @@ def members(document):
     fields = {}
     if document[pos:pos + 1] != "}":
         while True:
+            if document[pos:pos + 1] != '"':
+                raise ValueError("Malformed PIREP detail key")
             key, end = DECODER.raw_decode(document, pos)
             colon = SPACE.match(document, end).end()
-            if not isinstance(key, str) or key in fields or document[colon:colon + 1] != ":":
+            if key in fields or document[colon:colon + 1] != ":":
                 raise ValueError("Ambiguous PIREP detail member")
             start = SPACE.match(document, colon + 1).end()
             _, end = DECODER.raw_decode(document, start)

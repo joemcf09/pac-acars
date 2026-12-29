@@ -188,8 +188,10 @@ def project_database(raw, clean, profile, projection, deadline):
                     if profile == "finance" and (name, field) == ("pireps", "detail"):
                         # Legacy detail can contain a full recorder track. Remove it in
                         # SQLite before fetching the retained object for sanitization.
-                        expressions.append("""CASE WHEN json_valid(detail) THEN json_remove(detail,
-                            '$.track','$.profile','$.timeline','$.events') END""")
+                        expressions.append(f"""CASE WHEN detail IS NULL THEN NULL
+                            WHEN typeof(detail)!='text' OR length(CAST(detail AS BLOB))>{MAX_JSON_BYTES} THEN 0
+                            WHEN json_valid(detail) THEN json_remove(detail,'$.track','$.profile','$.timeline','$.events')
+                            END""")
                     elif rule == "n":
                         expressions.append(f"CASE WHEN typeof({column}) IN ('integer','real') THEN {column} END")
                     elif rule == "redact":

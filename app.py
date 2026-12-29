@@ -1184,7 +1184,7 @@ def repair_logbook():
                 d = pirep_telemetry.full_detail(row)
             except (TypeError, ValueError):
                 continue  # no usable detail: nothing to repair, and never stop the website starting
-            if not d or d.get("v", 1) >= 2:
+            if not isinstance(d, dict) or not d or d.get("v", 1) >= 2:
                 continue
             items = [list(x) for x in d.get("breakdown", [])]
             notes = []

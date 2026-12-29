@@ -57,6 +57,13 @@ def test_migration_preserves_document_values_across_resume_and_rollback(tmp_path
         assert "0.123456789123456789123456789" in telemetry.unpack(row)
         assert inspect(con)["track_bytes"] == 3 * len("[[40, -85, 36000]]") - len("  ")
         assert client.get("/api/logbook/1").json["detail"] == json.loads(ORIGINAL)
+        portable = tmp_path / "restored-backup.sqlite"
+        app.portable_logbook_snapshot(portable)
+        with closing(sqlite3.connect(portable)) as copy:
+            copy.row_factory = sqlite3.Row
+            saved = copy.execute(f"SELECT p.detail,{telemetry.COLUMNS} FROM pireps p {telemetry.JOIN} WHERE p.id=1").fetchone()
+            assert telemetry.unpack(saved) == telemetry.unpack(row)
+            assert telemetry.full_detail(saved) == json.loads(ORIGINAL)
         received = []
 
         def approach(profile, landing, distance):
@@ -98,5 +105,7 @@ def test_integrity_checks_and_unusual_new_data_stays_inline():
     assert telemetry.decode(*encoded) == '{"track":[[40,-85,36000]]}'
     with pytest.raises(ValueError, match="integrity|Unreadable"):
         telemetry.decode(*encoded[:-1], encoded[-1] + b"extra")
+    with pytest.raises(ValueError, match="Malformed"):
+        telemetry.members('{1:2,"track":[[1,2,3]]}')
     data = {"track": [float("nan")]}
     assert telemetry.split_filing(data) is None and "track" in data

@@ -67,7 +67,8 @@ def populate(con, count, docs):
     stride = (NOW.timestamp() - start) / count
     con.execute("PRAGMA journal_mode=WAL")
     with con:
-        for name in ("idx_pireps_finance_summary", "idx_wallet_finance_time", "idx_company_ledger_finance_time"):
+        for name in ("idx_pireps_finance_summary", "idx_pireps_report_reference", "idx_wallet_finance_time",
+                     "idx_company_ledger_finance_time"):
             con.execute("DROP INDEX IF EXISTS " + name)
         con.executemany("""INSERT INTO pireps(filed_at,pilot_id,review_status,demo,aircraft,asset_id,airframe,dep,arr,
             category,mission_id,status,flight_number,block_min,distance_nm,payload_lbs,fuel_used_lbs,revenue,cost,profit,score,detail)
@@ -245,6 +246,18 @@ def backup_measure(path, work, label, count):
     filename.unlink()
 
 
+def diagnostic_measure(path, data, label, count):
+    from diagnostic_backups import archive
+
+    start = perf_counter()
+    file, archive_bytes, manifest = archive(path, data, lambda: SETTINGS,
+        ("KCVG", "KSEA"), ("B763F",), {}, "finance", ROOT, lambda _stage: None)
+    file.close()
+    emit(count=count, phase=label, diagnostic_zip_bytes=archive_bytes,
+         diagnostic_database_bytes=manifest["diagnostic_database_bytes"],
+         diagnostic_ms=round((perf_counter()-start)*1000, 2))
+
+
 def run(options, work):
     # Prepare the real schema without starting background services.
     data = work / "app"
@@ -270,6 +283,8 @@ def run(options, work):
         if not options.overview_only:
             timed(path, baseline, "upstream", matrix, options.repeat, count, expected)
             backup_measure(path, work, "upstream", count)
+            if count == min(options.counts):
+                diagnostic_measure(path, data, "upstream", count)
         start = perf_counter()
         with closing(app.db()) as con, con:
             candidate.migrate(con)
@@ -277,9 +292,14 @@ def run(options, work):
         overview = [("overview", key) for key in PERIODS]
         timed(path, candidate, "query-only", overview, options.repeat, count, expected)
         if options.overview_only:
-            with writer(path) as (writes, failures):
-                timed(path, candidate, "query-only-with-writer", overview, options.repeat, count, expected)
-            emit(count=count, writer_ms=metrics(writes), writer_errors=failures, writer_transactions=len(writes))
+            for journal in ("WAL", "DELETE"):
+                with closing(sqlite3.connect(path)) as con:
+                    con.execute("PRAGMA journal_mode=" + journal).fetchone()
+                with writer(path) as (writes, failures):
+                    timed(path, candidate, "query-only-with-writer-" + journal.lower(),
+                          overview, options.repeat, count, expected)
+                emit(count=count, journal=journal, writer_ms=metrics(writes), writer_errors=failures,
+                     writer_transactions=len(writes))
             path.unlink()
             continue
         start = perf_counter()
@@ -296,6 +316,8 @@ def run(options, work):
                   options.repeat, count, expected)
         emit(count=count, writer_ms=metrics(writes), writer_errors=failures, writer_transactions=len(writes))
         backup_measure(path, work, "separated", count)
+        if count == min(options.counts):
+            diagnostic_measure(path, data, "separated", count)
         for file in work.glob(path.name + "*"):
             file.unlink()
 

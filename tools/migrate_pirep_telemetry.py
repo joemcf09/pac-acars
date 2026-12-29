@@ -157,6 +157,7 @@ def main():
     parser.add_argument("--batches", type=int, help="Stop after this many committed batches")
     args = parser.parse_args()
     db = args.database.resolve(strict=True)
+    identity = db.stat()
     if args.batches is not None and args.batches < 1:
         parser.error("--batches must be positive")
     writing = args.action != "status"
@@ -178,9 +179,15 @@ def main():
                                        (page_size,)).fetchone()[0]
                 if shutil.disk_usage(db.parent).free < 2 * expanded + RESERVE:
                     raise OSError("Insufficient free space to restore inline telemetry")
+            current = db.stat()
+            if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+                raise OSError("The database changed during backup")
             begin(con, restore)
             batches = 0
             while args.batches is None or batches < args.batches:
+                current = db.stat()
+                if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+                    raise OSError("The database changed during migration")
                 if shutil.disk_usage(db.parent).free < RESERVE + args.batch * telemetry.MAX_BYTES:
                     raise OSError("Migration paused to preserve its disk reserve")
                 if not step(con, args.batch, restore=restore):

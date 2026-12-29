@@ -61,3 +61,51 @@ python tools/benchmark_finance_telemetry.py --workspace /private/bench --baselin
 The workload uses dated Human PIREPs, completed Otto operations equal to one-third of the Human row count, automatic ferries, wallet postings and company ledger entries. Flight tracks contain 120 to 971 timestamped points plus an approach profile and recorder events. The first read of each case requests best-effort Linux file-cache eviction. Each subsequent request opens a fresh SQLite connection and benefits from the OS cache. The overlapping writer performs representative wallet and Otto transactions. These measurements describe a synthetic workload and distinguish worker-style commits from an exclusive lock test.
 
 See the [migration and owner acceptance runbook](telemetry-operations.md) for the retention and rollback procedures.
+
+## Measured synthetic results
+
+SQLite 3.53.1 on the five-CPU Cloud test environment. The timed statements use read-only SQLite reporting snapshots. The real Flask and Chromium tests cover the application response paths. Times below are milliseconds. Warm wall and CPU columns are medians of two requests. First-read times use advisory cache eviction and include cold filesystem variability.
+
+| Human PIREPs | Upstream overview first / warm | Indexed overview first / warm | Indexed warm CPU | Indexed with WAL writer first / warm | Index build |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 158 / 94 | 25 / 9 | 9 | 15 / 5 | 78 |
+| 10,000 | 689 / 431 | 56 / 18 | 18 | 40 / 21 | 927 |
+| 50,000 | 1,587 / 1,431 | 177 / 96 | 95 | 219 / 72 | 4,594 |
+| 100,000 | deadline / deadline | 266 / 198 | 198 | 408 / 131 | 10,919 |
+
+At 100,000 rows, the indexed WAL run measured 294 ms warm for the annual overview and 125 ms for the historical quarter. Warm monthly and quarterly reports also completed under 500 ms. The process peak RSS was 105 MiB in the indexed run and 129 MiB in the upstream-and-storage run. RSS is a cumulative process high-water mark and includes fixture generation and previous cases. The 100,000-row indexed WAL run observed 167 concurrent commits, 0.83 ms median and 6.20 ms p95 writer latency, with zero writer lock errors. The separate exclusive rollback-journal fixture returned `SQLITE_BUSY` in about 82 ms and the next request reconciled after the lock was released. A second 100,000-row run held the writer timeout at 80 ms and tested both journal modes. WAL completed 224 writer attempts with zero lock errors. With the rollback journal, Finance still completed all four windows, with a 136 ms warm quarter, while 17 of 30 writer attempts hit `SQLITE_BUSY`. The writer's median delay was 81 ms. This measures the cost of concurrent readers in that configuration. The PR keeps PAC's journal mode.
+
+At 100,000 rows, `EXPLAIN QUERY PLAN` showed the upstream range `SEARCH pireps USING INDEX idx_cargo_campaign_reports (review_status=? AND demo=? AND filed_at>? AND filed_at<?)`. The quarter aggregate itself took more than a second in isolation. The prepared revision showed `SEARCH pireps USING COVERING INDEX idx_pireps_finance_summary (filed_at>? AND filed_at<?)` and `SCAN pireps USING COVERING INDEX idx_pireps_finance_summary` for lifetime cash. Those complete statements took 73 ms and 94 ms respectively in a separate traced run. Wallet and company posting queries used indexed time ranges. The query-only phase before the covering index still reached the deadline on some large cases. Separating telemetry without that index also missed some cold overview deadlines. This supports the index as the immediate fix and separation as a broader storage and reporting improvement.
+
+### Recorder storage and codec
+
+The first synthetic inventory contained 1,000 PIREPs, with 929 qualifying completed flights. Logical PIREPs averaged 34,295 bytes, had a 33,437-byte median and reached 58,379 bytes. The largest field was `detail` at 34.15 MB. Its largest components were tracks at 30.44 MB and approach profiles at 3.23 MB. Financial JSON was 0.21 MB. At this mix, 1,000 completed Human flights add about 34.31 MB of logical PIREP data. These values characterize the fixture rather than a production growth estimate.
+
+| Codec | Stored from 814,361 raw bytes | Mean encode / decode per flight | Batch peak allocation |
+| --- | ---: | ---: | ---: |
+| Raw | 814,361 bytes | 0.005 / <0.001 ms | <1 KiB additional |
+| zlib level 1 | 247,840 bytes | 0.302 / 0.117 ms | 1.09 MiB |
+| zlib level 3 | 239,310 bytes | 0.421 / 0.140 ms | 1.08 MiB |
+| zlib level 6 | 211,923 bytes | 1.193 / 0.140 ms | 1.06 MiB |
+
+Level 3 retained 29.4% of the original bytes with less than half the encoding time of level 6 in this run. Measurements cover the compressed recorder bytes before the outer backup ZIP. At 1,000 rows the Finance Diagnostics ZIP was about 205 KB both before and after separation, with a 1.26 MB projected database. It contains the fields needed for replay and excludes recorder data in both layouts.
+
+
+### Combined reporting and storage check
+
+A 100,000-PIREP migrated copy with the covering index reconciled the monthly, quarterly, annual and historical overview exactly to the independent operating-profit, wallet and company-ledger sums. Its current quarter was **209 ms first read and 118 ms warm**, and **260 ms first read and 117 ms warm** with the WAL writer. The Statements orphan check initially touched scattered PIREP pages through the row ID. With the compact reference index it completed in **395 ms first read and 232 ms warm**.
+
+| 100,000 PIREPs | First read (ms) | Warm median (ms) |
+| --- | ---: | ---: |
+| Executive Overview | 209 | 118 |
+| Statements | 395 | 232 |
+| Fleet grouping | 1,861 | 126 |
+| Network grouping | 2,110 | 174 |
+| Costs | 1,845 | 131 |
+| Ledger | 47 | 20 |
+| Eight-quarter Trends | 852 | 747 |
+| Commercial crew placement | 1,103 | 19 |
+| Pilot logbook list query | 118 | 4 |
+| Single PIREP read and decode | 9 | 3 |
+
+The Large cold reads and the eight-quarter series can exceed 500 ms. The benchmark measures Fleet and Network grouping separately from their additional current-fleet and schedule panels. Application tests exercise those panels and the API responses. On this fixture, separation lowered the active PIREP core to 205 MB. The compressed recorder object used 1,059 MB and the Finance summary index used 12.5 MB. The allocated file stayed about 3.56 GB. At 50,000 PIREPs, 1.11 GB became reusable freelist space. The full backup ZIP in that earlier run grew from 511 MB to 945 MB and its SQLite copy time rose from 6.2 s to 9.3 s. The ZIP can still include freed pages and compressed BLOBs compress differently from inline JSON. Plan full backup capacity from measured archive sizes until owner-authorized compaction is evaluated.

@@ -108,10 +108,11 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
     args = parser.parse_args()
-    with closing(readonly(args.snapshot.resolve(strict=True))) as con:
+    snapshot = args.snapshot.resolve(strict=True)
+    with closing(readonly(snapshot)) as con:
         con.execute("BEGIN")
         result = inspect(con)
-    wal = args.snapshot.with_name(args.snapshot.name + "-wal")
+    wal = snapshot.with_name(snapshot.name + "-wal")
     result["wal_bytes"] = wal.stat().st_size if wal.exists() else 0
     print(json.dumps(result, indent=2))
 

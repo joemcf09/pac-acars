@@ -11,6 +11,6 @@ The authenticated Projects integration returned `Resource not accessible by inte
 
 ## Finance reporting performance and PIREP telemetry
 
-- **FIN-03** — Use the Finance summary covering index to remove recorder reads from the Executive Overview. Verify the current-quarter report and exact treasury and ledger balances on owner-approved staging. Use server outcomes to distinguish SQLite locks from execution timeouts.
+- **FIN-03** — The draft implements the Finance covering index and measures 118 ms warm at 100,000 synthetic PIREPs after separation. Verify the current-quarter report and exact treasury and ledger balances on owner-approved staging. Use server outcomes to distinguish SQLite locks from execution timeouts.
 - **FIN-03A** — Validate the lossless recorder format and the bounded migration, interruption, restore and re-inline procedure. Review storage distribution on an authorized isolated backup. Keep any physical compaction as separate, owner-authorized maintenance.
 - **Owner gate** — Keep the combined PR in draft. Accept the staging results before approving deployment or historical migration. [Findings](reporting-performance.md) · [Staging and recovery](telemetry-operations.md)

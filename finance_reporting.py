@@ -47,6 +47,9 @@ def migrate(con):
         ON pireps(filed_at,id,category,mission_id,block_min,fuel_used_lbs,payload_lbs,
                   revenue,cost,profit,status,demo,review_status,{recorded_sql("human", AMOUNTS)})
         WHERE demo=0 AND review_status='Accepted'""")
+    # An orphan check needs IDs of every report, including pending and
+    # rejected records. The narrow secondary index avoids fetching core pages.
+    con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_report_reference ON pireps(id)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_wallet_finance_time ON wallet(time)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_company_ledger_finance_time ON company_ledger(time)")
 
@@ -280,8 +283,8 @@ def projected_ops(fields, *, where="", columns=OP_COLUMNS, indexed=False):
         SELECT {','.join(columns)},{','.join(aliases)} FROM ops {where})"""
 
 
-def has_summary_index(con):
-    return bool(con.execute("SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?", (HUMAN_INDEX,)).fetchone())
+def has_index(con, name):
+    return bool(con.execute("SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?", (name,)).fetchone())
 
 
 
@@ -301,7 +304,7 @@ EXPENSE_TOTALS = f"""COUNT(aircraft_allocation) fin03_flights,
 
 def expense_summary(con, args, *, scheduled=False):
     where = "WHERE category='Scheduled'" if scheduled else ""
-    ops = projected_ops(AMOUNTS, where=where, columns=SUMMARY_COLUMNS, indexed=has_summary_index(con))
+    ops = projected_ops(AMOUNTS, where=where, columns=SUMMARY_COLUMNS, indexed=has_index(con, HUMAN_INDEX))
     return con.execute(f"""WITH {ops}, amounts AS (
         SELECT *,{UNRESOLVED} FROM projected)
         SELECT source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
@@ -332,8 +335,11 @@ def posted(con, period, *, check_orphans=False):
     ledger = [{**dict(r), "class": ("operating" if r["kind"] in OPERATING_LEDGER else
                                   "investing" if r["kind"] in INVESTING else "unclassified"),
                "amount": money(r["amount"])} for r in company]
-    orphan_sql = f""", COUNT(CASE WHEN kind IN ({PAY_SQL}) AND pirep_id IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.id=w.pirep_id) THEN 1 END) orphaned""" if check_orphans else ""
+    orphan_sql = ""
+    if check_orphans:
+        index = "INDEXED BY idx_pireps_report_reference" if has_index(con, "idx_pireps_report_reference") else ""
+        orphan_sql = f""", COUNT(CASE WHEN kind IN ({PAY_SQL}) AND pirep_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM pireps p {index} WHERE p.id=w.pirep_id) THEN 1 END) orphaned"""
     wallet = [dict(row) for row in con.execute(f"""SELECT kind,COUNT(*) count,COUNT(amount) amount_count,
         SUM(amount) amount{orphan_sql} FROM wallet w WHERE time>=:start AND time<:end
         AND kind IN ({PAY_SQL},{MEMO_SQL}) GROUP BY kind ORDER BY kind""", args)]
@@ -388,7 +394,7 @@ CASH = " UNION ALL ".join(f"""
 
 
 def treasury(con, period, capital, as_of, metrics):
-    index = f"INDEXED BY {HUMAN_INDEX}" if has_summary_index(con) else ""
+    index = f"INDEXED BY {HUMAN_INDEX}" if has_index(con, HUMAN_INDEX) else ""
     rows = con.execute(CASH.format(human_index=index), parameters(period, as_of=as_of)).fetchall()
     totals = lambda key: aggregate(rows, key) or 0
     opening = capital + totals("before")
@@ -547,7 +553,9 @@ def cost_details(con, period, source_filter=None, *, hours=None):
     fuel = cost_value("fuel")
     source_where = "AND source=:source" if source_filter else ""
     where = f"WHERE ({PRICED}) {source_where}"
-    query = f"""WITH {projected_ops((*AMOUNTS, *COST_DETAIL), where=where)}, costs AS MATERIALIZED (
+    columns = ("source", "block_min", "fuel_used_lbs", "revenue", "cost")
+    ops = projected_ops((*AMOUNTS, *COST_DETAIL), where=where, columns=columns)
+    query = f"""WITH {ops}, costs AS MATERIALIZED (
         SELECT source,cost,block_min,fuel_used_lbs,fuel_method,fuel_policy,aircraft_allocation,{UNRESOLVED},
             CASE WHEN json_valid(costs_blob) THEN CASE WHEN json_type(costs_blob)='object' THEN costs_blob END END cost_json
         FROM projected
@@ -782,7 +790,8 @@ def commercial(con, objects, period, enabled, filters, limit=MAX_PAGE):
 TRANSACTIONS = f"""
  SELECT filed_at ts,'human' source,CAST(id AS TEXT) id,'flight' kind,'flight' class,
     COALESCE(profit,revenue-COALESCE(cost,0)) amount,revenue,cost
- FROM pireps WHERE demo=0 AND review_status='Accepted' AND revenue IS NOT NULL AND filed_at>=:start AND filed_at<:end
+ FROM pireps {{human_index}}
+ WHERE demo=0 AND review_status='Accepted' AND revenue IS NOT NULL AND filed_at>=:start AND filed_at<:end
  UNION ALL
  SELECT completed_at,'system',id,'automatic_ferry','flight',-cost,revenue,cost
  FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
@@ -808,7 +817,8 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
     args = parameters(period, **{"source": None, "kind": None, "class": None, "memo": 0, **filters},
                       limit=limit + 1, before=cursor[0] if cursor else None,
                       old_source=cursor[1] if cursor else None, old_id=cursor[2] if cursor else None)
-    with_sql = f"WITH tx AS ({TRANSACTIONS})"
+    index = f"INDEXED BY {HUMAN_INDEX}" if has_index(con, HUMAN_INDEX) else ""
+    with_sql = f"WITH tx AS ({TRANSACTIONS.format(human_index=index)})"
     projection = """ts,source,id,kind,class,amount,revenue,cost,
                      CASE WHEN class!='memo' THEN amount END treasury_amount"""
     if detail:
