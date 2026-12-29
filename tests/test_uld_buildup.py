@@ -152,6 +152,18 @@ def test_full_deck_can_still_share_and_bounds_only_impossible_awbs():
     assert not uld_load.open_space_allows(item, packing)
 
 
+def test_exhausted_deck_can_accept_pieces_across_competing_layouts():
+    item = awb_item(14, [1200], 4)
+    key = uld_load.shared_key(item, item["data"]["unit_details"][0], across_awbs=True)
+    packing = dict(positions=0, across_awbs=True, can_repack=True, space_alternatives=[
+        {key: [(Decimal(600), Decimal(1)), (Decimal(600), Decimal(1))]},
+        {key: [(Decimal(700), Decimal(2)), (Decimal(600), Decimal(2))]},
+    ])
+    assert uld_load.open_space_allows(item, packing)
+    packing["space_alternatives"].pop()
+    assert not uld_load.open_space_allows(item, packing)
+
+
 @pytest.mark.parametrize("code", sorted(FLEET))
 def test_packing_uses_each_supported_aircraft_layout(code):
     items = [awb_item(8, [650], 1.75), awb_item(9, [675], 1.25)]

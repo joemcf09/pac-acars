@@ -25,7 +25,9 @@ def dense_fixture(app, now):
             data = json.loads(con.execute("SELECT data FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0])
             data["awb_doc"]["vol_m3"] = usable * .99 / len(supply) if index < len(supply) else 50
             # Place the excess AWB at the end of allocation order on all seeds.
-            con.execute("UPDATE cargo_shipments SET data=? WHERE id=?", (json.dumps(data), sid))
+            # The 99% aggregate-cube case exercises unverified legacy freight.
+            # Its uniform source groups do not model calibrated equipment.
+            con.execute("UPDATE cargo_shipments SET data=?,security_status=NULL WHERE id=?", (json.dumps(data), sid))
             con.execute("UPDATE cargo_movements SET details=? WHERE shipment_id=?",
                         (json.dumps({"deadline": now + (10 + index) * 86400}), sid))
     return supply[0], [sid for _, sid, _ in supply], excess
@@ -51,7 +53,6 @@ def dispatcher():
 def test_cargo_previews_and_stored_release(dispatcher):
     import app
     import otto
-    from tools.uld_packing_comparison import packing
 
     now = int(time.time())
     staff, headers = dispatcher
@@ -68,7 +69,7 @@ def test_cargo_previews_and_stored_release(dispatcher):
     def fixture_dow(code, *args, **kwargs):
         return {"dow": 357_400, "flights": 1} if code == "B744F" else learned(code, *args, **kwargs)
 
-    with patch.object(app, "learned_dow", fixture_dow), packing("baseline"):
+    with patch.object(app, "learned_dow", fixture_dow):
         result = preview(packet)
         sheet = result["loadsheet"]
         assert result["cargo_ids"] == cargo

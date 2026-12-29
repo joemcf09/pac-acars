@@ -22,7 +22,7 @@ An offline scan of the 1,078 tracked scheduled route descriptions at upstream `e
 | Middle East | 2 / 71 | LTFM 1, OMDW 1 |
 | Oceania, South America, Africa | 0 / 263 | — |
 
-No authorized production diagnostic copy was available. `python tools/audit_uld_classification.py /path/to/authorized-copy.sqlite` reports recorded ID8000 and RMD counts by commodity, origin, current station, origin and commodity, and origin region. Its results establish prevalence of saved markings. Commodity labels and markings alone do not establish which historic shipments were misclassified.
+No authorized production diagnostic copy was available. `python tools/audit_uld_classification.py /path/to/authorized-copy.sqlite` reports recorded ID8000 and RMD counts by commodity, origin, current station, origin and commodity, and origin region. It counts ECC without recorded DG and other recorded DG separately. Its results establish prevalence of saved markings. Commodity labels and markings alone do not establish which historic shipments were misclassified.
 
 ## Isolated verification
 
@@ -38,7 +38,9 @@ A production-shaped reconstruction matches the supplied load aggregates of 10 AW
 | Corrected generation and partial fill | 10 | 23 | 6,084 | 100,933 | 42.44% | 45.87% | $14,044 |
 | Corrected generation and bounded best fit | 10 | 23 | 6,084 | 100,933 | 42.44% | 45.87% | $14,044 |
 
-Mean occupied-position cube utilization increased from 47.74% to 71.91%. Mean occupied-position gross weight utilization increased from 24.12% to 29.26%. The estimate uses the same accepted AWBs, planned burn and rates in each trial. No contribution uplift was modeled. In one local run the median preliminary API time across three requests per case ranged from about 14 to 28 ms. This short fixture provides a repeatable comparison and leaves warehouse-scale latency to the larger packing replay.
+Mean occupied-position cube utilization increased from 47.74% to 71.91%. Mean occupied-position gross weight utilization increased from 24.12% to 29.26%. The estimate uses the same accepted AWBs, planned burn and rates in each trial. No contribution uplift was modeled. In one local run the median preliminary API time across three requests per case ranged from about 14 to 28 ms.
+
+In a separate 640-candidate B748F warehouse replay, the original calibrated packer accepted 92 AWBs and 214,197 lb. The updated packer accepted 94 AWBs and 220,133 lb. Both used 48 positions. Median automatic-allocation CPU time on the same machine increased from about 0.60 to 1.55 seconds. Checking all feasible prefix layouts cut the initial partial-fill implementation's 13.43 seconds and selected exactly the same AWBs as exhaustive trials.
 
 ### KLAX fixture and fleet checks
 

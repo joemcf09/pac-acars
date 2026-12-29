@@ -182,8 +182,9 @@ def shanghai_stock(generation):
     return items
 
 
-def test_shanghai_replays_and_klax_dispatch():
+def test_shanghai_replays_and_klax_dispatch(tmp_path):
     from datetime import datetime, timezone
+    import sqlite3
     import app
     import otto
 
@@ -239,9 +240,14 @@ def test_shanghai_replays_and_klax_dispatch():
             with closing(app.db()) as con, con:
                 con.execute("UPDATE airframes SET reg=? WHERE reg='N107PC'", (frame,))
                 con.executemany("UPDATE cargo_shipments SET status='WITHDRAWN' WHERE id=?", [(r[1],) for r in records])
-        audit = prevalence(next(Path(app.DATA).glob("*.db")))
+        backup = tmp_path / "classification.sqlite"
+        with closing(app.db()) as source, closing(sqlite3.connect(backup)) as copy:
+            source.backup(copy)
+        audit = prevalence(backup)
         assert audit["origin"]["ZSPD"]["id8000"] == 8
         assert audit["origin_commodity"]["ZSPD / E-commerce parcels"]["id8000"] == 6
+        assert audit["origin_commodity"]["ZSPD / E-commerce parcels"]["ecc_without_dg"] == 6
+        assert audit["origin"]["ZSPD"]["other_dg"] == 2
         assert audit["origin_region"]["AS"]["awbs"] == 20
         baseline = comparisons["historical", "first_fit"]
         partial = comparisons["historical", "partial"]

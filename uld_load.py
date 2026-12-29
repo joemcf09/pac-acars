@@ -18,6 +18,7 @@ destination_preference = ContextVar("warehouse_destination_preference", default=
 packing_strategy = ContextVar("warehouse_packing_strategy", default="best_fit")
 KG_TO_LB = 2.20462262185
 LOOSE_CODES = frozenset(("GEN", "ECC", "MAL", "COU"))
+DG_CODES = frozenset(("RMD", "RLI", "RNG", "RCM", "RXG", "RFL", "RRY"))
 SEALED_PACKAGING = frozenset(("prebuilt", "sealed"))
 LOCKED_PACKAGING = SEALED_PACKAGING | {"equipment", "dedicated"}
 COMPARTMENT_LABELS = {
@@ -166,7 +167,7 @@ def restriction(item, source):
             or item.get("onward_partner") or routing.get("partner") or routing.get("classification") == "partner"):
         return "external_custody"
     if (source.get("dg_entry") or source.get("dg") or data.get("dg") or data.get("dg_entry")
-            or codes & {"RMD", "RLI", "RNG", "RCM", "RXG", "RFL", "RRY"}):
+            or codes & DG_CODES):
         return "dangerous_goods"
     if codes - LOOSE_CODES:
         return "special_handling"
@@ -204,25 +205,32 @@ def _sharing_group(item, across_awbs):
 
 
 def open_space_allows(item, packing):
-    """Cheap necessary bounds before the authoritative trial.
-
-    Optimized buildup can change the layout of the accepted prefix. In that
-    mode a previous trial's occupied positions are not a rejection bound.
-    """
-    groups = packing.get("open_uld_space")
-    if groups is None or packing.get("can_repack"):
+    """Rule out an AWB only when every deterministic trial would fail."""
+    alternatives = packing.get("space_alternatives", [packing.get("open_uld_space")])
+    if any(groups is None for groups in alternatives):
         return True
     data = item["data"]
     cube = (data.get("awb_doc") or {}).get("vol_m3")
-    if not cube or not groups:
+    if not cube:
         return False
     sources = data["unit_details"]
     weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
-    return all(
-        any(weight <= net and (volume is None or unit_cube <= volume)
-            for net, volume in groups.get(shared_key(item, source, packing["across_awbs"]), ()))
+    groups_needed = [
+        (shared_key(item, source, packing["across_awbs"]), weight, unit_cube, source["pieces"])
         for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True)
-    )
+    ]
+
+    def could_fit(spaces, weight, cube, pieces):
+        if any(weight <= net and (volume is None or cube <= volume) for net, volume in spaces):
+            return True
+        if not packing.get("can_repack") or pieces <= 1:
+            return False
+        # Count whole pieces against both bounds. Compartment contention is
+        # ignored, so this can overstate space. The full trial still checks it.
+        return sum(max(0, Buildup._piece_limit(net, volume, weight, cube, pieces)) for net, volume in spaces) >= pieces
+
+    return any(all(could_fit(groups.get(key, ()), weight, unit_cube, pieces)
+                   for key, weight, unit_cube, pieces in groups_needed) for groups in alternatives)
 
 
 def loaded_weight(position):
@@ -388,36 +396,43 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
     """Compare a bounded number of complete, uncommitted layouts."""
     from dispatch import PackingError
 
+    completed = []
+    selected_mode = mode.get()
+    limits = snapshot(dispatch["aircraft"]) if selected_mode in ("calibrated", "combined") else None
+    compartments = compartment_limits(dispatch["aircraft"], limits) if limits is not None else None
+
     def attempt(prefer_destinations, strategy):
         trial = Buildup(dict(dispatch, positions=[], dg=list(dispatch["dg"])), booking, unit_id,
-                        prefer_destinations, strategy)
+                        prefer_destinations, strategy, selected_mode, limits, compartments)
         try:
             for item in items:
                 trial.add(item)
         except PackingError as error:
             return trial, error
+        completed.append(trial)
         return trial, None
 
-    strategy = packing_strategy.get() if mode.get() in ("combined", "consolidated", "intra") else "first_fit"
+    strategy = packing_strategy.get() if selected_mode in ("combined", "consolidated", "intra") else "first_fit"
     destination_first = destination_preference.get()
     preferred, error = attempt(destination_first, "partial" if strategy == "best_fit" else strategy)
     room = booking.get("cargo_room_lbs")
     # Preserve stable assignments when consolidation passes without fragmentation.
     # A competing layout may only replace a complete layout if it improves the
     # position/tare tradeoff or is the only one within the payload ceiling.
-    if strategy == "best_fit" and (error or preferred.used_partial_space or preferred.reordered_at is not None):
+    full_prefix = not preferred.free
+    if strategy == "best_fit" and (error or full_prefix or preferred.used_partial_space or preferred.reordered_at is not None):
         alternative, alternative_error = attempt(False, "best_fit")
         if alternative_error is None and (error or alternative.better_than(preferred, room)):
             preferred, error = alternative, None
-        if preferred.used_partial_space or preferred.reordered_at is not None or error:
+        if full_prefix or preferred.used_partial_space or preferred.reordered_at is not None or error:
             ordinary, ordinary_error = attempt(False, "first_fit")
             if ordinary_error is None and (error or ordinary.better_than(preferred, room)
                     or not preferred.within_balance() and ordinary.within_balance()
-                    and (room is None or sum(loaded_weight(p) for p in ordinary.d["positions"]) <= room)):
+                    and (room is None or cargo_manifest.total(loaded_weight(p) for p in ordinary.d["positions"]) <= room)):
                 preferred, error = ordinary, None
     elif strategy == "first_fit" and preferred.reordered_at is not None and (error
             or len(preferred.d["positions"]) > preferred.reordered_at
-            or (packing_state is not None and not preferred.free)):
+            or full_prefix):
         ordinary, ordinary_error = attempt(False, "first_fit")
         if ordinary_error is None and (error or ordinary.better_than(preferred, room)):
             preferred, error = ordinary, None
@@ -426,19 +441,29 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
     dispatch.update(preferred.d)
     if packing_state is not None:
         packing_state.update(preferred.room(), can_repack=strategy != "first_fit" or preferred.reordered_at is not None)
-    return {item["awb"]: list(awb_units(dispatch["positions"], item["awb"])) for item in items}
+        if strategy == "best_fit":
+            # A faster rejection is only safe when all three prefix layouts
+            # were actually tried. An untried alternate may still open a ULD.
+            packing_state["space_alternatives"] = (
+                [trial.room()["open_uld_space"] for trial in completed] if full_prefix else [None])
+        elif len(completed) > 1:
+            packing_state["space_alternatives"] = [trial.room()["open_uld_space"] for trial in completed]
+    units = {item["awb"]: [] for item in items}
+    for position in dispatch["positions"]:
+        for line in position["allocations"]:
+            units[line["awb"]].append(dict(pos=position["pos"], unit=position["unit"], uld=position["uld"], **line))
+    return units
 
 
 class Buildup:
     """Fill the existing dispatch positions using a deterministic, bounded first fit."""
 
-    def __init__(self, dispatch, booking, unit_id, prefer_destinations, strategy):
+    def __init__(self, dispatch, booking, unit_id, prefer_destinations, strategy, selected_mode, limits, compartments):
         from dispatch import main_deck_budget, position_profiles
 
         self.d = dispatch
         self.unit_id = unit_id
         self.seed = booking.get("manifest_seed")
-        selected_mode = mode.get()
         self.combine = selected_mode in ("intra", "consolidated", "combined")
         self.across = selected_mode in ("consolidated", "combined")
         self.calibrated = selected_mode in ("calibrated", "combined")
@@ -453,10 +478,9 @@ class Buildup:
         self.main_left = main_deck_budget(dispatch["aircraft"])
         self.holds = {}
         if self.calibrated:
-            self.limits = snapshot(dispatch["aircraft"])
+            self.limits = limits
             dispatch["uld_catalogue_version"] = VERSION
             dispatch["uld_position_limits"] = self.limits
-            compartments = compartment_limits(dispatch["aircraft"], self.limits)
             dispatch["uld_compartment_limits"] = compartments
             self.holds = {name: data["gross_lbs"] for name, data in compartments.items()}
         else:
@@ -498,7 +522,7 @@ class Buildup:
         def metrics(build):
             positions = build.d["positions"]
             tare = sum(p["tare_lbs"] for p in positions)
-            over = room is not None and sum(loaded_weight(p) for p in positions) > room
+            over = room is not None and cargo_manifest.total(loaded_weight(p) for p in positions) > room
             return over, len(positions), tare
 
         over, positions, tare = metrics(self)
@@ -535,6 +559,8 @@ class Buildup:
             if count <= 0 or (self.strategy == "first_fit" and count < pieces):
                 continue
             candidate = (position, count)
+            if self.strategy == "first_fit" and not self.prefer_destinations:
+                return candidate
             if first is None:
                 first = candidate
             destinations = self.destinations[position["pos"]]

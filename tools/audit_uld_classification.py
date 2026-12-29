@@ -8,43 +8,58 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
-import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import shipments
+from tools.cargo_capacity_baseline import read_backup
+from uld_load import DG_CODES
 
 
 def prevalence(database):
-    breakdown = {key: defaultdict(lambda: dict(awbs=0, id8000=0, rmd=0, rmd_without_id8000=0, dg_groups=0))
-                 for key in ("commodity", "origin", "current_station", "origin_region", "origin_commodity")}
-    with sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True) as con:
+    breakdown = {
+        key: defaultdict(lambda: dict(awbs=0, id8000=0, rmd=0, rmd_without_id8000=0,
+                                     ecc_without_dg=0, other_dg=0, dg_groups=0, unreadable=0))
+        for key in ("commodity", "origin", "current_station", "origin_region", "origin_commodity")
+    }
+    with read_backup(database) as con:
         for origin, station, commodity, handling, raw in con.execute(
                 "SELECT origin,current_station,commodity,handling,data FROM cargo_shipments"):
+            origin = origin or "Unknown"
+            commodity = commodity or "Unknown"
+            buckets = dict(commodity=commodity, origin=origin, current_station=station or "Unknown",
+                           origin_region=shipments.region(origin, default="Unknown"),
+                           origin_commodity=f"{origin} / {commodity}")
+            counts = [breakdown[key][value] for key, value in buckets.items()]
+            for row in counts:
+                row["awbs"] += 1
             try:
                 data = json.loads(raw or "{}")
                 codes = set(json.loads(handling or "[]") or ()) | set(data.get("shc") or ())
+                sources = [group for group in data.get("unit_details") or () if isinstance(group, dict)]
+                entries = [group["dg_entry"] for group in sources if isinstance(group.get("dg_entry"), dict)]
+                if isinstance(data.get("dg_entry"), dict):
+                    entries.append(data["dg_entry"])
+                for group in sources:
+                    codes.update(group.get("shc") or ())
+                    if isinstance(group.get("dg"), str):
+                        codes.add(group["dg"])
+                codes.update(entry.get("imp") for entry in entries if isinstance(entry.get("imp"), str))
             except (ValueError, TypeError, AttributeError):
+                for row in counts:
+                    row["unreadable"] += 1
                 continue
-            sources = [group for group in data.get("unit_details") or () if isinstance(group, dict)]
-            entries = [group["dg_entry"] for group in sources if isinstance(group.get("dg_entry"), dict)]
-            if isinstance(data.get("dg_entry"), dict):
-                entries.append(data["dg_entry"])
             id8000 = any(entry.get("un") == "ID8000" for entry in entries)
-            codes.update(code for group in sources for code in (group.get("shc") or ()))
-            rmd = ("RMD" in codes or any(group.get("dg") == "RMD" for group in sources)
-                   or any(entry.get("imp") == "RMD" for entry in entries))
-            origin = origin or "Unknown"
-            for key, value in dict(commodity=commodity or "Unknown", origin=origin, current_station=station or "Unknown",
-                                   origin_region=shipments.region(origin, default="Unknown"),
-                                   origin_commodity=f"{origin} / {commodity or 'Unknown'}").items():
-                counts = breakdown[key][value]
-                counts["awbs"] += 1
-                counts["id8000"] += id8000
-                counts["rmd"] += rmd
-                counts["rmd_without_id8000"] += rmd and not id8000
-                counts["dg_groups"] += len(entries)
+            rmd = "RMD" in codes
+            dg = bool(entries or codes & DG_CODES or data.get("dg"))
+            for row in counts:
+                row["id8000"] += id8000
+                row["rmd"] += rmd
+                row["rmd_without_id8000"] += rmd and not id8000
+                row["ecc_without_dg"] += "ECC" in codes and not dg
+                row["other_dg"] += dg and not (id8000 or rmd)
+                row["dg_groups"] += len(entries)
     return breakdown
 
 
