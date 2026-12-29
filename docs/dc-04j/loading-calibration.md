@@ -4,7 +4,7 @@
 
 A warehouse order used to present every simulated source grouping as a position consuming unit. `dispatch.attach_transfers` consumed one slot per source grouping and `app.automatic_cargo` filtered some AWBs by their old grouping count before asking the packer. On a lightly filled shelf this could use all aircraft positions while most of the underlying weight and volume remained available.
 
-PAC now builds physical ULDs from eligible whole warehouse AWBs when creating an uncommitted unified cargo release. Position fit uses the selected aircraft, equipment footprint, contour, cube and gross weight. The deterministic packer first fills an already-open compatible ULD, then looks for a new position. It can divide repackable groupings by whole pieces and allocates every pound and cubic metre to an AWB. Final releases freeze the positions and ULD allocations. The same builder serves Human and Otto preliminary and final releases. Ground handling remains automatic.
+PAC now builds physical ULDs from eligible whole warehouse AWBs when creating an uncommitted unified cargo release. Position fit uses the selected aircraft, equipment footprint, contour, cube and gross weight. The deterministic packer first fills an already-open compatible ULD, then looks for a new position. It can divide repackable groupings by whole pieces and allocates every pound and cubic metre to an AWB. Final releases freeze the positions and ULD allocations. The same builder serves Human and Otto preliminary and final releases. Ground handling remains automatic. The handling timeline records retention at technical arrival and a custody check before onward departure.
 
 The allocator respects existing candidate order, reservation ownership, commercial endpoints and delivery deadlines. Automated buildup separates partner, claimed, dangerous, secure, temperature-controlled, indivisible and other special freight. Verified shipper-built and sealed units keep their identity and equipment code. PAC preserves the original unit history stored on the warehouse AWB. On a technical leg the existing atomic arrival record captures physical ULD identity, position, AWB allocations and NOTOC evidence. Continuation restores that evidence, including through holds and worker restart. Accepted manifests from before buildup continue under their stored data and legacy continuation logic. Existing unscheduled positioning itineraries and releases with proprietary wet-lease cargo stay on the legacy packing path.
 
@@ -68,6 +68,19 @@ Consolidation plus calibration freed 23 positions and reduced simulated equipmen
 Reproduce with `python tools/uld_packing_comparison.py`. The existing `tools/otto_corridor_replay.py` supports `--packing baseline|calibrated|intra|consolidated|combined`. Use the same seed, scenario, pricing and scheduling inputs for all comparisons.
 
 Before-and-after Chromium captures use identical synthetic freight for [Human legacy](screenshots/human-legacy.png), [Human calibrated](screenshots/human-calibrated.png), [Otto legacy](screenshots/otto-legacy.png) and [Otto calibrated](screenshots/otto-calibrated.png).
+
+## Release performance
+
+The 747-8F VHHH–PANC benchmark uses the real automatic selection and shared release builder with an achievable 292,900 lb dispatch allowance. Each measurement is the median CPU time over nine repeats of the same already-eligible synthetic inventory. The measured interval excludes initial database setup, route discovery and HTTP delivery.
+
+| Eligible AWBs | Legacy selection / release build | Combined selection / release build | Selected freight with combined packing |
+|---|---:|---:|---:|
+| 48 | 73 ms / 4.9 ms | 269 ms / 9.8 ms | 48 AWBs, 230,142 lb net |
+| 640 | 124 ms / 5.2 ms | 722 ms / 13.7 ms | 92 AWBs, 214,197 lb net |
+
+The first 640-AWB combined benchmark took 9.3 CPU seconds because the selector repeatedly rebuilt a full deck for impossible candidates. When all positions are occupied, the selector now checks the same buildable groups and vacant weight and cube in the existing ULDs before rebuilding. The guarded and exhaustive selectors returned the same ordered AWB identities in the 640-AWB benchmark. Timings still reflect the more capable packing process and its larger accepted load.
+
+[Release measurements](release-benchmark.json) · [Matched network replay](network-replay.md).
 
 ## Staging and rollback
 

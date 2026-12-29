@@ -615,6 +615,8 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             if d.get("load_control"):
                 d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
         buildup = uld_load.Buildup(d, booking, _unit_id)
+    if (buildup or retained) and technical:
+        d["technical_stop"] = True
     deck = d["deck"]
     slots = [] if buildup or retained else transfer_slots(d)
     budget = main_deck_budget(d["aircraft"])

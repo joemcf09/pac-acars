@@ -113,6 +113,30 @@ def shared_key(item, source, across_awbs):
     return (bool(item.get("truck")), None if across_awbs else item["awb"])
 
 
+def open_space_allows(item, packing):
+    """Rule out an impossible AWB when there are no unoccupied positions.
+
+    This uses the same empty space and sharing groups as the packing trial. It
+    ignores contention between source units so it can only reject loads the
+    full deterministic trial would also reject.
+    """
+    groups = packing.get("open_uld_space")
+    if groups is None:
+        return True
+    data = item["data"]
+    cube = (data.get("awb_doc") or {}).get("vol_m3")
+    if not cube or not groups:
+        return False
+    sources = data["unit_details"]
+    weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
+    return all(
+        not source.get("verified_piece_dimensions_cm")
+        and any(weight <= net and (volume is None or unit_cube <= volume)
+                for net, volume in groups.get(shared_key(item, source, packing["across_awbs"]), ()))
+        for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True)
+    )
+
+
 def loaded_weight(position):
     return position.get("loaded_weight_lbs", position["weight_lbs"])
 
@@ -280,6 +304,16 @@ class Buildup:
                 and (limits["cube_m3"] is None or cube <= Decimal(str(limits["cube_m3"])))
                 and (self.main_left is None or pos not in self.main or weight + tare <= self.main_left))
 
+    def _open_space(self, position):
+        pos = position["pos"]
+        weight = min(position["gross_limit_lbs"] - cargo_manifest.weight(position["loaded_weight_lbs"]),
+                     self._hold_room(pos))
+        if self.main_left is not None and pos in self.main:
+            weight = min(weight, self.main_left)
+        cap = position["volume_limit_m3"]
+        cube = None if cap is None else Decimal(str(cap)) - Decimal(str(position["volume_m3"]))
+        return weight, cube
+
     def _open(self, pos, equipment, limits, key, source, item, verified_dims=None):
         import random
 
@@ -359,11 +393,8 @@ class Buildup:
             while pieces:
                 # Only geometrically compatible, loosely built cargo can share a slot.
                 for p in self.groups.get(key, ()):
-                    ceiling = p["volume_limit_m3"]
-                    if (cargo_manifest.weight(p["loaded_weight_lbs"]) + weight <= p["gross_limit_lbs"]
-                            and weight <= self._hold_room(p["pos"])
-                            and (ceiling is None or Decimal(str(p["volume_m3"])) + unit_cube <= Decimal(str(ceiling)))
-                            and (self.main_left is None or p["pos"] not in self.main or weight <= self.main_left)):
+                    spare_lbs, spare_cube = self._open_space(p)
+                    if weight <= spare_lbs and (spare_cube is None or unit_cube <= spare_cube):
                         self._place(p, item, source, weight, unit_cube, pieces)
                         pieces = 0
                         break
@@ -414,7 +445,11 @@ class Buildup:
         return list(awb_units(self.d["positions"], item["awb"]))
 
     def room(self):
-        return dict(positions=len(self.free), max_unit_lbs=None, physically_available_lbs=None)
+        open_uld_space = None
+        if not self.free:
+            open_uld_space = {key: [self._open_space(p) for p in positions] for key, positions in self.groups.items()}
+        return dict(positions=len(self.free), max_unit_lbs=None, physically_available_lbs=None,
+                    open_uld_space=open_uld_space, across_awbs=self.across)
 
 
 def dimension_fits(dims, equipment, layout):

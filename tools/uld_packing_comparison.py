@@ -38,6 +38,7 @@ def awb_item(index, weights, cube, *, origin="RKSI", destination="PANC", shc=("G
                 origin={"icao": origin}, destination={"icao": destination},
                 units=[p["pos"] for p in units], unit_details=units, contents="General cargo",
                 service="GENERAL", shc=list(shc), unified_persistent_cargo=True,
+                consignee={"name": "Benchmark consignee"}, shipper={"name": "Benchmark shipper"},
                 packaging_state="repackable", awb_doc=dict(vol_m3=cube, chg_kg=round(max(weight * .45359237, cube * 166.67), 1)))
     return dict(id=awb, awb=awb, origin=origin, destination=destination, gross_weight_lbs=weight,
                 pieces=data["pieces"], data=data, booking_key="ORDER:" + awb)
@@ -98,6 +99,66 @@ def fleet_limits():
     return rows
 
 
+def release_benchmark(rounds):
+    """Use PAC's real automatic selection and shared release builder with fixed ready freight."""
+    from contextlib import closing, redirect_stdout
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    import os
+    import random
+
+    with TemporaryDirectory(prefix="pac-uld-benchmark-") as directory, redirect_stdout(sys.stderr):
+        os.environ.update(PAC_DATA_DIR=directory, PAC_STAGING="1")
+        import app
+        import cargo_network
+        import cargo_orders
+
+        now = 1798512000
+        aircraft = "B748F"
+        route = app.ROUTES["PAC7001"]
+        mission = cargo_orders.empty_offer(route)
+        captain = {"id": "CAL", "name": "Verification"}
+        rng = random.Random(231)
+        inventory = []
+        for index in range(640):
+            units = [rng.randrange(550, 4000) for _ in range(1 + index % 3)]
+            cube = round(sum(units) * .45359237 / rng.randrange(195, 600), 3)
+            handling = ("PIL",) if index % 9 == 0 else ("GEN",)
+            item = awb_item(index, units, cube, origin="VHHH", shc=handling)
+            inventory.append(dict(item, customer_deadline=now + 86400 * (1 + index % 3), claimed_by_me=False))
+        results = []
+        with closing(app.db()) as con:
+            room = app.stock_payload_limit(route, aircraft, con=con)
+            for count in (48, 640):
+                for candidate in ("baseline", "combined"):
+                    selection, build = [], []
+                    with packing(candidate):
+                        for _ in range(rounds):
+                            start = time.process_time()
+                            selected = app.automatic_cargo(con, mission, aircraft, room=room, now=now,
+                                                           eligible=inventory[:count], max_shipments=cargo_network.TRANSFER_LIMIT)
+                            selection.append((time.process_time() - start) * 1000)
+                            booking = dict(mission=mission, aircraft=aircraft, flight_number=route["id"],
+                                           requested_at=now, manifest_seed="ULD benchmark")
+                            start = time.process_time()
+                            document = app.build_dispatch_with_transfers(booking, selected, room_lbs=room, captain=captain)
+                            build.append((time.process_time() - start) * 1000)
+                    if candidate == "combined" and count == 640:
+                        with packing(candidate), patch.object(uld_load, "open_space_allows", return_value=True):
+                            exhaustive = app.automatic_cargo(con, mission, aircraft, room=room, now=now,
+                                                             eligible=inventory, max_shipments=cargo_network.TRANSFER_LIMIT)
+                        if [item["id"] for item in exhaustive] != [item["id"] for item in selected]:
+                            raise ValueError("The fast rejection changed the selected AWBs.")
+                    results.append(dict(candidates=count, packing=candidate, selected=len(selected),
+                                        positions=document["totals"]["units"], net_lbs=document["totals"]["weight_lbs"],
+                                        loaded_payload_lbs=document["weights"]["payload_lbs"],
+                                        selection_cpu_ms=round(statistics.median(selection), 3),
+                                        release_build_cpu_ms=round(statistics.median(build), 3)))
+        return dict(aircraft=aircraft, route="VHHH–PANC", reference_version=uld_load.VERSION,
+                    room_lbs=room, rounds=rounds, evidence="Fixed synthetic eligible inventory; no network or writes per preview.",
+                    results=results, exhaustive_640_awb_identity_match=True)
+
+
 def analyze(rounds):
     result = []
     items = fixture()
@@ -140,6 +201,14 @@ def analyze(rounds):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, choices=range(1, 1001), default=31)
-    parser.add_argument("--fleet-limits", action="store_true", help="Compare position and aggregate envelopes for all fleet types.")
+    report = parser.add_mutually_exclusive_group()
+    report.add_argument("--fleet-limits", action="store_true", help="Compare position and aggregate envelopes for all fleet types.")
+    report.add_argument("--release-benchmark", action="store_true", help="Time ordinary and large eligible inventories.")
     args = parser.parse_args()
-    print(json.dumps(fleet_limits() if args.fleet_limits else analyze(args.rounds), indent=2))
+    if args.fleet_limits:
+        result = fleet_limits()
+    elif args.release_benchmark:
+        result = release_benchmark(args.rounds)
+    else:
+        result = analyze(args.rounds)
+    print(json.dumps(result, indent=2))

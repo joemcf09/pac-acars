@@ -316,7 +316,8 @@ def timeline(d, rng):
     express = (d.get("category") or "") == "Express" or any(s["service"] in ("EXPRESS", "MAIL") for s in d.get("shipments") or [])
     o, de = d["origin"]["icao"], d["destination"]["icao"]
     dep, arr = [], []
-    if not ferry:
+    through = d.get("retained_buildup") is True
+    if not ferry and not through:
         cut = -180 if express else (-240 if wide else -180)
         dep.append((_t(std, cut), "LATEST ACCEPTANCE", "CARGO TERMINAL CLOSES FOR THIS FLIGHT"))
         if d.get("dg"):
@@ -326,16 +327,21 @@ def timeline(d, rng):
         dep.append((_t(std, -150 if wide else -120), "BUILD-UP COMPLETE", f"{len(d['positions'])} UNITS BUILT, CONTOURED AND NETTED"))
         dep.append((_t(std, -105 if wide else -80), "ULDS WEIGHED", "UNIT WEIGHTS SENT TO LOAD CONTROL"))
         dep.append((_t(std, -90 if wide else -60), "SECURITY SCREENING", "ALL UNITS SCREENED OR FROM A KNOWN CONSIGNOR"))
+    if through:
+        dep.append((_t(std, -90), "THROUGH CARGO CUSTODY CHECK", "CHECK RETAINED ULDS AND RESTRAINTS ABOARD"))
     dep.append((_t(std, -75 if wide else -60), "CREW REPORT", "CAPTAIN SIGNS THE DISPATCH RELEASE" + (" AND NOTOC" if d.get("dg") else "")))
-    if not ferry:
+    if not ferry and not through:
         dep.append((_t(std, -70 if wide else -50), "LOADING STARTS", "SIMULATED LOAD PLAN; AIRCRAFT-SPECIFIC PROCEDURES APPLY"))
         if any(s["service"] in ("PERISHABLE", "LIVE ANIMALS", "AOG", "CRITICAL") for s in d["shipments"]):
             dep.append((_t(std, -30), "LAST-MINUTE LOAD", "PERISHABLES, AOG AND LIVE ANIMALS LOADED LAST"))
+    if not ferry:
         dep.append((_t(std, -20), "FINAL LOADSHEET", "SENT TO THE FLIGHT DECK BY ACARS"))
     dep.append((_t(std, -10), "DOORS CLOSED", ""))
     dep.append((_t(std, 0), "OFF BLOCK", "PUSHBACK"))
     arr.append((0, "ON BLOCK", ""))
-    if not ferry:
+    if d.get("technical_stop") and not ferry:
+        arr.append((10, "THROUGH CARGO RETAINED ABOARD", "ULDS REMAIN IN THEIR COMMITTED POSITIONS"))
+    elif not ferry:
         arr.append((10, "OFFLOAD STARTS", "PRIORITY UNITS FIRST"))
         arr.append((45 if wide else 30, "OFFLOAD COMPLETE", "UNITS TO THE CARGO TERMINAL"))
         arr.append((75 if wide else 55, "BREAKDOWN", "UNITS BROKEN DOWN AND CHECKED AGAINST THE MANIFEST"))

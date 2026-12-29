@@ -7,6 +7,7 @@ import pytest
 import cargo_manifest
 import dispatch
 import load_planner
+import shipments
 from tools.uld_packing_comparison import FLEET, analyze, awb_item, manifest
 import uld_load
 
@@ -59,6 +60,12 @@ def test_multi_awb_retained_in_exact_uld_and_continues_from_frozen_evidence():
     e = manifest([first, second], destination="KCVG", rotation={"stop": "commercial", "id": "X", "technical_origin": True})
     assert e["positions"] == d["positions"]
     assert e["totals"] == d["totals"]
+    first_timeline, continued_timeline = shipments.timeline(d, None), shipments.timeline(e, None)
+    assert "THROUGH CARGO RETAINED ABOARD" in {event["what"] for event in first_timeline["arr"]}
+    assert "OFFLOAD STARTS" not in {event["what"] for event in first_timeline["arr"]}
+    assert "THROUGH CARGO CUSTODY CHECK" in {event["what"] for event in continued_timeline["dep"]}
+    assert "BUILD-UP COMPLETE" not in {event["what"] for event in continued_timeline["dep"]}
+    assert "OFFLOAD STARTS" in {event["what"] for event in continued_timeline["arr"]}
     for item, shipment in zip([first, second], e["shipments"], strict=True):
         assert cargo_manifest.problem(dict(item, data=shipment)) is None
         assert shipment["awb_doc"]["chg_kg"] == item["data"]["awb_doc"]["chg_kg"]
@@ -129,3 +136,17 @@ def test_alternate_layouts_replace_positions_and_compartment_remark_uses_awb_evi
     assert {note["code"] for note in brief["remarks"]} == {"notoc", "live_animals", "avi_dg"}
     assert len(d["dg"]) == 1
     assert d["dg"][0]["un"] == "UN3481"
+
+
+def test_full_deck_can_still_share_and_bounds_only_impossible_awbs():
+    item = awb_item(12, [600, 600], 3)
+    key = uld_load.shared_key(item, item["data"]["unit_details"][0], across_awbs=True)
+    packing = {"positions": 0, "across_awbs": True,
+               "open_uld_space": {key: [(Decimal("900"), Decimal("2"))]}}
+    assert uld_load.open_space_allows(item, packing)
+    item["data"]["awb_doc"]["vol_m3"] = 5
+    assert not uld_load.open_space_allows(item, packing)
+    assert uld_load.open_space_allows(item, {"positions": 1, "open_uld_space": None})
+    item["data"]["awb_doc"]["vol_m3"] = 3
+    item["data"]["unit_details"][0]["verified_piece_dimensions_cm"] = [[300, 220, 230]]
+    assert not uld_load.open_space_allows(item, packing)
