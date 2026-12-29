@@ -1,36 +1,46 @@
 # DC-04L Verified Bulk Legacy Cargo Reconciliation
 
-## Production findings
+## Production findings from the December 29 diagnostic capture
 
-The owner-provided Cargo Integrity export contains 867 distinct shipment identities and AWB numbers, with 522 classified Protected and 345 Historical. The 507 unresolved `BOOKED` records span 42 stations and weigh 8,080,490 lb. Every one is tagged Human or legacy and has both `booked_without_owning_booking` and `provisional_booking_origin_record`. The verified-recovery field is empty for all 867 records. The unresolved cohort has no positive recognized amount in the CSV.
+The owner-supplied ADM-02 Cargo Integrity export was captured on **2026-12-29 at 00:53:12 UTC**. The supplied ZIP passed all payload SHA-256 checks, SQLite quick check and manifest row-count verification. The untouched archive and its private extraction were kept outside the repository. The manifest, custody, integrity and schema audits ran read-only.
 
-| Station | Unresolved AWBs | Booked weight (lb) | Previously reported physical less waiting (lb) |
-| --- | ---: | ---: | ---: |
-| LIMC | 89 | 1,511,756 | 1,511,776 |
-| HAAB | 18 | 379,500 | 379,500 |
-| KSJC | 16 | 317,000 | 317,000 |
-| EGKK | 12 | 275,800 | See combined total |
-| YBBN | 15 | 156,000 | See combined total |
-| KONT | 4 | 148,960 | 148,960 |
-| EDDP | 10 | 92,620 | 92,620 |
-| **Total** | **164** | **2,881,636** | **2,881,656** |
+All 867 AWBs from the earlier Cargo Integrity CSV are present among the projected shipment and retained manifest records. The match uses the AWB number because shipment and pilot identifiers are pseudonymized in the diagnostic capture. The two provisional-booking findings identify the same **507 booked AWBs, 8,080,490 lb and 42 stations**, with no change in their recorded stations or individual weights.
 
-The documented five station figures and the owner-provided seven-station total leave 431,800 lb for EGKK and YBBN together. Their CSV weights sum to the same 431,800 lb. The remaining 20 lb is at LIMC. Its cause requires the original dated inventory and custody records. This reconciliation identifies the inventory state accounting for the reported gap. Actual recoverable headroom depends on individual custody findings and the inventory ceiling in force. See [DC-04I custody audit](../dc-04i/audit.md).
+| Station | Unresolved AWBs | Unresolved booked (lb) | Physical (lb) | Available (lb) | Reserved (lb) | Admission headroom (lb) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIMC | 89 | 1,511,756 | 1,770,268 | 96,512 | 1,673,756 | 0 |
+| HAAB | 18 | 379,500 | 453,280 | 73,780 | 379,500 | 0 |
+| KSJC | 16 | 317,000 | 317,000 | 0 | 317,000 | 0 |
+| EGKK | 12 | 275,800 | 275,800 | 0 | 275,800 | 0 |
+| YBBN | 15 | 156,000 | 156,000 | 0 | 156,000 | 56,500 |
+| KONT | 4 | 148,960 | 331,680 | 182,720 | 148,960 | 0 |
+| EDDP | 10 | 92,620 | 295,390 | 202,770 | 92,620 | 0 |
+| **Total** | **164** | **2,881,636** | **3,599,418** | **555,782** | **3,043,636** | **56,500** |
 
-| Separate production priority | Count | Recorded evidence | Disposition pending authorized evidence |
-| --- | ---: | --- | --- |
-| Booked after an apparent completed operation | 5 | 52,530 lb gross. Four AWBs at VHHH, one at KDTW. | Keep protected. Match accepted flight, archived release, exact AWB movement or retained custody, and settlement before prescribing recovery. |
-| Missing shipment behind a Human booking manifest | 6 | 132,500 lb of affected manifest weight. Five at KMIA, one at LIMC. | Keep the existing booking and manifest protected. Inspect the actual release, booking history and movement records. |
-| Historical Human PIREP manifest with a missing shipment | 259 | 3,568,792 lb of affected manifest weight. | Retain reports and manifests for separate historical reconciliation. |
-| Unsupported recognition flag | 13 | 267,320 lb gross, with $395,115.61 reported as recognized on the flagged rows. | Verify settled operations, coverage and ledger references through accounting review. |
+The latest physical-minus-available balance reconciles exactly to booked weight at every station. LIMC includes **five AWBs on an active manifest weighing 162,000 lb** in addition to the 89 unresolved AWBs. The earlier combined discrepancy was 2,881,656 lb. It exceeded this unresolved cohort by 20 lb at LIMC. The original dated station itemization is still needed to explain those 20 lb. The latest stock figures include the active manifest and do not reproduce the earlier snapshot's LIMC physical total. The seven stations contain no observed retained-aircraft, arrival-settling or partner-waiting weight at capture. See [DC-04I custody audit](../dc-04i/audit.md).
 
-These priority cohorts describe CSV findings. They must be joined by exact identity before combining totals. A historical operation label records a candidate link and requires accepted-flight and movement evidence. Archived manifest weights are reported separately from current inventory. The CSV lacks original booking identity, collection and cancellation history, archived transport details and capture metadata. Until the matching owner-authorized ADM-02 Cargo Integrity export is available, **zero production AWBs are verified for withdrawal, restoration or completed-operation reconciliation**. All 507 unresolved records retain their current protection. No production before-and-after, recoverable capacity, restored inventory or treasury effect has been measured.
+| Separate production priority | Capture evidence | Disposition |
+| --- | --- | --- |
+| Five booked after completed operations, 52,530 lb | Two accepted, non-demo PIREPs share the exact booking identities. Their retained manifests and arrival records identify other AWBs. None of the five has an arrival or a recognized commercial effect tied to that AWB. | Protect all five. The filings establish that the flights operated. The evidence does not support assigning those arrivals or settlement to the five AWBs. |
+| Six missing shipments behind current Human manifests, 132,500 lb | Retained current manifests show five lines at KMIA and one at LIMC. None has a projected shipment ID or a stored match by AWB number. These two bookings contain no matching ACARS checkpoint or retained release-start marker. | Protect the bookings and manifest history. Verify the original dispatch and collection evidence before deciding custody. Do not recreate shipments from manifest weight. |
+| 259 historical Human PIREP manifest entries with missing shipment rows | 3,568,792 lb of affected manifest weight, separate from physical warehouse stock. | Preserve historical reports and manifests. Investigate missing identities separately. |
+| 13 retained unsupported-recognition flags | $395,115.61 in recognized amounts on the flagged rows, consistent with the earlier CSV. | Retain the existing accounting records. Inspect original settlement evidence before considering any accounting action. |
+
+The diagnostic projection pseudonymizes the same source AWB differently in some column and nested JSON representations. It also projects the declared unit list differently from the position identifiers in the unit detail rows. The projected manifest audit therefore reports additional identity and position discrepancies. Its broad manifest-conflict counts cannot be used as production defect totals. The 507-booked cohort was cross-checked against the earlier operational CSV and against the underlying projected booking and movement rows. The archive has a diagnostic marker and is intentionally unsuitable for restoration. The source-version field is a hint and does not authenticate the exact deployed version.
 
 ## Booking lifecycle investigation
 
-The pre-DC-01 human booking-replacement path upserted the pilot's booking row after registering replacement cargo. In the parent of commit `849854f`, an older booking identity could disappear without first closing its cargo. The earliest booking implementation also replaced and deleted booking rows directly. The DC-01 replacement path calls the cancellation lifecycle within the same writer transaction before establishing the new booking. This history identifies a mechanism consistent with the audit. Attribution for any specific production AWB requires its exact original booking identity and timeline.
+The 507 AWBs span 110 original booking identities and 15 pilot pseudonyms. The snapshot retains exact archived booking identities for 66 of those bookings, covering 286 AWBs. A later booking identity is visible for the same pilot on 108 of the 110 groups, covering 495 AWBs. All 507 were created between November 8 and December 23, before the DC-01 merge. Each is still at origin with a matching original booking movement and no transfer reservation. Each has only that provisional booking movement in the capture. None has a joined exact PIREP, active owning booking, checkpoint, cancellation, onward movement, terms, recognized amount or partner evidence.
 
-Current cancellation deliberately leaves freight untouched when another manifest or partner custody blocks release. DC-04L now keeps the cancelling booking owner when freight remains booked to it and rolls back attempted releases for a failed automated SOC expiry. The shared human and Otto arrival path rejects settlement when an owned AWB is missing from the arrival manifest. Manual PIREP completion also checks before closing the booking. Ordinary settled manifests and technical stops still use the existing arrival lifecycle, including reassignment to the rotation owner. Targeted tests demonstrate that a booking with conflicting custody cannot strand additional freight, and that an arrival with an incomplete owned manifest cannot produce partial cargo movements. A production historical root cause remains open for all 507 CSV entries.
+The pre-DC-01 booking code in the parent of `849854f` allowed a booking update to replace an older booking identity without closing its cargo. Its cancellation helper also selected only explicit transfer reservations by `reserved_booking_key`, which excluded the provisional records in this cohort. Those paths explain how pre-DC-01 bookings could leave cargo booked at origin with neither a current owner nor a cancellation movement. The timestamps and later bookings support that explanation. A later booking, an archived booking header and an absent arrival still do not establish whether an individual AWB was explicitly cancelled before collection. The observed evidence does not establish a migration as the source of the records.
+
+DC-01 calls the cancellation lifecycle before replacing a booking and includes provisional AWBs in full cancellation. DC-04L preserves the cancelling owner when freight cannot be safely released and rolls back a failed automated SOC expiry. The shared human and Otto arrival path rejects an incomplete owned manifest. Manual PIREP completion checks custody before closing the booking. Ordinary settled manifests and technical stops still use the existing arrival lifecycle, including reassignment to the rotation owner.
+
+## Production recovery decision
+
+The read-only bulk verifier classified all 507 orphaned candidates as **F · Insufficient evidence**. Across the earlier 867-AWB evidence set, 852 require further evidence and 15 retain protective handling, including the five completed-operation cases and six active-manifest cases. There were zero A withdrawals, zero B restorations and zero C completed-operation reconciliations. The sole expired claim flagged by the archive is on an already withdrawn AWB.
+
+No repairs were previewed for approval or executed. Available inventory, actual physical occupancy, reservations, financial effects and treasury were untouched. The table reports observed inventory at capture. There is no observed recovery delta. The sanitized capture preserves selected financial rows for linkage and should not be read as a full treasury balance.
 
 ## Verification and recovery
 
@@ -49,13 +59,13 @@ Only the active CEO or a Site Administrator can create and approve an operation 
 
 ## Owner staging acceptance
 
-1. Obtain an owner-authorized Cargo Integrity ZIP with matching CSV capture metadata. Keep the archive and supplied CSV unchanged. Verify the manifest checksums, capture time and evidence coverage on a private copy. Use the prepared commands in the [ADM-02 read-only procedure](../adm-02/diagnostic-snapshots.md).
-2. Reconcile each AWB and the seven warehouses using the retained booking, cancellation, archive, PIREP, Otto, SOC, movement, partner and commercial records. An ADM-02 diagnostic projection is suitable for investigation. Repair testing requires a separate owner-authorized operational staging clone that retains the required evidence and applicable settings.
-3. Prevent outbound integration from staging. Run the read-only manifest, custody, integrity and schema audits before testing. Record AWB identities and movement history, physical and conservative admission stock, native and commercial admission headroom, availability, reservations, retained aircraft and partner custody, historical cargo, commercial terms and effects, wallet and treasury balances.
-4. Use Bulk Reconciliation to preview one operation for each verified recovery type. Review A and B separately. Leave E and F protected. For the five completed-operation and six active-manifest cases, inspect the primary evidence separately and withhold any accounting change. Recreate neither historical cargo nor missing current shipment rows from manifest weight alone.
-5. On the staging clone, exercise bounded execution, concurrency with active pilot and Otto custody, pause, resumption and partial cancellation. Compare the before-and-after audits with the committed changes and reconcile every AWB, signed occupancy delta and ledger amount. Confirm the 20 lb LIMC difference against equivalent dated warehouse figures. If the necessary evidence or the expected financial balance is missing, retain protection and record the discrepancy.
+1. Keep the verified Cargo Integrity ZIP, its capture metadata and the earlier CSV unchanged. Use the [ADM-02 read-only procedure](../adm-02/diagnostic-snapshots.md) for any follow-up captures.
+2. Obtain original cancellation, release, movement or partner evidence for any proposed recovery. The sanitized ZIP is suitable for investigation. An owner-authorized operational staging clone is required for any repair test with actual eligible records. Keep outbound integrations isolated.
+3. Before testing, record AWB identities and movement history, physical and conservative admission stock, admission headroom, available cargo, reservations, retained aircraft and partner custody, historical cargo, terms and effects, wallet and treasury balances.
+4. Preview and approve A and B independently, only where the original records verify the prerequisites. Keep E and F protected. Review the five completed-operation cases and six active-manifest cases without adjusting financial recognition or creating shipments from manifest weight.
+5. Exercise bounded execution, concurrency, pause, resumption and partial cancellation on the operational clone. Reconcile every committed AWB, occupancy delta and ledger amount. Confirm the historical 20 lb LIMC difference against the original dated warehouse detail if retained.
 
-The draft is a candidate for staging validation. **NO-GO for production reconciliation** until the owner-authorized evidence and staging acceptance are complete. The production cohort remains protected.
+The draft remains a candidate for staging validation. **NO-GO for production reconciliation** with the current evidence. The production cohort remains protected.
 
 ## Isolated load and concurrency measurements
 
