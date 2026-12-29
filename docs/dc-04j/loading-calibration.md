@@ -10,6 +10,16 @@ The allocator respects existing candidate order, reservation ownership, commerci
 
 Commercial gross freight means the shipment and its own packaging. It excludes the transport ULD. The flight loadsheet includes movable ULD equipment in loaded payload once, while the equipment and structure limits apply to the gross ULD. Fixed locks and installed equipment stay in dry weight. PAC's release preparation and weight-and-balance path use the loaded figure. ACARS and settlement continue to carry freight and chargeable figures under the original AWB terms. The ULD count does not create a commercial transaction. No tariff, operating-cost policy or revenue recognition rule changed.
 
+### Lifecycle audit
+
+| Stage | Existing ownership and the packing boundary |
+|---|---|
+| Stocking and routing | [`cargo_supply.py`](../../cargo_supply.py) resolves eligible markets. [`cargo_orders.make_order`](../../cargo_orders.py) generates plausible freight using an eligible reference aircraft. The current storage format includes the generated source groupings for physical evidence. New unified inventory identifies them as repackable or as equipment. Admission and the frozen tariff still use the original consignment. |
+| Warehouse validation | [`cargo_manifest.inspect`](../../cargo_manifest.py) validates quantities, packaging records and AWB identity before the same item reaches loading. [`shipments.py`](../../shipments.py) maintains commercial endpoints and tracked handling. Established Interline and ACMI workflows retain their ownership and contract restrictions. Unknown, sealed and specialized freight gets conservative handling. |
+| Release selection | [`app.automatic_cargo`](../../app.py) formerly stopped when old position counts were exhausted. Now it can try whole AWBs against remaining space in compatible built units. [`dispatch.attach_transfers`](../../dispatch.py) still owns dispatch attachment, and [`uld_load.py`](../../uld_load.py) calculates physical buildup where supported. [`otto_cargo.py`](../../otto_cargo.py) and [`otto_load.py`](../../otto_load.py) apply the shared packing result with their existing release and custody checks. |
+| Load control and consumer data | [`volume.py`](../../volume.py) retains shipment cube and chargeable-weight calculations. [`wb.py`](../../wb.py) retains the aircraft's actual balance model. New physical positions carry additive allocation records. Each AWB still exposes its own quantities and position shares to the existing release documents and cockpit consumers. |
+| Custody and settlement | [`cargo_network.record_arrival`](../../cargo_network.py) reuses the existing commercial-arrival event. A technical arrival stores the full physical position in the same write as retained-aircraft custody. The commercial arrival can release the AWBs separately for their onward movements. AWB recognition remains independent of equipment count and position changes. |
+
 ## Offline catalogue
 
 The versioned [catalogue](../../data/uld_configurations.json) lists equipment and the selected position groups for all 13 PAC fleet codes. Every equipment or aircraft row identifies the public planning reference, document revision where available, original units and conservative PAC assumptions. Manufacturer planning capacity describes a representative layout. Weight limits represent the lower of documented limits and existing PAC limits when both exist. Other individual caps remain provisional.
@@ -80,7 +90,7 @@ The 747-8F VHHH–PANC benchmark uses the real automatic selection and shared re
 
 The first 640-AWB combined benchmark took 9.3 CPU seconds because the selector repeatedly rebuilt a full deck for impossible candidates. When all positions are occupied, the selector now checks the same buildable groups and vacant weight and cube in the existing ULDs before rebuilding. The guarded and exhaustive selectors returned the same ordered AWB identities in the 640-AWB benchmark. Timings still reflect the more capable packing process and its larger accepted load.
 
-[Release measurements](release-benchmark.json) · [Matched network replay](network-replay.md).
+[Release measurements](release-benchmark.json) · [Matched network replay](network-replay.md) · [Machine-readable replay results](network-replay-results.json.gz).
 
 ## Staging and rollback
 

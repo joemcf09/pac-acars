@@ -150,3 +150,26 @@ def test_full_deck_can_still_share_and_bounds_only_impossible_awbs():
     item["data"]["awb_doc"]["vol_m3"] = 3
     item["data"]["unit_details"][0]["verified_piece_dimensions_cm"] = [[300, 220, 230]]
     assert not uld_load.open_space_allows(item, packing)
+
+
+@pytest.mark.parametrize("code", sorted(FLEET))
+def test_packing_uses_each_supported_aircraft_layout(code):
+    items = [awb_item(8, [650], 1.75), awb_item(9, [675], 1.25)]
+    d = manifest(items, code=code)
+    assert d["uld_catalogue_version"] == uld_load.VERSION
+    assert d["totals"]["weight_lbs"] == 1325
+    assert d["totals"]["pieces"] == 8
+    assert len(d["positions"]) == 1
+    unit = d["positions"][0]
+    assert unit["loaded_weight_lbs"] <= unit["gross_limit_lbs"]
+    assert unit["volume_m3"] <= unit["volume_limit_m3"]
+    assert unit["uld"] in d["uld_position_limits"][unit["pos"]]["equipment"]
+    assert d["weights"]["payload_lbs"] == 1325 + unit["tare_lbs"]
+    assert sum(hold["weight"] for hold in uld_load.loading_brief(d)["compartments"]) == d["weights"]["payload_lbs"]
+
+
+def test_verified_oversized_piece_is_never_split_into_multiple_positions():
+    item = awb_item(11, [500], 1.2)
+    item["data"]["unit_details"][0].update(indivisible=True, verified_piece_dimensions_cm=[[325, 100, 80]])
+    with pytest.raises(dispatch.PackingError, match="position envelopes"):
+        manifest([item], code="B748F")
