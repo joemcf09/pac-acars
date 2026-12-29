@@ -1,5 +1,10 @@
 from contextlib import closing
+import os
+from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
+import tarfile
 from threading import Event
 import time
 
@@ -101,6 +106,12 @@ def test_preview_backup_pause_resume_and_concurrent_writes(tmp_path, monkeypatch
     assert result["migration"]["moved"] == 9
     assert result["skipped"] == [{"pirep_id": 10, "reason": "Malformed or unsupported legacy detail"}]
     assert [item["event"] for item in result["history"]].count("pausing") == 1
+    # Simulate a server exit after the engine committed its final batch but
+    # before the worker published its outcome.
+    with closing(maintenance.control(A.DB_PATH)) as control, control:
+        maintenance.record(control, "migration", "running", "PAC0101")
+    assert confirm(admin, "resume").status_code == 202
+    assert wait_for(admin, "migration", "complete")["migration"] == result["migration"]
     with closing(A.db()) as con:
         assert con.execute("SELECT score FROM pireps WHERE id=1").fetchone()[0] == 99
         assert con.execute("SELECT amount FROM wallet ORDER BY id DESC LIMIT 1").fetchone()[0] == 14.25
@@ -115,8 +126,14 @@ def test_offline_compaction_and_recovery(tmp_path, monkeypatch):
         con.execute("CREATE TABLE space_fixture (id INTEGER PRIMARY KEY, payload BLOB)")
         con.execute("INSERT INTO space_fixture VALUES(1,randomblob(2000000)),(2,'old')")
         con.execute("DELETE FROM space_fixture WHERE id=1")
+    starts = time.time() + 30
+    assert confirm(admin, "approve", starts=starts, ends=starts+1200).status_code == 409
     assert confirm(admin, "backup").status_code == 202
     wait_for(admin, "backup", "complete")
+    with monkeypatch.context() as patch:
+        patch.setattr(maintenance.shutil, "disk_usage", lambda _: type("FullDisk", (), {"free": 1})())
+        result = confirm(admin, "approve", starts=starts, ends=starts+1200)
+        assert result.status_code == 409 and "headroom" in result.json["error"]
     starts = time.time() + 5
     assert confirm(admin, "approve", starts=starts, ends=starts+1200).status_code == 202
     with hold(db, service=True, shared=True), pytest.raises(Busy, match="PAC service"):
@@ -154,3 +171,36 @@ def test_offline_compaction_and_recovery(tmp_path, monkeypatch):
         assert live.execute("SELECT payload FROM space_fixture").fetchone()[0] == "new"
     with closing(maintenance.control(db)) as control:
         assert maintenance.job(control, "compaction")["state"] == "complete"
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("flock"), reason="nightly backup uses Linux flock")
+def test_nightly_backup_verifies_and_preserves_preupgrade_archives(tmp_path):
+    data, archives = tmp_path / "data", tmp_path / "archives"
+    data.mkdir()
+    archives.mkdir()
+    with closing(sqlite3.connect(data / "logbook.db")) as db, db:
+        db.execute("CREATE TABLE evidence(value TEXT)")
+        db.execute("INSERT INTO evidence VALUES('flight history')")
+    protected = archives / "pac-pre-upgrade-20200101-000000.tar.gz"
+    protected.touch()
+    stale = archives / "pac-20200101-0000.tar.gz"
+    stale.touch()
+    result = subprocess.run(
+        ["bash", str(Path(__file__).resolve().parents[1] / "deploy" / "backup.sh")],
+        env=dict(os.environ, PAC_DATA_DIR=str(data), PAC_BACKUP_DIR=str(archives), PAC_BACKUP_REASON="nightly",
+                 PAC_BACKUP_KEEP_DAYS="0", PAC_BACKUP_KEEP_WEEKS="0", PAC_BACKUP_KEEP_MONTHS="0"),
+        text=True, capture_output=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert protected.exists() and not stale.exists()
+    assert (data / ".backup-verified").is_file()
+    archive, = (path for path in archives.glob("pac-*.tar.gz") if path != protected)
+    with tarfile.open(archive) as zipped:
+        member, = zipped.getmembers()
+        assert member.name.startswith("pac-logbook-") and member.name.endswith(".db")
+        exported = tmp_path / "restored.sqlite"
+        with zipped.extractfile(member) as snapshot, exported.open("wb") as destination:
+            shutil.copyfileobj(snapshot, destination)
+    with closing(sqlite3.connect(exported)) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("SELECT value FROM evidence").fetchone()[0] == "flight history"

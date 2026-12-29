@@ -139,6 +139,7 @@ def archive_snapshot(con, db, size, folder, name):
     """Verify an independent SQLite copy and a lossless, byte-identical archive."""
     headroom(db, 2 * size + RESERVE)
     dest = folder / name
+    source_identity = identity(db)
     with tempfile.TemporaryDirectory(prefix="snapshot-", dir=folder) as temp:
         raw, archive = Path(temp) / "logbook.db", Path(temp) / "backup.zip"
         engine.verified_backup(con, db, raw, size, full_check=True, space_check=False)
@@ -155,11 +156,13 @@ def archive_snapshot(con, db, size, folder, name):
                 digest.update(chunk)
             if restored.read(1):
                 raise Rejected("Backup archive contains unexpected database data.")
+        if identity(db) != source_identity:
+            raise Rejected("The database changed while its maintenance backup was being created.")
         flush_file(archive)
         os.replace(archive, dest)
         flush_directory(folder)
     return dict(name=name, bytes=dest.stat().st_size, verified_at=time.time(),
-                identity=identity(db), end_id=end_id, digest=digest.hexdigest())
+                identity=source_identity, end_id=end_id, digest=digest.hexdigest())
 
 
 def fresh_backup(control_db, db, *, end_id=0):
@@ -228,6 +231,9 @@ def scan(con, control_db, db, kind, actor, authorized):
 
 def migrate(con, control_db, db, actor, details, authorized):
     engine.begin(con, False, end_id=details["end_id"])
+    details["generation"] = con.execute("SELECT generation FROM pirep_telemetry_migration WHERE id=1").fetchone()[0]
+    with control_db:
+        control_db.execute("UPDATE jobs SET details=? WHERE kind='migration'", (json.dumps(details),))
     began = time.monotonic()
     elapsed = details.get("elapsed", 0)
     next_report = began + 1

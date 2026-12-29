@@ -94,9 +94,11 @@ def register(app, database, legacy_verified):
                 except maintenance.Rejected:
                     backup_ready = False
                 preview = jobs["preview"]
+                run = jobs["migration"]
                 migration_backup_ready = (backup_ready and preview and preview["state"] == "complete"
                                             and receipt["verified_at"] >= preview["updated"]
-                                            and receipt["end_id"] >= preview["details"]["end_id"])
+                                            and receipt["end_id"] >= preview["details"]["end_id"]
+                                            and not (run and run["state"] == "complete" and run["updated"] > preview["updated"]))
                 for work in jobs.values():
                     if work:
                         for key in ("digest", "identity", "rollback", "name", "backup"):
@@ -154,7 +156,7 @@ def register(app, database, legacy_verified):
         if (type(starts) not in (float, int) or type(ends) not in (float, int)
                 or not now <= starts <= now + 7 * 86400 or not 900 <= ends - starts <= 10800):
             raise maintenance.Rejected("Choose a future window within seven days lasting 15 minutes to three hours.")
-        snapshot = maintenance.fresh_backup(control, db)
+        maintenance.fresh_backup(control, db)
         if maintenance.migration(con)["state"] in ("migrating", "restoring"):
             raise maintenance.Rejected("Finish the telemetry migration or rollback before compaction.")
         sizes = maintenance.storage(con, db)
@@ -165,7 +167,7 @@ def register(app, database, legacy_verified):
         with control:
             maintenance.record(control, "compaction", "approved", pid,
                                dict(starts=starts, ends=ends, estimated=sizes["recoverable"],
-                                    identity=maintenance.identity(db), backup=snapshot["name"]), start=True)
+                                    identity=maintenance.identity(db)), start=True)
 
     @bp.post("")
     def change():
@@ -221,17 +223,24 @@ def register(app, database, legacy_verified):
                         if state["state"] != "migrating" and not (old and old["state"] in ("paused", "interrupted")):
                             raise maintenance.Rejected("There is no interrupted migration to resume.")
                         if old and old["details"].get("identity") == maintenance.identity(db):
-                            details = {key: value for key, value in old["details"].items() if key != "message"}
+                            generation = old["details"].get("generation")
+                            if generation is not None and generation == state.get("generation") and state["state"] == "complete":
+                                with control:
+                                    maintenance.record(control, kind, "complete", pid)
+                                return jsonify(ok=True), 202, PRIVATE
+                            if generation is None or generation == state.get("generation"):
+                                details = {key: value for key, value in old["details"].items() if key != "message"}
                     elif state["state"] == "migrating":
                         raise maintenance.Rejected("Resume the interrupted FIN-03A migration.")
+                    elif old and old["state"] == "complete" and (
+                            maintenance.job(control, "preview") or {}).get("updated", 0) < old["updated"]:
+                        raise maintenance.Rejected("Complete a new preview before starting another migration.")
                     if not details:
                         preview = maintenance.completed_preview(control, db)
                         if preview["candidates"] == 0 and state["state"] != "migrating":
                             raise maintenance.Rejected("The preview found no eligible inline telemetry.")
                         details = dict(identity=preview["identity"], end_id=preview["end_id"], total=preview["processed"])
                     saved = maintenance.fresh_backup(control, db, end_id=details["end_id"])
-                    if old and old["state"] == "complete" and state["state"] == "complete" and action == "resume":
-                        raise maintenance.Rejected("This migration already completed.")
                     if saved["verified_at"] < (maintenance.job(control, "preview") or {}).get("updated", 0):
                         raise maintenance.Rejected("Verify a backup after reviewing this migration preview.")
                     maintenance.headroom(db, maintenance.RESERVE + maintenance.BATCH * maintenance.telemetry.MAX_BYTES)

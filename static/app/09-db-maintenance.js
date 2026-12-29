@@ -95,6 +95,7 @@ async function databaseMaintenance(root) {
         ${report.next ? '<button type="button" class="btn ghost small" data-skip-next>Next page</button>' : ""}` : ""}
       <h4>SQLite compaction</h4>
       <p>Estimated recoverable disk space ${bytes(s.recoverable)} · Required free space ${bytes(s.compact_required)}.</p>
+      ${s.free < s.compact_required ? '<p role="alert">Low storage for compaction.</p>' : ""}
       <p>The deployment operator stops PAC during the approved window, verifies a rollback copy, compacts the database,
         checks its integrity and restarts PAC.</p>
       ${plan ? `<p>${esc(states[plan.state] || plan.state)} · ${esc(when(plan.details.starts))} to ${esc(when(plan.details.ends))}

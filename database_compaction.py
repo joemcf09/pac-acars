@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 from uuid import uuid4
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import database_maintenance as maintenance
 from maintenance_lock import Busy, hold, workspace
@@ -30,8 +30,6 @@ def validate(control, live, db):
     if not auth.scheduling_administrator(live, pilot):
         raise maintenance.Rejected("The approving administrator no longer has maintenance authority.")
     receipt = maintenance.fresh_backup(control, db)
-    if receipt["name"] != details["backup"]:
-        raise maintenance.Rejected("The verified backup changed. Obtain a new approval.")
     if maintenance.migration(live)["state"] in ("migrating", "restoring"):
         raise maintenance.Rejected("Complete the active telemetry operation first.")
     sizes = maintenance.storage(live, db)
@@ -43,9 +41,12 @@ def validate(control, live, db):
 
 def verify_archive(path, expected):
     digest = sha256()
-    with ZipFile(path) as archive, archive.open("logbook.db") as member:
-        for chunk in iter(lambda: member.read(maintenance.COPY_CHUNK), b""):
-            digest.update(chunk)
+    try:
+        with ZipFile(path) as archive, archive.open("logbook.db") as member:
+            for chunk in iter(lambda: member.read(maintenance.COPY_CHUNK), b""):
+                digest.update(chunk)
+    except (BadZipFile, KeyError) as exc:
+        raise maintenance.Rejected("The approved backup archive is unreadable.") from exc
     if digest.hexdigest() != expected:
         raise maintenance.Rejected("The approved backup failed verification.")
 

@@ -16,7 +16,7 @@ The existing FIN-03A engine commits each batch and its cursor, skip records, and
 
 Review the estimated reusable space and verify a maintenance backup less than 24 hours old. Approve a window in the website and coordinate it with active pilots and operators. The estimate reflects reusable pages. The exact main file allocation depends on the SQLite rebuild and filesystem.
 
-When the approved window opens, use the deployed release's wrapper as the deployment operator.
+If the verified backup will be more than 24 hours old during the window, create a fresh one before stopping the service. When the approved window opens, use the deployed release's wrapper as the deployment operator.
 
 ```bash
 sudo bash /home/pac/pac-staging/current/deploy/compact.sh staging
@@ -48,7 +48,7 @@ Recovery uses the exact offline copy, including writes committed between the web
 
 Run the backend and Chromium suites with `python tools/run_tests.py --no-ui` and `python tools/run_tests.py --ui-only`. The isolated ADM-03 tests cover independent authority, same-origin confirmation, conflicts, pause and resume, per-record skips, writer exclusion, WAL preservation, and a forced post-compaction failure followed by exact recovery. The repository's deploy-archive and Linux and Windows ACARS packaging checks apply.
 
-Run the sizing replay with `python tools/benchmark_database_maintenance.py --workspace /path/to/disposable/scratch --mb 250`. Repeat at 500, 1000 and 2000 MB. The replay creates a fresh operational schema populated with synthetic FIN-03A flight tracks and operational rows. It compares historical map and scoring details, pilot statistics, cargo reconciliation and settlement effects, maintenance history, Finance report outputs and exact Treasury reconciliation before migration, after migration and after compaction. It measures writer latency while migration runs.
+Run the sizing replay with `python tools/benchmark_database_maintenance.py --workspace /path/to/disposable/scratch --mb 250`. Repeat at 500, 1000 and 2000 MB. The replay creates a fresh operational schema populated with synthetic FIN-03A flight tracks and operational rows. It compares historical map and scoring details, pilot statistics, cargo reconciliation and settlement effects, maintenance history, Finance report outputs and exact Treasury reconciliation before migration, after migration and after compaction. It measures writer latency while migration runs. The [draft PR](https://github.com/joemcf09/pac-acars/pull/262) records the measured results and hosted checks.
 
 ## PAC Roadmap
 

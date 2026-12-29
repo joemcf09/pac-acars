@@ -41,6 +41,8 @@ def migrate(con):
     for name in ("processed", "before_bytes", "after_bytes", "generation"):
         if name not in columns:
             con.execute(f"ALTER TABLE pirep_telemetry_migration ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+    if "processed" not in columns:
+        con.execute("UPDATE pirep_telemetry_migration SET processed=moved+skipped")
     con.execute("""CREATE TABLE IF NOT EXISTS pirep_telemetry_skips (
         generation INTEGER NOT NULL, pirep_id INTEGER NOT NULL,
         reason TEXT NOT NULL, PRIMARY KEY (generation, pirep_id)) WITHOUT ROWID""")

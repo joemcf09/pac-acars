@@ -9,7 +9,8 @@ import sqlite3
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pirep_telemetry as telemetry
 from maintenance_lock import Busy, hold
 
