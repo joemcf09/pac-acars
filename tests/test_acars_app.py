@@ -128,8 +128,9 @@ async def ui_test():
           return {summary:card.querySelector('summary').textContent,
                   weights:[...card.querySelectorAll('td.w')].map(cell => Number(cell.textContent.replaceAll(',', '')))};
         }""", positions)
+        displayed_weights = sorted(int(unit["loaded_weight_lbs"] + .5) for unit in positions)
         check("cockpit loader uses gross MD-11F position weights", f"{gross_payload:,} lb" in load_card["summary"]
-              and sorted(load_card["weights"]) == sorted(unit["loaded_weight_lbs"] for unit in positions), load_card)
+              and sorted(load_card["weights"]) == displayed_weights, load_card)
         old_weight = await pg.evaluate("""() => loadCardHtml({dispatch: {positions: [
           {pos:'M01', unit:'PMC', weight_lbs:83220}]}}).includes('83,220 lb')""")
         check("cockpit loader can still display a historical position weight", old_weight)
