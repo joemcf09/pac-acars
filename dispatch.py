@@ -457,10 +457,8 @@ def generate(booking, fleet, pilot, now=None):
     return group.add_onward(d, booking)
 
 
-def _rebalance(d):
-    """Load control again once transfer cargo is aboard: generate() balanced only its own units, and transfer units went
-    into whatever positions were left, which could leave the CG far forward or aft. Same estimates as generate(), so
-    the preliminary load sheet and the release agree. Moves positions only; weights and identities stay."""
+def buildup_balance_plan(d):
+    """Get a balance assignment that respects the frozen loading envelopes."""
     lc = d.get("load_control")
     if not lc or not d.get("positions"):
         return
@@ -473,6 +471,14 @@ def _rebalance(d):
         return
     if d.get("uld_position_limits") and any(
             not uld_load.position_allows(d, p, plan.get(p["pos"], p["pos"])) for p in d["positions"]):
+        return
+    return plan
+
+
+def _rebalance(d):
+    """Balance transfer cargo using the same estimates for previews and releases."""
+    plan = buildup_balance_plan(d)
+    if not plan:
         return
     for p in d["positions"]:
         p["pos"] = plan.get(p["pos"], p["pos"])
@@ -586,8 +592,8 @@ def transfer_slots(d):
 
 
 def uses_buildup(booking):
-    mission = booking["mission"]
-    aircraft = booking["aircraft"]
+    mission = booking.get("mission") or {}
+    aircraft = booking.get("aircraft")
     rotation = mission.get("soc_rotation") or {}
     return (mission.get("unified_persistent_cargo") is True and not mission.get("contract")
             and not rotation.get("technical_origin") and aircraft in uld_load.REFERENCE["aircraft"]
@@ -605,8 +611,8 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
     technical = rotation.get("stop") == "technical"
     retained = uld_load.restore_buildup(d, shipments) if rotation.get("technical_origin") else False
     buildup = None
-    if (not retained and not d["positions"] and any(item["data"].get("unified_persistent_cargo") for item in shipments)
-            and booking.get("mission") and uses_buildup(booking)):
+    if (not retained and not d["positions"] and uses_buildup(booking)
+            and any(uld_load.buildup_evidence(item) for item in shipments)):
         if uld_load.mode.get() in ("calibrated", "combined"):
             positions = uld_load.profile(d["aircraft"])
             main = [name for name in positions if name.startswith("M")]
@@ -644,9 +650,15 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                 remaining_weight = cargo_manifest.weight(source["weight_lbs"])
                 remaining_pieces = source["pieces"]
                 dg_entry = source.get("dg_entry")
+                package = {source.get("packaging_state"), shipment.get("packaging_state")}
+                sealed = bool(package & uld_load.SEALED_PACKAGING)
+                if sealed and (not source.get("unit") or not source.get("uld") or source["unit"] in unit_ids):
+                    raise PackingError(f"AWB {item['awb']} has missing or duplicate sealed ULD evidence.",
+                                       item["awb"], "sealed_uld")
                 while remaining_weight:
                     # Keep the current fore/aft assignment when the remaining unit fits.
-                    compatible = next((i for i, slot in enumerate(slots) if fits(slot, remaining_weight)), None)
+                    compatible = next((i for i, slot in enumerate(slots) if fits(slot, remaining_weight)
+                                       and (not sealed or slot[1] == source["uld"])), None)
                     if compatible is not None:
                         chunk = remaining_weight
                         unit_pieces = remaining_pieces
@@ -660,7 +672,8 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                                                    item["awb"], "main_deck")
                             raise PackingError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.",
                                                item["awb"], "positions")
-                        if remaining_pieces <= 1 or source.get("indivisible"):
+                        if (remaining_pieces <= 1 or source.get("indivisible") or package & uld_load.LOCKED_PACKAGING
+                                or dg_entry or source.get("dg") or source.get("verified_piece_dimensions_cm")):
                             raise PackingError(
                                 f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions "
                                 f"({remaining_weight:,} lb for a unit that cannot be split; {chunk:,} lb available).",
@@ -673,7 +686,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                     remaining_pieces -= unit_pieces
                     remaining_weight -= chunk
                     unit_rng = random.Random("{}|{}|{}".format(booking.get("manifest_seed"), item["awb"], pos))
-                    unit_id = "BULK" if uld == "BULK" else _unit_id(uld, unit_rng)
+                    unit_id = source["unit"] if sealed else "BULK" if uld == "BULK" else _unit_id(uld, unit_rng)
                     while unit_id != "BULK" and unit_id in unit_ids:
                         unit_id = _unit_id(uld, unit_rng)
                     unit_ids.add(unit_id)
@@ -686,6 +699,8 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                     d["positions"].append(position)
                     if source.get("indivisible"):
                         position["indivisible"] = True
+                    if sealed:
+                        position["protected_equipment"] = True
                     if dg_entry:
                         entry = dict(dg_entry)
                         entry.update({"pos": pos, "awb": item["awb"]})

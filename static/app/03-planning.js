@@ -356,8 +356,8 @@ function uldAllocationDetails(position, link = esc, shipments = []) {
   if (!position.allocations) return "";
   return `<details><summary>${position.allocations.length} AWB${position.allocations.length === 1 ? "" : "s"}</summary>
     <ul>${position.allocations.map(a => {
-      const final = shipments.find(shipment => shipment?.awb === a.awb)?.destination?.icao;
-      return `<li>${link(a.awb)} · ${fmt(a.pieces)} pcs · ${fmt(a.weight_lbs)} lb · ${preciseCube.format(a.volume_m3)} m³${final ? ` · ${esc(final)}` : ""}</li>`;
+      const final = shipments.find(shipment => shipment?.awb === a.awb)?.destination;
+      return `<li>${link(a.awb)} · ${fmt(a.pieces)} pcs · ${fmt(a.weight_lbs)} lb · ${preciseCube.format(a.volume_m3)} m³${final ? ` · ${esc(final.icao || final)}` : ""}</li>`;
     }).join("")}</ul></details>`;
 }
 function uldPositionCapacity(unit, occupiedVolume) {
@@ -376,6 +376,22 @@ function uldPositionCapacity(unit, occupiedVolume) {
     ["Volume utilization", utilization(volume, volumeLimit)]
   ]) + (weightLimit != null || volumeLimit != null
     ? '<p class="muted">These margins are estimates for this position. Special handling, dimensions, compatibility, balance and aircraft limits may prevent additional loading.</p>' : "");
+}
+function uldConsolidationDetails(unit, consolidation, committed = false) {
+  const openingReason = {
+    separate: "This freight required a separate position.",
+    insufficient_compatible_space: "The compatible occupied positions could not take all remaining pieces.",
+    no_compatible_uld: "No compatible occupied position was available for this cargo."
+  }[unit.opening_reason];
+  return ottoDefinition([
+    ["Consolidation", committed ? "Restricted · committed release" : consolidation?.eligible ?
+      "Permitted for compatible cargo" : consolidation ? "Restricted" : "No assessment saved"],
+    ...(consolidation?.restriction ? [["Restriction", consolidation.restriction]] : []),
+    ...(consolidation?.limit ? [["Capacity limit", consolidation.limit]] : []),
+    ...(consolidation && !committed ? [["Usable weight for consolidation", preciseCube.format(consolidation.usable_lbs) + " lb"],
+      ["Usable volume for consolidation", preciseCube.format(consolidation.usable_m3) + " m³"]] : []),
+    ...(openingReason ? [["Why this position opened", openingReason]] : [])
+  ]);
 }
 function cargoLoadingBrief(brief) {
   if (!brief) return "";
@@ -421,8 +437,9 @@ function wireLsTabs(el, ls) {
     cells.forEach(cell => cell.setAttribute("aria-pressed", String(cell.dataset.pos === pos)));
     const unit = (ls.positions || []).find(p => p.pos === pos);
     box.innerHTML = unit ? `<h5>${esc(pos)} · ${esc(unit.unit)} · ${esc(unit.contents)}</h5>
-      ${ottoDefinition([["Commercial unloading point", ls.commercial_unload || "Unavailable"]])}
+      ${ottoDefinition([["ULD type", unit.uld || "Unavailable"], ["Commercial unloading point", ls.commercial_unload || "Unavailable"]])}
       ${uldPositionCapacity(unit)}
+      ${uldConsolidationDetails(unit, ls.consolidation?.positions[unit.pos])}
       ${unit.allocations ? uldAllocationDetails(unit, trackAwb, ls.shipments) : `<p>AWB ${trackAwb(unit.awb)}</p>`}`
       : `<p>Position ${esc(pos)} is empty.</p>`;
   }
@@ -460,7 +477,7 @@ function cargoPositionOccupancy(deck, positions, canConsolidate) {
   const count = slots => ({used:slots.filter(pos => occupied.has(pos)).length, total:slots.length});
   const main = count(deck.main), lower = count(deck.lower);
   const full = main.total + lower.total > 0 && main.used === main.total && lower.used === lower.total;
-  const canShare = canConsolidate && positions.some(unit => unit.allocations?.length && !unit.protected_equipment &&
+  const canShare = canConsolidate && positions.some(unit => unit.allocations?.length && !unit.protected_equipment && !unit.consolidation_restriction &&
     (unit.gross_limit_lbs == null || unit.loaded_weight_lbs < unit.gross_limit_lbs) &&
     (unit.volume_limit_m3 == null || unit.volume_m3 < unit.volume_limit_m3));
   const note = full ? (canShare ? "All positions occupied — compatible space may remain." : "All positions occupied.") : null;

@@ -176,9 +176,14 @@ def test_unified_persistent_cargo():
     # Fit an aircraft all the way to its planned weight limit and leave an extra AWB in stock.
     full_plan = dict(mission_id=onward, aircraft=code, cargo_transfer_ids=[])
     room = json_ok(pilot.post("/api/plan/loadsheet", json=full_plan))["cargo_room_lbs"]
-    share, balance = divmod(room, 20)
-    load = stock(A, 20, now=now, origin="PANC", destination="KCVG", weight_lbs=share)
+    positions, tare = 20, 265
+    share, balance = divmod(room - positions * tare, positions)
+    load = stock(A, positions, now=now, origin="PANC", destination="KCVG", weight_lbs=share)
     with closing(A.db()) as con, con:
+        # Single-piece groups each use one PMC, so they can target the exact gross allowance.
+        con.executemany("""UPDATE cargo_shipments SET pieces=1,
+            data=json_set(data,'$.pieces',1,'$.unit_details[0].pieces',1) WHERE id=?""",
+                        [(record[1],) for record in load])
         sid = load[-1][1]
         con.execute("""UPDATE cargo_shipments SET gross_weight_lbs=gross_weight_lbs+?,
             data=json_set(data,'$.weight_lbs',gross_weight_lbs+?,
@@ -189,7 +194,8 @@ def test_unified_persistent_cargo():
     assert pilot.post("/api/plan/loadsheet", json={**full_plan,
         "cargo_transfer_ids": [*full_plan["cargo_transfer_ids"], overflow]}).status_code == 409
     full = json_ok(pilot.post("/api/booking", json=full_plan))
-    assert full["dispatch"]["totals"]["weight_lbs"] == room
+    assert full["dispatch"]["totals"]["loaded_payload_lbs"] == room
+    assert full["dispatch"]["totals"]["uld_tare_lbs"] == positions * tare
     with closing(A.db()) as con:
         assert con.execute("SELECT status FROM cargo_shipments WHERE id=?", (overflow,)).fetchone()[0] == "AT_STATION"
     json_ok(pilot.delete("/api/booking"))

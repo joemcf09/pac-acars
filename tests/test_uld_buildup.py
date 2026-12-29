@@ -36,7 +36,7 @@ def test_reference_covers_supported_aircraft_and_preserves_simulator_caps():
 def test_frozen_weight_cube_pieces_and_chargeable_weight():
     result = analyze(1)["results"]
     assert {r["mode"]: r["position_count"] for r in result} == {
-        "baseline": 36, "calibrated": 36, "intra": 10, "consolidated": 8, "combined": 13,
+        "baseline": 36, "calibrated": 36, "intra": 10, "consolidated": 7, "combined": 12,
     }
     assert {r["net_lbs"] for r in result} == {83_220}
     assert {r["pieces"] for r in result} == {144}

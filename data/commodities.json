@@ -181,7 +181,7 @@
       {"keys": ["aerospace*"], "item": ["Aerospace components", ["GEN"], null]},
       {"keys": ["server*", "storage array*", "gpu*", "data-center", "data center"], "item": ["Servers and storage arrays", ["ELI", "VAL"], null]},
       {"keys": ["express parcel*", "express freight", "overnight express", "express", "courier parcel*", "documents", "parcel*"], "not": ["e-commerce"], "item": ["Express parcels", ["COU"], null]},
-      {"keys": ["e-commerce", "online order*", "cross-border"], "item": ["E-commerce parcels", ["ECC"], "id8000"]},
+      {"keys": ["e-commerce", "ecommerce", "online order*"], "item": ["E-commerce parcels", ["ECC"], null]},
       {"keys": ["mail"], "item": ["Mail bags", ["MAL"], null]},
       {"keys": ["flower*", "rose*", "carnation*", "tulip*", "bulbs"], "item": ["Fresh-cut flowers", ["PEF", "PER", "COL"], null]},
       {"keys": ["seafood", "salmon", "fish", "tuna", "shrimp", "perch", "crayfish", "prawn*"], "item": ["Fresh seafood on ice", ["PES", "PER", "COL"], "ice"]},

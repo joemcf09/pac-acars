@@ -120,7 +120,9 @@ def test_rotation_dispatch_through():
         assert blocked.status_code == 409
         other_body = dict(body, rotation=b_id, registration=other, request_key="rotation-b", first_plan="simbrief")
         assert staff.post(path, headers=headers, json=dict(other_body, action="review")).status_code == 409
-        document = simbrief_document(A, "PAC7001", other, "B77F", 4000, at, points=[[41.1,168.1]])
+        estimated = json_ok(staff.post(path, headers=headers, json=dict(other_body, action="review", first_plan=None)))
+        gross = estimated["release"]["loadsheet"]["totals"]["loaded_payload_lbs"]
+        document = simbrief_document(A, "PAC7001", other, "B77F", gross, at, points=[[41.1,168.1]])
         document["general"]["flight_number"] = "5100"
         imported = json_ok(staff.post("/api/staff/otto/plan", headers=headers,
                             json=dict(other_body, action="import", raw=json.dumps(document))))

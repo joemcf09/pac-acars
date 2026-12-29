@@ -35,7 +35,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <div class="staff-table-scroll otto-cargo-scroll" tabindex="0" aria-label="Cargo Transfer inventory">
       <table class="staff-table otto-table otto-cargo-table"><thead><tr>
       <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th>AWB / cargo</th>
-      <th>Weight / pieces</th><th>Final destination</th><th>Onward movement</th><th>Deadline</th></tr></thead><tbody>
+      <th>Weight / pieces</th><th>Final destination</th><th>Onward movement</th><th>Handling</th><th>Consolidation</th><th>Deadline</th></tr></thead><tbody>
       </tbody></table></div>
     <div class="staff-table-pages">
       <button type="button" class="btn ghost small" data-cargo-page="-1">Previous cargo page</button>
@@ -93,8 +93,11 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
         ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
         ${item.commercial ? `<small>${item.commercial.amount_cents == null ? "Unknown · " : esc(ottoMoney(item.commercial.amount_cents / 100, 2)) + " · "}${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
       </td><td>${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
+      <td>${esc(item.shc?.join(" · ") || "—")}</td>
+      <td>${item.consolidation?.eligible ? (item.consolidation.partial ? "Some groups eligible" : "Eligible when compatible space is available") : "Separate position required"}
+        ${item.consolidation?.reasons.map(reason => `<small>${esc(reason)}</small>`).join("") || ""}</td>
       <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
-      || '<tr><td colspan="6">No eligible freight matches this view.</td></tr>';
+      || '<tr><td colspan="8">No eligible freight matches this view.</td></tr>';
     previous.disabled = page === 1;
     next.disabled = page === count;
     get("[data-cargo-pages]").textContent = `Cargo page ${page} of ${count} · ${fmt(matches.length)} shipments`;
@@ -189,7 +192,9 @@ function ottoLoadCapacity(sheet) {
     mainAtLimit ? "Main deck weight limit reached" : null,
     sheet.balance?.available && !sheet.balance.ok ? "Weight and balance needs review" : null
   ].filter(Boolean);
-  return {...cargoPositionOccupancy(deck, positions, !constraints.length && !sheet.retained_buildup),
+  const canShare = sheet.consolidation ? Object.values(sheet.consolidation.positions).some(position => position.eligible) :
+    !constraints.length && !sheet.retained_buildup;
+  return {...cargoPositionOccupancy(deck, positions, canShare),
     remaining, constraint:constraints.join(" · ") || null};
 }
 
@@ -216,12 +221,13 @@ function ottoLoadRemove(item) {
     aria-label="Remove AWB ${esc(item.awb)} from this load">Deselect AWB</button>` : "";
 }
 
-function ottoLoadInspector(sheet, pos, editable) {
+function ottoLoadInspector(sheet, pos, editable, committed = false) {
   const profile = sheet.position_profiles?.[pos], unit = sheet.positions.find(p => p.pos === pos);
   const item = unit && sheet.shipments.find(item => item.awb === unit.awb);
   const estimatedVolume = item?.volume_m3 != null && item.weight_lbs && unit ? item.volume_m3 * unit.weight_lbs / item.weight_lbs : null;
   const cargo = unit?.allocations ? unit.allocations.map(a => sheet.shipments.find(s => s.awb === a.awb)) : [item];
   const unload = [...new Set(cargo.map(awb => awb?.commercial_unload || sheet.commercial_unload).filter(Boolean))];
+  const consolidation = sheet.consolidation?.positions[pos];
   return `<h5>Position ${esc(pos)}</h5>
     ${ottoDefinition([["ULD type", unit?.uld || profile?.uld || "Unavailable"], ["ULD identifier", unit?.unit || "Available"],
       ...(!unit && profile ? [["Position weight limit", ottoPounds(profile.cap_lbs)]] : []),
@@ -230,6 +236,7 @@ function ottoLoadInspector(sheet, pos, editable) {
         ["Commercial unloading point", unload.join(", ") || "Unavailable"],
         ["Handling", unit.shc?.join(" · ") || "—"], ...(unit.indivisible ? [["Piece handling", "Indivisible"]] : [])] : [])])}
     ${unit ? uldPositionCapacity(unit, estimatedVolume) : ""}
+    ${unit ? uldConsolidationDetails(unit, consolidation, committed) : ""}
     ${unit ? uldAllocationDetails(unit, esc, cargo) : ""}
     ${editable ? cargo.map(ottoLoadRemove).join(" ") : ""}`;
 }
@@ -240,6 +247,7 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
   const byPos = Object.fromEntries(positions.map(p => [p.pos, {...p, shc:p.shc || []}]));
   const limits = Object.fromEntries(Object.entries(sheet.position_profiles || {}).map(([pos, profile]) => [pos, profile.cap_lbs]));
   const deckLabel = ({used,total}) => `${used} occupied / ${total-used} available`;
+  const consolidation = sheet.consolidation;
   const formattedCube = available_volume_m3 != null && volume_m3 != null
     ? `${ottoLoadDecimal.format(volume_m3)} / ${ottoLoadDecimal.format(available_volume_m3)} m³ · ${ottoLoadDecimal.format(volume_m3/available_volume_m3*100)}%` : "Unavailable";
   return `
@@ -250,6 +258,8 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
       ["Unused weight allowance", ottoPounds(remaining)], ["Cargo volume", formattedCube],
       ["Main deck", main ? `${deckLabel(main)} · ${ottoPounds(totals.loaded_main_lbs ?? totals.main_lbs)}` : null],
       ["Lower deck", lower ? `${deckLabel(lower)} · ${ottoPounds(totals.loaded_lower_lbs ?? totals.lower_lbs)}` : null],
+      ...(consolidation ? [["ULD positions", `${consolidation.occupied} occupied / ${consolidation.available} empty`],
+        ["Compatible space in occupied positions", `${preciseCube.format(consolidation.compatible_lbs)} lb · ${preciseCube.format(consolidation.compatible_m3)} m³`]] : []),
       ...(note ? [["Position occupancy", note]] : []),
       ["Main deck structural limit", sheet.main_deck_limit_lbs == null ? null : ottoPounds(sheet.main_deck_limit_lbs)],
       ...(constraint ? [["Limiting constraint", constraint]] : [])])}
@@ -275,7 +285,7 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
       '<p class="muted">Structural and balance figures were not saved with this release.</p>'}`;
 }
 
-function wireOttoLoad(host, sheet, remove) {
+function wireOttoLoad(host, sheet, remove, committed = false) {
   const markSelected = () => host.querySelectorAll("[data-pos]").forEach(button =>
     button.setAttribute("aria-pressed", String(button.dataset.pos === host.dataset.selectedPos)));
   markSelected();
@@ -283,7 +293,7 @@ function wireOttoLoad(host, sheet, remove) {
     const position = event.target.closest("[data-pos]");
     const deselect = event.target.closest("[data-remove-awb]");
     if (position) {
-      host.querySelector("[data-load-inspector]").innerHTML = ottoLoadInspector(sheet, position.dataset.pos, !!remove);
+      host.querySelector("[data-load-inspector]").innerHTML = ottoLoadInspector(sheet, position.dataset.pos, !!remove, committed);
       host.dataset.selectedPos = position.dataset.pos;
       markSelected();
     }
@@ -294,9 +304,9 @@ function wireOttoLoad(host, sheet, remove) {
 function ottoFrozenLoad(sheet) {
   return sheet ? `<details class="otto-load-frozen" data-frozen-load>
     <summary>Flight loadsheet and cargo manifest</summary>
-    ${ottoLoadDeck(sheet)}<h5>Cargo manifest</h5>${ottoLoadManifest(sheet)}</details>` : "";
+    ${ottoLoadDeck({...sheet, consolidation: null})}<h5>Cargo manifest</h5>${ottoLoadManifest(sheet)}</details>` : "";
 }
 
 function wireOttoFrozenLoads(host, sheets) {
-  host.querySelectorAll("[data-frozen-load]").forEach((target, index) => wireOttoLoad(target, sheets[index]));
+  host.querySelectorAll("[data-frozen-load]").forEach((target, index) => wireOttoLoad(target, sheets[index], null, true));
 }

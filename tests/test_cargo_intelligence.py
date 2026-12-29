@@ -149,6 +149,8 @@ def test_priorities_reuse_real_otto_dispatch_and_leave_no_reservations():
         operation = "OTTO:"+flight
         revenue = sum(con.execute("SELECT amount_cents FROM cargo_commercial_effects WHERE operation=?",(operation,)).fetchone() or ())
         assert revenue>0 and diagnostic(con,option["cargo_ids"][0])["status"]=="DELIVERED"
+        # Isolate the returned AWBs from any other freight left at the station.
+        con.execute("UPDATE cargo_shipments SET status='WITHDRAWN' WHERE current_station='KCVG' AND status='AT_STATION'")
         # Recognized freight returned to the lane carries no second eligible sector charge.
         con.execute("UPDATE cargo_shipments SET current_station='KCVG',status='AT_STATION' WHERE id IN (SELECT value FROM json_each(?))",
                     (json.dumps(option["cargo_ids"]),))

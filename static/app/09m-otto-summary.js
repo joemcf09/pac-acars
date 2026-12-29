@@ -65,6 +65,8 @@ function ottoReleaseSummary(host, info = {}) {
         `${capacity.main.used + capacity.lower.used} occupied / ${capacity.main.total + capacity.lower.total - capacity.main.used - capacity.lower.used} available` : null],
         ["Main deck", capacity.main ? `${capacity.main.used} of ${capacity.main.total} occupied` : null],
         ["Lower deck", capacity.lower ? `${capacity.lower.used} of ${capacity.lower.total} occupied` : null],
+        ...(load.consolidation ? [["Compatible space in occupied positions",
+          `${preciseCube.format(load.consolidation.compatible_lbs)} lb · ${preciseCube.format(load.consolidation.compatible_m3)} m³`]] : []),
         ...(capacity.note ? [["Position occupancy", capacity.note]] : []),
         ...(capacity.constraint ? [["Limiting constraint", capacity.constraint]] : [])] : loadError ? [["Limiting constraint", loadError.message]] : [])
     ]) : ""}

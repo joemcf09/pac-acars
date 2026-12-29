@@ -51,6 +51,7 @@ def dispatcher():
 def test_cargo_previews_and_stored_release(dispatcher):
     import app
     import otto
+    from tools.uld_packing_comparison import packing
 
     now = int(time.time())
     staff, headers = dispatcher
@@ -67,7 +68,7 @@ def test_cargo_previews_and_stored_release(dispatcher):
     def fixture_dow(code, *args, **kwargs):
         return {"dow": 357_400, "flights": 1} if code == "B744F" else learned(code, *args, **kwargs)
 
-    with patch.object(app, "learned_dow", fixture_dow):
+    with patch.object(app, "learned_dow", fixture_dow), packing("baseline"):
         result = preview(packet)
         sheet = result["loadsheet"]
         assert result["cargo_ids"] == cargo
@@ -152,8 +153,10 @@ def test_simbrief_smaller_load_reports_selected_awb(dispatcher):
     result = json_ok(staff.post("/api/staff/otto/plan", headers=headers, json=dict(
         dispatch_body("PAC7001", frame), action="import", planning_method="simbrief", raw=json.dumps(ofp))), 409)
     assert result["loading"] == {"reason": "ofp_payload", "awbs": [frame[2]], "filed_payload_lbs": 3000}
-    heavier_fuel = simbrief_document(app, "PAC7001", frame[0], "B77F", 4_000, now, points=[point])
-    heavier_fuel["weights"]["max_tow"] = heavier_fuel["weights"]["est_tow"] - 1_000
+    preliminary = json_ok(staff.post("/api/staff/otto/loadsheet", headers=headers, json=dispatch_body("PAC7001", frame)))
+    gross = preliminary["loadsheet"]["totals"]["loaded_payload_lbs"]
+    heavier_fuel = simbrief_document(app, "PAC7001", frame[0], "B77F", gross, now, points=[point])
+    heavier_fuel["weights"]["max_tow"] = heavier_fuel["weights"]["est_tow"] - (gross - 3_000)
     result = json_ok(staff.post("/api/staff/otto/plan", headers=headers, json=dict(
         dispatch_body("PAC7001", frame), action="import", planning_method="simbrief", raw=json.dumps(heavier_fuel))), 409)
     assert result["loading"] == {"reason": "payload", "awbs": [frame[2]], "room_lbs": 3000}

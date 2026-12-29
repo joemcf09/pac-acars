@@ -154,7 +154,8 @@ def test_pacific_duty_custody_cutover_and_conversion():
         with closing(A.db()) as con, con:
             con.execute("UPDATE airframes SET status='Available' WHERE reg=?", (tail,))
         assert preview(first_plan="simbrief").status_code == 409
-        ofp = simbrief_document(A, "PAC7001", tail, "B77F", 4000, at, points=[[41.1,168.1]])
+        loaded = json_ok(preview())["release"]["loadsheet"]["totals"]["loaded_payload_lbs"]
+        ofp = simbrief_document(A, "PAC7001", tail, "B77F", loaded, at, points=[[41.1,168.1]])
         ofp["general"]["flight_number"] = "9001"
         accepted = json_ok(dispatcher.post("/api/staff/otto/plan", headers=dheaders,
             json=dict(body, action="import", first_plan="simbrief", raw=json.dumps(ofp))))

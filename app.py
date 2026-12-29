@@ -15,6 +15,7 @@ import re
 import unicodedata
 from collections import OrderedDict
 from contextlib import closing, nullcontext
+from copy import deepcopy
 from datetime import date, datetime, timezone
 from functools import lru_cache
 
@@ -6174,7 +6175,9 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
         except ValueError:
             continue
         selected.append(item)
-        remaining = cargo_manifest.weight(room) - cargo_manifest.weight(manifest["weights"]["payload_lbs"])
+        # A later trial may recover equipment tare by reusing or repacking positions.
+        used = manifest["totals"]["weight_lbs"] if trial.get("can_repack") else manifest["weights"]["payload_lbs"]
+        remaining = cargo_manifest.weight(room) - cargo_manifest.weight(used)
         packing = trial
         if usable:
             _, occupied = volume.consignment(manifest)
@@ -6237,16 +6240,25 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     if rotation and (rotation["stop"] == "technical" or rotation["technical_origin"]):
         booking["manifest_seed"] = f"{rotation['id']}:{rotation['load_sector']}:{booking['aircraft']}"
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
-    if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
-        shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
-    dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
-    dispatch.offload(manifest, booking.get("offload_units") or [])
+    previous = booking.get("dispatch") if unified else None
+    if previous is not None:
+        # A new OFP can amend the release without rebuilding its booked cargo.
+        # Keep the original allocations, AWBs and NOTOC, even across an upgrade.
+        flight_fields = ("sta", "block_min", "alternate", "route", "cruise", "distance_nm", "ofp_id", "fuel")
+        manifest = dict(deepcopy(previous), **{key: manifest[key] for key in flight_fields},
+                        weights=dict(manifest["weights"], payload_lbs=previous["weights"]["payload_lbs"]))
+    else:
+        if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
+            shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
+        dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
+        dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
     if unified:
         loaded = {s["shipment_id"]: s for s in manifest["shipments"] if s.get("transfer")}
         for item in selected:
             packed = loaded.get(item["id"])
-            if not packed or packed["awb"] != item["awb"]:
+            if (not packed or packed["awb"] != item["awb"] or packed["pieces"] != item.get("pieces", item["data"]["pieces"])
+                    or packed["weight_lbs"] != item["gross_weight_lbs"]):
                 raise ValueError(f"AWB {item['awb']} is missing from the generated load sheet.")
         if (len(loaded) != len(manifest["shipments"]) or len(loaded) != len(selected)
                 or manifest["totals"]["weight_lbs"] != booking["cargo_transfer_weight_lbs"]):
@@ -6374,6 +6386,7 @@ def plan_loadsheet():
     out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
                 "commercial_unload": (m.get("soc_rotation") or {}).get("unload") or m["destination"]["icao"],
                 "loading_brief": paper["loading_brief"],
+                "consolidation": uld_load.consolidation_space(d, fake["cargo_room_lbs"], volume.effective_capacity_m3(ac)),
                 "min_release_fuel": paper["min_release_fuel"], "fuel": f, "cruise_fl": est["cruise_fl"],
                 "alternate": est["alternate"], "payload_requested": m.get("payload_lbs") or 0,
                 "weight_cap": m.get("weight_cap"), "offloaded": d.get("offloaded") or [], "usable_cube": d.get("usable_cube"),
