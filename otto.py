@@ -366,6 +366,8 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     if ofp and mode == "commercial" and abs(ofp["payload_lbs"] - packed_payload) > 2:
         raise ValueError("The SimBrief payload must match the loaded payload including ULD equipment.")
     booking["dispatch"] = manifest
+    if mode == "commercial":
+        booking["otto_cargo_routing"] = {item["id"]: item["routing"] for item in selected}
     dry_weight = None if ofp else (context["learned_dow"](code, "", con=con) or {}).get("dow")
     if load_only:
         return dict(booking=booking, room_lbs=room, volume_m3=occupied, available_volume_m3=usable,
@@ -386,7 +388,6 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
         booking["mission"], code, context["FLEET"], quote_rules, lane_distance, wet_lease=wet_lease))
     if mode == "commercial":
         booking["cargo_accounting_version"] = cargo_revenue.VERSION
-        booking["otto_cargo_routing"] = {item["id"]: item["routing"] for item in selected}
         cargo_network.prepare_rotation_routing(booking)
         if previous_quotes:
             booking["cargo_commercial"] = previous_quotes[-1]["booking"]["cargo_commercial"]

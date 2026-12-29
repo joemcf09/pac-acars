@@ -519,7 +519,7 @@ function ofpCard(bk) {
   return `<div class="row" style="justify-content:space-between"><b>Flight plan${o.request_id ? ` <span class="muted small">OFP ${esc(o.request_id)}</span>` : ""}</b><button class="btn ghost" id="ofpBtn" type="button">Refresh OFP</button></div>
     <div class="ofp"><div><span>Cruise</span><b>${o.cruise_ft ? "FL" + String(Math.round(o.cruise_ft / 100)).padStart(3, "0") : "–"}</b></div><div><span>Block time</span><b>${o.est_block_min ? Math.floor(o.est_block_min / 60) + "h " + String(o.est_block_min % 60).padStart(2, "0") + "m" : "–"}</b></div><div><span>Alternate</span><b>${esc(o.alternate?.icao || "–")}</b></div>
       <div><span>Block fuel</span><b>${n(o.block_fuel_lbs)}</b></div><div><span>Trip fuel</span><b>${n(o.trip_fuel_lbs)}</b></div><div><span>Reserve</span><b>${n(o.reserve_fuel_lbs)}</b></div>
-      <div><span>Payload</span><b>${n(o.payload_lbs)}</b></div><div><span>ZFW</span><b>${n(o.zfw_lbs)}</b></div><div><span>TOW</span><b>${n(o.tow_lbs)}</b></div></div>
+      <div><span>Loaded payload</span><b>${n(o.payload_lbs)}</b></div><div><span>ZFW</span><b>${n(o.zfw_lbs)}</b></div><div><span>TOW</span><b>${n(o.tow_lbs)}</b></div></div>
     ${o.route ? `<details><summary>Route</summary><div class="route">${esc(o.route)}</div></details>` : ""}`;
 }
 async function fetchOfp() {
@@ -536,12 +536,13 @@ function loadCardHtml(bk, url) {
   units.sort((a, b) => { const am = String(a.pos).startsWith("M"), bm = String(b.pos).startsWith("M");
     return am !== bm ? (am ? -1 : 1) : am ? num(a.pos) - num(b.pos) : (lower[String(a.pos).toUpperCase()] ?? 9) - (lower[String(b.pos).toUpperCase()] ?? 9); });
   const main = units.filter(u => String(u.pos).startsWith("M")), low = units.filter(u => !String(u.pos).startsWith("M"));
-  const sum = l => l.reduce((t, u) => t + Number(u.weight_lbs || 0), 0);
+  const weight = u => Number(u.loaded_weight_lbs ?? u.weight_lbs ?? 0);
+  const sum = l => l.reduce((t, u) => t + weight(u), 0);
   const row = u => { const shc = (u.shc || []).filter(x => x !== "GEN").join(" ");
-    return `<tr><td class="p">${esc(u.pos)}</td><td class="w">${fmt(u.weight_lbs)}</td><td>${esc(u.uld || "")} <span class="muted">${u.unit && u.unit !== u.uld ? esc(u.unit) : ""}</span><div class="muted small">${esc(u.contents || "")}${shc ? " · " + esc(shc) : ""}</div></td></tr>`; };
+    return `<tr><td class="p">${esc(u.pos)}</td><td class="w">${fmt(weight(u))}</td><td>${esc(u.uld || "")} <span class="muted">${u.unit && u.unit !== u.uld ? esc(u.unit) : ""}</span><div class="muted small">${esc(u.contents || "")}${shc ? " · " + esc(shc) : ""}</div></td></tr>`; };
   const sec = (name, l) => l.length ? `<tr class="sec"><td colspan="2">${name}</td><td style="text-align:right">${fmt(sum(l))} lb</td></tr>${l.map(row).join("")}` : "";
   return `<summary><b>Load plan</b><span class="muted small">${units.length} units · ${fmt(sum(units))} lb</span><span style="flex:1"></span>${url ? `<a class="small" style="color:var(--cyan)" href="${esc(url)}" target="_blank" rel="noopener">On your phone</a>` : ""}</summary>
-    <table class="lp"><thead><tr><th>POS</th><th style="text-align:right">LB</th><th>UNIT AND CONTENTS</th></tr></thead><tbody>${sec("Main deck", main)}${sec("Lower holds", low)}</tbody></table>
+    <table class="lp"><thead><tr><th>POS</th><th style="text-align:right">LOADED LB</th><th>UNIT AND CONTENTS</th></tr></thead><tbody>${sec("Main deck", main)}${sec("Lower holds", low)}</tbody></table>
     <p class="muted small" style="margin:6px 0 0">Copy each position's weight into your aircraft's loader. Rearranged in the load planner? Refresh the flight.</p>`;
 }
 
@@ -1048,9 +1049,12 @@ function render() {
       <div class="row"><button class="btn ghost" onclick="refresh()">Refresh</button><a class="btn ghost" href="${esc(cfg.server + ED.links.missions)}" target="_blank" rel="noopener">Open mission board</a></div>`;
   } else {
     const m = bk.mission, ac = h.aircraft || {};
+    const weights = bk.cargo_weights;
     $("#flightCard").innerHTML = `<div class="flight"><div><div class="fn">${esc(bk.flight_number)}</div><div class="muted small">${esc(m.title)}</div></div>
       <div style="text-align:right"><div class="route">${esc(m.origin.icao)} → ${esc(m.destination.icao)}</div><div class="muted small">${esc(ac.name || bk.aircraft)}${bk.airframe ? " · " + esc(bk.airframe) : ""}${m.operator ? " · " + esc(m.operator.callsign) : ""}</div></div></div>
-      <div class="row small muted" style="margin-top:8px"><span>${fmt(m.payload_lbs)} lb ${esc(m.cargo || "")}</span><span style="flex:1"></span>${ED.features.dispatch ? `<a style="color:var(--cyan)" href="${esc(cfg.server + ED.links.dispatch)}" target="_blank" rel="noopener">Dispatch release</a>` : ""}</div>`;
+      <div class="row small muted" style="margin-top:8px"><span>${weights ?
+        `${fmt(weights.loaded_payload_lbs)} lb loaded · ${fmt(weights.net_freight_lbs)} lb freight · ${fmt(weights.uld_tare_lbs)} lb ULD tare${weights.chargeable_kg == null ? "" : ` · ${weights.chargeable_kg.toLocaleString("en-US")} kg chargeable`}` :
+        `${fmt(m.payload_lbs)} lb ${esc(m.cargo || "")}`}</span><span style="flex:1"></span>${ED.features.dispatch ? `<a style="color:var(--cyan)" href="${esc(cfg.server + ED.links.dispatch)}" target="_blank" rel="noopener">Dispatch release</a>` : ""}</div>`;
   }
   const tracking = !!(st && st.tracking), have = !!st;
   const practicing = !!S.practice;

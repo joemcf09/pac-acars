@@ -13,6 +13,7 @@ VERSION = REFERENCE["catalogue_version"]
 # The replay can hold calibration and consolidation independent. Dispatch has one policy.
 MODES = ("baseline", "calibrated", "intra", "consolidated", "combined")
 mode = ContextVar("warehouse_packing", default="combined")
+destination_preference = ContextVar("warehouse_destination_preference", default=True)
 KG_TO_LB = 2.20462262185
 LOOSE_CODES = frozenset(("GEN", "ECC", "MAL", "COU"))
 SEALED_PACKAGING = frozenset(("prebuilt", "sealed"))
@@ -254,10 +255,51 @@ def loading_brief(dispatch, room_lbs=None):
     return dict(compartments=list(compartments.values()), remarks=remarks)
 
 
+def build_up(dispatch, booking, items, unit_id, packing_state):
+    """Keep the ordinary first fit when destination grouping would worsen the load."""
+    from dispatch import PackingError
+
+    def attempt(prefer_destinations):
+        trial = Buildup(dict(dispatch, positions=[], dg=list(dispatch["dg"])), booking, unit_id, prefer_destinations)
+        try:
+            units = {item["awb"]: trial.add(item) for item in items}
+        except PackingError as error:
+            return trial, None, error
+        return trial, units, None
+
+    preferred, units, error = attempt(destination_preference.get())
+    alternate = None
+    if preferred.reordered_at is not None and (error is not None
+            or len(preferred.d["positions"]) > preferred.reordered_at
+            or (packing_state is not None and not preferred.free)):
+        first_fit, original_units, original_error = attempt(False)
+        if original_error is None:
+            if (error is not None or len(preferred.d["positions"]) > len(first_fit.d["positions"])
+                    or sum(p["tare_lbs"] for p in preferred.d["positions"]) > sum(p["tare_lbs"] for p in first_fit.d["positions"])):
+                preferred, units, error = first_fit, original_units, None
+            else:
+                alternate = first_fit
+        elif error is not None:
+            error = original_error
+    if error is not None:
+        raise error
+    dispatch.update(preferred.d)
+    if packing_state is not None:
+        room = preferred.room()
+        if alternate and room["open_uld_space"] is not None:
+            other = alternate.room()["open_uld_space"]
+            if other is not None:
+                # A later trial can still use the first-fit layout if it fits better.
+                for key, spaces in other.items():
+                    room["open_uld_space"].setdefault(key, []).extend(spaces)
+        packing_state.update(room)
+    return units
+
+
 class Buildup:
     """Fill the existing dispatch positions using a deterministic, bounded first fit."""
 
-    def __init__(self, dispatch, booking, unit_id):
+    def __init__(self, dispatch, booking, unit_id, prefer_destinations):
         from dispatch import main_deck_budget, position_profiles
 
         self.d = dispatch
@@ -267,6 +309,9 @@ class Buildup:
         self.combine = selected_mode in ("intra", "consolidated", "combined")
         self.across = selected_mode in ("consolidated", "combined")
         self.calibrated = selected_mode in ("calibrated", "combined")
+        self.prefer_destinations = prefer_destinations and self.across
+        self.reordered_at = None
+        self.destinations = {}
         self.groups = {}
         self.by_awb = {}
         self.main = set(dispatch["deck"]["main"])
@@ -314,6 +359,26 @@ class Buildup:
         cube = None if cap is None else Decimal(str(cap)) - Decimal(str(position["volume_m3"]))
         return weight, cube
 
+    def _existing(self, key, weight, cube, final):
+        first = mixed = None
+        for position in self.groups.get(key, ()):
+            spare_lbs, spare_cube = self._open_space(position)
+            if weight > spare_lbs or (spare_cube is not None and cube > spare_cube):
+                continue
+            if not self.prefer_destinations or not final:
+                return position
+            if first is None:
+                first = position
+            destinations = self.destinations[position["pos"]]
+            if final in destinations:
+                mixed = position
+                break
+            if mixed is None and len(destinations) > 1:
+                mixed = position
+        if mixed is not None and first is not mixed and self.reordered_at is None:
+            self.reordered_at = len(self.d["positions"])
+        return mixed or first
+
     def _open(self, pos, equipment, limits, key, source, item, verified_dims=None):
         import random
 
@@ -336,6 +401,7 @@ class Buildup:
         del self.free[pos]
         if key is not None:
             self.groups.setdefault(key, []).append(p)
+            self.destinations[pos] = set()
         self._consume(pos, p["tare_lbs"])
         if verified_dims:
             p["dimensioned"] = True
@@ -378,6 +444,7 @@ class Buildup:
             import shipments
             profile_cube = round(data["weight_lbs"] / KG_TO_LB / shipments._goods(data.get("contents"))[3], 6)
         weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
+        final = item.get("destination")
         for source, weight, unit_cube in zip(sources, weights, shares(profile_cube, weights), strict=True):
             pieces = source["pieces"]
             key = shared_key(item, source, self.across) if self.combine and cube else None
@@ -392,13 +459,10 @@ class Buildup:
                 key = None
             while pieces:
                 # Only geometrically compatible, loosely built cargo can share a slot.
-                for p in self.groups.get(key, ()):
-                    spare_lbs, spare_cube = self._open_space(p)
-                    if weight <= spare_lbs and (spare_cube is None or unit_cube <= spare_cube):
-                        self._place(p, item, source, weight, unit_cube, pieces)
-                        pieces = 0
-                        break
-                if not pieces:
+                if p := self._existing(key, weight, unit_cube, final):
+                    self._place(p, item, source, weight, unit_cube, pieces)
+                    if final:
+                        self.destinations[p["pos"]].add(final)
                     break
                 choice = None
                 partial = None
@@ -433,6 +497,8 @@ class Buildup:
                                        item["awb"], reason)
                 pos, equipment, limits, count = choice
                 p = self._open(pos, equipment, limits, key, source, item, verified_dims)
+                if final and key is not None:
+                    self.destinations[pos].add(final)
                 chunk = weight if count == pieces else (weight * count / pieces).quantize(Decimal("0.000001"), rounding="ROUND_DOWN")
                 cube_part = unit_cube if count == pieces else shares(unit_cube, [Decimal(count), Decimal(pieces - count)])[0]
                 self._place(p, item, source, chunk, cube_part, count)

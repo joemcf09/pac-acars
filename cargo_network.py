@@ -434,7 +434,9 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
                     raise ValueError(f"Transfer shipment {row['awb']} is not routed through {destination}.")
             allowed[shipment_id] = item
     else:
-        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id, mission=mission, selected_ids=shipment_ids)}
+        # Keep warehouse provenance for the shared packer's compatibility check.
+        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id,
+                   release_fields=True, mission=mission, selected_ids=shipment_ids)}
     selected = []
     for shipment_id in shipment_ids:
         item = allowed.get(shipment_id)

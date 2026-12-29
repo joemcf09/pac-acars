@@ -19,6 +19,20 @@ def total(values):
     return pounds(sum((weight(value) for value in values), Decimal(0)))
 
 
+def load_weights(manifest, commercial=None):
+    """Read the physical dispatch and billing quantities without estimating missing historical tare."""
+    totals = (manifest or {}).get("totals") or {}
+    if totals.get("uld_tare_lbs") is None or totals.get("loaded_payload_lbs") is None:
+        return None
+    terms = {line["id"]: line["terms"] for line in (commercial or {}).get("lines", ()) if line.get("terms")}
+    chargeable = [(terms.get(s.get("shipment_id")) or s.get("awb_doc") or {}).get("chargeable_kg",
+                  (s.get("awb_doc") or {}).get("chg_kg")) for s in manifest.get("shipments", ())
+                  if not s.get("non_commercial")]
+    return dict(net_freight_lbs=totals["weight_lbs"], uld_tare_lbs=totals["uld_tare_lbs"],
+                loaded_payload_lbs=totals["loaded_payload_lbs"],
+                chargeable_kg=total(chargeable) if all(weight(kg) is not None for kg in chargeable) else None)
+
+
 def positive(value):
     amount = weight(value)
     return amount if amount is not None and amount > 0 else None

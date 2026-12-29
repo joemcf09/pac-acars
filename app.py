@@ -1103,6 +1103,8 @@ def build_pirep(booking, rec: FlightRecorder):
     if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
         with closing(db()) as con:
             booking = prepare_cargo_commercial(con, dict(booking))
+    if not booking.get("cargo_released_ids"):
+        p["cargo_weights"] = cargo_manifest.load_weights(booking.get("dispatch"), booking.get("cargo_commercial"))
     p["economics"] = economics.flight_economics(p, booking_with_operating_terms(booking), FLEET, economic_rules(settings()), dist)
     m_ = booking["mission"]
     rank_ = va.career(va.current_pilot_id())["rank"]
@@ -6312,7 +6314,7 @@ def plan_loadsheet():
     ls, lim = paper["loadsheet"], paper["limits"]
     checks = dispatch.loadsheet_checks(ls, lim)
     keep = ("ferry", "aircraft", "aircraft_name", "icao", "tail", "origin", "destination", "deck", "positions", "dg", "shc",
-            "totals", "shipments", "onward", "international", "block_min")
+            "totals", "shipments", "onward", "international", "block_min", "retained_buildup")
     out = {k: d.get(k) for k in keep}
     transfer_awbs = {sh.get("awb") for sh in d.get("shipments") or [] if sh.get("transfer")}
     out["positions"] = [dict(p, transfer=p.get("awb") in transfer_awbs, key=dispatch.unit_key(p)) for p in d.get("positions") or []]
@@ -6321,6 +6323,7 @@ def plan_loadsheet():
     if d.get("uld_catalogue_version"):
         out["uld_catalogue_version"] = d["uld_catalogue_version"]
     out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
+                "commercial_unload": (m.get("soc_rotation") or {}).get("unload") or m["destination"]["icao"],
                 "loading_brief": paper["loading_brief"],
                 "min_release_fuel": paper["min_release_fuel"], "fuel": f, "cruise_fl": est["cruise_fl"],
                 "alternate": est["alternate"], "payload_requested": m.get("payload_lbs") or 0,
@@ -6813,8 +6816,16 @@ def acars_app_hello():
     ac = FLEET.get((booking or {}).get("aircraft"), {})
     mission = (booking or {}).get("mission") or {}
     if mission.get(cargo_orders.SETTING):
-        # Older ACARS clients display mission.payload_lbs on their flight card.
         payload = economics.manifested_payload_lbs(booking, 0)
+        manifest = booking.get("dispatch")
+        weights = cargo_manifest.load_weights(manifest, booking.get("cargo_commercial"))
+        if weights and not booking.get("cargo_released_ids"):
+            # Legacy cockpit clients use mission.payload_lbs and position.weight_lbs
+            # as the simulator loader inputs. Keep the stored release and AWBs intact.
+            positions = [dict(unit, net_weight_lbs=unit["weight_lbs"], weight_lbs=uld_load.loaded_weight(unit))
+                         for unit in manifest["positions"]]
+            booking = dict(booking, cargo_weights=weights, dispatch=dict(manifest, positions=positions))
+            payload = weights["loaded_payload_lbs"]
         booking = dict(booking, mission=dict(mission, payload_lbs=payload))
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
                     "departure_window": departure_window,
@@ -7493,6 +7504,7 @@ def file_pirep():
               "bonuses": p["bonuses"], "base_points": p["base_points"], "checkride": p.get("checkride"),
               "type_checkride": p.get("type_checkride"), "training": p.get("training"),
               "loaded_lbs": p.get("loaded_lbs"), "mission_payload_lbs": p.get("mission_payload_lbs"),
+              "cargo_weights": p.get("cargo_weights"),
               "landing_weight_lbs": p.get("landing_weight_lbs"), "mlw_lbs": p.get("mlw_lbs"),
               "profile": getattr(rec, "profile", []), "landing_analysis": p.get("landing_analysis"), "dispatch": booking.get("dispatch"),
               "aircraft_name": p.get("aircraft_name"), "pilot_rank": va.career(va.current_pilot_id())["rank"],

@@ -1,0 +1,164 @@
+{
+  "equipment": {
+    "chargeable_kg": 0,
+    "contribution": -122430.0,
+    "costs": {
+      "crew": 10732,
+      "fuel": 53375,
+      "handling": 481,
+      "landing_fees": 3128,
+      "maintenance": 42135,
+      "navigation": 5352,
+      "ownership": 7227
+    },
+    "freight_lbs": 8842.0,
+    "recognized_awb_cents": 0,
+    "revenue": 0.0
+  },
+  "freight_lbs": 83220,
+  "loaded_lbs": 86665,
+  "results": {
+    "baseline": {
+      "human": {
+        "chargeable_kg": 37748.00192323394,
+        "contribution": 19686.0,
+        "costs": {
+          "crew": 10210,
+          "fuel": 38235,
+          "handling": 4530,
+          "landing_fees": 3128,
+          "maintenance": 40086,
+          "navigation": 5352,
+          "ownership": 6875
+        },
+        "freight_lbs": 83220.0,
+        "pay": {
+          "flight_pay": 226.9,
+          "profit_share": 984.3,
+          "skill_bonus": 140.0
+        },
+        "pay_total": 1351.2,
+        "recognized_awb_cents": 12810160,
+        "revenue": 128102.0
+      },
+      "otto": {
+        "chargeable_kg": 37748.00192323394,
+        "contribution": 7355.0,
+        "costs": {
+          "crew": 9709,
+          "fuel": 53375,
+          "handling": 4530,
+          "landing_fees": 3128,
+          "maintenance": 38116,
+          "navigation": 5352,
+          "ownership": 6537
+        },
+        "freight_lbs": 83220.0,
+        "recognized_awb_cents": 12810160,
+        "revenue": 128102.0
+      }
+    },
+    "combined": {
+      "human": {
+        "chargeable_kg": 37748.00192323394,
+        "contribution": 19686.0,
+        "costs": {
+          "crew": 10210,
+          "fuel": 38235,
+          "handling": 4530,
+          "landing_fees": 3128,
+          "maintenance": 40086,
+          "navigation": 5352,
+          "ownership": 6875
+        },
+        "freight_lbs": 83220.0,
+        "pay": {
+          "flight_pay": 226.9,
+          "profit_share": 984.3,
+          "skill_bonus": 140.0
+        },
+        "pay_total": 1351.2,
+        "recognized_awb_cents": 12810160,
+        "revenue": 128102.0
+      },
+      "otto": {
+        "chargeable_kg": 37748.00192323394,
+        "contribution": 7355.0,
+        "costs": {
+          "crew": 9709,
+          "fuel": 53375,
+          "handling": 4530,
+          "landing_fees": 3128,
+          "maintenance": 38116,
+          "navigation": 5352,
+          "ownership": 6537
+        },
+        "freight_lbs": 83220.0,
+        "recognized_awb_cents": 12810160,
+        "revenue": 128102.0
+      }
+    }
+  },
+  "technical_sectors": [
+    {
+      "cost": 126479.0,
+      "freight_lbs": 83220,
+      "loaded_payload_lbs": 86665,
+      "recognized_awb_cents": 0,
+      "revenue": 0.0,
+      "status": "Completed"
+    },
+    {
+      "cost": 106540.0,
+      "freight_lbs": 83220,
+      "loaded_payload_lbs": 86665,
+      "recognized_awb_cents": 22366446,
+      "revenue": 223664.0,
+      "status": "Completed"
+    }
+  ],
+  "treasury": {
+    "bridge_difference": 0.0,
+    "closing": 99920328.4,
+    "current_legacy_treasury": 99920328.4,
+    "opening": 100000000,
+    "outside_as_of": 0,
+    "period_movement": -79671.6,
+    "reserve_months": 6.3355,
+    "source_coverage": [
+      {
+        "all_time": 39372.0,
+        "before": 0,
+        "first_at": 1798547448.0,
+        "last_at": 1798573343.0,
+        "movement": 39372.0,
+        "outside_as_of": 0,
+        "source": "human",
+        "undated": 0
+      },
+      {
+        "all_time": -117075.0,
+        "before": 0,
+        "first_at": 1798573340.0,
+        "last_at": 1798685821.0,
+        "movement": -117075.0,
+        "outside_as_of": 0,
+        "source": "otto",
+        "undated": 0
+      },
+      {
+        "all_time": -1968.6,
+        "before": 0,
+        "first_at": 1798547448.0,
+        "last_at": 1798573343.0,
+        "movement": -1968.6,
+        "outside_as_of": 0,
+        "source": "wallet",
+        "undated": 0
+      }
+    ],
+    "starting_capital": 100000000,
+    "undated": 0
+  },
+  "uld_tare_lbs": 3445
+}

@@ -173,3 +173,16 @@ def test_verified_oversized_piece_is_never_split_into_multiple_positions():
     item["data"]["unit_details"][0].update(indivisible=True, verified_piece_dimensions_cm=[[325, 100, 80]])
     with pytest.raises(dispatch.PackingError, match="position envelopes"):
         manifest([item], code="B748F")
+
+
+def test_destination_preference_does_not_open_an_extra_position():
+    items = [awb_item(i, [600], cubic, destination=destination)
+             for i, (cubic, destination) in enumerate(((9.36, "PANC"), (7.92, "KCVG"), (2.88, "KCVG"), (5.76, "PANC")))]
+    token = uld_load.destination_preference.set(False)
+    try:
+        first_fit = manifest(items, code="B763F")
+    finally:
+        uld_load.destination_preference.reset(token)
+    candidate = manifest(items, code="B763F")
+    assert len(candidate["positions"]) == 2
+    assert candidate["positions"] == first_fit["positions"]

@@ -33,7 +33,7 @@ const FINANCE_FIELDS = {
   ferry_cost: ["Ferry cost", "$"], system_operations: ["Automated relocations"], failed: ["Failed"], diverted: ["Diverted"],
   observed_mission_ids: ["Observed completed mission IDs"], cargo_lbs: ["Cargo carried", "lb"], capacity_lbs: ["Covered capacity", "lb"],
   cargo_ton_nm: ["Cargo transport", "short ton-nm"], cargo_tonne_km: ["Cargo transport", "tonne-km"],
-  available_ton_nm: ["Available short ton-nm", "short ton-nm"], load_factor: ["Payload load factor", "%"],
+  available_ton_nm: ["Available short ton-nm", "short ton-nm"], load_factor: ["Freight load factor (excludes ULD tare)", "%"],
   cargo_legs: ["Cargo legs"], capacity_legs: ["Capacity covered"], distance_legs: ["Distance covered"],
   yield_per_kg: ["Yield / kg", "$"], yield_per_ton_nm: ["Yield / short ton-nm", "$"],
   cost_per_ton_nm: ["Cost / short ton-nm", "$"], cost_per_available_ton_nm: ["Cost / available short ton-nm", "$"],

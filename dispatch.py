@@ -614,7 +614,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             d["deck"] = dict(d["deck"], main=main, lower=lower, main_count=len(main))
             if d.get("load_control"):
                 d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
-        buildup = uld_load.Buildup(d, booking, _unit_id)
+        buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state)
     if (buildup or retained) and technical:
         d["technical_stop"] = True
     deck = d["deck"]
@@ -637,7 +637,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
         if retained:
             loaded_units = list(uld_load.awb_units(d["positions"], item["awb"]))
         elif buildup:
-            loaded_units = buildup.add(item)
+            loaded_units = buildup[item["awb"]]
         else:
             loaded_units = []
             for source in shipment["unit_details"]:
@@ -736,9 +736,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             shipment["awb_doc"] = awb_doc
         d["shipments"].append(shipment)
 
-    if packing_state is not None and buildup:
-        packing_state.update(buildup.room())
-    elif packing_state is not None:
+    if packing_state is not None and not buildup:
         # A new AWB cannot change the deterministic assignments of the fixed
         # prefix. Record capacity before the weight-and-balance reassignment.
         caps_left = [min(slot[2], max(0, main_left)) if main_left is not None

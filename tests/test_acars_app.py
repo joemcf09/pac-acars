@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
+sys.path.insert(0, str(ROOT))
 failures = []
 
 
@@ -116,6 +117,20 @@ async def ui_test():
         """)
         await pg.goto("http://127.0.0.1:5070/")
         await pg.wait_for_timeout(2000)
+        from tools.uld_packing_comparison import fixture, manifest
+
+        positions = manifest(fixture())["positions"]
+        load_card = await pg.evaluate("""positions => {
+          const card = document.createElement('details');
+          card.innerHTML = loadCardHtml({dispatch: {positions}});
+          return {summary:card.querySelector('summary').textContent,
+                  weights:[...card.querySelectorAll('td.w')].map(cell => Number(cell.textContent.replaceAll(',', '')))};
+        }""", positions)
+        check("cockpit loader uses gross MD-11F position weights", "86,665 lb" in load_card["summary"]
+              and sorted(load_card["weights"]) == sorted(unit["loaded_weight_lbs"] for unit in positions), load_card)
+        old_weight = await pg.evaluate("""() => loadCardHtml({dispatch: {positions: [
+          {pos:'M01', unit:'PMC', weight_lbs:83220}]}}).includes('83,220 lb')""")
+        check("cockpit loader can still display a historical position weight", old_weight)
 
         print("\nStarting a demo flight from the window")
         await pg.select_option("#source", "Demo")

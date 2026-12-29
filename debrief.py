@@ -196,7 +196,11 @@ def build(p, booking, rec=None, fleet=None):
                     f"{round(p.get('payload_lbs') or 0):,} lb delivered" if delivered else f"{len(cargo)} air waybills not delivered")
     elif p.get("payload_lbs"):
         bits.append(f"{round(p['payload_lbs']):,} lb of cargo")
-    if p.get("loaded_lbs") and p.get("mission_payload_lbs") and abs(p["loaded_lbs"] - p["mission_payload_lbs"]) > 500:
+    weights = p.get("cargo_weights")
+    if weights and weights["uld_tare_lbs"]:
+        bits.append(f"{weights['loaded_payload_lbs']:,.0f} lb planned aircraft payload, including "
+                    f"{weights['uld_tare_lbs']:,.0f} lb of ULD equipment")
+    elif p.get("loaded_lbs") and p.get("mission_payload_lbs") and abs(p["loaded_lbs"] - p["mission_payload_lbs"]) > 500:
         bits.append(f"SimBrief payload {round(p['loaded_lbs']):,} lb against a {round(p['mission_payload_lbs']):,} lb consignment")
     if p.get("trip_burn_lbs") is not None and p.get("planned_trip_lbs"):
         pct = (p["trip_burn_lbs"] / p["planned_trip_lbs"] - 1) * 100

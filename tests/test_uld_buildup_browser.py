@@ -17,7 +17,24 @@ from test_soc_operations import setup
 from test_staff_schedules import PASSWORD
 
 
-def human(context, catalogue, folder):
+FULL_POSITIONS = "All positions occupied — compatible space may remain."
+
+
+def check_position(inspector, remaining, weight):
+    for label in ("Net cargo weight", "ULD tare", "Gross loaded weight", "Gross weight limit",
+                  "Occupied cargo volume", "Usable volume limit", "Weight utilization", "Volume utilization",
+                  "Remaining weight capacity", "Commercial unloading point"):
+        expect(inspector.get_by_text(label, exact=True)).to_be_visible()
+    expect(inspector.get_by_text("Commercial unloading point", exact=False).first.locator("..")).to_contain_text("PANC")
+    expect(inspector.get_by_text("Estimated remaining volume", exact=True).locator("..")).to_contain_text(remaining)
+    expect(inspector.get_by_text("Gross loaded weight", exact=True).locator("..")).to_contain_text(f"{weight:,} lb")
+    expect(inspector.get_by_text("ULD tare", exact=True).locator("..")).to_contain_text("265 lb")
+    expect(inspector.get_by_text("Gross weight limit", exact=True).locator("..")).to_contain_text("15,000 lb")
+    expect(inspector.get_by_text("Remaining weight capacity", exact=True).locator("..")).to_contain_text(f"{15000-weight:,} lb")
+    expect(inspector.get_by_text("Usable volume limit", exact=True).locator("..")).to_contain_text("18.7 m³")
+
+
+def human(context, catalogue, folder, full=False):
     page = context.new_page()
     page.goto("/#missions")
     page.get_by_role("tab", name="Schedule Network").click()
@@ -27,6 +44,22 @@ def human(context, catalogue, folder):
     dossier.locator('input[name="ac"][value="B744F"]').locator("..").click()
     dossier.get_by_role("tab", name="Load sheet", exact=False).click()
     expect(dossier.get_by_text("Allocate automatically", exact=True)).to_be_visible()
+    if full:
+        expect(dossier.get_by_text(FULL_POSITIONS, exact=True)).to_be_visible()
+        dossier.locator("button.ls-cell:not(.empty)").click()
+        inspector = dossier.locator("#lsUnit")
+        check_position(inspector, "3.7 m³", 6265)
+        selected = dossier.locator("[data-transfer-id]:checked").first
+        award = selected.get_attribute("data-transfer-id")
+        selected.uncheck()
+        check_position(inspector, "8.7 m³", 4265)
+        dossier.locator(f'[data-transfer-id="{award}"]').check()
+        check_position(inspector, "3.7 m³", 6265)
+        dossier.locator("[data-transfer-id]:not(:checked)").check()
+        expect(dossier.get_by_text("does not fit the remaining ULD position envelopes", exact=False)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.close()
+        return
     dossier.get_by_role("tab", name="Cargo manifest", exact=False).click()
     manifest = dossier.locator(".ls-man")
     expect(manifest.locator("tbody > tr")).to_have_count(2 if catalogue == "calibrated" else 4)
@@ -40,7 +73,7 @@ def human(context, catalogue, folder):
     page.close()
 
 
-def otto(context, frame, catalogue, folder):
+def otto(context, frame, catalogue, folder, full=False):
     page = context.new_page()
     page.goto("/#staff/otto")
     page.get_by_role("button", name="Dispatch Flight").click()
@@ -52,13 +85,31 @@ def otto(context, frame, catalogue, folder):
     with page.expect_response(lambda r: r.url.endswith("/loadsheet") and r.request.post_data_json["cargo_ids"] is None) as response:
         page.get_by_role("button", name="Allocate automatically").click()
     sheet = response.value.json()["loadsheet"]
-    assert len(sheet["shipments"]) == 4
+    assert len(sheet["shipments"]) == (3 if full else 4)
     page.get_by_role("tab", name="Load & Limits").click()
     deck = page.locator("[data-load-limits]")
     loaded = deck.locator(".ls-cell:not(.empty)")
-    expect(loaded).to_have_count(2 if catalogue == "calibrated" else 4)
+    expect(loaded).to_have_count(1 if full else 2 if catalogue == "calibrated" else 4)
     loaded.first.click()
     inspector = deck.locator("[data-load-inspector]")
+    if full:
+        summary = page.locator("[data-release-summary]")
+        expect(summary).to_contain_text(FULL_POSITIONS)
+        expect(summary.get_by_text("Limiting constraint", exact=True)).to_have_count(0)
+        check_position(inspector, "3.7 m³", 6265)
+        inspector.get_by_role("button", name="Remove AWB", exact=False).first.click()
+        check_position(inspector, "8.7 m³", 4265)
+        expect(loaded).to_have_count(1)
+        page.get_by_role("tab", name="Cargo Selection").click()
+        choices = page.locator(".otto-cargo-table input[name=cargo]:not(:checked)")
+        choices.first.check()
+        expect(page.locator("[data-load-status]")).to_contain_text("Preliminary loadsheet valid")
+        choices.check()
+        expect(summary.get_by_text("Limiting constraint", exact=True).locator("..")).to_contain_text(
+            "does not fit the remaining ULD position envelopes")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.close()
+        return
     if catalogue == "calibrated":
         inspector.locator("summary").click()
         expect(inspector.locator("li")).to_have_count(2)
@@ -108,6 +159,20 @@ if __name__ == "__main__":
                 context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
                 assert context.request.post("/api/auth/login", data=dict(pilot_id="PAC0001", password=PASSWORD)).ok
                 otto(context, freight[0][0], "calibrated", None)
+            profile = uld_load.profile
+            one_position = {"M02": profile("B744F")["M02"]}
+            # Keep the real position envelope and exercise the normal loading APIs.
+            def small_deck(code, configuration=None):
+                return one_position if code == "B744F" else profile(code, configuration)
+
+            with patch.object(uld_load, "profile", small_deck):
+                for width, height in ((1440, 1040), (390, 844)):
+                    with browser.new_context(base_url=origin, viewport=dict(width=width, height=height)) as context:
+                        context.add_init_script("localStorage.setItem('pac-consent','1')")
+                        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+                        assert context.request.post("/api/auth/login", data=dict(pilot_id="PAC0001", password=PASSWORD)).ok
+                        human(context, "calibrated", None, full=True)
+                        otto(context, freight[0][0], "calibrated", None, full=True)
     finally:
         server.shutdown()
         thread.join()

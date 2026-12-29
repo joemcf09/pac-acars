@@ -96,15 +96,22 @@ def figures(booking, fuel, block_min, fleet, dry_weight, ofp):
 
 
 def view(detail):
-    manifest = detail["booking"]["dispatch"]
+    booking = detail["booking"]
+    manifest, mission = booking["dispatch"], booking["mission"]
     # Older stored manifests may have positions but no saved structural figures
     # or position-specific limits. Display only the data frozen with the flight.
     snapshot = detail.get("loadsheet_figures", {})
     awb_volume = snapshot.get("awb_volume", {})
+    unload = (mission.get("soc_rotation") or {}).get("unload") or (mission.get("destination") or {}).get("icao")
+    routing = booking.get("otto_cargo_routing") or {}
     return dict(deck=manifest.get("deck"), positions=manifest["positions"], totals=manifest["totals"],
+                retained_buildup=manifest.get("retained_buildup", False),
                 shipments=[dict(awb=item["awb"], id=item.get("shipment_id"), contents=item.get("contents"),
                                 pieces=item.get("pieces"), weight_lbs=item.get("weight_lbs"),
                                 destination=item.get("destination"), shc=item.get("shc"),
+                                commercial_unload=routing.get(item.get("shipment_id"), {}).get("unload_station", unload),
                                 volume_m3=awb_volume.get(item["awb"], (item.get("awb_doc") or {}).get("vol_m3"))) for item in manifest["shipments"]],
                 room_lbs=detail["room_lbs"], volume_m3=detail.get("volume_m3"),
+                cargo_weights=cargo_manifest.load_weights(manifest, booking.get("cargo_commercial")),
+                commercial_unload=unload,
                 available_volume_m3=detail.get("available_volume_m3")) | {key: value for key, value in snapshot.items() if key != "awb_volume"}

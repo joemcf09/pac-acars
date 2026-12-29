@@ -1,5 +1,7 @@
 # DC-04J ULD buildup, fleet calibration and dispatch review
 
+The [final loadsheet, accounting and destination verification](loadsheet-lifecycle.md) includes desktop and mobile position inspections, matched MD-11F ACARS and settlement, and domestic and Pacific destination-aware packing.
+
 ## What changed
 
 A warehouse order used to present every simulated source grouping as a position consuming unit. `dispatch.attach_transfers` consumed one slot per source grouping and `app.automatic_cargo` filtered some AWBs by their old grouping count before asking the packer. On a lightly filled shelf this could use all aircraft positions while most of the underlying weight and volume remained available.
