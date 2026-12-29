@@ -73,8 +73,9 @@ def test_fsbuild_import_terminal_and_coverage(tmp_path):
         with pytest.raises(ValueError):
             ref.expand("J901",ref.exact("PACAC")[0]["id"],ref.exact("PACAA")[0]["id"])
     assert (folder/"cycle(1).json").exists()
-    with pytest.raises(ValueError,match="written authorization"):
-        build(tmp_path/"missing-rights.db",[(folder,declaration("fsbuild"))])
+    minimal = build(tmp_path/"format-only.db",[(folder,{"format":"fsbuild"})])
+    assert minimal["name"] == "PAC TEST ONLY · AIRAC 2613 rev 1"
+    assert minimal["sources"][0]["reuse_confirmed"] is False
     with (folder/"awys.txt").open("r+") as stream:
         value=stream.read().replace("Cycle : 2613","Cycle : 2513")
         stream.seek(0);stream.write(value);stream.truncate()

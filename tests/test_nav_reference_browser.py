@@ -11,7 +11,7 @@ from werkzeug.serving import make_server
 
 from staff_navigation import open_staff_page
 from test_nav_fsbuild import package as fsbuild_package
-from test_nav_reference import declaration, fixture_files, zip_files
+from test_nav_reference import fixture_files, zip_files
 from test_soc_operations import PASSWORD, setup
 from test_soc_rotations import isolated
 
@@ -45,14 +45,15 @@ def exercise(site, url, folder):
         open_staff_page(page,"otto")
         page.get_by_role("button",name="Navigation Data",exact=True).click()
         upload = page.locator("[data-nav-form]")
+        expect(upload.get_by_label("Format")).to_have_value("")
+        expect(page.get_by_text("No active dataset")).to_be_visible()
         upload.get_by_label("ZIP package").set_input_files({"name":"fixture.zip","mimeType":"application/zip","buffer":package.getvalue()})
         upload.get_by_label("Format").select_option("pac-csv")
-        for label,key in (("Dataset name","name"),("Provider or source","source"),("Source revision","version"),("Reuse license","license")):
-            upload.get_by_label(label,exact=True).fill(declaration()[key])
-        upload.get_by_role("checkbox").check()
+        expect(upload.get_by_text("ZIP waypoints.csv",exact=False)).to_be_visible()
+        expect(upload.get_by_label("Dataset display name")).to_be_hidden()
         upload.get_by_role("button",name="Validate and stage").click()
         page.get_by_role("button",name="Activate validated dataset").click()
-        expect(page.get_by_role("heading",name="Active dataset · Fixture")).to_be_visible()
+        expect(page.get_by_role("heading",name="Active dataset · PAC normalized CSV")).to_be_visible()
         capture(page,"navigation-data")
 
         page.get_by_role("button",name="Preferred Routings",exact=True).click()
@@ -83,7 +84,7 @@ def exercise(site, url, folder):
         editor.get_by_label("FIR boundaries",exact=True).check()
         # Move the map to the selected airway, at lat/lon reached by the route.
         map_panel.get_by_role("button",name="Zoom out").click()
-        expect(editor.locator("[data-map-source]")).to_contain_text("Fixture")
+        expect(editor.locator("[data-map-source]")).to_contain_text("PAC normalized CSV")
         expect(editor.locator("[data-map-status]")).to_contain_text("nm")
         expect(map_panel.locator('path[stroke="#6cdcaa"]').first).to_be_attached()
         expect(map_panel.locator('path[stroke="#f29bcc"]').first).to_be_attached()
@@ -109,14 +110,21 @@ def exercise(site, url, folder):
         upload.get_by_label("ZIP package").set_input_files(
             {"name":"terminal-fixture.zip","mimeType":"application/zip","buffer":terminal_zip})
         upload.get_by_label("Format").select_option("fsbuild")
-        for label,value in (("Dataset name","Terminal Fixture"),("Provider or source","Synthetic PAC test"),
-                            ("Source revision","1"),("Reuse license","PAC test fixture"),
-                            ("Written authorization reference","Synthetic test fixture authored by PAC")):
-            upload.get_by_label(label,exact=False).fill(value)
-        upload.get_by_role("checkbox").check()
+        expect(upload.get_by_text("PAC reads the provider",exact=False)).to_be_visible()
+        expect(upload.get_by_label("Provider or source",exact=True)).to_be_hidden()
+        expect(upload.get_by_label("Release date or version")).to_be_hidden()
+        expect(upload.get_by_label("Written authorization reference")).to_have_count(0)
+        expect(upload.get_by_role("checkbox")).to_have_count(0)
+        if target:
+            upload.screenshot(path=str(Path(target)/"navigation-import-desktop.png"))
+        page.set_viewport_size({"width":390,"height":844})
+        assert upload.evaluate("(form) => form.scrollWidth <= form.clientWidth")
+        if target:
+            upload.screenshot(path=str(Path(target)/"navigation-import-mobile.png"))
+        page.set_viewport_size({"width":1440,"height":1000})
         upload.get_by_role("button",name="Validate and stage").click()
         page.get_by_role("button",name="Activate validated dataset").click()
-        expect(page.get_by_role("heading",name="Active dataset · Terminal Fixture")).to_be_visible()
+        expect(page.get_by_role("heading",name="Active dataset · PAC TEST ONLY · AIRAC 2613 rev 1")).to_be_visible()
         page.get_by_text("Airport reference inspector",exact=True).click()
         page.get_by_label("PAC airport identifier").fill("KLAX")
         page.get_by_role("button",name="Inspect airport").click()
@@ -138,8 +146,9 @@ def exercise(site, url, folder):
         editor.get_by_role("region",name="Route preview map").get_by_role("button",name="Zoom in").click()
         editor.get_by_role("button",name="Close",exact=True).click()
         page.get_by_role("button",name="Navigation Data",exact=True).click()
+        page.get_by_text("Previous releases and activity",exact=True).click()
         page.get_by_role("button",name="Restore this version").click()
-        expect(page.get_by_role("heading",name="Active dataset · Fixture")).to_be_visible()
+        expect(page.get_by_role("heading",name="Active dataset · PAC normalized CSV")).to_be_visible()
         assert not errors,errors
         browser.close()
 

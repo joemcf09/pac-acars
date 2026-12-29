@@ -10,7 +10,7 @@ Search uses identifier, airway and SQLite R-tree indexes. Autocomplete returns a
 
 ## Sources and formats
 
-ZIP packages may contain subfolders. Only recognized basenames are read. The file list rejects duplicate recognized names and unsafe paths. A package declaration records the provider, name, version, license, rights confirmation, and optional effective date, source URL, cycle, attribution, precedence, coverage and assessment summary.
+ZIP packages may contain subfolders. Only recognized basenames are read. The file list rejects duplicate recognized names and unsafe paths. The selected format identifies the package. Optional details record a display name, provider, release, effective date, source URL, cycle, attribution, precedence, coverage and assessment summary.
 
 | Format | Files and interpretation |
 | --- | --- |
@@ -49,7 +49,7 @@ J74,training-a,training-b,F,2,18000,45000
 
 A package can carry authorized fir_boundaries.geojson. Use a GeoJSON FeatureCollection of simplified LineString or MultiLineString features with properties.ident and optional properties.name. Coordinates use standard longitude, latitude order. Split lines at ±180°. The importer bounds feature, line and vertex counts. The package declaration covers source display rights and effective date.
 
-The offline tool accepts source metadata as a JSON array. Each item adds a directory and requires format, name, source, version, license and reuse_confirmed (literal true). Optional keys are effective_date, valid_through, cycle, coverage, coverage_summary, attribution, priority and url. FSBuild also requires rights_reference.
+The offline tool accepts source metadata as a JSON array. Each item requires directory and format. Optional keys are name, source, version, license, reuse_confirmed, rights_reference, effective_date, valid_through, cycle, coverage, coverage_summary, attribution, priority and url. FSBuild reads its published provider and cycle metadata from the package.
 
 ### Optional supplemental airport and terminal CSV
 

@@ -5,7 +5,7 @@
 Open **Staff → Flight Operations → Otto Cargo Flights → Navigation Data**. Staff with Otto inspection rights can see the active source, license, date, cycle, geographic cells, counts and validation results. The CEO or a Site Administrator can stage and switch sources.
 
 1. Obtain original authorized files for a consistent source and cycle. Keep the source license and attribution with the ZIP. Use a separate ZIP for each supplement.
-2. Add the ZIP and declare the source, version and reuse rights. Record the effective date and geographic scope where known. Enter higher precedence only for a source that should rank higher where suitable matching records overlap. For a single-source reference, use one package.
+2. Choose the format and upload one ZIP containing the files listed in the form. PAC reads the provider, cycle, revision and dates from FSBuild packages. Use **Optional details** to change the display name or add source metadata. Use **Add another source** when combining datasets.
 3. Select **Validate and stage**. Review exceptions, point and segment counts, geographic distribution, licensing, dataset age and the measured route coverage relevant to your operation. A failed import leaves the active version available.
 4. Confirm **Activate validated dataset** after review. **Restore this version** swaps the previous generation back into service. The recent activity list shows who staged, activated or rolled back a generation.
 

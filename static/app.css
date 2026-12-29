@@ -3285,6 +3285,30 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 [data-map-layers] { gap:.4rem 1rem; margin:.4rem 0; }
 .otto-routing-section [hidden] { display:none !important; }
 
+.otto-nav-workspace { display: grid; gap: .8rem; margin-top: .8rem; }
+.otto-nav-workspace :is(h3,h4,h5,p) { margin: 0; }
+.otto-nav-title p, .otto-nav-release > p { margin-top: .25rem; }
+.otto-nav-empty { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .7rem;
+  padding: .7rem .85rem; border: 1px dashed var(--line); border-radius: .5rem; }
+.otto-nav-empty span, .otto-nav-help { color: var(--muted); }
+.otto-nav-import { gap: .8rem; }
+.otto-nav-import h4 { font-size: 1.1rem; }
+.otto-nav-source { min-width: 0; padding: 0; border: 0; margin: 0; }
+.otto-nav-source + .otto-nav-source { border-top: 1px solid var(--line); margin-top: .9rem; padding-top: .9rem; }
+.otto-nav-source-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: .55rem; }
+.otto-nav-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .65rem .9rem; }
+.otto-nav-fields :is(input,select) { width: 100%; }
+.otto-nav-import .field { margin: 0; }
+.otto-nav-import .otto-nav-help { margin-block: .42rem .65rem; font-size: .875rem; }
+.otto-nav-optional { margin-top: .8rem; }
+.otto-nav-optional[open] .otto-nav-fields { margin-top: .65rem; }
+.otto-nav-import > p, .otto-nav-release details { font-size: .875rem; }
+.otto-nav-workspace [data-nav-status]:empty { display: none; }
+.otto-nav-release details { margin-block: .55rem; }
+.otto-nav-inspector { display: flex; flex-wrap: wrap; gap: .45rem; align-items: end; margin-block: .55rem; }
+.otto-nav-inspector .field { margin: 0; }
+
+
 .programme-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; margin:.8rem 0; }
 .programme-counts > div { background:var(--paper); border:1px solid var(--line); padding:.55rem .7rem; }
 .programme-counts dt { color:var(--muted); font-size:.8rem; }

@@ -12,7 +12,10 @@ import sqlite3
 from nav_reference import IDENT, SCHEMA_VERSION, coordinates, distance
 import nav_terminal
 
-FORMATS = ("fsbuild", "xplane", "nasr", "ourairports", "pac-csv")
+FORMATS = {
+    "fsbuild": "FSBuild", "xplane": "FlightGear / X-Plane", "nasr": "FAA NASR",
+    "ourairports": "OurAirports", "pac-csv": "PAC normalized CSV",
+}
 NAV_TYPES = {"NDB", "NDB/DME", "VOR", "VOR/DME", "VORTAC", "TACAN", "DME", "MARINE NDB"}
 MAX_EXPANDED = 64 * 1024 * 1024
 SCHEMA = """
@@ -60,13 +63,13 @@ def csv_rows(path, required):
 
 
 def manifest(data):
-    if not isinstance(data, dict) or data.get("format") not in FORMATS or data.get("reuse_confirmed") is not True:
-        raise ValueError("Choose a supported format and confirm reuse and display rights.")
+    if not isinstance(data, dict) or not isinstance(data.get("format"), str) or data["format"] not in FORMATS:
+        raise ValueError("Choose a supported navigation data format.")
     output = {key: str(data.get(key) or "").strip() for key in
               ("name", "source", "version", "license", "url", "effective_date", "cycle", "coverage", "attribution", "coverage_summary")}
-    for key in ("name", "source", "version", "license"):
-        if not output[key]:
-            raise ValueError(f"Enter dataset {key}.")
+    if data["format"] != "fsbuild":
+        output["source"] = output["source"] or FORMATS[data["format"]]
+        output["name"] = output["name"] or " · ".join(filter(None, (output["source"], output["version"])))[:1000]
     if any(len(value) > 1000 or value and not value.isprintable() for value in output.values()):
         raise ValueError("Dataset metadata must be printable and at most 1,000 characters per field.")
     if output["effective_date"]:
@@ -80,14 +83,12 @@ def manifest(data):
         output["valid_through"] = date.fromisoformat(output["valid_through"]).isoformat()
     if output["effective_date"] and output["valid_through"] and output["valid_through"] < output["effective_date"]:
         raise ValueError("Dataset validity ends before its effective date.")
-    if data["format"] == "fsbuild" and not output["rights_reference"]:
-        raise ValueError("FSBuild requires a reference to written authorization for hosted storage, shared access and map display.")
     if len(output["cycle"]) > 12:
         raise ValueError("Navigation cycle exceeds 12 characters.")
     priority = data.get("priority", 0)
     if type(priority) is not int or not 0 <= priority <= 100:
         raise ValueError("Enter a source precedence from 0 to 100.")
-    output.update(format=data["format"], reuse_confirmed=True, priority=priority)
+    output.update(format=data["format"], reuse_confirmed=data.get("reuse_confirmed") is True, priority=priority)
     return output
 
 
@@ -415,8 +416,14 @@ class Builder:
 def build(output, inputs):
     """Build a new SQLite file. Caller owns temporary-file cleanup and activation."""
     sources = [manifest(data) for _, data in inputs]
-    if not sources or len(sources) > 8 or len({s["source"] for s in sources}) != len(sources):
-        raise ValueError("Supply one to eight sources with unique source descriptions.")
+    if not 1 <= len(sources) <= 8:
+        raise ValueError("Supply one to eight sources.")
+    from nav_fsbuild import import_package, metadata as fsbuild_metadata
+    fsbuild_packages = {i: fsbuild_metadata(Path(directory), source)
+                        for i, ((directory, _), source) in enumerate(zip(inputs, sources))
+                        if source["format"] == "fsbuild"}
+    if len({s["source"] for s in sources}) != len(sources):
+        raise ValueError("Each source needs a unique provider name. Set a source label in Optional details.")
     output = Path(output)
     if output.exists() and output.stat().st_size:
         raise ValueError("Choose a new database file.")
@@ -425,16 +432,15 @@ def build(output, inputs):
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         db.execute("PRAGMA foreign_keys=ON")
         builder = Builder(db,sources)
-        for (directory,_), source in zip(inputs,sources):
+        for i, ((directory, _), source) in enumerate(zip(inputs, sources)):
             builder.source = source
             builder.ids.clear()
             builder.identities.clear()
             directory = Path(directory)
             methods = {"xplane":builder.xplane,"nasr":builder.nasr,"ourairports":builder.ourairports,"pac-csv":builder.normalized}
             terminal = nav_terminal.TerminalBuilder(builder)
-            if source["format"] == "fsbuild":
-                from nav_fsbuild import import_package
-                import_package(builder,terminal,directory,read_text)
+            if i in fsbuild_packages:
+                import_package(builder, terminal, *fsbuild_packages[i], read_text)
             else:
                 methods[source["format"]](directory)
                 if source["format"] == "pac-csv":

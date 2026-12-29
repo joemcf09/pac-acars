@@ -4,9 +4,12 @@ async function ottoNavigationWorkspace(root, post, confirmation, current) {
   const data = await api(path);
   if (!current()) return;
   function versionCard(title,dataset) {
-    if (!dataset) return `<section><h4>${title}</h4><p>No dataset.</p></section>`;
+    if (!dataset) return "";
     const r = dataset.report;
-    return `<section class="otto-routing-section"><h4>${title} · ${esc(dataset.name)}</h4>
+    return `<section class="otto-routing-section otto-nav-release" ${dataset === data.staged ? "data-nav-staged" : ""}><h4>${title} · ${esc(dataset.name)}</h4>
+      <p class="muted">${esc(dataset.mixed ? "Multiple sources" : dataset.cycle ? "AIRAC " + dataset.cycle : dataset.sources[0]?.source || "")}
+        · ${fmt(r.fixes)} fixes · ${fmt(r.airways)} airways</p>
+      <details><summary>Release details and validation</summary>
       ${ottoDefinition([["Status",dataset === data.staged ? "Ready for activation" : dataset.health],["Integrity",dataset.validated ? "Validated" : "Pending"],
         ["Activated by",dataset.activated_by],["Activation time",dataset.activated_at],
         ["Sources",dataset.mixed ? "Mixed sources" : "Single source"],["Indexed size",fmt(dataset.size_bytes) + " bytes"],
@@ -20,88 +23,128 @@ async function ottoNavigationWorkspace(root, post, confirmation, current) {
         ["Cycle",source.cycle || "Unknown"],["Package revision",source.revision],["Published provider",source.provider],
         ["Coverage",source.coverage || "See geographic distribution"],
         ["Coverage assessment",source.coverage_summary || "No source assessment attached"],["Attribution",source.attribution || "—"]])).join("")}
-      <details><summary>Geographic cells and validation exceptions</summary>
+      <h5>Geographic cells and validation exceptions</h5>
         ${ottoDefinition(Object.entries(r.issues).map(([key,value]) => [key.replaceAll("_"," "),value]))}
         ${ottoDefinition(Object.entries(r.distribution))}</details>
       ${data.can_manage && dataset === data.staged ? '<button type="button" class="btn" data-nav-action="activate">Activate validated dataset</button>' : ""}
       ${data.can_manage && dataset === data.previous ? '<button type="button" class="btn ghost" data-nav-action="rollback">Restore this version</button>' : ""}</section>`;
   }
-  root.innerHTML = `<h3>Navigation Data</h3><p class="muted">Flight simulation reference for PAC routing.
-    Activating a dataset applies to new resolutions. Saved routings keep their validated geometry.</p>
-    <p role="status" data-nav-status></p>
-    <details class="otto-routing-section" data-airport-inspector>
-      <summary>Airport reference inspector</summary>
-      <label class="field">PAC airport identifier <input name="nav_airport" maxlength="5" placeholder="KCVG"></label>
-      <button type="button" class="btn ghost small" data-inspect-airport>Inspect airport</button>
-      <div data-airport-reference aria-live="polite"></div>
-    </details>
-    <div class="otto-config-grid">${versionCard("Active dataset",data.active)}
-    ${versionCard("Previous dataset",data.previous)}</div>
+  root.innerHTML = `<div class="otto-nav-workspace">
+    <div class="otto-nav-title"><h3>Navigation Data</h3><p class="muted">Manage the navigation reference Otto uses to resolve routes.</p></div>
+    ${data.active || data.staged ? "" : `<p class="otto-nav-empty"><strong>No active dataset</strong>
+      <span>${data.can_manage ? "Upload an authorized source to get started." : "A site administrator can stage and activate a source."}</span></p>`}
+    ${versionCard("Active dataset",data.active)}
     ${data.can_manage ? `${versionCard("Staged dataset",data.staged)}
       ${data.count_changes ? `<details class="otto-routing-section"><summary>Staged versus active record count changes</summary>
         ${ottoDefinition(Object.entries(data.count_changes).map(([key,value]) => [key.replaceAll("_"," "),value>0 ? "+"+value : value]))}</details>` : ""}
-      ${data.inactive?.length ? `<details class="otto-routing-section"><summary>Inactive releases</summary>
-        ${data.inactive.map(id => `<p>${esc(id)} <button type="button" class="btn ghost small" data-nav-remove="${esc(id)}">Remove</button></p>`).join("")}</details>` : ""}
-      <form class="staff-form otto-routing-section" data-nav-form>
-        <h4>Import reference data</h4><p>Upload a ZIP containing the source files. Add authorized supplemental sources to build a composite.</p>
+      <p role="status" data-nav-status></p>
+      <form class="staff-form otto-routing-section otto-nav-import" data-nav-form>
+        <h4>Import navigation data</h4>
         <div data-nav-packages></div>
-        <div class="otto-header-actions"><button type="button" class="btn ghost small" data-add-source>Add source</button>
-          <button class="btn" type="submit">Validate and stage</button></div>
-      </form>
-      <details class="otto-routing-section"><summary>Recent dataset changes</summary>
-        <ul>${data.audit.map(row => `<li>${esc(row.at)} · ${esc(row.actor)} · ${esc(row.action)} · ${esc(row.version)}</li>`).join("")}</ul>
-      </details>` : ""}`;
+        <div class="otto-header-actions"><button class="btn" type="submit">Validate and stage</button>
+          <button type="button" class="btn ghost small" data-add-source>Add another source</button></div>
+        <p class="muted">Staging lets you review the import before activation.</p>
+      </form>` : ""}
+    <details class="otto-routing-section" data-airport-inspector>
+      <summary>Airport reference inspector</summary>
+      <div class="otto-nav-inspector">
+        <label class="field">PAC airport identifier <input name="nav_airport" maxlength="5" placeholder="KCVG"></label>
+        <button type="button" class="btn ghost small" data-inspect-airport>Inspect airport</button>
+      </div><div data-airport-reference aria-live="polite"></div>
+    </details>
+    ${data.previous || data.can_manage && (data.audit.length || data.inactive?.length) ? `
+      <details class="otto-routing-section"><summary>Previous releases and activity</summary>
+        ${versionCard("Previous dataset",data.previous)}
+        ${data.can_manage ? `${(data.inactive || []).map(id => `<p>${esc(id)} <button type="button" class="btn ghost small"
+          data-nav-remove="${esc(id)}">Remove</button></p>`).join("")}
+        <ul>${data.audit.map(row => `<li>${esc(row.at)} · ${esc(row.actor)} · ${esc(row.action)} · ${esc(row.version)}</li>`).join("")}</ul>` : ""}
+      </details>` : ""}
+  </div>`;
   wireAirportReference(root.querySelector("[data-airport-inspector]"),path,current);
   if (!data.can_manage) return;
   const status = root.querySelector("[data-nav-status]"), form = root.querySelector("[data-nav-form]");
   const host = form.querySelector("[data-nav-packages]");
   const add = form.querySelector("[data-add-source]");
+  const formats = {
+    fsbuild: ["FSBuild 2.4.1 text export", "ZIP all 12 files from one release, including cycle.json and the .txt files."],
+    nasr: ["FAA NASR CSV", "ZIP FIX_BASE.csv, NAV_BASE.csv, AWY_BASE.csv and AWY_SEG_ALT.csv from one FAA release.", "FAA NASR", "2026-12-24"],
+    xplane: ["FlightGear / X-Plane", "ZIP the fix, nav and airway data files. The importer supports .dat and .dat.gz.", "FlightGear", "Snapshot date or release tag"],
+    ourairports: ["OurAirports navaids CSV", "ZIP the downloaded navaids.csv file.", "OurAirports", "2026-12-24"],
+    "pac-csv": ["PAC normalized CSV", "ZIP waypoints.csv and any supplemental CSVs in PAC format.", "PAC Staff", "2026-12-24"]
+  };
   function sourceForm() {
     const field = document.createElement("fieldset");
-    field.className = "otto-routing-section";
-    field.innerHTML = `<legend>Source ${host.children.length + 1}</legend><div class="otto-config-grid">
-      <label class="field">ZIP package <input required type="file" name="package" accept=".zip"></label>
-      <label class="field">Format <select name="format"><option value="xplane">FlightGear / X-Plane</option>
-        <option value="fsbuild">FSBuild 2.4.1 and above</option><option value="nasr">FAA NASR CSV</option><option value="ourairports">OurAirports navaids CSV</option>
-        <option value="pac-csv">PAC normalized CSV</option></select></label>
-      ${[["name","Dataset name"],["source","Provider or source"],["version","Source revision"],["license","Reuse license"],
-        ["url","Source URL"],["coverage","Geographic coverage"],["coverage_summary","Coverage assessment"],["attribution","Attribution"],["cycle","AIRAC or source cycle"]]
-        .map(([key,label],i) => `<label class="field">${label} <input name="${key}" maxlength="${key === "cycle" ? 12 : 1000}" ${i<4 ? "required" : ""}></label>`).join("")}
-      <label class="field">Effective date <input name="effective_date" type="date"></label>
-      <label class="field">Valid through <input name="valid_through" type="date"></label>
-      <label class="field" data-fsbuild-rights hidden>Written authorization reference
-        <input name="rights_reference" maxlength="1000"><small>Required for FSBuild. Cover hosted storage, staff access and map display.</small></label>
-      <label class="field">Source precedence <input name="priority" type="number" min="0" max="100" value="0"></label>
-      </div><label class="otto-routing-check"><input required type="checkbox" name="reuse_confirmed">
-        I have confirmed PAC's rights to store, display and reuse this source.</label>`;
-    if (host.children.length) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "btn ghost small";
-      remove.textContent = "Remove source";
-      remove.onclick = () => { field.remove(); add.disabled = false; };
-      field.append(remove);
-    }
+    const supplemental = host.children.length > 0;
+    field.className = "otto-nav-source";
+    field.setAttribute("aria-label", supplemental ? "Additional source" : "Primary source");
+    field.innerHTML = `
+      ${supplemental ? '<div class="otto-nav-source-heading"><h5>Additional source</h5><button type="button" class="btn ghost small" data-remove-source>Remove source</button></div>' : ""}
+      <div class="otto-nav-fields">
+        <label class="field">Format <select name="format" required><option value="">Choose your data format</option>
+          ${Object.entries(formats).map(([key,[label]]) => `<option value="${key}">${label}</option>`).join("")}</select></label>
+        <label class="field">ZIP package <input required type="file" name="package" accept=".zip"></label>
+      </div>
+      <p class="otto-nav-help" data-package-help>Choose the format to see which files to put in the ZIP. Upload limit is 32 MiB total.</p>
+      <div data-nav-source-details hidden>
+        <p class="otto-nav-help" data-fsbuild-help hidden>PAC reads the provider, AIRAC cycle, revision and validity dates from the ZIP.</p>
+        <details class="otto-nav-optional"><summary>Optional details</summary>
+          <div class="otto-nav-fields">
+            <label class="field">Dataset display name <input name="name" maxlength="1000" placeholder="Leave blank to use provider and release"></label>
+            <label class="field">Provider or source <input name="source" maxlength="1000"></label>
+            <label class="field" data-manual-cycle>Release date or version <input name="version" maxlength="1000"></label>
+            ${[["url","Source URL"],["coverage","Geographic coverage"],["coverage_summary","Coverage assessment"],
+              ["attribution","Attribution"],["cycle","AIRAC or source cycle"]]
+              .map(([key,label]) => `<label class="field" ${key === "cycle" ? "data-manual-cycle" : ""}>${label}
+                <input name="${key}" maxlength="${key === "cycle" ? 12 : 1000}"></label>`).join("")}
+            <label class="field" data-manual-cycle>Effective date <input name="effective_date" type="date"></label>
+            <label class="field" data-manual-cycle>Valid through <input name="valid_through" type="date"></label>
+            <label class="field" data-source-priority hidden>Source precedence <input name="priority" type="number" min="0" max="100" value="0"></label>
+          </div>
+          <p class="otto-nav-help" data-source-priority hidden>Set a higher precedence only when a source should rank above overlapping data.</p>
+        </details>
+      </div>`;
     host.append(field);
+    field.querySelector("[data-remove-source]")?.addEventListener("click", () => { field.remove(); syncSources(); });
     const format = field.querySelector("[name=format]");
     format.onchange = () => {
-      const rights = field.querySelector("[data-fsbuild-rights]");
-      rights.hidden = format.value!=="fsbuild";
-      rights.querySelector("input").required = !rights.hidden;
+      const fsbuild = format.value === "fsbuild";
+      const info = formats[format.value];
+      field.querySelector("[data-package-help]").textContent = info ?
+        info[1] + " Upload limit is 32 MiB total." : "Choose the format to see which files to put in the ZIP. Upload limit is 32 MiB total.";
+      field.querySelector("[data-nav-source-details]").hidden = !info;
+      field.querySelector("[data-fsbuild-help]").hidden = !fsbuild;
+      field.querySelectorAll("[data-manual-cycle]").forEach(node => { node.hidden = fsbuild; });
+      field.querySelector("[name=source]").placeholder = info?.[2] || "Use the package provider";
+      field.querySelector("[name=version]").placeholder = info?.[3] || "";
     };
+    syncSources();
+  }
+  function syncSources() {
     add.disabled = host.children.length >= 8;
+    host.querySelectorAll("[data-source-priority]").forEach(node => {
+      node.hidden = host.children.length < 2;
+      if (node.hidden && node.matches("label")) node.querySelector("input").value = 0;
+    });
   }
   add.onclick = sourceForm;
   sourceForm();
   let busy = false;
-  async function act(send, pending) {
+  async function act(send, pending, reveal) {
     if (busy) return;
     busy = true;
     status.textContent = pending;
     try {
       await send();
-      if (current()) await ottoNavigationWorkspace(root,post,confirmation,current);
-    } catch (error) { if (current()) status.textContent = error.message; }
+      if (current()) {
+        await ottoNavigationWorkspace(root,post,confirmation,current);
+        if (reveal) root.querySelector(reveal)?.scrollIntoView({block:"nearest"});
+      }
+    } catch (error) {
+      if (current()) {
+        status.textContent = error.message;
+        status.scrollIntoView({block:"nearest"});
+      }
+    }
     finally { busy = false; }
   }
   form.onsubmit = event => {
@@ -110,16 +153,16 @@ async function ottoNavigationWorkspace(root, post, confirmation, current) {
     [...host.children].forEach((fieldset,i) => {
       const source = {};
       fieldset.querySelectorAll("input,select").forEach(input => {
+        if (input.closest("[hidden]")) return;
         if (input.type === "file") body.set(String(i),input.files[0]);
-        else source[input.name] = input.type === "checkbox" ? input.checked :
-          input.type === "number" ? Number(input.value) : input.value;
+        else source[input.name] = input.type === "number" ? Number(input.value) : input.value;
       });
       sources.push(source);
     });
     body.set("sources",JSON.stringify(sources));
     body.set("revision",data.revision);
     act(() => api(path,{method:"POST",headers:{"X-Otto-Confirmation":confirmation},body}),
-      "Validating and building the staged reference…");
+      "Validating and building the staged reference…","[data-nav-staged]");
   };
   root.querySelectorAll("[data-nav-remove]").forEach(button => button.onclick = () => {
     if (window.confirm("Permanently remove this inactive navigation release?")) {
