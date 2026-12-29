@@ -83,29 +83,29 @@ def run(size):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         checkpoints = pool.submit(heartbeat)
-        competing = pool.submit(run_workers, began, max(release["planned_out"] for release in releases) + 1)
-        start = perf_counter()
-        began.set()
-        job = post(BULK + "/verify", {"mode":"filtered", "filters":{"station":"KDFW"}})["operation"]
-        metrics["verification_s"] = round(perf_counter() - start, 3)
-        metrics["concurrent_verification"] = competing.result()
-        endpoint = BULK + "/" + job
-        start = perf_counter()
-        post(endpoint + "/preview", {"outcome":"A"})
-        metrics["preview_s"] = round(perf_counter() - start, 3)
-        review = staff.get(endpoint).get_json()["preview"]
-        assert review["count"] == size
-        start = perf_counter()
-        post(endpoint + "/approve", {"token":review["token"], "confirmed":True, "reason":"Isolated benchmark"})
-        metrics["approval_s"] = round(perf_counter() - start, 3)
-        lock_ms, wait_ms = [], []
-        executing = Event()
-        competing = pool.submit(run_workers, executing, max(release["planned_in"] for release in releases) + 1)
-        start = perf_counter()
         try:
+            competing = pool.submit(run_workers, began, max(release["planned_out"] for release in releases) + 1)
+            start = perf_counter()
+            began.set()
+            job = post(BULK + "/verify", {"mode":"filtered", "filters":{"station":"KDFW"}})["operation"]
+            metrics["verification_s"] = round(perf_counter() - start, 3)
+            metrics["concurrent_verification"] = competing.result()
+            endpoint = BULK + "/" + job
+            start = perf_counter()
+            post(endpoint + "/preview", {"outcome":"A"})
+            metrics["preview_s"] = round(perf_counter() - start, 3)
+            review = staff.get(endpoint).get_json()["preview"]
+            assert review["count"] == size
+            start = perf_counter()
+            post(endpoint + "/approve", {"token":review["token"], "confirmed":True, "reason":"Isolated benchmark"})
+            metrics["approval_s"] = round(perf_counter() - start, 3)
+            lock_ms, wait_ms = [], []
+            executing = Event()
+            competing = pool.submit(run_workers, executing, max(release["planned_in"] for release in releases) + 1)
+            start = perf_counter()
+            executing.set()
             with closing(A.db()) as con:
                 processed = 0
-                executing.set()
                 while processed < size:
                     waiting = perf_counter()
                     con.execute("BEGIN IMMEDIATE")
@@ -120,6 +120,7 @@ def run(size):
             metrics["repair_s"] = round(perf_counter() - start, 3)
             metrics["concurrent_repair"] = competing.result()
         finally:
+            began.set()
             stop.set()
         acars_ms = checkpoints.result()
     result = staff.get(endpoint).get_json()

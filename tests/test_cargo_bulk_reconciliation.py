@@ -120,6 +120,8 @@ def test_bulk_preview_retry_partial_cancel_and_preservation(tmp_path, monkeypatc
         con.execute("""CREATE TRIGGER fixture_abort BEFORE UPDATE OF status ON cargo_shipments
                        WHEN NEW.id = '00000000000000000000000000000002'
                        BEGIN SELECT RAISE(ABORT,'fixture failure'); END""")
+    active = start(dict(mode="selected", ids=[candidates[0][0], candidates[3][0]]))
+    assert detail(active)["outcomes"] == {"E":{"count":2, "weight_lbs":82598}}
     post("/" + filtered + "/step", dict(processed=0), 409)
     assert detail(filtered)["processed"] == 0
     with closing(A.db()) as con, con:

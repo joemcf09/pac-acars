@@ -117,7 +117,7 @@ def outcome(diagnostic, plan, retained):
     if diagnostic is None:
         return "E"
     findings = diagnostic["findings"]
-    if diagnostic["classification"] == "Valid" or diagnostic["status"] in cargo_legacy.CLOSED and not findings:
+    if diagnostic["status"] in cargo_legacy.CLOSED and not findings:
         return "D"
     if (retained or diagnostic["custody"]["active"]
             or diagnostic["bridge"] or diagnostic["effects"] or diagnostic["review"]
@@ -126,6 +126,8 @@ def outcome(diagnostic, plan, retained):
         return "E"
     if "booked_without_owning_booking" not in findings and plan["classification"] == "Protected":
         return "E"
+    if diagnostic["classification"] == "Valid":
+        return "D"
     return "F"
 
 
