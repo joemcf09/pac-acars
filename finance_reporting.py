@@ -16,8 +16,6 @@ VERSION = "FIN-01.1"
 BASIS = "Simulated USD · reconstructed from retained records and current capital"
 MAX_PAGE = 200
 MAX_EXPORT = 25000
-LOCK_WAIT_SECONDS = 0.08
-REPORT_SECONDS = 2.6
 TREASURY_PAY = ("profit_share", "base_pay", "role_stipend")
 MONTHLY_MEMOS = ("per_diem", "campaign")
 OPERATING_LEDGER = ("lease", "wet_lease", "goodwill", "insurance", "insurance_settlement",
@@ -27,17 +25,63 @@ COST_KEYS = ("fuel", "crew", "maintenance", "ownership", "landing_fees", "naviga
 INCIDENT_KEYS = ("incidents", "damage_repairs", "hard_landing_inspection", "tail_strike_repairs",
                  "diversion", "insurance_deductible")
 CORE_OBJECTS = {"pireps", "system_flights", "otto_flights", "flight_operations", "wallet", "company_ledger", "staff_role_permissions"}
+LOCK_WAIT = 0.15
+SQL_DEADLINE = 2.6
 
 
 class Unavailable(Exception):
+    def __init__(self, message, category="unavailable"):
+        super().__init__(message)
+        self.category = category
+
+
+class ReportRead:
+    def __init__(self):
+        self.started = time.monotonic()
+        self.interrupted = False
+        self.period = self.comparison = None
+        self.step("open")
+
+    def step(self, stage):
+        self.stage = stage
+        self.stage_started = time.monotonic()
+
+
+class ReportConnection(sqlite3.Connection):
     pass
 
 
-class SnapshotFailure(Unavailable):
-    def __init__(self, reason, code=None):
-        super().__init__("The Finance report is temporarily unavailable. Try again shortly.")
-        self.reason = reason
-        self.code = code
+def query_stage(con, stage):
+    if isinstance(con, ReportConnection) and con.report_read:
+        con.report_read.step(stage)
+
+
+def failure_category(error, read):
+    if isinstance(error, Unavailable):
+        return error.category
+    if isinstance(error, OSError):
+        return "file_access"
+    code = (getattr(error, "sqlite_errorcode", 0) or 0) & 255
+    if code == sqlite3.SQLITE_INTERRUPT:
+        return "deadline" if read.interrupted else "interrupted"
+    if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return "sqlite_busy" if code == sqlite3.SQLITE_BUSY else "sqlite_locked"
+    if code == sqlite3.SQLITE_SCHEMA:
+        return "schema"
+    if code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_PERM, sqlite3.SQLITE_READONLY):
+        return "file_access"
+    if code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+        return "database"
+    if isinstance(error, sqlite3.OperationalError):
+        message = str(error).lower()
+        if message.startswith(("no such table:", "no such column:", "no such index:", "no such function:")):
+            return "schema"
+        if message == "malformed json":
+            return "report_data"
+        if message == "incomplete input" or message.startswith((
+                "near ", "ambiguous column name:", "misuse of ", "wrong number of arguments to ")):
+            return "invalid_sql"
+    return "unavailable"
 
 
 def migrate(con):
@@ -50,8 +94,17 @@ def migrate(con):
     # An orphan check needs IDs of every report, including pending and
     # rejected records. The narrow secondary index avoids fetching core pages.
     con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_report_reference ON pireps(id)")
-    con.execute("CREATE INDEX IF NOT EXISTS idx_wallet_finance_time ON wallet(time)")
-    con.execute("CREATE INDEX IF NOT EXISTS idx_company_ledger_finance_time ON company_ledger(time)")
+    # Cover the dated postings and lifetime treasury scans without opening
+    # the base rows. The Human summary index also covers its treasury scan.
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_finance_otto_cash
+        ON otto_flights(completed_at,revenue,cost) WHERE status='Completed'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_finance_wallet_time
+        ON wallet(time,kind,amount,pirep_id)""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_finance_company_time
+        ON company_ledger(time,kind,amount)""")
+    con.execute("DROP INDEX IF EXISTS idx_wallet_finance_time")
+    con.execute("DROP INDEX IF EXISTS idx_company_ledger_finance_time")
+    con.execute("DROP INDEX IF EXISTS idx_finance_pirep_cash")
 
 
 def identity(path):
@@ -60,46 +113,41 @@ def identity(path):
 
 
 @contextmanager
-def snapshot(path):
+def snapshot(path, *, read=None):
     """Bound both lock wait and VM work. Close before serializing any response."""
     if sqlite3.sqlite_version_info < (3, 35):
-        raise Unavailable("Finance requires SQLite 3.35 or newer.")
-    connection = None
-    deadline_reached = False
+        raise Unavailable("Finance requires SQLite 3.35 or newer.", "schema")
+    path = Path(path).absolute()
+    source = identity(path)
+    connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=LOCK_WAIT, factory=ReportConnection)
+    connection.report_read = read
+    expires = time.monotonic() + SQL_DEADLINE
+
+    def expired():
+        if time.monotonic() < expires:
+            return 0
+        if read:
+            read.interrupted = True
+        return 1
+
     try:
-        path = Path(path).resolve(strict=True)
-        source = identity(path)
-        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=LOCK_WAIT_SECONDS)
         connection.row_factory = sqlite3.Row
-        expires = time.monotonic() + REPORT_SECONDS
-
-        def deadline():
-            nonlocal deadline_reached
-            deadline_reached = time.monotonic() >= expires
-            return deadline_reached
-
-        connection.set_progress_handler(deadline, 2000)
+        connection.set_progress_handler(expired, 2000)
+        query_stage(connection, "schema")
         connection.execute("PRAGMA query_only=ON")
         connection.execute("BEGIN")
         objects = {r[0] for r in connection.execute(
             "SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
         if not CORE_OBJECTS <= objects:
-            raise SnapshotFailure("schema")
+            raise Unavailable("Finance needs a prepared PAC logbook.", "schema")
         yield connection, objects
-        if source != identity(path):
-            raise SnapshotFailure("database_replaced")
-    except sqlite3.Error as exc:
-        code = getattr(exc, "sqlite_errorcode", 0)
-        primary = code & 0xff
-        if primary in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            reason = "sqlite_lock"
-        elif primary == sqlite3.SQLITE_INTERRUPT and deadline_reached:
-            reason = "report_deadline"
-        else:
-            reason = "sqlite_error"
-        raise SnapshotFailure(reason, code) from exc
-    except OSError as exc:
-        raise SnapshotFailure("database_io") from exc
+        query_stage(connection, "verify_snapshot")
+        try:
+            unchanged = source == identity(path)
+        except FileNotFoundError:
+            unchanged = False
+        if not unchanged:
+            raise Unavailable("The logbook changed while this report was running. Refresh to try again.", "replaced")
     finally:
         if connection is not None:
             connection.close()
@@ -138,9 +186,11 @@ OP_SOURCES = (
 )
 
 
-def operations_sql(columns, fields=(), *, indexed=False):
+def operations_sql(columns, fields=(), *, indexed=False, only_source=None):
     branches = []
     for source, table, timestamp, scope, overrides in OP_SOURCES:
+        if only_source is not None and source != only_source:
+            continue
         values = {"source": f"'{source}'", "ts": timestamp, **overrides}
         projection = [f"{values.get(column, column)} AS {column}" for column in columns]
         if fields:
@@ -269,8 +319,8 @@ def recorded_sql(source, fields):
     return f"CASE WHEN json_valid({storage}) THEN json_extract({storage},{paths}) END"
 
 
-def projected_ops(fields, *, where="", columns=OP_COLUMNS, indexed=False):
-    ops = operations_sql(columns, fields, indexed=indexed)
+def projected_ops(fields, *, where="", columns=OP_COLUMNS, indexed=False, only_source=None):
+    ops = operations_sql(columns, fields, indexed=indexed, only_source=only_source)
     aliases = []
     for index, field in enumerate(fields):
         value = f"json_extract(recorded,'$[{index}]')"
@@ -285,7 +335,6 @@ def projected_ops(fields, *, where="", columns=OP_COLUMNS, indexed=False):
 
 def has_index(con, name):
     return bool(con.execute("SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?", (name,)).fetchone())
-
 
 
 UNRESOLVED = """CASE WHEN source='system' THEN 0 ELSE
@@ -303,12 +352,19 @@ EXPENSE_TOTALS = f"""COUNT(aircraft_allocation) fin03_flights,
 
 
 def expense_summary(con, args, *, scheduled=False):
+    query_stage(con, "flight_summary")
     where = "WHERE category='Scheduled'" if scheduled else ""
-    ops = projected_ops(AMOUNTS, where=where, columns=SUMMARY_COLUMNS, indexed=has_index(con, HUMAN_INDEX))
-    return con.execute(f"""WITH {ops}, amounts AS (
-        SELECT *,{UNRESOLVED} FROM projected)
-        SELECT source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
-        FROM amounts GROUP BY source""", args).fetchall()
+    indexed = has_index(con, HUMAN_INDEX)
+    # Aggregate each source before unioning the three small result sets.
+    queries = []
+    for source in ("human", "otto", "system"):
+        ops = projected_ops(AMOUNTS, where=where, columns=SUMMARY_COLUMNS, indexed=indexed, only_source=source)
+        queries.append(f"""SELECT * FROM (WITH {ops}, amounts AS (
+            SELECT *,{UNRESOLVED} FROM projected)
+            SELECT '{source}' source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
+            FROM amounts HAVING COUNT(*)>0)""")
+    return con.execute(" UNION ALL ".join(queries), args).fetchall()
+
 
 
 def flight_summary(con, period):
@@ -329,6 +385,7 @@ def allocation_metrics(ops):
 
 
 def posted(con, period, *, check_orphans=False):
+    query_stage(con, "company_postings")
     args = parameters(period)
     company = con.execute("""SELECT kind,COUNT(*) count,COUNT(amount) amount_count,SUM(amount) amount
         FROM company_ledger WHERE time>=:start AND time<:end GROUP BY kind ORDER BY kind""", args)
@@ -340,6 +397,7 @@ def posted(con, period, *, check_orphans=False):
         index = "INDEXED BY idx_pireps_report_reference" if has_index(con, "idx_pireps_report_reference") else ""
         orphan_sql = f""", COUNT(CASE WHEN kind IN ({PAY_SQL}) AND pirep_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM pireps p {index} WHERE p.id=w.pirep_id) THEN 1 END) orphaned"""
+    query_stage(con, "wallet_postings")
     wallet = [dict(row) for row in con.execute(f"""SELECT kind,COUNT(*) count,COUNT(amount) amount_count,
         SUM(amount) amount{orphan_sql} FROM wallet w WHERE time>=:start AND time<:end
         AND kind IN ({PAY_SQL},{MEMO_SQL}) GROUP BY kind ORDER BY kind""", args)]
@@ -383,6 +441,8 @@ CASH_BRANCHES = (
     ("wallet", "time", "-amount", "wallet", f"kind IN ({PAY_SQL})"),
     ("company", "time", "amount", "company_ledger", "1"),
 )
+
+
 CASH = " UNION ALL ".join(f"""
     SELECT '{source}' source, SUM(CASE WHEN {ts}<:start THEN {amount} ELSE 0 END) before,
         SUM(CASE WHEN {ts}>=:start AND {ts}<:end THEN {amount} ELSE 0 END) movement,
@@ -394,6 +454,7 @@ CASH = " UNION ALL ".join(f"""
 
 
 def treasury(con, period, capital, as_of, metrics):
+    query_stage(con, "treasury")
     index = f"INDEXED BY {HUMAN_INDEX}" if has_index(con, HUMAN_INDEX) else ""
     rows = con.execute(CASH.format(human_index=index), parameters(period, as_of=as_of)).fetchall()
     totals = lambda key: aggregate(rows, key) or 0
@@ -518,6 +579,7 @@ FILTER_FIELDS = {"asset": "asset_id", "type": "aircraft", "origin": "dep", "dest
 
 
 def grouped(con, period, filters, *, group, sort="contribution", direction="desc", limit=MAX_PAGE, cargo=False):
+    query_stage(con, "grouped_flights")
     fields, labels, key = GROUPS[group]
     conditions = {name: FILTER_FIELDS[name] for name in filters}
     # These fields depend on the recorded detail or the activity classification.
@@ -543,6 +605,7 @@ def grouped(con, period, filters, *, group, sort="contribution", direction="desc
 
 
 def cost_details(con, period, source_filter=None, *, hours=None):
+    query_stage(con, "flight_costs")
     # Extract only documented numeric lines from the small cost object.
     # Unknown components and incomplete breakdowns stay in the residual.
     def cost_value(key):
@@ -569,7 +632,7 @@ def cost_details(con, period, source_filter=None, *, hours=None):
         COUNT(CASE WHEN fuel_method='weighted_average' THEN 1 END) inventory_settlements,
         COUNT(CASE WHEN fuel_method='departure_price' AND fuel_policy=1 THEN 1 END) fuel_fallbacks,
         SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN {fuel} END) matched_fuel_cost,
-        SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN fuel_used_lbs END) matched_fuel_lbs
+        SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN fuel_used_lbs END) matched_fuel_lbs{hours}
         FROM costs GROUP BY source"""
     result = []
     for row in con.execute(query, parameters(period, source=source_filter)):
@@ -583,6 +646,8 @@ def cost_details(con, period, source_filter=None, *, hours=None):
                        "inventory_settlements": row["inventory_settlements"], "fuel_fallbacks": row["fuel_fallbacks"],
                        "matched_fuel_cost": money(row["matched_fuel_cost"]), "matched_fuel_lbs": row["matched_fuel_lbs"],
                        "fuel_cost_per_lb": ratio(row["matched_fuel_cost"], row["matched_fuel_lbs"])})
+        if compare_hours:
+            result[-1].update(cost_minutes=row["cost_minutes"], block_cost=row["block_cost"])
     return result
 
 
@@ -603,8 +668,8 @@ def cost_report(con, period, prior, source=None):
         for row in lines:
             key = row["source"]
             before = previous.get(key)
-            if before and key in earlier_hours:
-                this, earlier = current_hours[key], earlier_hours[key]
+            minutes, cost = row.pop("cost_minutes"), row.pop("block_cost")
+            if before:
                 models = lambda item: {kind for kind in ("fin03_flights", "legacy_flights") if item[kind]}
                 comparable = len(models(row)) == 1 and models(row) == models(before)
                 comparisons.append({"source": key, "fuel": variance(row["matched_fuel_lbs"], row["matched_fuel_cost"],
@@ -621,6 +686,7 @@ def fleet_columns(con, alias=""):
 
 
 def fleet_position(con, now):
+    query_stage(con, "fleet_position")
     column = fleet_columns(con)
     ownership = f"COALESCE({column('ownership')},'owned')"
     holdings = [dict(r) for r in con.execute(f"""SELECT {ownership} ownership,status,COUNT(*) aircraft,
@@ -640,6 +706,7 @@ def fleet_position(con, now):
 
 
 def current_fleet(con, now, filters):
+    query_stage(con, "current_fleet")
     column = fleet_columns(con, "f.")
     ownership = f"COALESCE({column('ownership')},'owned')"
     conditions = {"asset": "f.asset_id", "type": "f.type", "ownership": ownership}
@@ -664,6 +731,7 @@ def current_fleet(con, now, filters):
 
 
 def schedule_cohort(con, objects, period, now, late_hours, service=None):
+    query_stage(con, "schedule_cohort")
     if not {"soc_operating_mode", "soc_sector", "soc_cancellation", "soc_retention"} <= objects:
         return {"status": "unavailable", "reason": "Dated scheduled records are unavailable."}
     mode = con.execute("SELECT mode,lifecycle_since FROM soc_operating_mode WHERE id=1").fetchone()
@@ -705,6 +773,7 @@ def schedule_cohort(con, objects, period, now, late_hours, service=None):
 
 
 def stock(con, objects, now):
+    query_stage(con, "cargo_stock")
     if not {"cargo_shipments", "cargo_movements"} <= objects:
         return None
     from cargo_network import waiting_clocks_sql
@@ -718,6 +787,7 @@ def stock(con, objects, now):
 
 
 def retained_deliveries(con, objects, period):
+    query_stage(con, "cargo_deliveries")
     if not {"cargo_shipments", "cargo_movements"} <= objects:
         return None
     # A delivered status alone has no historical timestamp. Confirm the
@@ -727,18 +797,18 @@ def retained_deliveries(con, objects, period):
         SELECT 1 FROM otto_flights f WHERE f.status='Completed'
         AND f.id=json_extract(CASE WHEN json_valid(m.details) THEN m.details END,'$.otto_id')
         AND m.event_key='OTTO:' || f.id || ':arrival:' || m.shipment_id))""" if "otto_flights" in objects else ""
-    row = con.execute(f"""WITH arrivals AS (
-        SELECT m.shipment_id,m.status,m.event_time,
-               ROW_NUMBER() OVER (PARTITION BY m.shipment_id ORDER BY m.event_time,m.id) AS first_arrival
-        FROM cargo_movements m LEFT JOIN pireps p ON p.id=m.pirep_id
-        WHERE m.event_time<:end AND m.event_type='FLIGHT_ARRIVAL'
-        AND m.status IN ('DELIVERED','DELIVERED_LATE') AND ((p.demo=0 AND p.review_status='Accepted') {otto})
-    ) SELECT COUNT(*) shipment_records,
+    eligible = f"""m.event_type='FLIGHT_ARRIVAL' AND m.status IN ('DELIVERED','DELIVERED_LATE')
+        AND (EXISTS (SELECT 1 FROM pireps p WHERE p.id=m.pirep_id AND p.demo=0 AND p.review_status='Accepted') {otto})"""
+    row = con.execute(f"""SELECT COUNT(*) shipment_records,
         SUM(CASE WHEN s.gross_weight_lbs>=0 THEN s.gross_weight_lbs END) delivered_weight_lbs,
         COUNT(CASE WHEN a.status='DELIVERED_LATE' THEN 1 END) late_awbs,
         SUM(CASE WHEN a.status='DELIVERED_LATE' AND s.gross_weight_lbs>=0 THEN s.gross_weight_lbs ELSE 0 END) late_weight_lbs
-    FROM arrivals a JOIN cargo_shipments s ON s.id=a.shipment_id
-    WHERE a.first_arrival=1 AND a.event_time>=:start AND s.status IN ('DELIVERED','DELIVERED_LATE')""",
+    FROM cargo_movements a JOIN cargo_shipments s ON s.id=a.shipment_id
+    WHERE a.event_time>=:start AND a.event_time<:end
+        AND s.status IN ('DELIVERED','DELIVERED_LATE') AND ({eligible.replace("m.", "a.")})
+        AND NOT EXISTS (SELECT 1 FROM cargo_movements m
+            WHERE m.shipment_id=a.shipment_id AND m.event_time<=a.event_time
+            AND (m.event_time,m.id)<(a.event_time,a.id) AND ({eligible}))""",
                       parameters(period)).fetchone()
     return dict(row) if row["shipment_records"] else None
 
@@ -747,6 +817,7 @@ ACMI_OBJECTS = {"acmi_contracts", "acmi_customers", "acmi_contract_terms", "acmi
 
 
 def commercial(con, objects, period, enabled, filters, limit=MAX_PAGE):
+    query_stage(con, "commercial_terms")
     if not enabled or not ACMI_OBJECTS <= objects:
         return {"status": "unavailable", "reason": "Managed ACMI is disabled or its commercial tables are unavailable."}
     args = parameters(period, **{"customer": None, "contract": None, **filters}, limit=limit + 1)
@@ -812,6 +883,7 @@ TRANSACTIONS = f"""
 
 
 def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=None):
+    query_stage(con, "ledger_detail" if detail else "ledger_totals")
     where = """(:source IS NULL OR source=:source) AND (:kind IS NULL OR kind=:kind)
                AND (:class IS NULL OR class=:class)"""
     args = parameters(period, **{"source": None, "kind": None, "class": None, "memo": 0, **filters},
@@ -852,6 +924,7 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
         SUM(amount) total,SUM(CASE WHEN class!='memo' THEN amount END) treasury_total,
         SUM(CASE WHEN class='unclassified' THEN amount END) unclassified
         FROM tx WHERE {where}""", args).fetchone()
+    query_stage(con, "ledger_page")
     rows = con.execute(f"""{with_sql} SELECT {projection} FROM tx WHERE {where}
         AND (:before IS NULL OR (ts,source,id)<(:before,:old_source,:old_id))
         ORDER BY ts DESC,source DESC,id DESC LIMIT :limit""", args).fetchall()
@@ -862,6 +935,7 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
 
 
 def trend_costs(con, period):
+    query_stage(con, "trend_costs")
     human = {key: numeric(f"json_extract(detail,'$.economics.costs.{key}')") for key in ("fuel", "maintenance")}
     system = {key: numeric(f"json_extract(detail,'$.costs.{key}')") for key in ("fuel", "maintenance")}
     rows = con.execute(f"""SELECT SUM(fuel) fuel,SUM(maintenance) maintenance FROM (
@@ -880,6 +954,7 @@ def trend_costs(con, period):
 
 
 def trend_cargo(con, period):
+    query_stage(con, "trend_cargo")
     row = con.execute(f"""WITH {detail_cte().format(filter="WHERE source IN ('human','otto')")}
         SELECT {CARGO} FROM classified""", parameters(period)).fetchone()
     return cargo_metrics(row)

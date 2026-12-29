@@ -586,8 +586,6 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import ceo
         import transfers
         ceo.migrate(con)
-        import finance_reporting
-        finance_reporting.migrate(con)
         con.execute("""CREATE INDEX IF NOT EXISTS staff_role_audit_by_action
             ON staff_role_audit (action, role_id, audit_id)""")
         transfers.migrate(con)
@@ -607,6 +605,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi_operations.migrate(con)
         import acmi_lifecycle
         acmi_lifecycle.migrate(con)
+        import finance_reporting
+        finance_reporting.migrate(con)
         _hoppie_inbox_init(con)
 
 

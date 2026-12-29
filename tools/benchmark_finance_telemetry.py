@@ -67,8 +67,8 @@ def populate(con, count, docs):
     stride = (NOW.timestamp() - start) / count
     con.execute("PRAGMA journal_mode=WAL")
     with con:
-        for name in ("idx_pireps_finance_summary", "idx_pireps_report_reference", "idx_wallet_finance_time",
-                     "idx_company_ledger_finance_time"):
+        for name in ("idx_pireps_finance_summary", "idx_pireps_report_reference", "idx_finance_otto_cash",
+                     "idx_finance_wallet_time", "idx_finance_company_time"):
             con.execute("DROP INDEX IF EXISTS " + name)
         con.executemany("""INSERT INTO pireps(filed_at,pilot_id,review_status,demo,aircraft,asset_id,airframe,dep,arr,
             category,mission_id,status,flight_number,block_min,distance_nm,payload_lbs,fuel_used_lbs,revenue,cost,profit,score,detail)
