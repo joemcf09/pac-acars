@@ -149,8 +149,7 @@ def snapshot(path, *, read=None):
         if not unchanged:
             raise Unavailable("The logbook changed while this report was running. Refresh to try again.", "replaced")
     finally:
-        if connection is not None:
-            connection.close()
+        connection.close()
 
 
 def quoted(values):
@@ -364,7 +363,6 @@ def expense_summary(con, args, *, scheduled=False):
             SELECT '{source}' source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
             FROM amounts HAVING COUNT(*)>0)""")
     return con.execute(" UNION ALL ".join(queries), args).fetchall()
-
 
 
 def flight_summary(con, period):
@@ -618,21 +616,21 @@ def cost_details(con, period, source_filter=None, *, hours=None):
     where = f"WHERE ({PRICED}) {source_where}"
     columns = ("source", "block_min", "fuel_used_lbs", "revenue", "cost")
     ops = projected_ops((*AMOUNTS, *COST_DETAIL), where=where, columns=columns)
+    comparison_totals = """, SUM(CASE WHEN block_min>0 AND cost IS NOT NULL THEN cost END) block_cost,
+        SUM(CASE WHEN block_min>0 AND cost IS NOT NULL THEN block_min END) cost_minutes""" if hours is not None else ""
     query = f"""WITH {ops}, costs AS MATERIALIZED (
         SELECT source,cost,block_min,fuel_used_lbs,fuel_method,fuel_policy,aircraft_allocation,{UNRESOLVED},
             CASE WHEN json_valid(costs_blob) THEN CASE WHEN json_type(costs_blob)='object' THEN costs_blob END END cost_json
         FROM projected
     )
         SELECT source,COUNT(*) priced,COUNT(cost_json) detail_covered,SUM(COALESCE(cost,0)) scalar,
-        SUM(CASE WHEN block_min>0 AND cost IS NOT NULL THEN cost END) block_cost,
-        SUM(CASE WHEN block_min>0 AND cost IS NOT NULL THEN block_min END) cost_minutes,
         COUNT(aircraft_allocation) fin03_flights,COUNT(*)-COUNT(aircraft_allocation) legacy_flights,
         COUNT(CASE WHEN unresolved_commercial THEN 1 END) unresolved_commercial_flights,
         {lines}, SUM(CASE WHEN cost_json IS NOT NULL THEN {incident} END) incidents,
         COUNT(CASE WHEN fuel_method='weighted_average' THEN 1 END) inventory_settlements,
         COUNT(CASE WHEN fuel_method='departure_price' AND fuel_policy=1 THEN 1 END) fuel_fallbacks,
         SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN {fuel} END) matched_fuel_cost,
-        SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN fuel_used_lbs END) matched_fuel_lbs{hours}
+        SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN fuel_used_lbs END) matched_fuel_lbs{comparison_totals}
         FROM costs GROUP BY source"""
     result = []
     for row in con.execute(query, parameters(period, source=source_filter)):
@@ -646,8 +644,6 @@ def cost_details(con, period, source_filter=None, *, hours=None):
                        "inventory_settlements": row["inventory_settlements"], "fuel_fallbacks": row["fuel_fallbacks"],
                        "matched_fuel_cost": money(row["matched_fuel_cost"]), "matched_fuel_lbs": row["matched_fuel_lbs"],
                        "fuel_cost_per_lb": ratio(row["matched_fuel_cost"], row["matched_fuel_lbs"])})
-        if compare_hours:
-            result[-1].update(cost_minutes=row["cost_minutes"], block_cost=row["block_cost"])
     return result
 
 
@@ -668,13 +664,12 @@ def cost_report(con, period, prior, source=None):
         for row in lines:
             key = row["source"]
             before = previous.get(key)
-            minutes, cost = row.pop("cost_minutes"), row.pop("block_cost")
             if before:
                 models = lambda item: {kind for kind in ("fin03_flights", "legacy_flights") if item[kind]}
                 comparable = len(models(row)) == 1 and models(row) == models(before)
                 comparisons.append({"source": key, "fuel": variance(row["matched_fuel_lbs"], row["matched_fuel_cost"],
                                       before["matched_fuel_lbs"], before["matched_fuel_cost"]),
-                                    "flight": variance(*this, *earlier) if comparable else None})
+                                    "flight": variance(*current_hours[key], *earlier_hours[key]) if comparable else None})
     return {"flight_costs": lines, "company_ledger": ledger, "wallet": wallet, "variances": comparisons}
 
 
