@@ -40,6 +40,12 @@ def test_program_files_and_reference_data_still_ship():
         assert _wanted(rel), rel
 
 
+def test_documentation_evidence_is_excluded_but_fleet_artwork_ships():
+    assert not _wanted("docs/ux-04/screenshots/catalogue-desktop.jpg")
+    assert _wanted("static/fleet/profiles/manifest.json")
+    assert _wanted("static/fleet/profiles/A306F.png")
+
+
 def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     archive = tmp_path / "deploy.zip"
     deploy.package(archive)
@@ -50,7 +56,25 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     shared_data.mkdir()
     environment = dict(os.environ, PAC_DATA_DIR=str(shared_data), PAC_PUBLIC="1", PAC_STAGING="1", PYTHONPATH="")
     result = subprocess.run(
-        [sys.executable, "-c", "import app, uld_load; assert app.PUBLIC_MODE and uld_load.profile('MD11F')"],
+        [sys.executable, "-c", """
+import hashlib
+import app, uld_load
+assert app.PUBLIC_MODE and uld_load.profile('MD11F')
+client = app.app.test_client()
+prefix = '/static/fleet/profiles/'
+manifest = client.get(prefix + 'manifest.json').get_json()['profiles']
+assert set(manifest) == set(app.FLEET)
+for code, entry in manifest.items():
+    if entry is None:
+        assert code not in app.FLEET_ARTWORK
+        continue
+    master = client.get(prefix + entry['master'])
+    assert master.status_code == 200 and master.mimetype == 'image/png'
+    assert hashlib.sha256(master.data).hexdigest() == entry['sha256']
+    for variant in entry['webp']:
+        image = client.get(prefix + variant)
+        assert image.status_code == 200 and image.mimetype == 'image/webp'
+"""],
         cwd=release, env=environment, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr

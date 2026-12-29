@@ -74,7 +74,7 @@ def exercise(app, url, day):
         check_estimate(card, offer["aircraft"][0])
         page.locator('#mainNav [aria-controls="navGroup0"]').click()
         page.locator('#mainNav [data-view="fleet"]').click()
-        expect(page.locator("#fleetRoot .fleet-head")).to_be_visible()
+        expect(page.get_by_role("heading", name="PAC Fleet")).to_be_visible()
         page.locator('#mainNav [data-view="missions"]').click()
         page.get_by_role("tab", name="Schedule Network").click()
         page.locator("#boardSearch").fill("PAC1022")

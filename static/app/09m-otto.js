@@ -2,7 +2,7 @@ const OTTO_API = "/api/staff/otto";
 const ottoTabs = {
   active: "Active Operations", dispatch: "Dispatch Flight", rotations: "Rotations", routings: "Preferred Routings", navigation:"Navigation Data",
   ...(typeof renderOttoPriorities === "function" ? {priorities: "Dispatch Priorities"} : {}),
-  history: "Flight History", settings: "Settings"
+  fleet: "Fleet Locations", history: "Flight History", settings: "Settings"
 };
 const ottoNetwork = network => network === "positioning" ? "OTTO — POSITIONING" :
   network === "soc" ? "SOC services" : "Legacy scheduled";
@@ -257,7 +257,13 @@ async function staffOtto() {
   const query = new URLSearchParams(location.hash.split("?")[1]);
   state.priorities = {dep:query.get("dep") || "", arr:query.get("arr") || "", type:"", mode:"", hours:"48", outcome:"all", sort:"contribution", page:1, grouped:1};
   let dispatchMode = query.get("tab") === "positioning" ? "positioning" : "scheduled";
+  let positioningSelection = {origin:query.get("origin"), registration:query.get("registration")};
   let updatePriorities;
+  function startFleetDispatch(origin, registration = "") {
+    positioningSelection = {origin, registration};
+    dispatchMode = "positioning";
+    selectTab("dispatch");
+  }
   const airportCache = new Map();
   let updateAirportClock = () => {};
   function searchAirports(query) {
@@ -632,8 +638,10 @@ async function staffOtto() {
         const positioningFleet = await api(OTTO_API + "/options?network=positioning");
         if (!active() || attempt !== version) return;
         work.innerHTML = modePicker() + `<form class="staff-form otto-release otto-dispatch-grid"><div class="otto-dispatch-body">
-          <div class="otto-config-grid"><label class="field">Aircraft <select name="registration" aria-label="Aircraft" required><option value="">Choose an available aircraft</option>
-            ${positioningFleet.aircraft.map(f => `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)} · ${esc(f.location)}</option>`).join("")}</select></label>
+          <div class="otto-config-grid">
+          <label class="field">Aircraft type <select name="type"><option value="">Any aircraft type</option></select></label>
+          <label class="field">Origin airport <input name="origin" maxlength="80" placeholder="Search eligible stations"></label>
+          <label class="field">Aircraft <select name="registration" aria-label="Aircraft" required></select></label>
           <label class="field">Destination airport <input name="destination" maxlength="80" required></label>
           <label class="field">Departure <select name="departure_mode">
               <option value="now">Depart now</option><option value="later">Schedule departure</option></select></label>
@@ -642,6 +650,8 @@ async function staffOtto() {
             <option value="estimated">PAC Estimated Flight Plan</option><option value="preferred">Preferred Routing</option><option value="simbrief">SimBrief Operational Flight Plan</option></select></label>
           <label class="field">Loading mode <select name="loading_mode"><option value="positioning">Empty Positioning</option>
             <option value="commercial">Commercial Cargo</option></select></label></div>
+          <button type="button" class="btn ghost small" data-origin-refresh>Refresh aircraft availability</button>
+          <p role="status" data-origin-status></p>
           <div data-positioning-aircraft></div><dl class="otto-airport-times" data-airport-times hidden></dl>
           <div data-range-advisory></div>
           <div data-positioning-cargo hidden></div>
@@ -650,7 +660,8 @@ async function staffOtto() {
           <aside class="otto-release-summary" data-release-summary></aside></form>`;
         wireDispatchMode();
         updateAirportClock = wireOttoPositioning(work.querySelector("form"), positioningFleet, searchAirports,
-                                                 post, finishDispatch, now);
+                                                 post, finishDispatch, now, positioningSelection);
+        positioningSelection = {};
       } catch (error) { if (active() && attempt === version) viewError(error); }
       return;
     }
@@ -1213,6 +1224,7 @@ async function staffOtto() {
       showPolicy();
       if (tab === "dispatch") showSearch();
       else if (tab === "priorities") showPriorities();
+      else if (tab === "fleet") await ottoFleetLocations(work, startFleetDispatch, () => active() && attempt === version);
       else if (tab === "rotations") await ottoRotationWorkspace(work, post, refresh, stamp, () => active() && attempt === version);
       else if (tab === "navigation") await ottoNavigationWorkspace(work,post,data.confirmation,
         () => active() && attempt === version);
@@ -1253,7 +1265,81 @@ async function staffOtto() {
     }
   }, 1000);
   await selectTab(query.get("tab") === "priorities" && ottoTabs.priorities ? "priorities" :
-    query.get("tab") === "positioning" ? "dispatch" : query.get("tab") === "rotations" ? "rotations" : "active");
+    query.get("tab") === "positioning" ? "dispatch" : ["rotations", "fleet"].includes(query.get("tab")) ? query.get("tab") : "active");
+}
+
+async function ottoFleetLocations(root, startDispatch, current) {
+  root.innerHTML = '<p role="status">Loading fleet locations…</p>';
+  try {
+    const snapshot = await api(OTTO_API + "/fleet-locations");
+    if (!current()) return;
+    const {aircraft, airports, can_plan} = snapshot;
+    const types = [...new Set(aircraft.map(row => row.type))].sort();
+    root.innerHTML = `<h3>Fleet Locations</h3><div class="fleet-location-tools">
+      <label>Airport <input type="search" maxlength="80" data-airport-search placeholder="ICAO or airport name"></label>
+      <label>Aircraft type <select data-fleet-type><option value="">All aircraft types</option>
+        ${types.map(type => `<option>${esc(type)}</option>`).join("")}</select></label>
+      <label>Availability <select data-fleet-status>${fleetStatusChoices()}</select></label>
+      <label>Sort stations <select data-fleet-sort><option value="airport">Airport ICAO</option><option value="ground">Most on ground</option>
+        <option value="ready">Most dispatchable</option><option value="reserved">Most reserved</option>
+        <option value="restricted">Most restricted</option></select></label></div>
+      <p class="muted">Updated ${aviation.stamp(snapshot.refreshed_at)}. Dispatchability is checked again for the selected route and release.</p>
+      <div data-fleet-results></div>`;
+    const search = root.querySelector("[data-airport-search]"), type = root.querySelector("[data-fleet-type]");
+    const status = root.querySelector("[data-fleet-status]"), sort = root.querySelector("[data-fleet-sort]");
+    const results = root.querySelector("[data-fleet-results]");
+    const category = row => row.availability === "available" && !row.dispatchable ? "unavailable" : row.availability;
+    const dispatchButton = (code, reg = "") => `<button type="button" class="btn ghost small"
+      data-fleet-dispatch="${esc(code)}" data-registration="${esc(reg)}"${reg ? ` aria-label="Plan Otto dispatch for ${esc(reg)}"` : ""}>
+      Plan dispatch</button>`;
+    const table = (rows, label) => `<div class="staff-table-scroll" role="region" aria-label="${esc(label)}" tabindex="0">
+      <table class="staff-table"><thead><tr><th scope="col">Registration</th><th scope="col">Type</th><th scope="col">Position</th>
+        <th scope="col">Operational status</th><th scope="col">Availability</th><th scope="col">Assignment</th>
+        ${can_plan ? '<th scope="col">Dispatch</th>' : ""}</tr></thead><tbody>
+        ${rows.map(row => `<tr><th scope="row">${esc(row.reg)}</th><td>${esc(row.type)}</td>
+          <td>${esc(row.location || (row.position === "airborne" ? "In flight" : "Unknown"))}</td>
+          <td>${esc(row.status)}</td><td>${esc(row.dispatchable ? "Dispatchable" : fleetStatus[category(row)])}
+            ${row.restriction ? `<small>${esc(row.restriction)}</small>` : ""}</td>
+          <td>${esc(row.assignment || "—")}</td>
+          ${can_plan ? `<td>${row.dispatchable ? dispatchButton(row.location, row.reg) : "—"}</td>` : ""}</tr>`).join("")}
+        </tbody></table></div>`;
+    function render() {
+      const open = new Set([...results.querySelectorAll("details[open]")].map(item => item.dataset.fleetStation));
+      const query = search.value.trim().toLowerCase(), grouped = new Map(), airborne = [], unknown = [];
+      for (const row of aircraft) {
+        if (type.value && row.type !== type.value || status.value && category(row) !== status.value) continue;
+        if (query && ![row.location, airports[row.location]?.name, airports[row.location]?.city].join(" ").toLowerCase().includes(query)) continue;
+        if (row.position === "airborne") airborne.push(row);
+        else if (row.position === "unknown") unknown.push(row);
+        else {
+          if (!grouped.has(row.location)) grouped.set(row.location, []);
+          grouped.get(row.location).push(row);
+        }
+      }
+      const stations = [...grouped.entries()].map(([code, rows]) => {
+        const ready = rows.filter(row => row.dispatchable).length;
+        const reserved = rows.filter(row => row.availability === "reserved").length;
+        return {code, rows, ground:rows.length, ready, reserved, restricted:rows.length - ready - reserved};
+      }).sort((a, b) => (sort.value === "airport" ? 0 : b[sort.value] - a[sort.value]) || a.code.localeCompare(b.code));
+      results.innerHTML = stations.map(station => `<details class="fleet-station-group" data-fleet-station="${esc(station.code)}"
+        ${open.has(station.code) ? "open" : ""}><summary>${esc(fleetAirportName(airports[station.code], station.code))}
+          <span class="fleet-station-metrics"><span>${station.ground} on ground</span><span>${station.ready} dispatchable</span>
+            <span>${station.reserved} reserved</span><span>${station.restricted} restricted</span></span></summary>
+          ${can_plan && station.ready ? `<div class="staff-actions">${dispatchButton(station.code)}</div>` : ""}
+          ${table(station.rows, airports[station.code].name)}</details>`).join("") +
+        (airborne.length ? `<details class="fleet-station-group" data-fleet-station="airborne" ${open.has("airborne") ? "open" : ""}>
+          <summary>Airborne aircraft · ${airborne.length}</summary>${table(airborne, "Airborne aircraft")}</details>` : "") +
+        (unknown.length ? `<details class="fleet-station-group" data-fleet-station="unknown" ${open.has("unknown") ? "open" : ""}>
+          <summary>Unknown location · ${unknown.length}</summary>${table(unknown, "Unknown location")}</details>` : "");
+      if (!results.innerHTML) results.innerHTML = "<p>No aircraft match these filters.</p>";
+      results.querySelectorAll("[data-fleet-dispatch]").forEach(button => button.onclick = () =>
+        startDispatch(button.dataset.fleetDispatch, button.dataset.registration));
+    }
+    search.oninput = type.onchange = status.onchange = sort.onchange = render;
+    render();
+  } catch (error) {
+    if (current()) root.querySelector("[role=status]").textContent = error.message;
+  }
 }
 
 async function ottoRotationWorkspace(root, post, refresh, stamp, current) {

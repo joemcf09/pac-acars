@@ -29,6 +29,7 @@ import otto_load
 import otto_navigation
 import otto_planning
 import otto_positioning as positioning
+import fleet_locations
 from otto_state import ACTIVE, HISTORY_TIME
 import schedule_basic
 import schedule_rotations
@@ -1467,6 +1468,29 @@ def register(app, context, clock=None):
         config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
         return warehouses.airport_capacities(con, config, (origin, destination), unified=cargo_orders.enabled(rules))
 
+    @app.get("/api/va/fleet-locations")
+    def pilot_fleet_locations():
+        with closing(db()) as con:
+            con.execute("BEGIN")
+            if not auth.session_pilot(con) or not auth.same_origin_browser_request(app):
+                return jsonify(error="Sign in as a pilot to see fleet locations."), 403
+            code = request.args.get("type", "")
+            if not code or code not in context["schedule_fleet"]():
+                return jsonify(error="Choose a fleet type."), 404
+            return jsonify(fleet_locations.snapshot(con, context, clock(), code=code)), 200, {
+                "Cache-Control": "private, no-store"}
+
+    @app.get("/api/staff/otto/fleet-locations")
+    def staff_otto_fleet_locations():
+        with closing(db()) as con:
+            con.execute("BEGIN")
+            actor, grants = access(con)
+            if not actor:
+                return jsonify(error="Otto inspection permission is required."), 403
+            result = fleet_locations.snapshot(con, context, clock(), staff=True)
+            return jsonify(**result, can_plan=OTTO_DISPATCH in grants and bool(policy(con)["enabled"])), 200, {
+                "Cache-Control": "private, no-store"}
+
     @app.get("/api/staff/otto/options")
     def staff_otto_options():
         with closing(db()) as con, con:
@@ -1498,15 +1522,12 @@ def register(app, context, clock=None):
                                        volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(context["settings"]()) else None)
                     except ValueError as exc:
                         return jsonify(error=str(exc)), 409
-                frames = []
-                for row in con.execute("SELECT reg FROM airframes WHERE status='Available' ORDER BY reg"):
-                    try:
-                        frame, profile, _ = positioning.frame_for(con, row["reg"], context, now)
-                        positioning.airport(context, frame["location"], profile)
-                    except ValueError:
-                        continue
-                    frames.append({key: frame[key] for key in ("reg", "type", "location", "status")})
-                return jsonify(aircraft=frames, airport_zones=airport_zones(con, (frame["location"] for frame in frames)))
+                snapshot = fleet_locations.snapshot(con, context, now, staff=True)
+                stations, ready = fleet_locations.origins(snapshot)
+                frames = [{key: row[key] for key in ("reg", "type", "location", "status")} for row in ready]
+                zones = airport_zones(con, (station["icao"] for station in stations))
+                return jsonify(aircraft=frames, origins=stations, airport_zones=zones), 200, {
+                    "Cache-Control": "private, no-store"}
             try:
                 rules = context["settings"]()
                 network, _, mission, out, arrive, flight = source(con, request.args, context, now, rules)

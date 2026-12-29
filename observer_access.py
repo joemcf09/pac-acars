@@ -36,7 +36,7 @@ SAFE_READ = _rules("""
 /api/staff/hoppie/audit /api/staff/hoppie/stations /api/staff/lanes
 /api/staff/maintenance/<int:iid>/context
 /api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
-/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id> /api/staff/otto/priorities /api/staff/otto/rotations /api/staff/otto/routings /api/staff/otto/navigation
+/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id> /api/staff/otto/priorities /api/staff/otto/fleet-locations /api/staff/otto/rotations /api/staff/otto/routings /api/staff/otto/navigation
 /api/staff/notifications
 /api/staff/personnel/directory /api/staff/personnel/links /api/staff/personnel/record/<subject>
 /api/staff/personnel/record/<subject>/<section> /api/staff/personnel/record/<subject>/flights/<int:report_id>
