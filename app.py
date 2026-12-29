@@ -5377,9 +5377,21 @@ def backup_download():
     with closing(db()) as con:
         if not staff_roles.can_administer(con, auth.current_id()):
             return jsonify(error="Full backup export requires CEO and Site Administrator authority."), 403
-    out = Path(tempfile.gettempdir()) / f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
-    full_backup_zip(out)
-    return send_file(out, as_attachment=True, download_name=out.name, mimetype="application/zip")
+    # Each download owns its archive until the WSGI response closes.
+    archive = tempfile.TemporaryFile(dir=DATA)
+    try:
+        full_backup_zip(archive)
+        length = archive.tell()
+        archive.seek(0)
+        filename = f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
+        response = send_file(archive, as_attachment=True, download_name=filename, mimetype="application/zip")
+        response.content_length = length
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
+    except BaseException:
+        archive.close()
+        raise
 
 
 def _safe_member(name):

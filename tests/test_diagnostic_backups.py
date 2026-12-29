@@ -56,6 +56,32 @@ def download(client, confirmation, profile="cargo", **kwargs):
                        data={"profile": profile, "confirmation": confirmation, "reviewed": "yes"}, **kwargs)
 
 
+def test_full_backup_download_owns_and_closes_its_archive(tmp_path, monkeypatch):
+    import app as A
+
+    owner, *_ = clients(A, tmp_path, monkeypatch)
+    archives = []
+    write_backup = A.full_backup_zip
+
+    def record_archive(archive):
+        archives.append(archive)
+        return write_backup(archive)
+
+    monkeypatch.setattr(A, "full_backup_zip", record_archive)
+    with closing(owner.get("/api/staff/backup/download", buffered=False)) as first:
+        with closing(owner.get("/api/staff/backup/download", buffered=False)) as second:
+            assert first.status_code == second.status_code == 200
+            assert archives[0] is not archives[1]
+            for response, archive in zip((first, second), archives, strict=True):
+                assert not archive.closed
+                assert response.cache_control.private and response.cache_control.no_store
+                assert response.content_length == len(response.data)
+                with ZipFile(BytesIO(response.data)) as output:
+                    assert output.testzip() is None
+                    assert A.BACKUP_MARK in output.namelist()
+    assert all(archive.closed for archive in archives)
+
+
 def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path, monkeypatch):
     import app as A
 
