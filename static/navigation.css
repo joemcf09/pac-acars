@@ -50,24 +50,96 @@ html[data-theme="dark"] .pac-nav-v2 .nav-panel button{color:#fff}
 
 
 /* Airspace Management */
-.airspace-workspace {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
+.airspace-workspace { display: grid; gap: 14px; min-width: 0; }
+.airspace-workspace :is(h2, h3, p) { margin: 0; }
+.airspace-workspace [tabindex="-1"] { scroll-margin-top: 90px; }
+.airspace-workspace fieldset { margin: 0; min-width: 0; border: 1px solid var(--line); }
+.airspace-workspace legend { padding-inline: 5px; font-weight: 750; }
+.airspace-workspace label { display: grid; gap: 4px; font-weight: 650; }
+.airspace-workspace :is(input, select, textarea) { width: 100%; min-width: 0; max-width: 100%; color: var(--ink);
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+.airspace-workspace input::placeholder { font-weight: 400; }
+.airspace-editor textarea { min-height: 0; resize: vertical; }
+.airspace-workspace ul { margin: 0; padding-inline-start: 1.2em; }
+.airspace-workspace :is(td, dd, li, p) { overflow-wrap: anywhere; }
+.airspace-sections { display: flex; flex-wrap: wrap; gap: 4px 8px; border-bottom: 1px solid var(--line); }
+.airspace-sections .btn { border: 0; border-radius: 0; color: var(--muted); padding: 8px 11px; }
+.airspace-sections .btn[aria-pressed="true"] { box-shadow: inset 0 -3px var(--red); color: var(--ink); }
+.airspace-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.airspace-metrics .card { padding: 10px 13px; border-inline-start: 3px solid var(--line); }
+.airspace-metrics .card[data-tone="restricted"] { border-inline-start-color: var(--red); }
+.airspace-metrics .card[data-tone="caution"] { border-inline-start-color: var(--amber); }
+.airspace-metrics dt { color: var(--muted); font-weight: 650; font-size: .86rem; }
+.airspace-metrics dd { margin: 0; font-weight: 750; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.airspace-table-wrap { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.airspace-table { width: 100%; min-width: 0; border-collapse: collapse; background: var(--card); }
+.airspace-table :is(th, td) { text-align: left; padding: 8px 10px; vertical-align: middle; }
+.airspace-table thead { background: var(--paper); }
+.airspace-table tbody tr { border-top: 1px solid var(--line); }
+.airspace-table .btn { white-space: normal; text-align: left; padding: 4px 8px; }
+.airspace-table .staff-actions { gap: 5px; }
+.airspace-mobile-label { display: none; }
+.airspace-tag { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: .8rem; font-weight: 750;
+  background: var(--paper); color: var(--ink); text-transform: capitalize; }
+.airspace-tag[data-tone="restricted"] { background: var(--red-wash); color: var(--red-deep); }
+:root[data-theme="dark"] .airspace-tag[data-tone="restricted"] { color: #ff9995; }
+.airspace-tag[data-tone="caution"] { background: var(--warn-wash); color: var(--warn-ink); }
+.airspace-tag[data-status="Active"] { background: var(--ok-wash); color: var(--ok-ink); }
+.airspace-tag[data-status="Review due"] { background: var(--warn-wash); color: var(--warn-ink); }
+.airspace-pagebar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
+.airspace-disclosure { min-width: 0; }
+.airspace-disclosure summary { cursor: pointer; font-weight: 700; }
+.airspace-disclosure[open] > :not(summary) { margin-top: 8px; }
+[data-airspace-view] > .airspace-disclosure { margin-top: 14px; }
+.airspace-back { margin-bottom: 5px; }
+.airspace-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 0; list-style: none; }
+.airspace-steps li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; }
+.airspace-steps li + li::before { content: "›"; color: var(--muted); }
+.airspace-steps [aria-current="step"] { color: var(--ink); font-weight: 800; }
+.airspace-detail-grid, .airspace-editor-grid, .airspace-boundaries, .airspace-library-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start;
 }
-.airspace-workspace h2 { margin: 0; }
-.airspace-workspace .staff-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.airspace-workspace .staff-toolbar select { max-width: 100%; min-width: 0; }
-.airspace-workspace [aria-pressed="true"] { border-color: var(--accent, #38c7df); }
-.airspace-workspace .card { display: grid; gap: 12px; margin-block: 12px; }
-.airspace-workspace .card p, .airspace-workspace .card h3 { margin: 0; }
-.airspace-workspace .airspace-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
-  gap: 12px;
+.airspace-boundaries { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.airspace-library-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.airspace-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; }
+.airspace-editor > .airspace-fields { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+.airspace-span { grid-column: 1 / -1; }
+.airspace-editor-actions { padding-block: 7px; }
+.airspace-map-panel, .airspace-boundary-controls, .airspace-facts, .airspace-review { display: grid; gap: 10px; min-width: 0; }
+.airspace-boundary-controls .staff-actions { align-items: end; }
+.airspace-grow { flex: 1 1 10rem; }
+.airspace-boundary-controls .airspace-disclosure { border-top: 1px solid var(--line); padding-top: 8px; }
+.airspace-boundary-controls .airspace-selection { padding: 0; list-style: none; max-height: 11rem; overflow: auto; }
+.airspace-selection li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 4px 0; }
+.airspace-selection small { display: block; color: var(--muted); }
+.airspace-selection .btn { flex: none; }
+.airspace-map { height: clamp(245px, 32vw, 345px); min-width: 0; border-radius: 6px; }
+.airspace-record-map { height: clamp(225px, 26vw, 295px); }
+.airspace-facts dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.airspace-facts dt { font-size: .85rem; color: var(--muted); }
+.airspace-facts dd { margin: 0; font-weight: 650; }
+.airspace-impact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.airspace-impact-item { border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; min-width: 0; }
+.airspace-impact-item :is(summary, div) :is(strong, span) { display: block; }
+.airspace-impact-item strong { font-size: 1.18rem; }
+.airspace-impact-item summary { cursor: pointer; }
+.airspace-impact-item ul { max-height: 9rem; overflow: auto; }
+.airspace-impact-item :is(ul, p) { margin-top: 6px; font-size: .83rem; }
+
+@container staff-content (max-width: 730px) {
+  .airspace-detail-grid, .airspace-editor-grid, .airspace-boundaries, .airspace-library-grid { grid-template-columns: minmax(0, 1fr); }
+  .airspace-table-wrap { min-width: 0; border: 0; background: transparent; }
+  .airspace-table, .airspace-table tbody { display: block; }
+  .airspace-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .airspace-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px;
+    background: var(--card); margin-bottom: 8px; border: 1px solid var(--line); border-radius: 5px; padding: 9px; }
+  .airspace-table td { display: block; min-width: 0; border: 0; padding: 0; }
+  .airspace-table td:first-child { grid-column: 1 / -1; }
+  .airspace-mobile-label { display: block; font-size: .78rem; font-weight: 650; color: var(--muted); }
 }
-.airspace-workspace label { display: grid; gap: 5px; }
-.airspace-workspace textarea, .airspace-workspace input { max-width: 100%; }
-.airspace-workspace ul { margin: 0; padding-inline-start: 1.3em; }
-.airspace-workspace li { margin-block: 5px; overflow-wrap: anywhere; }
-.airspace-map { height: clamp(250px, 38vw, 420px); border-radius: 8px; }
+@container staff-content (max-width: 460px) {
+  .airspace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .airspace-editor > .airspace-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .airspace-wide { grid-column: 1 / -1; }
+  .airspace-boundaries .airspace-map { height: 245px; }
+}

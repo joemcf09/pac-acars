@@ -235,7 +235,7 @@ function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
   if (S.staffTab === "roster" || S.staffTab === "pilot-record") return;
   const root = $("#staffBody");
-  if (!root || ["schedules", "acmi", "finance", "otto", "cargostock"].includes(S.staffTab)
+  if (!root || ["schedules", "acmi", "finance", "otto", "cargostock", "airspace"].includes(S.staffTab)
       || (S.staffTab === "features" && S.me.staff_ceo)) return;
   if (staffObserverCanEdit(S.staffTab)) return;
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close], [data-campaign-read]";
