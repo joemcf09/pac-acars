@@ -23,6 +23,8 @@ Malformed, ambiguous and oversized archives stay inline and increment the skippe
 
 ## Rollback and recovery
 
+The manual rollback command checks recorder compatibility before switching release links. A pre-telemetry release can start against the upgraded schema while separated recorder data remains inaccessible to it. This applies to automatic rollback during the initial rollout too, because that deploy runs the previous release’s updater. Use the compatible release to recover the recorder data from the current logbook.
+
 For a code downgrade, stop PAC writers and keep the candidate installed while re-inlining telemetry. Use a new, verified full PAC backup and a new SQLite backup destination. An interrupted re-inline operation resumes with another backup path. Verify the final `restored` state and zero separate records, then verify several old and newly filed PIREPs on the restored copy before starting the earlier revision. Keep writers stopped through the downgrade so further candidate submissions cannot create a new separate record after verification.
 
 ```sh

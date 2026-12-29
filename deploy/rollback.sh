@@ -42,6 +42,30 @@ if [ "$TARGET" = "$CUR" ]; then
   die "that release is already live ($(basename "$TARGET")). Nothing to do."
 fi
 
+# Releases from before recorder separation only read inline PIREP detail.
+# Resolve that compatibility requirement before changing either release link.
+if [ ! -f "$TARGET/pirep_telemetry.py" ] && [ -f "$SHARED_DATA/logbook.db" ]; then
+  if ! python3 - "$SHARED_DATA/logbook.db" <<'PYTHON_TELEMETRY'
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+database = Path(sys.argv[1]).resolve().as_uri()
+try:
+    with closing(sqlite3.connect(database + "?mode=ro", uri=True, timeout=2)) as con, con:
+        con.execute("BEGIN")
+        table = con.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pirep_telemetry'").fetchone()
+        if table and con.execute("SELECT 1 FROM pirep_telemetry LIMIT 1").fetchone():
+            sys.exit("The target cannot read separated PIREP recorder data. Re-inline it before downgrading.")
+except sqlite3.Error as exc:
+    sys.exit("Could not verify PIREP recorder compatibility (" + getattr(exc, "sqlite_errorname", "SQLite error") + ").")
+PYTHON_TELEMETRY
+  then
+    die "rollback blocked before changing the release links. See docs/fin-03/telemetry-operations.md."
+  fi
+fi
+
 step 1 "Rolling back to $(basename "$TARGET")"
 # the release we are leaving becomes the new 'previous', so a rollback is itself undoable
 if [ -n "$CUR" ]; then set_link "$PREVIOUS_LINK" "$CUR"; fi
