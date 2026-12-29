@@ -120,17 +120,17 @@ function loadingPlan(d) {
     const fill = !u ? "#f4f5f7" : u.dg ? "#ffe3e3" : "#e9ecf1", stroke = u?.dg ? "#C80000" : u ? "#1E2126" : "#c5c9cf";
     return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="${u?.dg ? 2.2 : 1.2}" ${u ? "" : 'stroke-dasharray="4 3"'}/>
       <text x="${x + w / 2}" y="${y + 14}" text-anchor="middle" font-size="10.5" font-weight="700" font-family="IBM Plex Mono, Consolas, monospace" fill="#1E2126">${esc(p)}</text>
-      ${u ? `<text x="${x + w / 2}" y="${y + h - 16}" text-anchor="middle" font-size="9.5" font-family="IBM Plex Mono, Consolas, monospace" fill="#1E2126">${(u.weight_lbs / 1000).toFixed(1)}k</text>
+      ${u ? `<text x="${x + w / 2}" y="${y + h - 16}" text-anchor="middle" font-size="9.5" font-family="IBM Plex Mono, Consolas, monospace" fill="#1E2126">${((u.loaded_weight_lbs ?? u.weight_lbs) / 1000).toFixed(1)}k</text>
       <text x="${x + w / 2}" y="${y + h - 5}" text-anchor="middle" font-size="8.5" font-family="IBM Plex Mono, Consolas, monospace" fill="${u.dg ? "#C80000" : "#5E6470"}">${esc(u.dg || u.shc[0] || "")}</text>` : ""}`;
   };
   main.forEach((p, i) => {
     const r = wide ? i % 2 : 0, c = wide ? Math.floor(i / 2) : i;
     s += box(p, x0 + c * (cell + gap), y0 + r * (mh + gap), cell, mh);
   });
-  s += `<text x="${x0}" y="${fy - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">MAIN DECK · ${esc(d.deck.uld)}</text>`;
+  s += `<text x="${x0}" y="${fy - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">MAIN DECK · ${d.uld_catalogue_version ? "" : esc(d.deck.uld)}</text>`;
   if (lower.length) {
     const ly = fy + fh + 30, lw = lower[0].includes("BULK") ? 150 : Math.min(62, (W - 190) / lower.length);
-    s += `<text x="${x0}" y="${ly - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">LOWER DECK · ${esc(d.deck.luld)}</text>`;
+    s += `<text x="${x0}" y="${ly - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">LOWER DECK · ${d.uld_catalogue_version ? "" : esc(d.deck.luld)}</text>`;
     lower.forEach((p, i) => { s += box(p, x0 + i * (lw + (lower[0].includes("BULK") ? 180 : gap)), ly, lw, 50); });
   }
   return s + `</svg>`;

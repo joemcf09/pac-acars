@@ -280,8 +280,12 @@ def test_manually_stocked_awbs_fly_and_settle_once(station, monkeypatch):
 
     client = owner.client
     human, automatic = records
-    booking = json_ok(client.post("/api/booking", json={"mission_id":"PAC1022", "aircraft":"B738F",
-        "airframe":tails[0], "ofp":{"payload_lbs":human["gross_weight_lbs"]}, "cargo_transfer_ids":[human["id"]]}))
+    selection = {"mission_id": "PAC1022", "aircraft": "B738F", "airframe": tails[0],
+                 "cargo_transfer_ids": [human["id"]]}
+    loadsheet = json_ok(client.post("/api/plan/loadsheet", json=selection))
+    assert loadsheet["totals"]["weight_lbs"] == human["gross_weight_lbs"]
+    booking = json_ok(client.post("/api/booking", json={**selection,
+        "ofp": {"payload_lbs": loadsheet["loadsheet"]["payload"]}}))
     json_ok(client.post("/api/acars/app/start", json={"source":"MSFS","requested_at":booking["requested_at"]}))
     recorder = FlightRecorder(booking)
     runways = analysis.runways(app.DATA)

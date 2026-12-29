@@ -73,6 +73,31 @@ def manifest(items, mode="combined", code="MD11F", *, rotation=None, destination
     return result
 
 
+def fleet_limits():
+    """Compare the physical position model independently of route demand and fuel."""
+    rows = []
+    for code, aircraft in FLEET.items():
+        old_deck = dispatch.deck_layout(code, aircraft["max_payload_lbs"])
+        old = dispatch.position_profiles(dict(aircraft=code, deck=old_deck))
+        new = uld_load.snapshot(code)
+        holds = uld_load.compartment_limits(code, new)
+        positions = [next(iter(row["equipment"].values())) for row in new.values()]
+        position_tare = sum(row["tare_lbs"] for row in positions)
+        gross = min(sum(hold["gross_lbs"] for hold in holds.values()), aircraft["max_payload_lbs"])
+        rows.append(dict(code=code, legacy_main=len(old_deck["main"]), legacy_lower=len(old_deck["lower"]),
+                         legacy_nominal_position_lbs=sum(row[2] for row in old),
+                         calibrated_main=sum(pos.startswith("M") for pos in new), calibrated_lower=sum(not pos.startswith("M") for pos in new),
+                         calibrated_position_gross_lbs=sum(row["gross_lbs"] for row in positions),
+                         calibrated_position_net_lbs=sum(row["gross_lbs"] - row["tare_lbs"] for row in positions),
+                         calibrated_configured_tare_lbs=position_tare, fleet_gross_payload_cap_lbs=gross,
+                         fleet_net_at_full_uld_tare_lbs=gross - position_tare,
+                         legacy_aircraft_usable_m3=round(volume.effective_capacity_m3(aircraft), 3),
+                         calibrated_position_cube_m3=round(sum(row["cube_m3"] for row in positions), 3),
+                         calibrated_aircraft_envelope_m3=round(min(volume.effective_capacity_m3(aircraft),
+                                                                   sum(row["cube_m3"] for row in positions)), 3)))
+    return rows
+
+
 def analyze(rounds):
     result = []
     items = fixture()
@@ -115,5 +140,6 @@ def analyze(rounds):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, choices=range(1, 1001), default=31)
+    parser.add_argument("--fleet-limits", action="store_true", help="Compare position and aggregate envelopes for all fleet types.")
     args = parser.parse_args()
-    print(json.dumps(analyze(args.rounds), indent=2))
+    print(json.dumps(fleet_limits() if args.fleet_limits else analyze(args.rounds), indent=2))
