@@ -38,7 +38,7 @@ The [machine-readable envelope comparison](fleet-position-capacity.json) reports
 
 ## Freight Dispatch Companion design review
 
-Reviewed all nine components at the [owner-specified revision](https://github.com/joemcf09/freight-dispatch-companion/tree/61fe592c51a3f72dbdf68bacc58c1f396df7c3bb). The repository reported no SPDX license. There was no license file at that commit, and the package manifest declared the app private with no source license. PAC relies on original implementation and its own references. This link credits the design reference.
+Reviewed all nine components at the owner-specified revision. The README declares MIT. GitHub reports no detected license. The reviewed revision puts the declaration in the README instead of a standalone license file or package field. MIT requires copies or substantial portions to carry the applicable copyright and permission notices. PAC uses independently written code and credits the Companion for its design influence. [Companion at the reviewed revision](https://github.com/joemcf09/freight-dispatch-companion/tree/61fe592c51a3f72dbdf68bacc58c1f396df7c3bb) · [README license declaration](https://github.com/joemcf09/freight-dispatch-companion/blob/61fe592c51a3f72dbdf68bacc58c1f396df7c3bb/README.md#L280-L282) · [MIT terms](https://opensource.org/license/mit).
 
 | Companion component | PAC treatment |
 |---|---|
