@@ -2,6 +2,8 @@
 import copy
 import time
 
+import uld_load
+
 SOURCE = 'https://www.boeing.com/content/dam/boeing/boeingdotcom/commercial/airports/acaps/737NG_REV_B.pdf'
 MAIN_COUNTS = {'B738F': 10, 'B722F': 12}
 PRESET_NAMES = {'B738F': '737 BCF simulation', 'B722F': '727-200F simulation'}
@@ -46,14 +48,24 @@ def rearrange(booking, assignments):
             raise ValueError('Compact and lower-hold placements are fixed in this version.')
         if origin in standard and target not in standard:
             raise ValueError(f'Main-deck units must stay in positions {main[0]}–{main[-1]}.')
+    if d.get("uld_position_limits") and any(
+            not uld_load.position_allows(d, old[origin], target) for origin, target in assignments.items()):
+        raise ValueError('A proposed position exceeds the frozen ULD contour or weight envelope.')
     if all(k == v for k, v in assignments.items()):
         return None
-    for p in units: p['pos'] = assignments[p['pos']]
+    for p in units:
+        p['pos'] = assignments[p['pos']]
+        limits = (d.get('uld_position_limits') or {}).get(p['pos'], {}).get('equipment', {}).get(p['uld'])
+        if limits and 'allocations' in p:
+            p.update(gross_limit_lbs=limits['gross_lbs'], volume_limit_m3=limits['cube_m3'])
     units.sort(key=lambda p:(not p['pos'].startswith('M'), p['pos']))
     for item in d.get('dg', []): item['pos'] = assignments.get(item['pos'], item['pos'])
     for item in d.get('onward', []): item['pos'] = assignments.get(item['pos'], item['pos'])
     for shipment in d.get('shipments', []):
         shipment['units'] = [assignments.get(pos, pos) for pos in shipment['units']]
+        for unit in shipment.get('unit_details') or []:
+            if not any(unit is p for p in units):
+                unit['pos'] = assignments.get(unit['pos'], unit['pos'])
     d['load_plan'] = {'saved_at': time.time(), 'preset': PRESET_NAMES.get(aircraft, f'{aircraft} main-deck plan'),
                       'note': 'Position allocation only. CG, trim, contour, restraint, floor loading and DG segregation are not verified.'}
     return d

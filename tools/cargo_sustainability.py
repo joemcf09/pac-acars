@@ -308,6 +308,17 @@ def finish(con, app, operation):
     return identity, flight_result(departure, detail, settled, offered, identity)
 
 
+def buildup_metrics(dispatch):
+    positions = dispatch["positions"]
+    occupied = [position for position in positions if position.get("gross_limit_lbs")]
+    return dict(positions=len(positions), available_positions=len(dispatch["deck"]["main"] + dispatch["deck"]["lower"]),
+                awb_allocations=sum(len(p.get("allocations", [p])) for p in positions),
+                loaded_lbs=dispatch["weights"]["payload_lbs"],
+                tare_lbs=dispatch["totals"].get("uld_tare_lbs", 0),
+                position_weight_pct=([100 * p["loaded_weight_lbs"] / p["gross_limit_lbs"] for p in occupied]),
+                position_cube_pct=([100 * p["volume_m3"] / p["volume_limit_m3"] for p in occupied if p["volume_limit_m3"]]))
+
+
 def flight_result(departure, detail, settled, offered, identity):
     booking, report = detail["booking"], detail["report"]
     plan = (booking.get("cargo_commercial") or {}).get("lines") or []
@@ -352,7 +363,8 @@ def flight_result(departure, detail, settled, offered, identity):
                 known_awb_cents=result.get("revenue_cents", 0), shipments=carried, unresolved_awbs=unresolved,
                 deferred_awbs=result.get("deferred_awbs",0),
                 volume_room=volume.effective_capacity_m3(va.C["FLEET"][departure.code]),
-                cube=sum(row["cube_m3"] or 0 for row in carried), complete=unresolved==0)
+                cube=sum(row["cube_m3"] or 0 for row in carried), complete=unresolved==0,
+                buildup=buildup_metrics(booking["dispatch"]))
 
 
 def patch_replay(app, routes, rng, stack):
@@ -487,7 +499,17 @@ def rollup(flights):
     known_interval = sum(s["recognized_interval_kg"] for s in shipments if s["kind"]!="equipment")
     freight_tonne_km = max(0,tonnes_km-equipment_tonne_km)
     awb_revenue = sum(r["known_awb_cents"] for r in flights)/100
-    return dict(flights=len(flights), complete_flights=len(complete), profitable_complete=sum(r["contribution"]>0 for r in complete),
+    builds = [r["buildup"] for r in flights if "buildup" in r]
+    positions = sum(b["positions"] for b in builds)
+    available = sum(b["available_positions"] for b in builds)
+    mean = lambda values: sum(values) / len(values) if values else None
+    packing = dict(occupied_positions=positions, available_positions=available,
+                   occupancy_pct=100 * positions / available if available else None,
+                   awbs_per_uld=sum(b["awb_allocations"] for b in builds) / positions if positions else None,
+                   loaded_lbs=sum(b["loaded_lbs"] for b in builds), tare_lbs=sum(b["tare_lbs"] for b in builds),
+                   weight_pct=mean([pct for b in builds for pct in b["position_weight_pct"]]),
+                   cube_pct=mean([pct for b in builds for pct in b["position_cube_pct"]]))
+    return dict(packing=packing,flights=len(flights), complete_flights=len(complete), profitable_complete=sum(r["contribution"]>0 for r in complete),
                 commercial_flights=len(commercial), complete_commercial=len(commercial_complete),
                 profitable_commercial_complete=sum(r["contribution"]>0 for r in commercial_complete),
                 known_freight_usd=awb_revenue, recorded_revenue=revenue,

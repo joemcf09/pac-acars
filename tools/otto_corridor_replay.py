@@ -35,6 +35,7 @@ import schedule_basic
 import schedule_calendar as cal
 import schedule_rotations as rotations
 import schedules
+import uld_load
 from tools.cargo_inventory_audit import STATIONS as AUDIT_STATIONS, reconcile as warehouse_reconciliation
 from tools import cargo_export_study, cargo_sustainability as replay
 from tools.cargo_capacity_replay import seeded_uuid
@@ -336,7 +337,8 @@ class Corridor(cargo_export_study.Trial):
         for row in con.execute("""SELECT f.*,e.instance,e.sector FROM soc_rotation_automated_execution e
             JOIN otto_flights f ON f.id=e.operation ORDER BY f.out_at,f.id"""):
             detail = json.loads(row["detail"])
-            manifest = detail["booking"]["dispatch"]["shipments"]
+            dispatch = detail["booking"]["dispatch"]
+            manifest = dispatch["shipments"]
             recorded = json.loads(row["settlement"])
             operation = "OTTO:"+row["id"]
             cents = con.execute("""SELECT COALESCE(SUM(amount_cents),0) FROM cargo_commercial_effects
@@ -349,7 +351,9 @@ class Corridor(cargo_export_study.Trial):
                 block_min=row["block_min"], revenue=row["revenue"], cost=row["cost"], cents=cents,
                 contribution=row["revenue"]-row["cost"], costs=recorded["costs"], payload=row["payload_lbs"],
                 allocated=allocated["fully_allocated_contribution"],
-                reconciliation=detail["payload_reconciliation"], award=[line["awb"] for line in manifest]))
+                reconciliation=detail["payload_reconciliation"], award=[line["awb"] for line in manifest],
+                packing=replay.buildup_metrics(dispatch), room_lbs=detail["room_lbs"], distance_nm=detail["distance_nm"],
+                volume_m3=detail.get("loadsheet_figures", {}).get("volume_m3")))
         reached = defaultdict(list)
         by_sector = {row["id"]:row for row in sectors}
         trace = {}
@@ -483,7 +487,12 @@ class Corridor(cargo_export_study.Trial):
             daily_missed=sum(len(items) for items in self.launches.values())-len(outbound),
             release_holds=self.missed, jobs=jobs, flow=flow, tendered=self.generated, by_endpoint=endpoint,
             connection_windows=connections, sectors=sectors, awbs=trace, release_eligibility=self.attempts,
-            network=replay.rollup(flights), db_bytes=con.execute("PRAGMA page_count").fetchone()[0] *
+            network=replay.rollup(flights),
+            network_by_aircraft={code: replay.rollup([f for f in flights if f["code"] == code])
+                                 for code in sorted({f["code"] for f in flights})},
+            network_by_operator={operator: replay.rollup([f for f in flights if f["operator"] == operator])
+                                 for operator in sorted({f["operator"] for f in flights})},
+            db_bytes=con.execute("PRAGMA page_count").fetchone()[0] *
                 con.execute("PRAGMA page_size").fetchone()[0],
             worker_ms=dict(calls=len(self.measures), median=round(sorted(self.measures)[len(self.measures)//2]*1000, 2)
                            if self.measures else None, total=round(sum(self.measures)*1000, 2)),
@@ -506,6 +515,7 @@ def main():
     parser.add_argument("--return-to-service", action="store_true",
                         help="Complete due A-checks at the isolated VHHH base after the catalogue downtime.")
     parser.add_argument("--priority", choices=PRIORITIES, default="candidate", help="Replay-only automatic load ordering.")
+    parser.add_argument("--packing", choices=uld_load.MODES, default="combined")
     parser.add_argument("--output", type=Path, required=True)
     admissions = parser.add_mutually_exclusive_group()
     admissions.add_argument("--capture-admissions", type=Path)
@@ -527,6 +537,7 @@ def main():
             matched = json.load(stream)
         if matched["input"] != meta:
             parser.error("The controlled intake must match the seed, measure, target and background network.")
+    uld_load.mode.set(args.packing)  # Process-local replay only.
     with TemporaryDirectory(prefix="otto-rot-replay-") as directory, redirect_stdout(sys.stderr):
         os.environ.update(PAC_DATA_DIR=directory, PAC_STAGING="1")
         import app
@@ -551,6 +562,7 @@ def main():
     summary = result["strategic_export"]
     summary["fixture"] = meta
     summary["loading_priority"] = args.priority
+    summary["packing"] = args.packing
     summary["matched_admissions"] = bool(matched)
     if args.capture_admissions:
         with gzip.open(args.capture_admissions, "xt") as stream:

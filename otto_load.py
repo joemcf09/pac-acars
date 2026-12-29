@@ -70,7 +70,7 @@ def pack(context, booking, selected, payload, room, profile, rules):
 
 def figures(booking, fuel, block_min, fleet, dry_weight, ofp):
     manifest = booking["dispatch"]
-    weight = manifest["totals"]["weight_lbs"]
+    weight = manifest["weights"]["payload_lbs"]
     weights = dict(manifest["weights"])
     if ofp:
         weights.update({key: ofp[key] for key in ("zfw_lbs", "tow_lbs", "ldw_lbs")})
@@ -83,12 +83,16 @@ def figures(booking, fuel, block_min, fleet, dry_weight, ofp):
         structural = aircraft_performance.ofp_weights(ofp, booking["aircraft"], fleet[booking["aircraft"]])
         limits.update((name, limit) for name, (_, _, limit) in zip(("mzfw", "mtow", "mlw"), structural))
     sheet["payload"] = weight
-    return dict(position_profiles={key: dict(uld=uld, cap_lbs=cap) for key, uld, cap in
-                                   dispatch.position_profiles(manifest)},
+    profiles = {key: dict(uld=uld, cap_lbs=cap) for key, uld, cap in dispatch.position_profiles(manifest)}
+    for pos, position in manifest.get("uld_position_limits", {}).items():
+        equipment, envelope = next(iter(position["equipment"].items()))
+        profiles[pos] = dict(uld=equipment, cap_lbs=envelope["gross_lbs"], cube_m3=envelope["cube_m3"])
+    return dict(position_profiles=profiles,
                 main_deck_limit_lbs=dispatch.main_deck_budget(booking["aircraft"]),
                 awb_volume={item["awb"]: otto_cargo.shipment_volume(item, manifest.get("cargo_density"))
                             for item in manifest["shipments"]},
-                figures=sheet, checks=dispatch.loadsheet_checks(sheet, limits), balance=paper["balance"])
+                figures=sheet, checks=dispatch.loadsheet_checks(sheet, limits), balance=paper["balance"],
+                loading_brief=paper["loading_brief"])
 
 
 def view(detail):

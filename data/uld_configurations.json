@@ -1,0 +1,1436 @@
+{
+  "schema_version": 1,
+  "catalogue_version": "2026.12.1",
+  "purpose": "Conservative offline simulations; not approved weight-and-balance or aircraft loading instructions.",
+  "sources": {
+    "iata": {
+      "title": "IATA ULD Regulations",
+      "url": "https://www.iata.org/en/publications/manuals/uld-regulations/",
+      "revision": "Public overview; no edition asserted for numerical data",
+      "original_units": "Designations"
+    },
+    "vna": {
+      "title": "Vietnam Airlines ULD Specifications",
+      "url": "https://cargo.vietnamairlines.com/us/en/shipping-guide/uld-specification",
+      "revision": "Undated public equipment table",
+      "original_units": "in, lb, kg, m³"
+    },
+    "vrr": {
+      "title": "VRR AAY fire resistant container",
+      "url": "https://vrr.aero/products/aay-container/",
+      "revision": "Undated product specification",
+      "original_units": "in, mm, kg, lb"
+    },
+    "aay_cube": {
+      "title": "Euroasian AAY/LAY specifications",
+      "url": "https://www.euascargo.com/en/useful-info/uld-containers/aay-lay",
+      "revision": "Undated public equipment table",
+      "original_units": "m³, ft³, in, mm, kg, lb"
+    },
+    "china": {
+      "title": "China Airlines Unit Load Devices",
+      "url": "https://cargo.china-airlines.com/ccnetv2/content/about/UnitLoadDevices.aspx",
+      "revision": "Undated public equipment table",
+      "original_units": "in, cm, kg, lb, m³, ft³"
+    },
+    "air_india": {
+      "title": "Air India Fleet & ULDs",
+      "url": "https://cargo.airindia.com/in/en/about-us/fleet-ulds.html",
+      "revision": "Undated public equipment table",
+      "original_units": "in, cm, kg, m³"
+    },
+    "korean": {
+      "title": "Korean Air Cargo Unit Load Device",
+      "url": "https://cargo.koreanair.com/en/node/723",
+      "revision": "Undated public equipment table",
+      "original_units": "in, kg"
+    },
+    "air_china": {
+      "title": "Air China dimensional and loading guide",
+      "url": "https://www.yuso-kokusai.com/aircargo/pdf/DimensionGuide_CA.pdf",
+      "revision": "Undated public copy",
+      "original_units": "cm, kg, m³"
+    },
+    "rkn": {
+      "title": "Envirotainer RKN e1 technical specifications",
+      "url": "https://www-api.envirotainer.com/4a3d64/siteassets/documents/solutions/pallets/e-tech/envirotainer-rkn-e1-container-tech-specs.pdf",
+      "revision": "RKN e1 public product sheet",
+      "original_units": "mm, kg, m³"
+    },
+    "rap": {
+      "title": "Envirotainer RAP e2 container specification",
+      "url": "https://cargo.koreanair.com/sites/default/files/2019-02/Envirotainer%20RAP%20e2%20Container%20Spec.pdf",
+      "revision": "RAP e2 sheet hosted by Korean Air Cargo",
+      "original_units": "mm, kg, m³"
+    },
+    "pga": {
+      "title": "GTF aerospace air freight pallets",
+      "url": "https://gtfaero.com/air-freight-pallets/",
+      "revision": "Undated specification; representative 20 ft model",
+      "original_units": "in, lb"
+    },
+    "qantas": {
+      "title": "Qantas Freight Unit Load Devices",
+      "url": "https://freight.qantas.com/en-au/fleet/unit-load-devices",
+      "revision": "Undated public equipment table",
+      "original_units": "cm, kg and m³"
+    },
+    "akc": {
+      "title": "Bringer Air Cargo LD-1 AKC",
+      "url": "https://www.bringeraircargo.com/uld/ld-1-akc",
+      "revision": "Undated equipment sheet",
+      "original_units": "in, cm, kg, lb"
+    },
+    "boeing737": {
+      "title": "Boeing 737 airport planning",
+      "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737_RevA.pdf#page=73",
+      "revision": "D6-58325-6 Rev A (September 2020), §2.4.6",
+      "original_units": "in, ft³, lb"
+    },
+    "aei733": {
+      "title": "AEI B737-300SF nine-pallet conversion announcement",
+      "url": "https://aviator.aero/press/aeis-9-pallet-b737-300sf-selected",
+      "revision": "Nine-pallet variant",
+      "original_units": "Counts"
+    },
+    "aei738": {
+      "title": "AEI 737-800SF twelve-pallet specification",
+      "url": "https://aircargolatinamerica.com/wp-content/uploads/2022/08/B737-800SF-12-Pallet-Spec-Sheet_2022.pdf",
+      "revision": "2022 public spec; alternate layout",
+      "original_units": "in, lb, ft³"
+    },
+    "cargojet": {
+      "title": "Cargojet fleet reference",
+      "url": "https://cargojet.com/wp-content/uploads/2021/04/CJ_SPRING_2014.pdf",
+      "revision": "Spring 2014, 727-200AF",
+      "original_units": "in, lb, ft³"
+    },
+    "ups": {
+      "title": "UPS Air Cargo aircraft specifications",
+      "url": "https://aircargo.ups.com/en-us/aircraft",
+      "revision": "Undated public fleet planning tables; both A300 lower layouts shown",
+      "original_units": "in, cm, ft³, m³"
+    },
+    "boeing767": {
+      "title": "Boeing 767 Freighter order and specifications",
+      "url": "https://boeing.mediaroom.com/2007-02-15-Boeing-and-UPS-Finalize-Major-767-Freighter-Order",
+      "revision": "2007-02-15",
+      "original_units": "in, ft³, m³, lb"
+    },
+    "airbus300": {
+      "title": "Airbus FAST freighter special edition",
+      "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2022-04/Airbus-FAST-special-edition-Oct2015.pdf",
+      "revision": "October 2015",
+      "original_units": "in, kg, m³"
+    },
+    "airbus330": {
+      "title": "Airbus A330 aircraft characteristics for airport planning",
+      "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2023-02/Airbus-Commercial-Aircraft-AC-A330.pdf",
+      "revision": "Public February 2023 file; airframe only",
+      "original_units": "in, mm, kg, lb"
+    },
+    "efw": {
+      "title": "EFW Airbus passenger-to-freighter conversions",
+      "url": "https://www.elbeflugzeugwerke.com/fileadmin/user_upload/pdf/solutions/freighter-conversion/EFW-DoubleBrochure-01-English.pdf#page=5",
+      "revision": "Public A330-300P2F brochure, page 5",
+      "original_units": "in, ft³, m³, kg, lb"
+    },
+    "md11": {
+      "title": "Boeing MD-11F freighter planning",
+      "url": "https://www.boeing.com/content/dam/boeing/boeingdotcom/company/about_bca/startup/pdf/freighters/MD11f.pdf",
+      "revision": "2007-06-01; main and lower layouts, performance table",
+      "original_units": "in, ft³, m³, lb, kg"
+    },
+    "md11bcf": {
+      "title": "Boeing MD-11BCF conversion specification",
+      "url": "https://boeing.mediaroom.com/2010-06-08-Boeing-Converted-Freighter-joins-Cargoitalia-s-MD-11-fleet",
+      "revision": "2010-06-08",
+      "original_units": "in, lb, tonnes, nmi"
+    },
+    "boeing777": {
+      "title": "Boeing Commercial Airplanes Reference Guide",
+      "url": "https://www.boeing.com/productstory/Commercial_Airplanes_Reference_Guide.pdf",
+      "revision": "Public reference guide; 777F section",
+      "original_units": "in, lb, kg, ft³, m³"
+    },
+    "boeingfreighters": {
+      "title": "Boeing Freighter family",
+      "url": "https://www.boeing.com/Commercial/freighters",
+      "revision": "Undated public fleet summary",
+      "original_units": "Counts, m³, ft³, lb, kg"
+    },
+    "aerostan": {
+      "title": "Aerostan Boeing 747-200F loading profiles",
+      "url": "https://aerostan.aero/boeing-b747-200f-3/",
+      "revision": "Undated operator planning sheet",
+      "original_units": "in, mm, kg, m³"
+    },
+    "boeing748": {
+      "title": "Startup Boeing 747-8F planning",
+      "url": "https://www.boeing.com/content/dam/boeing/boeingdotcom/company/about_bca/startup/pdf/freighters/747-8F-freighter.pdf",
+      "revision": "2018 copyright, 15FEB19 diagrams; pp 10–13, 22",
+      "original_units": "in, ft³, m³, lb, kg"
+    },
+    "boeing748_acap": {
+      "title": "Boeing 747-8 airport planning",
+      "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/747-8_Rev_E.pdf",
+      "revision": "D6-58326-3 Rev E",
+      "original_units": "in, ft³, m³, lb, kg"
+    },
+    "korean_aircraft": {
+      "title": "Korean Air Cargo aircraft load profiles",
+      "url": "https://cargo.koreanair.com/ko/Aircraft-Type",
+      "revision": "Undated public fleet planning tables",
+      "original_units": "Counts, in, kg, m³"
+    },
+    "pac": {
+      "title": "PAC fleet and load-control tables",
+      "url": "data/fleet.json",
+      "revision": "Upstream 31e0eb0",
+      "original_units": "lb, ft³; see weights_source for originating data"
+    },
+    "pac_wb": {
+      "title": "PAC simulator weight-and-balance station data",
+      "url": "wb_data",
+      "revision": "Upstream 31e0eb0; AEI B738 configuration M and PMDG B777F load station tables",
+      "original_units": "in, lb"
+    },
+    "aei733_specs": {
+      "title": "AEI 737-300SF nine-pallet specification (public copy)",
+      "url": "https://www.american-friendship.com/pdf/B737-300-9PalletSpecSheet.pdf",
+      "revision": "Public STC ST01827LA spec sheet; revision not identified",
+      "original_units": "in, ft³, m³, lb, kg"
+    },
+    "pmdg737": {
+      "title": "PMDG 737 MSFS Introduction",
+      "url": "https://downloads.pmdg.com/supportfiles/Docs/PMDG_737_MSFS_Introduction.pdf#page=103",
+      "revision": "Public §0.00.103 PAYLOAD menu",
+      "original_units": "lb; numerical PAC simulated cap in the fleet fixture"
+    }
+  },
+  "equipment": {
+    "PMC": {
+      "iata": "PMC",
+      "classification": "pallet",
+      "base_in": [
+        125,
+        96
+      ],
+      "height_in": null,
+      "usable_m3": null,
+      "max_gross_kg": 6804,
+      "tare_kg": 120,
+      "restraint": "Included in the published combined pallet and net tare; separate net weight unavailable for this reference.",
+      "decks": [
+        "main",
+        "lower"
+      ],
+      "variant": "General-purpose pallet with net",
+      "contour": "Aircraft-position contour; published lower reference 64 in and 11.5 m³",
+      "sources": [
+        "vna"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "PAG": {
+      "iata": "PAG",
+      "classification": "pallet",
+      "base_in": [
+        125,
+        88
+      ],
+      "height_in": null,
+      "usable_m3": null,
+      "max_gross_kg": 6804,
+      "tare_kg": 115,
+      "restraint": "Included in the published combined pallet and net tare; separate net weight unavailable for this reference.",
+      "decks": [
+        "main",
+        "lower"
+      ],
+      "variant": "General-purpose pallet with net",
+      "contour": "Aircraft-position contour; published lower reference 64 in and 10.5 m³",
+      "sources": [
+        "vna"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "AAY": {
+      "iata": "AAY",
+      "classification": "container",
+      "base_in": [
+        125,
+        88
+      ],
+      "height_in": 79.9,
+      "usable_m3": 13.9,
+      "max_gross_kg": 6804,
+      "tare_kg": 227,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "main"
+      ],
+      "variant": "VRR fire-resistant; similar 82-inch AAY/LAY usable cube",
+      "contour": "Narrowbody contour; 13.9 m³ from comparable AAY/LAY, capped by actual position",
+      "sources": [
+        "vrr",
+        "aay_cube"
+      ],
+      "confidence": "mixed",
+      "restraint_weight_kg": null
+    },
+    "AKE": {
+      "iata": "AKE",
+      "classification": "container",
+      "base_in": [
+        61.5,
+        60.4
+      ],
+      "height_in": 64,
+      "usable_m3": 4.5,
+      "max_gross_kg": 1588,
+      "tare_kg": 65,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "LD3",
+      "contour": "Single angled side",
+      "sources": [
+        "vna"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "AKC": {
+      "iata": "AKC",
+      "classification": "container",
+      "base_in": [
+        61.5,
+        60.4
+      ],
+      "height_in": 64,
+      "usable_m3": 5,
+      "max_gross_kg": 1588,
+      "tare_kg": 91,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "LD1",
+      "contour": "747-8F planning reference volume and nominal 200 lb tare",
+      "sources": [
+        "akc",
+        "boeing748"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "AMA": {
+      "iata": "AMA",
+      "classification": "container",
+      "base_in": [
+        125,
+        96
+      ],
+      "height_in": 96,
+      "usable_m3": 17,
+      "max_gross_kg": 6804,
+      "tare_kg": 410,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "main"
+      ],
+      "variant": "M1",
+      "contour": "Main-deck center or declared M1 contour only; volume from comparable Air China equipment",
+      "sources": [
+        "korean",
+        "air_china"
+      ],
+      "confidence": "mixed",
+      "restraint_weight_kg": null
+    },
+    "ALF": {
+      "iata": "ALF",
+      "classification": "container",
+      "base_in": [
+        125,
+        60.4
+      ],
+      "height_in": 64,
+      "usable_m3": 8.9,
+      "max_gross_kg": 3175,
+      "tare_kg": 153,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "LD6",
+      "contour": "Double angled sides",
+      "sources": [
+        "air_india",
+        "korean"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "AAP": {
+      "iata": "AAP",
+      "classification": "container",
+      "base_in": [
+        125,
+        88
+      ],
+      "height_in": 64,
+      "usable_m3": 10.34,
+      "max_gross_kg": 6033,
+      "tare_kg": 211,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "LD9",
+      "contour": "Rectangular full-width lower hold",
+      "sources": [
+        "air_india",
+        "korean"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "AMP": {
+      "iata": "AMP",
+      "classification": "container",
+      "base_in": [
+        125,
+        96
+      ],
+      "height_in": 63.5,
+      "usable_m3": 11.5,
+      "max_gross_kg": 6804,
+      "tare_kg": 303,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "LD9 extended base",
+      "contour": "Full-width lower hold",
+      "sources": [
+        "vna"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "PGA": {
+      "iata": "PGA",
+      "classification": "pallet",
+      "base_in": [
+        238.5,
+        96
+      ],
+      "height_in": null,
+      "usable_m3": null,
+      "max_gross_kg": 13608,
+      "tare_kg": 535,
+      "restraint": "equipment case-specific; no automatic dispatch",
+      "decks": [
+        "main"
+      ],
+      "variant": "20-ft oversized pallet",
+      "contour": "Alternate oversize layout requiring multiple standard positions, engineering review, and powered restraint; no automatic fit",
+      "sources": [
+        "pga",
+        "qantas"
+      ],
+      "confidence": "mixed",
+      "restraint_weight_kg": null
+    },
+    "RKN": {
+      "iata": "RKN",
+      "classification": "container",
+      "base_in": [
+        61.5,
+        60.4
+      ],
+      "height_in": 64,
+      "usable_m3": 2.3,
+      "max_gross_kg": 1588,
+      "tare_kg": 635,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "Envirotainer RKN e1 active temperature control",
+      "contour": "LD3-family base, external overhang; verify actual installation and operator handling",
+      "sources": [
+        "rkn"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "RAP": {
+      "iata": "RAP",
+      "classification": "container",
+      "base_in": [
+        125,
+        96
+      ],
+      "height_in": 64,
+      "usable_m3": 6.38,
+      "max_gross_kg": 6033,
+      "tare_kg": 1100,
+      "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+      "decks": [
+        "lower"
+      ],
+      "variant": "Envirotainer RAP e2 active temperature control",
+      "contour": "LD9-family base; verify actual installation and operator handling",
+      "sources": [
+        "rap"
+      ],
+      "confidence": "published",
+      "restraint_weight_kg": null
+    },
+    "BULK": {
+      "iata": null,
+      "classification": "position",
+      "base_in": null,
+      "height_in": null,
+      "usable_m3": null,
+      "max_gross_kg": null,
+      "tare_kg": null,
+      "restraint": "existing-model allowance",
+      "decks": [
+        "lower"
+      ],
+      "variant": "Aircraft bulk compartment",
+      "contour": "PAC position label, no IATA designation. Existing PAC allowance for restraint and floor equipment.",
+      "sources": [
+        "pac"
+      ],
+      "confidence": "provisional"
+    },
+    "COMPACT": {
+      "iata": null,
+      "classification": "position",
+      "base_in": [
+        61.5,
+        88
+      ],
+      "height_in": null,
+      "usable_m3": null,
+      "max_gross_kg": null,
+      "tare_kg": null,
+      "restraint": "existing-model allowance",
+      "decks": [
+        "main"
+      ],
+      "variant": "B738 configuration M compact P12",
+      "contour": "PAC position label, no IATA designation. Existing PAC allowance for restraint and floor equipment.",
+      "sources": [
+        "pac_wb"
+      ],
+      "confidence": "provisional"
+    }
+  },
+  "aircraft": {
+    "B732F": {
+      "variant": "737-200C in full-cargo layout",
+      "build": "Factory convertible",
+      "main": [
+        {
+          "count": 7,
+          "equipment": "PAG",
+          "gross_limit_lbs": 7000,
+          "usable_m3": 10.1,
+          "height_in": 79,
+          "contour": "conservative deck contour",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 2,
+          "equipment": "BULK",
+          "gross_limit_lbs": 3000,
+          "usable_m3": 8,
+          "height_in": 35,
+          "contour": "lower bulk compartment",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "boeing737",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "Seven 88 × 125 in pallets. Hold cube is deliberately provisional; the passenger layout is mutually exclusive.",
+      "alternate_configurations": [],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_bulk": 1,
+        "aft_bulk": 1
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B733F": {
+      "variant": "737-300SF nine-pallet conversion",
+      "build": "Passenger-to-freighter",
+      "main": [
+        {
+          "count": 1,
+          "equipment": "AAY",
+          "gross_limit_lbs": 4000,
+          "usable_m3": 13.0,
+          "height_in": 82,
+          "contour": "conservative deck contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 2,
+          "equipment": "AAY",
+          "gross_limit_lbs": 6500,
+          "usable_m3": 13.0,
+          "height_in": 82,
+          "contour": "conservative deck contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 2,
+          "equipment": "AAY",
+          "gross_limit_lbs": 7000,
+          "usable_m3": 13.0,
+          "height_in": 82,
+          "contour": "conservative deck contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 3,
+          "equipment": "AAY",
+          "gross_limit_lbs": 6500,
+          "usable_m3": 13.0,
+          "height_in": 82,
+          "contour": "conservative deck contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 1,
+          "equipment": "PAG",
+          "gross_limit_lbs": 4000,
+          "usable_m3": 7,
+          "height_in": 64,
+          "contour": "provisional tapered station",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 2,
+          "equipment": "BULK",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 9,
+          "height_in": 35,
+          "contour": "lower bulk compartment",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "aei733",
+        "pac",
+        "aei733_specs"
+      ],
+      "position_weight_confidence": "AEI ST01827LA P1–P9 limits with the lower previous PAC cap retained at P4 and P5.",
+      "notes": "AEI publishes P1–P8 narrowbody positions and a reduced P9 envelope. PAC uses documented AAY-compatible envelopes forward and a conservative pallet only in P9. PAC retains the stricter prior 7,000 lb cap at the two 8,000 lb AEI positions.",
+      "alternate_configurations": [],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_bulk": 1,
+        "aft_bulk": 1
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B738F": {
+      "variant": "737-800SF configuration M; PMDG simulator cap",
+      "build": "Passenger-to-freighter",
+      "main": [
+        {
+          "count": 10,
+          "equipment": "AAY",
+          "gross_limit_lbs": 8000,
+          "usable_m3": 12.5,
+          "height_in": 82,
+          "contour": "conservative deck contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 1,
+          "equipment": "COMPACT",
+          "gross_limit_lbs": 8000,
+          "usable_m3": 6.8,
+          "height_in": 64,
+          "contour": "compact 61.5 × 88 in P12",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 1,
+          "equipment": "BULK",
+          "gross_limit_lbs": 9000,
+          "usable_m3": 12,
+          "height_in": 35,
+          "contour": "forward bulk",
+          "compatible": []
+        },
+        {
+          "count": 1,
+          "equipment": "BULK",
+          "gross_limit_lbs": 9000,
+          "usable_m3": 15,
+          "height_in": 35,
+          "contour": "aft bulk",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "pac",
+        "pac_wb",
+        "aei738",
+        "pmdg737"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "W&B station limits, 34,960 lb main-deck budget, 4,156/5,189 lb bulk caps and 44,000 lb fleet limit apply. The simulator alternative uses lower certified limits where PAC models them.",
+      "alternate_configurations": [
+        "AEI 12-pallet 2022 option has eleven main pallets plus a different 53 × 88 in compact bay; excluded from configuration M."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_bulk": 1,
+        "aft_bulk": 1
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B722F": {
+      "variant": "727-200 Advanced Freighter representative Cargojet conversion",
+      "build": "Passenger-to-freighter",
+      "main": [
+        {
+          "count": 12,
+          "equipment": "PAG",
+          "gross_limit_lbs": 7500,
+          "usable_m3": 12.45,
+          "height_in": 82,
+          "contour": "conservative deck contour",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 2,
+          "equipment": "BULK",
+          "gross_limit_lbs": 4000,
+          "usable_m3": 12.5,
+          "height_in": 36,
+          "contour": "lower bulk compartment",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "cargojet",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "Cargojet publishes 5,280 ft³ main and 890 ft³ bulk. Approximate per-position cube and height; no increase to existing weight allowances.",
+      "alternate_configurations": [],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_bulk": 1,
+        "aft_bulk": 1
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B752F": {
+      "variant": "757-200PF UPS layout",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 15,
+          "equipment": "PAG",
+          "gross_limit_lbs": 8000,
+          "usable_m3": 12.3,
+          "height_in": 86,
+          "contour": "conservative deck contour",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 1,
+          "equipment": "BULK",
+          "gross_limit_lbs": 5000,
+          "usable_m3": 19.8,
+          "height_in": 44,
+          "contour": "lower forward bulk",
+          "compatible": []
+        },
+        {
+          "count": 1,
+          "equipment": "BULK",
+          "gross_limit_lbs": 5000,
+          "usable_m3": 32,
+          "height_in": 44,
+          "contour": "lower aft bulk",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "ups",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "Main deck per-position conservative envelope; belly compartment cube from UPS. The door is smaller than the compartment.",
+      "alternate_configurations": [],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_bulk": 1,
+        "aft_bulk": 1
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "A306F": {
+      "variant": "A300-600F operator 22-pallet layout",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 22,
+          "equipment": "PAG",
+          "gross_limit_lbs": 11000,
+          "usable_m3": 15.1,
+          "height_in": 96,
+          "contour": "conservative deck contour",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 8,
+          "equipment": "PAG",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 10.4,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AAP",
+            "ALF",
+            "AKE"
+          ]
+        }
+      ],
+      "sources": [
+        "ups",
+        "airbus300",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "22 main and 5+3 belly from UPS compartment layout table. Weight and main contours remain conservative approximations.",
+      "alternate_configurations": [
+        "Alternative 20-position wider main layout and operator 4+3 lower layout are exclusive."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_hold": 5,
+        "aft_hold": 3
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B763F": {
+      "variant": "767-300F operator layout",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 24,
+          "equipment": "PAG",
+          "gross_limit_lbs": 12000,
+          "usable_m3": 14.4,
+          "height_in": 96,
+          "contour": "conservative deck contour",
+          "compatible": []
+        }
+      ],
+      "lower": [
+        {
+          "count": 7,
+          "equipment": "PAG",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 10.34,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": []
+        },
+        {
+          "count": 1,
+          "equipment": "BULK",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 21.7,
+          "height_in": 38,
+          "contour": "separate lower bulk compartment",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "ups",
+        "boeing767",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "24 main and seven lower pallets plus distinct bulk. PAC keeps its previous lower weight allowance. Do not substitute generic LD3 for the 767 lower container layout.",
+      "alternate_configurations": [
+        "Seven 96 × 125 in lower pallets may replace the seven 88 × 125 in pallets."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "offline_layouts": {
+        "lower_pmc": {
+          "lower": [
+            {
+              "count": 7,
+              "equipment": "PMC",
+              "gross_limit_lbs": 3500,
+              "usable_m3": 11.5,
+              "height_in": 64,
+              "contour": "lower contour",
+              "compatible": [
+                "AMP"
+              ]
+            },
+            {
+              "count": 1,
+              "equipment": "BULK",
+              "gross_limit_lbs": 3500,
+              "usable_m3": 21.7,
+              "height_in": 38,
+              "contour": "separate lower bulk compartment",
+              "compatible": []
+            }
+          ],
+          "source": "ups"
+        }
+      },
+      "lower_compartments": {
+        "forward_hold": 4,
+        "aft_hold": 3,
+        "aft_bulk": 1
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "A332F": {
+      "variant": "A330-300P2F Layout 1/2 family (PAC fleet code A332F)",
+      "build": "Passenger-to-freighter",
+      "main": [
+        {
+          "count": 22,
+          "equipment": "PMC",
+          "gross_limit_lbs": 12000,
+          "usable_m3": 16.0,
+          "height_in": 96,
+          "contour": "side-by-side contoured",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 4,
+          "equipment": "PMC",
+          "gross_limit_lbs": 12000,
+          "usable_m3": 13.2,
+          "height_in": 96,
+          "contour": "single-row end envelope",
+          "compatible": [
+            "PAG"
+          ]
+        }
+      ],
+      "lower": [
+        {
+          "count": 9,
+          "equipment": "PMC",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 11.5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AMP",
+            "ALF",
+            "AKE"
+          ]
+        },
+        {
+          "count": 2,
+          "equipment": "PAG",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 10.5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AAP",
+            "ALF",
+            "AKE"
+          ]
+        }
+      ],
+      "sources": [
+        "efw",
+        "airbus330",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "EFW 26 main and 9+2 lower pallet layout. Individual envelopes are conservatively allocated from public layout and aggregate cube.",
+      "alternate_configurations": [
+        "Select 32 LD3 instead of lower pallets. EFW 20-, 18- and 15-position main layouts replace the 26-position layout; optional oversized loadouts consume incompatible locations."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "offline_layouts": {
+        "lower_ld3": {
+          "lower": [
+            {
+              "count": 32,
+              "equipment": "AKE",
+              "gross_limit_lbs": 3500,
+              "usable_m3": 4.5,
+              "height_in": 64,
+              "contour": "lower contour",
+              "compatible": []
+            }
+          ],
+          "source": "efw",
+          "lower_compartments": {
+            "lower_hold": 32
+          }
+        }
+      },
+      "lower_compartments": {
+        "lower_hold": 11
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "MD11F": {
+      "variant": "MD-11F; lower pallet fit assumes Boeing optional wide door",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 2,
+          "equipment": "PMC",
+          "gross_limit_lbs": 13000,
+          "usable_m3": 13.0,
+          "height_in": 96,
+          "contour": "provisional end contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 24,
+          "equipment": "PMC",
+          "gross_limit_lbs": 13000,
+          "usable_m3": 17.2,
+          "height_in": 96,
+          "contour": "conservative pallet contour",
+          "compatible": [
+            "PAG"
+          ]
+        }
+      ],
+      "lower": [
+        {
+          "count": 10,
+          "equipment": "PMC",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 11.5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AMP",
+            "ALF",
+            "AKE"
+          ]
+        }
+      ],
+      "sources": [
+        "md11",
+        "md11bcf",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "Boeing 26 main and 6+4 lower wide pallet layout; narrow-door version requires another layout. PAC retains inherited 197,500 lb simulator cap or lower dispatch limit.",
+      "alternate_configurations": [
+        "32 LD3 instead of lower pallets. 26 × 88 in main pallet alternative. MD-11BCF has its own structural and equipment assumptions."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "offline_layouts": {
+        "lower_ld3": {
+          "lower": [
+            {
+              "count": 32,
+              "equipment": "AKE",
+              "gross_limit_lbs": 3500,
+              "usable_m3": 4.5,
+              "height_in": 64,
+              "contour": "lower contour",
+              "compatible": []
+            }
+          ],
+          "source": "md11",
+          "lower_compartments": {
+            "forward_hold": 18,
+            "centre_hold": 14
+          }
+        }
+      },
+      "lower_compartments": {
+        "forward_hold": 6,
+        "centre_hold": 4
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B77F": {
+      "variant": "777 Freighter PMDG load station approximation",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 27,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 19.19,
+          "height_in": 118,
+          "contour": "average contoured pallet envelope",
+          "compatible": [
+            "PAG"
+          ]
+        }
+      ],
+      "lower": [
+        {
+          "count": 10,
+          "equipment": "PMC",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 11.5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AMP",
+            "ALF",
+            "AKE"
+          ]
+        }
+      ],
+      "sources": [
+        "boeing777",
+        "boeingfreighters",
+        "pac",
+        "pac_wb"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "The published 27 + 10 pallet layout and the simulator 27 + 10 station map agree on counts. W&B mapping and station limits take precedence. Lower bulk is not assigned a separate position.",
+      "alternate_configurations": [],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "forward_hold": 5,
+        "aft_hold": 5
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B742F": {
+      "variant": "747-200F 29-pallet operator profile",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 2,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 14.0,
+          "height_in": 96,
+          "contour": "provisional tapered nose/tail",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 27,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 18.4,
+          "height_in": 118,
+          "contour": "conservative deck contour",
+          "compatible": [
+            "PAG"
+          ]
+        }
+      ],
+      "lower": [
+        {
+          "count": 9,
+          "equipment": "AKC",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AKE"
+          ]
+        }
+      ],
+      "sources": [
+        "aerostan",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "Main count is operator-backed; retain the existing conservative nine narrow lower-deck positions pending exact simulator door/hold mapping.",
+      "alternate_configurations": [
+        "Operator oversize nose/side arrangements displace standard positions."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "lower_compartments": {
+        "lower_hold": 9
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B744F": {
+      "variant": "747-400F UPS layout",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 1,
+          "equipment": "PAG",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 13.9,
+          "height_in": 96,
+          "contour": "nose position 1",
+          "compatible": []
+        },
+        {
+          "count": 29,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 18.7,
+          "height_in": 118,
+          "contour": "conservative contoured pallet envelope",
+          "compatible": [
+            "PAG"
+          ]
+        }
+      ],
+      "lower": [
+        {
+          "count": 9,
+          "equipment": "PMC",
+          "gross_limit_lbs": 6000,
+          "usable_m3": 11.5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AMP",
+            "ALF",
+            "AKE"
+          ]
+        }
+      ],
+      "sources": [
+        "ups",
+        "korean_aircraft",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "One smaller forward position, 29 wide positions and nine lower pallets. Crew accommodation and lower bulk vary by operator.",
+      "alternate_configurations": [
+        "Nine 88 in lower pallets instead of nine 96 in. 747-400BCF/converted and freighter nose-door access differ."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "offline_layouts": {
+        "lower_pag": {
+          "lower": [
+            {
+              "count": 9,
+              "equipment": "PAG",
+              "gross_limit_lbs": 6000,
+              "usable_m3": 10.34,
+              "height_in": 64,
+              "contour": "lower contour",
+              "compatible": [
+                "AAP"
+              ]
+            }
+          ],
+          "source": "ups"
+        }
+      },
+      "lower_compartments": {
+        "forward_hold": 5,
+        "aft_hold": 4
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    },
+    "B748F": {
+      "variant": "747-8F Boeing 96 in pallet layout",
+      "build": "Factory freighter",
+      "main": [
+        {
+          "count": 1,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 15.3,
+          "height_in": 96,
+          "contour": "most tapered end contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 1,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 17.2,
+          "height_in": 96,
+          "contour": "tapered end contour",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 5,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 17.4,
+          "height_in": 96,
+          "contour": "contoured 96-inch position",
+          "compatible": [
+            "PAG"
+          ]
+        },
+        {
+          "count": 27,
+          "equipment": "PMC",
+          "gross_limit_lbs": 15000,
+          "usable_m3": 21.2,
+          "height_in": 118,
+          "contour": "contoured 118-inch position",
+          "compatible": [
+            "PAG"
+          ]
+        }
+      ],
+      "lower": [
+        {
+          "count": 12,
+          "equipment": "PMC",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 11.5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": [
+            "AMP",
+            "ALF",
+            "AKE"
+          ]
+        },
+        {
+          "count": 2,
+          "equipment": "AKC",
+          "gross_limit_lbs": 3500,
+          "usable_m3": 5,
+          "height_in": 64,
+          "contour": "lower contour",
+          "compatible": []
+        }
+      ],
+      "sources": [
+        "boeing748",
+        "boeing748_acap",
+        "pac"
+      ],
+      "position_weight_confidence": "provisional legacy limits unless stricter simulator/W&B limits apply",
+      "notes": "Boeing counts and contours. Group order is a PAC position-label surrogate, not an exact latch/arm chart. Lower individual weights are unchanged conservative PAC assumptions.",
+      "alternate_configurations": [
+        "34 narrower 88-in contoured pallets replace the 34 PMC. Lower all-LD1 layout replaces mixed 12+2. Oversize 20-ft cargo displaces adjacent pallets and requires separate handling."
+      ],
+      "dry_weight_convention": "Movable equipment for newly built ULDs is added to PAC payload. Fixed locks and installed systems remain in dry weight. Published OEW or a simulator DOW validated as including the movable ULD set would require reconciliation before applying its value.",
+      "deck_and_aircraft_limits": "Apply existing PAC aircraft, W&B, fuel, and simulator aggregate limits; no extra margin granted by the published contour count.",
+      "planning_equipment_tare_examples": {
+        "source": "boeing748",
+        "main_pmc_lbs": 300,
+        "lower_pmc_lbs": 290,
+        "lower_akc_lbs": 200
+      },
+      "offline_layouts": {
+        "main_pag": {
+          "main": [
+            {
+              "count": 1,
+              "equipment": "PAG",
+              "gross_limit_lbs": 15000,
+              "usable_m3": 14,
+              "height_in": 96,
+              "contour": "most tapered end contour",
+              "compatible": []
+            },
+            {
+              "count": 1,
+              "equipment": "PAG",
+              "gross_limit_lbs": 15000,
+              "usable_m3": 15.7,
+              "height_in": 96,
+              "contour": "tapered end contour",
+              "compatible": []
+            },
+            {
+              "count": 5,
+              "equipment": "PAG",
+              "gross_limit_lbs": 15000,
+              "usable_m3": 15.9,
+              "height_in": 96,
+              "contour": "contoured 96-inch position",
+              "compatible": []
+            },
+            {
+              "count": 27,
+              "equipment": "PAG",
+              "gross_limit_lbs": 15000,
+              "usable_m3": 19.3,
+              "height_in": 118,
+              "contour": "contoured 118-inch position",
+              "compatible": []
+            }
+          ],
+          "source": "boeing748"
+        }
+      },
+      "lower_compartments": {
+        "forward_hold": 7,
+        "aft_hold": 7
+      },
+      "compartment_basis": "Where the public or simulator lower layout identifies the split, use those compartments. A single lower-hold group leaves an unverified split unspecified. Summed modeled position allowances are an envelope for that layout; an independently documented hold cap may lower the envelope."
+    }
+  }
+}

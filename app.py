@@ -45,6 +45,7 @@ import analysis
 import aircraft_performance
 from aircraft_performance import planning_fuel
 import dispatch
+import uld_load
 import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_manifest
@@ -3410,13 +3411,21 @@ def import_ofp():
     transfer_lbs = 0
     if fitted.get(cargo_orders.SETTING) or body.get("cargo_transfer_ids"):
         try:
-            transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, ofp)[1]
+            selected, transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, ofp)
+            if fitted.get(cargo_orders.SETTING):
+                now = time.time()
+                preview = dict(mission=fitted, aircraft=ac_code, airframe=body.get("airframe"),
+                               flight_number=fitted["id"], requested_at=now, ofp=None,
+                               manifest_seed=flight_manifest_seed(fitted, ac_code, body.get("manifest_seed")))
+                packed = build_dispatch_with_transfers(preview, selected, preliminary=True,
+                                                       room_lbs=transfer_room(fitted, ac_code, ofp))
+                transfer_lbs = packed["weights"]["payload_lbs"]
         except ValueError as exc:
             if fitted.get(cargo_orders.SETTING):
                 return jsonify(error=str(exc)), 409
             transfer_lbs = 0
     if fitted.get(cargo_orders.SETTING) and abs((ofp.get("payload_lbs") or 0) - transfer_lbs) > 2:
-        return jsonify(error="The SimBrief payload must match the selected AWBs. Generate a new OFP from this load sheet."), 409
+        return jsonify(error="The SimBrief payload must match the loaded payload including ULD equipment."), 409
     if transfer_lbs:
         fitted = dict(fitted, payload_lbs=int(fitted.get("payload_lbs") or 0) + transfer_lbs)
     errors, warnings = validate_ofp(ofp, fitted, ac_code)
@@ -3616,7 +3625,7 @@ def create_booking():
             review_human_performance(estimated, preliminary=True)
             if not estimated["performance_plan"]["problem"]:
                 preview = build_dispatch_with_transfers(estimated, transfer_rows, preliminary=True)
-                expected = preview["totals"]["weight_lbs"]
+                expected = preview["weights"]["payload_lbs"]
                 if abs((ofp.get("payload_lbs") or 0) - expected) > max(500, expected * .02):
                     raise ValueError("The OFP cargo differs from the current scheduled load. Reopen the route to review its cargo and generate a matching OFP.")
         booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
@@ -3962,12 +3971,13 @@ def loadplan_page(pid, tok):
     e = lambda v: html_escape("" if v is None else str(v))
     main = [u for u in units if str(u.get("pos", "")).startswith("M")]
     lower = [u for u in units if u not in main]
-    total = sum(int(u.get("weight_lbs") or 0) for u in units)
-    row = lambda u: (f'<tr><td class="pos">{e(u.get("pos"))}</td><td class="wt">{int(u.get("weight_lbs") or 0):,}</td>'
+    total = sum(round(uld_load.loaded_weight(u)) for u in units)
+    row = lambda u: (f'<tr><td class="pos">{e(u.get("pos"))}</td><td class="wt">{round(uld_load.loaded_weight(u)):,}</td>'
                      f'<td><b>{e(u.get("uld"))}</b> <span class="mono dim">{e(u.get("unit")) if u.get("unit") != u.get("uld") else ""}</span><div class="dim">{e(u.get("contents"))}'
                      f'{" · " + e(" ".join(x for x in (u.get("shc") or []) if x != "GEN")) if [x for x in (u.get("shc") or []) if x != "GEN"] else ""}'
-                     f' · {int(u.get("pieces") or 0)} pcs</div></td></tr>')
-    section = lambda name, rows: (f'<h2>{name} <span>{sum(int(u.get("weight_lbs") or 0) for u in rows):,} lb</span></h2>'
+                     f' · {int(u.get("pieces") or 0)} pcs</div>'
+                     f'{e(", ".join(a["awb"] for a in u.get("allocations", [])))}</td></tr>')
+    section = lambda name, rows: (f'<h2>{name} <span>{sum(round(uld_load.loaded_weight(u)) for u in rows):,} lb</span></h2>'
                                   f'<table><thead><tr><th>Pos</th><th class="wt">lb</th><th>Unit and contents</th></tr></thead><tbody>'
                                   f'{"".join(row(u) for u in rows)}</tbody></table>') if rows else ""
     dg = "".join(f'<li><b>{e(g.get("un"))}</b> {e(g.get("name"))} · class {e(g.get("cls"))} · <span class="mono">{e(g.get("pos"))}</span></li>' for g in d.get("dg") or [])
@@ -4070,8 +4080,13 @@ def load_plan_api():
                 return jsonify(assignments=None)
             zf, to, lw = bal['phases']
             import wb
-            plan = wb.auto_assign(booking['aircraft'], booking['dispatch'].get('positions') or [], bal['dow_lbs'],
+            dispatch_doc = booking['dispatch']
+            positions = dispatch_doc.get('positions') or []
+            plan = wb.auto_assign(booking['aircraft'], uld_load.balance_positions(positions), bal['dow_lbs'],
                                   to['weight_lbs'] - zf['weight_lbs'], to['weight_lbs'] - lw['weight_lbs'], load_planner.main_positions(booking))
+            if plan and dispatch_doc.get('uld_position_limits') and any(
+                    not uld_load.position_allows(dispatch_doc, p, plan.get(p['pos'], p['pos'])) for p in positions):
+                plan = None
             return jsonify(assignments=plan)
         if body.get('preview'):   # live CG while the pilot moves units: nothing is saved
             try:
@@ -6078,21 +6093,23 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     slots = dispatch.transfer_slots(empty)
     packing = dict(positions=len(slots), max_unit_lbs=max((slot[2] for slot in slots), default=0),
                    physically_available_lbs=sum(slot[2] for slot in slots))
+    buildup = dispatch.uses_buildup(booking)
     occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
     selected, remaining = [], cargo_manifest.weight(room)
     for item in options:
-        if packing["positions"] == 0 or remaining <= 0 or (max_shipments is not None and len(selected) >= max_shipments):
+        if ((not buildup and packing["positions"] == 0) or remaining <= 0
+                or (max_shipments is not None and len(selected) >= max_shipments)):
             break
         weight = cargo_manifest.positive(item["gross_weight_lbs"])
-        if weight is None or weight > remaining or weight > packing["physically_available_lbs"]:
+        if weight is None or weight > remaining or (not buildup and weight > packing["physically_available_lbs"]):
             continue
         if not cargo_network.automatic_progress(item, origin, unload):
             continue
         if cargo_manifest.problem(item):
             continue
         units = item["data"]["unit_details"]
-        if len(units) > packing["positions"] or any(
-                cargo_manifest.weight(unit["weight_lbs"]) > packing["max_unit_lbs"] * unit["pieces"] for unit in units):
+        if not buildup and (len(units) > packing["positions"] or any(
+                cargo_manifest.weight(unit["weight_lbs"]) > packing["max_unit_lbs"] * unit["pieces"] for unit in units)):
             continue
         cube = (item["data"].get("awb_doc") or {}).get("vol_m3")
         if usable and cube and occupied + cube > usable + .01:
@@ -6106,7 +6123,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
         except ValueError:
             continue
         selected.append(item)
-        remaining -= weight
+        remaining = cargo_manifest.weight(room) - cargo_manifest.weight(manifest["weights"]["payload_lbs"])
         packing = trial
         if usable:
             _, occupied = volume.consignment(manifest)
@@ -6183,9 +6200,12 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         if (len(loaded) != len(manifest["shipments"]) or len(loaded) != len(selected)
                 or manifest["totals"]["weight_lbs"] != booking["cargo_transfer_weight_lbs"]):
             raise ValueError("The generated load sheet contains unexpected cargo or payload.")
+        loaded_payload = manifest["weights"]["payload_lbs"]
+        if loaded_payload > booking["cargo_room_lbs"]:
+            raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
         ofp = booking.get("ofp")
-        if ofp and abs((ofp.get("payload_lbs") or 0) - manifest["totals"]["weight_lbs"]) > 2:
-            raise ValueError("The SimBrief payload must match the selected AWBs. Generate a new OFP from this load sheet.")
+        if ofp and abs((ofp.get("payload_lbs") or 0) - loaded_payload) > 2:
+            raise ValueError("The SimBrief payload must match the loaded payload including ULD equipment. Generate a new OFP from this load sheet.")
     if unified or booking["mission"].get("scheduled_demand"):
         usable = volume.effective_capacity_m3(FLEET[booking["aircraft"]])
         if usable:
@@ -6297,7 +6317,11 @@ def plan_loadsheet():
     transfer_awbs = {sh.get("awb") for sh in d.get("shipments") or [] if sh.get("transfer")}
     out["positions"] = [dict(p, transfer=p.get("awb") in transfer_awbs, key=dispatch.unit_key(p)) for p in d.get("positions") or []]
     out["position_limits"] = wb.position_limits_lbs(ac_code) or {}
+    out["position_limits"].update({p["pos"]: p["gross_limit_lbs"] for p in out["positions"] if "gross_limit_lbs" in p})
+    if d.get("uld_catalogue_version"):
+        out["uld_catalogue_version"] = d["uld_catalogue_version"]
     out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
+                "loading_brief": paper["loading_brief"],
                 "min_release_fuel": paper["min_release_fuel"], "fuel": f, "cruise_fl": est["cruise_fl"],
                 "alternate": est["alternate"], "payload_requested": m.get("payload_lbs") or 0,
                 "weight_cap": m.get("weight_cap"), "offloaded": d.get("offloaded") or [], "usable_cube": d.get("usable_cube"),
