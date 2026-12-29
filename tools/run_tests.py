@@ -56,6 +56,9 @@ def run_one(path):
     with tempfile.TemporaryDirectory(prefix=f"pac-{name}-") as temp:
         # UTF-8 output: tests print emoji, which the Windows console's default code page can't encode
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        # Give each subprocess its own temporary directory as well as its own
+        # data directory. Backups and browser fixtures also use system temp paths.
+        env.update(TMPDIR=temp, TEMP=temp, TMP=temp)
         if name not in ACARS_UI:
             data = Path(temp) / "data"
             data.mkdir()

@@ -17,9 +17,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .num{font-variant-numeric:tabular-nums}
 
 /* header */
-header{background:var(--red);color:var(--on-accent);display:flex;align-items:center;gap:28px;padding:0 28px;height:64px;position:sticky;top:0;z-index:1200}
-header .brand{display:flex;align-items:center;gap:14px}
-header .brand img{height:26px;display:block}
+header.pac-nav-v2{background:var(--red);color:var(--on-accent);display:flex;align-items:center;gap:28px;padding:0 28px;height:64px;position:sticky;top:0;z-index:1200}
+header.pac-nav-v2 .brand{display:flex;align-items:center;gap:14px}
+header.pac-nav-v2 .brand img{height:26px;display:block}
 #siteBrandLogo[src="/static/pac-wordmark-christmas.png"],#siteBrandLogo[src="/static/pac-wordmark-new-year.png"],#siteBrandLogo[src^="/media/holiday-logo/"]{height:36px;width:auto;max-width:110px;object-fit:contain}
 .holiday-logo-manager{margin:8px 0 14px;padding:10px 12px;border:1px solid var(--line)}
 .holiday-logo-manager summary{font-weight:600;cursor:pointer}
@@ -33,11 +33,11 @@ header .brand img{height:26px;display:block}
 #holidayThemeForm th,#holidayThemeForm td{text-align:left;padding:6px 8px;white-space:nowrap}
 #holidayThemeForm td input,#holidayThemeForm td select{width:100%;min-width:8rem;padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:var(--white);color:var(--ink);font:inherit}
 #holidayThemeForm fieldset{min-width:0;margin:0;padding:0;border:0}
-header .brand span{font-stretch:115%;font-weight:500;font-size:14px;opacity:.9;border-left:1px solid rgba(255,255,255,.45);padding-left:14px;white-space:nowrap}
-nav{display:flex;height:100%;margin-left:12px}
-nav button{background:none;border:0;color:rgba(255,255,255,.78);padding:0 18px;height:100%;cursor:pointer;font-weight:600;font-size:15px;border-bottom:4px solid transparent}
-nav button[aria-current="true"]{color:var(--on-accent);border-bottom-color:var(--on-accent)}
-nav button:hover{color:var(--on-accent)}
+header.pac-nav-v2 .brand span{font-stretch:115%;font-weight:500;font-size:14px;opacity:.9;border-left:1px solid rgba(255,255,255,.45);padding-left:14px;white-space:nowrap}
+header.pac-nav-v2 nav{display:flex;height:100%;margin-left:12px}
+header.pac-nav-v2 nav button{background:none;border:0;color:rgba(255,255,255,.78);padding:0 18px;height:100%;cursor:pointer;font-weight:600;font-size:15px;border-bottom:4px solid transparent}
+header.pac-nav-v2 nav button[aria-current="true"]{color:var(--on-accent);border-bottom-color:var(--on-accent)}
+header.pac-nav-v2 nav button:hover{color:var(--on-accent)}
 .pilot{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:14px}
 .pilot button{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.4);color:var(--on-accent);border-radius:3px;padding:6px 12px;cursor:pointer}
 .pilot button:hover{background:rgba(255,255,255,.24)}
@@ -326,9 +326,9 @@ table.lb tbody tr:hover{background:var(--paper)}
 @media (max-width:640px){.fleet-sum{grid-template-columns:repeat(2,1fr)}.fleet-jump{grid-template-columns:repeat(2,1fr)}.ac-info{padding:20px}}
 
 /* ============ Shared bits ============ */
-nav{overflow-x:auto;scrollbar-width:none}
-nav::-webkit-scrollbar{display:none}
-nav button{white-space:nowrap}
+header.pac-nav-v2 nav{overflow-x:auto;scrollbar-width:none}
+header.pac-nav-v2 nav::-webkit-scrollbar{display:none}
+header.pac-nav-v2 nav button{white-space:nowrap}
 .tag{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:2px;background:var(--red-wash);color:var(--red);vertical-align:middle;margin-left:6px}
 .tag.dark{background:var(--panel-dark);color:#fff}
 .tag.amber{background:var(--warn-wash);color:var(--warn-ink)}
@@ -732,11 +732,11 @@ html[data-theme="dark"] .tech-card .tech-logo .dark{display:block}
 @media (max-width:900px){.shots.home{grid-template-columns:repeat(2,1fr)}}
 
 /* header chip */
-header nav{margin-left:4px}
-nav button{padding:0 14px}
+header.pac-nav-v2 nav{margin-left:4px}
+header.pac-nav-v2 nav button{padding:0 14px}
 .pilot-chip span{white-space:nowrap}
-@media (max-width:1560px){header .brand span{display:none}.pilot-chip .pid{display:none}}
-@media (max-width:1240px){nav button{padding:0 10px;font-size:14px}.pilot-chip span{display:none}}
+@media (max-width:1560px){header.pac-nav-v2 .brand span{display:none}.pilot-chip .pid{display:none}}
+@media (max-width:1240px){header.pac-nav-v2 nav button{padding:0 10px;font-size:14px}.pilot-chip span{display:none}}
 .pilot-chip{display:flex;align-items:center;gap:10px;color:var(--on-accent);text-decoration:none;border-radius:22px;padding:3px 12px 3px 3px}
 .pilot-chip:hover{background:rgba(255,255,255,.14)}
 .pilot-chip img{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--white);border:2px solid var(--white)}
@@ -837,9 +837,9 @@ dialog::backdrop{background:rgba(20,22,26,.55)}
   .pirep{grid-template-columns:1fr}
 }
 @media (max-width:640px){
-  header{padding:0 14px;gap:10px;height:auto;flex-wrap:wrap;padding-top:10px}
-  header .brand span{display:none}
-  nav{order:3;width:100%;margin:0}
+  header.pac-nav-v2{padding:0 14px;gap:10px;height:auto;flex-wrap:wrap;padding-top:10px}
+  header.pac-nav-v2 .brand span{display:none}
+  header.pac-nav-v2 nav{order:3;width:100%;margin:0}
   main{padding:16px}
   .readouts{grid-template-columns:repeat(2,1fr)}
   .kv{grid-template-columns:repeat(2,1fr)}
@@ -890,12 +890,12 @@ dialog::backdrop{background:rgba(20,22,26,.55)}
 .bid-status i{width:10px;height:10px;border-radius:50%;background:var(--steel)}
 .bid-card.live .bid-status i{background:#1f9d55}.bid-card.saved .bid-status i{background:#FFC845}.bid-card.done .bid-status i{background:#2b5fb4}
 @media (max-width:800px){.bid-facts{grid-template-columns:1fr 1fr}}
-@media (max-width:1680px){nav button{padding:0 11px}}
-@media (max-width:1500px){nav button{padding:0 9px;font-size:14.5px}.bid-pill .rt{display:none}.bid-pill{padding:5px 10px}}
+@media (max-width:1680px){header.pac-nav-v2 nav button{padding:0 11px}}
+@media (max-width:1500px){header.pac-nav-v2 nav button{padding:0 9px;font-size:14.5px}.bid-pill .rt{display:none}.bid-pill{padding:5px 10px}}
 @media (max-width:1320px){.pilot-chip span{display:none}}
 
 /* More menu: on narrower screens the less-used pages move into it */
-nav{overflow:visible}
+header.pac-nav-v2 nav{overflow:visible}
 .nav-more{position:relative;display:none;height:100%}
 .nav-more > button{background:none;border:0;color:rgba(255,255,255,.78);padding:0 12px;height:100%;cursor:pointer;font-weight:600;font-size:inherit;border-bottom:4px solid transparent;white-space:nowrap}
 .nav-more > button[aria-current="true"]{color:#fff;border-bottom-color:#fff}
@@ -906,8 +906,8 @@ nav{overflow:visible}
 .more-menu button[aria-current="true"]{color:var(--red)!important}
 /* the top bar holds ~10 links plus the flight pill and pilot chip: the rest go in "More" before anything overflows */
 /* fitNav() (app.js) moves links into "More" one at a time, from the end, until the top bar fits */
-nav .nav-extra.squeezed{display:none}
-nav.has-more .nav-more{display:block}
+header.pac-nav-v2 nav .nav-extra.squeezed{display:none}
+header.pac-nav-v2 nav.has-more .nav-more{display:block}
 
 /* ============ Sign-in ============ */
 .auth-dlg{max-width:440px}
@@ -915,7 +915,7 @@ nav.has-more .nav-more{display:block}
 .auth-err{color:var(--red);font-size:13.5px;font-weight:600}
 .auth-err:empty{display:none}
 .signin-btn{background:#fff!important;color:var(--red)!important;font-weight:700!important}
-nav button.auth-hidden{display:none!important}
+header.pac-nav-v2 nav button.auth-hidden{display:none!important}
 
 /* ============ My stats, airport collection, monthly recap ============ */
 .stat-tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:4px 0 8px}
@@ -973,7 +973,7 @@ html[data-theme="dark"] dialog{background:var(--white);color:var(--ink)}
 html[data-theme="dark"] .btn.ghost{color:#ff6b6b;border-color:#ff6b6b}
 html[data-theme="dark"] .muted,html[data-theme="dark"] small{color:var(--steel)}
 html[data-theme="dark"] a{color:#ff7a7a}
-html[data-theme="dark"] header a,html[data-theme="dark"] .btn,html[data-theme="dark"] .hero a{color:inherit}
+html[data-theme="dark"] header.pac-nav-v2 a,html[data-theme="dark"] .btn,html[data-theme="dark"] .hero a{color:inherit}
 html[data-theme="dark"] .tag{filter:brightness(.92)}
 html[data-theme="dark"] .stats-map{background:#14171b}
 html[data-theme="dark"] img.partner-logo,html[data-theme="dark"] .partner-card img,html[data-theme="dark"] .partner-strip img{background:#fff;border-radius:3px;padding:2px}
@@ -1076,7 +1076,7 @@ html[data-theme="dark"] .gate-table td.ok{color:#7FD9A2}html[data-theme="dark"] 
 .st-wx .mono{font-family:var(--mono);font-size:13.5px;line-height:1.5}.st-taf{margin-top:8px;color:var(--steel)}
 .st-sources{margin:0;padding-left:18px;font-size:14px;line-height:1.7}
 @media (max-width:1100px){.st-grid{grid-template-columns:1fr 1fr}.st-top{grid-template-columns:1fr}}
-@media print{body:has(#view-stations:not([hidden])) header,body:has(#view-stations:not([hidden])) .st-back,body:has(#view-stations:not([hidden])) .st-mapwrap{display:none!important}
+@media print{body:has(#view-stations:not([hidden])) header.pac-nav-v2,body:has(#view-stations:not([hidden])) .st-back,body:has(#view-stations:not([hidden])) .st-mapwrap{display:none!important}
   body:has(#view-stations:not([hidden])) main{margin:0!important;padding:0!important}.st-panel{break-inside:avoid;border-color:#bbb}}
 
 /* ============ Downloads center ============ */
@@ -1241,9 +1241,9 @@ img.frame-gold,.frame-demo.frame-gold{border-color:#d4af37!important;box-shadow:
 .discord-link{border-top:1px solid var(--line);padding-top:10px;font-size:14px}
 
 /* header: never let the right-hand buttons wrap or spill past the red bar */
-header>*{flex:none}
-header nav{flex:1 1 auto;min-width:0}
-header .btn,header button.btn,#openSettings,#signOutBtn,#signInBtn{white-space:nowrap}
+header.pac-nav-v2>*{flex:none}
+header.pac-nav-v2 nav{flex:1 1 auto;min-width:0}
+header.pac-nav-v2 .btn,header.pac-nav-v2 :is(#openSettings,#signOutBtn,#signInBtn){white-space:nowrap}
 .bid-pill{flex:none}
 .patch-tip{position:relative;display:inline-flex;outline:none;border-radius:50%}
 .patch-tip .tip{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%) translateY(4px);width:220px;padding:9px 11px;background:#1E2126;color:#fff;

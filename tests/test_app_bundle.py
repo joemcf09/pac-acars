@@ -30,6 +30,15 @@ check("it still revalidates on every page load", r.headers.get("Cache-Control") 
 again = client.get("/static/app.js?v=test", headers={"If-None-Match": r.headers.get("ETag", "").strip('"')})
 check("an unchanged script answers 304, so reloads stay quick", again.status_code == 304, again.status_code)
 check("the home page loads it", '/static/app.js?v=' in (ROOT / "static" / "index.html").read_text(encoding="utf-8"))
+for sheet in ("theme-loadsheet", "usability", "navigation"):
+    url = f"/static/{sheet}.css?v=revalidate-1"
+    html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+    check(f"the home page uses the revalidating stylesheet URL for {sheet}", url in html)
+    sheet_response = client.get(url)
+    check(f"{sheet} revalidates on page load", sheet_response.status_code == 200
+          and sheet_response.cache_control.no_cache)
+    unchanged = client.get(url, headers={"If-None-Match": sheet_response.headers["ETag"]})
+    check(f"{sheet} returns 304 when unchanged", unchanged.status_code == 304 and unchanged.cache_control.no_cache)
 for name in ("show", "api", "renderMissions", "renderDossier", "renderAcars", "loadLogbook", "renderHome", "renderStaffWorkspace",
              "renderFleet", "applyAuth", "homeLayout", "staffRelief"):
     check(f"{name}() is still in the script", re.search(rf"\bfunction {name}\(", body) is not None)

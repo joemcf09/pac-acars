@@ -65,6 +65,8 @@ def test_staff_maintenance_workspace():
                 page.get_by_role("button", name="MX-913", exact=True).click()
                 expect(page.get_by_role("heading", name="Maintenance history")).to_be_visible()
                 expect(page.locator("#mxDialog")).to_contain_text("C-check")
+                expect(page.locator("#mxDialog header")).to_have_css("position", "static")
+                expect(page.locator("header.pac-nav-v2")).to_be_in_viewport()
                 capture(page, "airframe-maintenance")
                 page.locator("#mxDialog").get_by_role("button", name="Close").click()
 
