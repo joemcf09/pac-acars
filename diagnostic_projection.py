@@ -13,10 +13,13 @@ import secrets
 import acmi
 import cargo_management
 import cargo_markets
+import commodity_catalog
+from dispatch import SHC_NAMES
+from uld_load import LOCKED_PACKAGING, REFERENCE, RESTRICTIONS
 from finance_reporting import COST_KEYS, INCIDENT_KEYS, INVESTING, MISSION_CATEGORIES, MONTHLY_MEMOS, OPERATING_LEDGER, TREASURY_PAY
 
 
-PROJECTION_VERSION = 1
+PROJECTION_VERSION = 2
 MAX_JSON_BYTES = 32 * 1024 * 1024
 NUMBER = "n"
 HIDDEN = "redact"
@@ -53,18 +56,39 @@ def obj(spec, **nested):
 
 
 AIRPORT = obj("icao:airport")
-UNIT = obj("awb:awb weight_lbs pieces unit:key pos:key indivisible volume_m3", shc=["enum"])
-ROUTING = obj("technical_stop retained_aboard classification:enum", destination=AIRPORT)
+# Keep only structured cargo evidence. Originator names, remarks, documents
+# and free-text descriptions remain outside the allowlist.
+DG_ENTRY = obj("awb:awb pos:uld_position un:dg_id cls:hazard sub:subsidiary_hazard imp:shc "
+               "pieces net:dg_quantity cao packing_instruction:packing_instruction section:dg_section")
+UNIT = obj("awb:awb weight_lbs pieces unit:key pos:uld_position indivisible volume_m3 "
+           "uld:uld_type packaging_state:packaging dg:shc contents:parcel_label",
+           shc=["shc"], dg_entry=DG_ENTRY, verified_piece_dimensions_cm=[[NUMBER]])
+MANUAL_STOCK = obj("operation:key strategic")
+ALLOCATION = obj("awb:awb weight_lbs pieces volume_m3 indivisible dg:shc", shc=["shc"])
+POSITION = UNIT | obj("tare_lbs loaded_weight_lbs gross_limit_lbs volume_limit_m3 protected_equipment "
+                      "dimensioned max_piece_height_in consolidation_restriction:uld_restriction",
+                      allocations=[ALLOCATION])
+ROUTING = obj("technical_stop retained_aboard classification:enum unload_station:airport", destination=AIRPORT)
 MANIFEST_LINE = obj(
-    "awb:awb shipment_id:key cargo_source_awb:key weight_lbs pieces deadline service:enum "
-    "unified_persistent_cargo non_commercial order source_awb:key connection:airport truck_from:airport "
-    "contract_id:key customer_ref:ref recovery_source_ref:ref deliver_h",
+    "awb:awb shipment_id:key cargo_source_awb:awb weight_lbs pieces deadline service:enum "
+    "unified_persistent_cargo non_commercial order source_awb:awb connection:airport truck_from:airport "
+    "contract_id:key customer_ref:ref recovery_source_ref:ref deliver_h "
+    "contents:parcel_label commodity_id:commodity_id commodity_version:catalogue_version "
+    "commodity_catalogue_version:catalogue_version packaging_state:packaging dg:shc indivisible",
     origin=AIRPORT, destination=AIRPORT, unit_details=[UNIT], recovery_source_awbs=["awb"],
-    awb_doc=obj("vol_m3 chg_kg"), shc=["enum"], organic_export_path=["airport"], strategic_export_path=["airport"],
-    interline=obj("bridge_id:key original_pieces"), recovery=obj("shipment_id:key"), units=[UNIT])
+    awb_doc=obj("vol_m3 chg_kg"), shc=["shc"], handling=["shc"], dg_entry=DG_ENTRY,
+    organic_export_path=["airport"], strategic_export_path=["airport"],
+    interline=obj("bridge_id:key original_pieces"), recovery=obj("shipment_id:key"),
+    manual_stock=MANUAL_STOCK, units=["uld_position"])
 EXCLUSION = obj("awb:awb origin:airport destination:airport gross_weight_lbs kind:enum reason:exclusion_reason")
-DISPATCH = obj("flight:flight flight_number:flight", origin=AIRPORT, destination=AIRPORT, shipments=[MANIFEST_LINE],
-               positions=[UNIT], offloaded_cargo=[MANIFEST_LINE],
+EQUIPMENT_LIMIT = obj("gross_lbs tare_lbs cube_m3")
+POSITION_LIMIT = obj("compartment:uld_compartment height_in", equipment=("map", "uld_type", EQUIPMENT_LIMIT))
+COMPARTMENT_LIMIT = obj("positions gross_lbs volume_m3 independent_weight_limit_lbs")
+DISPATCH = obj("flight:flight flight_number:flight uld_catalogue_version:catalogue_version retained_buildup",
+               origin=AIRPORT, destination=AIRPORT, shipments=[MANIFEST_LINE],
+               positions=[POSITION], dg=[DG_ENTRY], offloaded_cargo=[MANIFEST_LINE],
+               uld_position_limits=("map", "uld_position", POSITION_LIMIT),
+               uld_compartment_limits=("map", "uld_compartment", COMPARTMENT_LIMIT),
                cargo_manifest_exclusions=[EXCLUSION])
 ROTATION = obj("id:key index technical_origin unload:airport", technical_stops=["airport"])
 MISSION = obj("id:key customer_ref:ref contract_id:key category:enum", origin=AIRPORT, destination=AIRPORT,
@@ -77,8 +101,9 @@ DETAIL = obj("room_lbs", dispatch=DISPATCH, booking=BOOKING, cargo_manifest_excl
              remaining=[obj("", booking=BOOKING, report=obj("dep:airport arr:airport"))])
 MOVEMENT = obj(
     "deadline weight_lbs pieces booking_key:owner remaining_lbs original_pieces action:enum bridge_id:key "
-    "otto_id:key retained_aboard registration:key previous_status:enum actor:pilot operation:key batch:key",
-    source_awbs=["awb"], otto_routing=ROUTING, soc_rotation=ROTATION)
+    "otto_id:key retained_aboard registration:key previous_status:enum actor:pilot operation:key batch:key "
+    "strategic_native organic_export_lbs",
+    source_awbs=["awb"], otto_routing=ROUTING, soc_rotation=ROTATION, manual_stock=MANUAL_STOCK)
 PLAN = obj("id:key", sectors=[obj("number dep arr origin:airport destination:airport unload:airport technical_origin")])
 RECOGNITION = obj("revenue_cents weight_lbs",
                   items=[obj("shipment_id:key awb:awb start end amount_cents")])
@@ -130,10 +155,10 @@ CARGO = {
     "pireps": FLIGHTS | {"detail": ("json", DETAIL)},
     "otto_flights": OTTO | {"detail": ("json", DETAIL), "settlement": ("json", SETTLEMENT)},
     "cargo_shipments": fields("id:key awb:awb booking_key:owner source_awb:awb origin:airport destination:airport "
-                              "current_station:airport status:enum shipper:redact consignee:redact commodity:redact "
+                              "current_station:airport status:enum shipper:redact consignee:redact commodity:parcel_or_redacted "
                               "pieces gross_weight_lbs chargeable_weight_kg priority:enum security_status:enum "
                               "reserved_booking_key:owner reserved_previous_status:enum created_at updated_at claimed_by:pilot claimed_until")
-                      | {"data": ("json", MANIFEST_LINE), "handling": ("json", ["enum"])},
+                      | {"data": ("json", MANIFEST_LINE), "handling": ("json", ["shc"])},
     "cargo_movements": MOVES | {"details": ("json", MOVEMENT)},
     "bookings": fields("pilot_id:pilot requested_at") | {"data": ("json", BOOKING)},
     "acars_checkpoints": fields("pilot_id:pilot booking_at") | {"data": ("json", obj("requested_at saved_at phase:enum"))},
@@ -224,6 +249,30 @@ SETTINGS = obj("unified_persistent_cargo cargo_orders_enabled cargo_orders_hub_t
                **{cargo_markets.SETTING: PARTICIPATION})
 
 
+# Values come from public catalogues or the simulation's controlled vocabulary.
+# In particular, cargo and DG free text is never copied.
+CARGO_LABELS = {
+    "shc": frozenset(SHC_NAMES) | {"ELM", "CAO", "DGR"},
+    "uld_type": frozenset(REFERENCE["equipment"]),
+    "uld_restriction": frozenset(RESTRICTIONS),
+    "uld_compartment": frozenset(name for aircraft in REFERENCE["aircraft"].values()
+                                 for name in aircraft["lower_compartments"]) | {"main_deck"},
+    "packaging": LOCKED_PACKAGING | {"repackable"},
+    "parcel_label": {"E-commerce parcels", "E-commerce parcels in containers"},
+    "commodity_id": frozenset(commodity_catalog.PROFILES),
+    "dg_section": {"I", "IA", "IB", "II"},
+}
+CARGO_PATTERNS = {
+    "uld_position": r"(?:[ML][0-9]{1,2}|FWD(?: BULK)?|MID|AFT(?: BULK)?|BULK)",
+    "catalogue_version": r"(?:[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}|dc[0-9]{2}-[0-9]{1,3})",
+    "dg_id": r"(?:UN|ID)[0-9]{4}",
+    "hazard": r"[1-9](?:\.[1-6])?",
+    "subsidiary_hazard": r"(?:[1-9](?:\.[1-6])?)?",
+    "dg_quantity": r"[0-9]{1,5}(?:\.[0-9]{1,4})? (?:kg|L|pc|TI)",
+    "packing_instruction": r"(?:PI )?[0-9]{3}",
+}
+
+
 class Projection:
     def __init__(self, airports, aircraft):
         self.airports = frozenset(airports)
@@ -262,6 +311,8 @@ class Projection:
             return "Redacted"
         if rule == NUMBER:
             return value if type(value) in (bool, int) or type(value) is float and math.isfinite(value) else None
+        if rule == "packing_instruction" and type(value) is int and 100 <= value <= 999:
+            return value
         if not isinstance(value, str) or len(value) > 256:
             return None
         if rule in ("key", "pilot"):
@@ -283,6 +334,12 @@ class Projection:
                     "the current route and cargo rules." else "Review original eligibility evidence")
         if rule == "enum":
             return value if value in OPERATIONAL else "Other"
+        if rule == "parcel_or_redacted":
+            return value if value in CARGO_LABELS["parcel_label"] else "Redacted"
+        if rule in CARGO_LABELS:
+            return value if value in CARGO_LABELS[rule] else "Other" if rule == "shc" else None
+        if rule in CARGO_PATTERNS:
+            return value if re.fullmatch(CARGO_PATTERNS[rule], value) else None
         if rule == "clock":
             return value if re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,12})?", value) and Decimal(value).is_finite() else None
         if rule == "date":
@@ -322,6 +379,6 @@ class Projection:
             self.omissions["unexpected_arrays"] += 1
             return []
         result = self.scalar(rule, value)
-        if result is None or rule == "enum" and result != value:
+        if result is None or rule in ("enum", "shc") and result != value:
             self.omissions["unexpected_values"] += 1
         return result
