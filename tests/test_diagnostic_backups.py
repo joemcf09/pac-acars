@@ -269,10 +269,11 @@ def test_dbstat_fallback_is_explicit():
     assert D.analyze("ignored", connect=lambda _: WithoutDbstat())["available"] is False
 
 
-def test_wal_capture_allows_human_and_otto_and_stock_writes(tmp_path, monkeypatch):
+def test_wal_capture_and_finance_allow_human_and_otto_and_stock_writes(tmp_path, monkeypatch):
     import app as A
     import acars_checkpoints
     import cargo_orders
+    import finance_reporting
     import otto
     from otto_fixtures import dispatch_body, stock, submit
     from test_cargo_intelligence import setup as stock_setup
@@ -303,7 +304,17 @@ def test_wal_capture_allows_human_and_otto_and_stock_writes(tmp_path, monkeypatc
     monkeypatch.setattr(A, "ROUTES", {"PAC1022":A.ROUTES["PAC1022"]})
     monkeypatch.setattr(D, "guard", exercise_during_capture)
     captured = tmp_path / "capture.sqlite"
-    D.online_snapshot(A.DB_PATH, captured, time.monotonic() + 30)
+    original_summary = finance_reporting.flight_summary
+
+    def summarize_during_capture(con, period):
+        D.online_snapshot(A.DB_PATH, captured, time.monotonic() + 30)
+        assert con.execute("SELECT status FROM otto_flights WHERE id=?", (identity,)).fetchone()[0] == "Committed"
+        return original_summary(con, period)
+
+    monkeypatch.setattr(finance_reporting, "flight_summary", summarize_during_capture)
+    response = staff.get("/api/staff/finance/overview?compare=none")
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["metrics"]["flights"] == 0
     with closing(D.readonly(captured)) as con:
         assert con.execute("SELECT status FROM otto_flights WHERE id=?", (identity,)).fetchone()[0] == "Committed"
         assert acars_checkpoints.load(con, "PAC0150", now) is None

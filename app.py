@@ -603,6 +603,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi_operations.migrate(con)
         import acmi_lifecycle
         acmi_lifecycle.migrate(con)
+        import finance_reporting
+        finance_reporting.migrate(con)
         _hoppie_inbox_init(con)
 
 

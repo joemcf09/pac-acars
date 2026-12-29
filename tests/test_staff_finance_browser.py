@@ -203,6 +203,21 @@ with sync_playwright() as playwright:
     expect(page.locator("[data-fin-export]")).to_be_hidden()
     page.get_by_role("button", name="Apply / refresh").click()
     expect(page.get_by_role("heading", name="Operating comparison")).to_be_visible()
+    attempts = []
+
+    def contended_report(route):
+        attempts.append(route.request.url)
+        route.fulfill(status=503, json={"code": "database_busy", "error": "The logbook is temporarily busy."})
+
+    page.route(failure_route, contended_report, times=2)
+    page.get_by_role("button", name="Apply / refresh").click()
+    expect(page.get_by_role("alert")).to_contain_text("last successful report (stale)")
+    expect(page.locator("[data-fin-content]")).to_be_visible()
+    expect(page.locator("[data-fin-export]")).to_be_hidden()
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    page.get_by_role("button", name="Retry report").click()
+    expect(page.get_by_role("heading", name="Operating comparison")).to_be_visible()
+    expect(page.get_by_role("alert")).to_have_count(0)
     prior_count = len(reports)
     page.wait_for_timeout(1800)
     assert len(reports) == prior_count
