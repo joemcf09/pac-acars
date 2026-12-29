@@ -301,10 +301,33 @@ assert response(finance, "network" + Q).json["schedule"]["mode"] == "legacy"
 
 # Rollback-journal exclusive writer locks fail within the report budget without
 # switching journal mode or attempting a migration. A new request can recover.
-with closing(sqlite3.connect(A.DB_PATH)) as locked:
-    locked.execute("BEGIN EXCLUSIVE")
-    locked.execute("UPDATE wallet SET amount=999999 WHERE id=1")
-    assert response(finance, "overview" + Q, 503).json["error"]
-    locked.rollback()
+with patch.object(A.app.logger, "warning") as warning:
+    with closing(sqlite3.connect(A.DB_PATH)) as locked:
+        locked.execute("BEGIN EXCLUSIVE")
+        locked.execute("UPDATE wallet SET amount=999999 WHERE id=1")
+        unavailable = response(finance, "overview" + Q, 503).json
+        locked.rollback()
+    assert warning.call_args.args[1] == "sqlite_lock"
+
+
+def slow_report(con, *_args, **_kwargs):
+    con.execute("""WITH RECURSIVE counter(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM counter
+                  WHERE i<100000) SELECT SUM(i) FROM counter""").fetchone()
+
+
+import finance_api
+with patch.object(F, "REPORT_SECONDS", 0), patch.object(finance_api, "report_data", slow_report), \
+        patch.object(A.app.logger, "warning") as warning:
+    assert response(finance, "overview" + Q, 503).json == unavailable
+    assert warning.call_args.args[1] == "report_deadline"
+
 assert response(finance, "overview" + Q).json["treasury"]["period_movement"] == -205
+with F.snapshot(A.DB_PATH) as (con, _):
+    trace = []
+    con.set_trace_callback(trace.append)
+    F.flight_summary(con, requested({"quarter": "2025-Q1", "compare": "none"}, datetime.now(timezone.utc))[0])
+    con.set_trace_callback(None)
+    statement = next(sql for sql in trace if sql.startswith("WITH ops"))
+    plan = [r[3] for r in con.execute("EXPLAIN QUERY PLAN " + statement)]
+    assert any("idx_pireps_finance_summary" in row and "filed_at>?" in row for row in plan), plan
 print("ok — Finance calendars, authoritative reconciliation, coverage, ledger and scoped authorization")

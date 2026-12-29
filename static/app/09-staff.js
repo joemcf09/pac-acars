@@ -1557,7 +1557,7 @@ async function staffBackups() {
       <p>The archive contains a sanitized database for investigation. Restore requires a full disaster-recovery backup.</p>
       <form method="post" action="${endpoint}/download" target="pac-diagnostic-transfer">
         <label>Diagnostic profile <select name="profile"><option value="cargo">Cargo Integrity Diagnostic Snapshot</option>
-          <option value="system">General System Diagnostics</option></select></label>
+          <option value="system">General System Diagnostics</option><option value="finance">Finance Diagnostics</option></select></label>
         <input type="hidden" name="confirmation"><input type="hidden" name="reviewed" value="yes">
         <div class="row"><button class="btn" type="submit">Confirm and download</button>
           <button class="btn ghost" type="button" data-diagnostic-cancel>Cancel</button></div>

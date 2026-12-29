@@ -6,7 +6,6 @@ import io
 import json
 from math import isfinite
 import re
-import sqlite3
 from threading import BoundedSemaphore, Lock
 from time import monotonic
 
@@ -356,10 +355,15 @@ def register(app, database, load_settings):
             return jsonify(error="Submit the scenario from the Finance Center."), 403
         if request.method == "POST" and not 0 < (request.content_length or 0) <= 8192:
             return jsonify(error="Invalid scenario request size."), 413
+        log_report = report if report in capabilities.FINANCE_REPORTS or report == "scenario" else "unknown"
         if not admission.slots.acquire(blocking=False):
+            app.logger.info("Staff Finance outcome=admission_busy report=%s", log_report)
             return jsonify(error="Finance is busy. Try again shortly."), 429
+        start = monotonic()
+        stage = "open"
         try:
             with reporting.snapshot(database()) as (con, objects):
+                stage = "authorization"
                 pilot = auth.session_pilot(con)
                 if not pilot:
                     return jsonify(error="Please sign in to the website.", signin=True), 401
@@ -387,8 +391,13 @@ def register(app, database, load_settings):
                     raise ValueError("Invalid transaction reference.")
                 if detail:
                     filters["memo"] = 1
+                stage = "report"
                 data = report_data(con, objects, report, period, prior, load_settings(), as_of.timestamp(), filters,
                                    export=export, detail=detail, grants=grants)
+            elapsed = (monotonic() - start) * 1000
+            if elapsed >= 500:
+                app.logger.info("Staff Finance outcome=slow report=%s elapsed_ms=%.1f comparison=%s",
+                                log_report, elapsed, bool(prior))
             if data is None:
                 return jsonify(error="This calculation requires access to the underlying Finance report."), 403
             if detail and data["transaction"] is None:
@@ -400,11 +409,12 @@ def register(app, database, load_settings):
             return download(report, envelope, data) if export else jsonify(**envelope, **data)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
+        except reporting.SnapshotFailure as exc:
+            app.logger.warning("Staff Finance outcome=%s report=%s stage=%s sqlite_code=%s elapsed_ms=%.1f",
+                               exc.reason, log_report, stage, exc.code, (monotonic() - start) * 1000)
+            return jsonify(error=str(exc)), 503
         except reporting.Unavailable as exc:
             return jsonify(error=str(exc)), 503
-        except (OSError, sqlite3.Error):
-            app.logger.warning("Staff Finance report unavailable (%s).", report)
-            return jsonify(error="The report could not read the logbook in time. Try again or choose a shorter period."), 503
         finally:
             admission.slots.release()
 

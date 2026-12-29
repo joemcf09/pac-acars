@@ -312,3 +312,61 @@ def test_wal_capture_allows_human_and_otto_and_stock_writes(tmp_path, monkeypatc
         assert con.execute("SELECT status FROM otto_flights WHERE id=?", (identity,)).fetchone()[0] == "Enroute"
         assert acars_checkpoints.load(con, "PAC0150", now)
         assert cargo_orders._stock_clock(con)[0] > 0
+
+
+def test_finance_diagnostics_reproduce_reports_without_recorder_or_personal_data(tmp_path, monkeypatch):
+    import app as A
+    import finance_reporting as F
+    from finance_periods import requested
+    from finance_api import report_data
+    from staff_capabilities import FINANCE_REPORTS
+
+    _, admin, ceo, fleet, *_ = clients(A, tmp_path, monkeypatch)
+    monkeypatch.setattr(A, "settings", lambda: {"starting_capital": 5000, "acmi_enabled": True, **SCRIPT})
+    now = datetime.fromisoformat("2025-03-30T12:00:00+00:00")
+    period, prior = requested({"compare": "none"}, now)
+    date = period.start.timestamp() + 3600
+    with closing(A.db()) as con, con:
+        pid = con.execute("""INSERT INTO pireps(filed_at,pilot_id,demo,review_status,status,aircraft,dep,arr,category,
+            airframe,asset_id,revenue,cost,profit,payload_lbs,detail,remarks)
+            VALUES(?,'PAC0002',0,'Accepted','Delivered','B763F','KCVG','KSEA','Scheduled',
+            'TEST1','asset1',1000.50,400.25,620.75,1000,?,?)""",
+            (date, json.dumps({"track": [[1,2,3], SECRET], "profile": [SECRET], "events": [SECRET],
+                               "economics": {"aircraft_allocation": 110, "costs": {"fuel": 230.5},
+                                             "operating_terms": {"ownership": "owned", "aircraft": {"max_payload_lbs": 2000}}},
+                               "private": SECRET}), SECRET)).lastrowid
+        con.execute("INSERT INTO wallet(time,kind,amount,pirep_id,description) VALUES(?,'profit_share',22.5,?,?)",
+                    (date, pid, SECRET))
+        con.execute("INSERT INTO company_ledger(time,kind,amount,description) VALUES(?,'lease',-42.25,?)", (date, SECRET))
+        con.execute("INSERT INTO pirep_telemetry VALUES(?,1,'zlib',3,X'00',?)", (pid, SECRET.encode()))
+    with F.snapshot(A.DB_PATH) as (con, _):
+        original = F.summary(con, period, prior, 5000, now.timestamp())
+    for client in (admin, ceo):
+        response = download(client, token(client), "finance", buffered=True)
+        assert response.status_code == 200, response.get_json()
+    assert download(fleet, "bad", "finance").status_code in (401,403)
+    with ZipFile(BytesIO(response.data)) as archive:
+        settings = json.loads(archive.read("settings.json"))
+        assert settings == {"starting_capital": 5000, "acmi_enabled": True}
+        assert json.loads(archive.read("diagnostic-manifest.json"))["profile"] == "finance"
+        clean = tmp_path / "finance.sqlite"
+        clean.write_bytes(archive.read("diagnostic.sqlite"))
+        assert SECRET.encode() not in clean.read_bytes()
+    with closing(D.readonly(clean)) as con:
+        objects = {row[0] for row in con.execute("SELECT name FROM sqlite_schema")}
+        assert not {"pirep_telemetry", "pilots", "staff_role_permissions", "sessions"} & objects
+        projected = json.loads(con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()[0])
+        assert projected.keys() == {"economics"}
+        assert F.summary(con, period, prior, 5000, now.timestamp()) == original
+        for name in FINANCE_REPORTS:
+            with A.app.test_request_context():
+                assert report_data(con, objects, name, period, prior, settings, now.timestamp(), {},
+                                   grants=FINANCE_REPORTS) is not None
+        assert F.transaction_ledger(con, period, {}, detail=("human", str(pid)))["transaction"]["amount"] == 620.75
+    from tools.replay_finance_diagnostic import replay
+
+    recorded = tmp_path / "finance.zip"
+    recorded.write_bytes(response.data)
+    result = replay(recorded, tmp_path, ("overview", "ledger"), "quarter=2025-Q1&compare=none")
+    assert result["reports"]["overview"]["treasury"]["current_legacy_treasury"] == 5556
+    assert result["reports"]["ledger"]["totals"]["treasury_total"] == 556
