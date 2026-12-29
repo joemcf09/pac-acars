@@ -3300,9 +3300,6 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .otto-nav-fields :is(input,select) { width: 100%; }
 .otto-nav-import .field { margin: 0; }
 .otto-nav-import .otto-nav-help { margin-block: .42rem .65rem; font-size: .875rem; }
-.otto-nav-permission { padding: .75rem; margin-top: .8rem; background: var(--card); border: 1px solid var(--line); border-radius: .4rem; }
-.otto-nav-permission h5 { margin-bottom: .5rem; font-size: .95rem; }
-.otto-nav-permission input[type="checkbox"] { width: auto; flex: none; margin: .22em 0 0; }
 .otto-nav-optional { margin-top: .8rem; }
 .otto-nav-optional[open] .otto-nav-fields { margin-top: .65rem; }
 .otto-nav-import > p, .otto-nav-release details { font-size: .875rem; }

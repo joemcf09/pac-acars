@@ -86,27 +86,12 @@ async function ottoNavigationWorkspace(root, post, confirmation, current) {
       </div>
       <p class="otto-nav-help" data-package-help>Choose the format to see which files to put in the ZIP. Upload limit is 32 MiB total.</p>
       <div data-nav-source-details hidden>
-        <div class="otto-nav-fields" data-manual-metadata>
-          <label class="field">Provider or source <input name="source" maxlength="1000"></label>
-          <label class="field">Release date or version <input name="version" maxlength="1000"></label>
-        </div>
         <p class="otto-nav-help" data-fsbuild-help hidden>PAC reads the provider, AIRAC cycle, revision and validity dates from the ZIP.</p>
-        <section class="otto-nav-permission" aria-label="Reuse permission">
-          <h5>Reuse permission</h5>
-          <div class="otto-nav-fields">
-            <label class="field">License or permission terms
-              <input name="license" maxlength="1000" placeholder="License name or agreement title"></label>
-            <label class="field" data-fsbuild-rights hidden>Written authorization reference
-              <input name="rights_reference" maxlength="1000" placeholder="Agreement ID or dated permission letter"></label>
-          </div>
-          <p class="otto-nav-help" data-rights-help>Use the terms that allow PAC to store and share this data.</p>
-          <label class="otto-routing-check"><input type="checkbox" name="reuse_confirmed">
-            I have confirmed PAC can store, display and reuse this data.</label>
-        </section>
         <details class="otto-nav-optional"><summary>Optional details</summary>
           <div class="otto-nav-fields">
             <label class="field">Dataset display name <input name="name" maxlength="1000" placeholder="Leave blank to use provider and release"></label>
-            <label class="field" data-fsbuild-source hidden>Provider label override <input name="source_override" maxlength="1000"></label>
+            <label class="field">Provider or source <input name="source" maxlength="1000"></label>
+            <label class="field" data-manual-cycle>Release date or version <input name="version" maxlength="1000"></label>
             ${[["url","Source URL"],["coverage","Geographic coverage"],["coverage_summary","Coverage assessment"],
               ["attribution","Attribution"],["cycle","AIRAC or source cycle"]]
               .map(([key,label]) => `<label class="field" ${key === "cycle" ? "data-manual-cycle" : ""}>${label}
@@ -127,24 +112,10 @@ async function ottoNavigationWorkspace(root, post, confirmation, current) {
       field.querySelector("[data-package-help]").textContent = info ?
         info[1] + " Upload limit is 32 MiB total." : "Choose the format to see which files to put in the ZIP. Upload limit is 32 MiB total.";
       field.querySelector("[data-nav-source-details]").hidden = !info;
-      field.querySelector("[data-manual-metadata]").hidden = fsbuild;
-      field.querySelector("[data-fsbuild-rights]").hidden = !fsbuild;
       field.querySelector("[data-fsbuild-help]").hidden = !fsbuild;
-      field.querySelector("[data-fsbuild-source]").hidden = !fsbuild;
       field.querySelectorAll("[data-manual-cycle]").forEach(node => { node.hidden = fsbuild; });
-      for (const [i,key] of ["source","version"].entries()) {
-        const input = field.querySelector(`[name=${key}]`);
-        input.required = Boolean(info) && !fsbuild;
-        input.disabled = fsbuild;
-        input.placeholder = info?.[i+2] || "";
-      }
-      field.querySelector("[name=license]").required = Boolean(info);
-      field.querySelector("[name=reuse_confirmed]").required = Boolean(info);
-      field.querySelector("[name=source_override]").disabled = !fsbuild;
-      field.querySelector("[name=rights_reference]").required = fsbuild;
-      field.querySelector("[data-rights-help]").textContent = fsbuild ?
-        "Enter written permission for PAC to host the data and show it to Staff on maps. A personal subscription alone does not grant this permission." :
-        "Enter the license or agreement that allows PAC to use the package. Include required credit in Optional details.";
+      field.querySelector("[name=source]").placeholder = info?.[2] || "Use the package provider";
+      field.querySelector("[name=version]").placeholder = info?.[3] || "";
     };
     syncSources();
   }
@@ -182,10 +153,9 @@ async function ottoNavigationWorkspace(root, post, confirmation, current) {
     [...host.children].forEach((fieldset,i) => {
       const source = {};
       fieldset.querySelectorAll("input,select").forEach(input => {
-        if (input.disabled || input.closest("[hidden]")) return;
+        if (input.closest("[hidden]")) return;
         if (input.type === "file") body.set(String(i),input.files[0]);
-        else source[input.name === "source_override" ? "source" : input.name] = input.type === "checkbox" ? input.checked :
-          input.type === "number" ? Number(input.value) : input.value;
+        else source[input.name] = input.type === "number" ? Number(input.value) : input.value;
       });
       sources.push(source);
     });

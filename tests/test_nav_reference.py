@@ -179,8 +179,8 @@ def test_atomic_rollback_and_import_validation(tmp_path):
     clean.mkdir()
     package(zip_files(source),clean)
     assert (clean / "waypoints.csv").is_file()
-    with pytest.raises(ValueError,match="reuse"):
-        build(tmp_path / "bad.db",[(source,declaration(reuse_confirmed=False))])
+    with pytest.raises(ValueError,match="supported navigation data format"):
+        build(tmp_path / "bad.db",[(source,{"format":"invalid"})])
 
 
 def test_otto_reference_review(tmp_path):

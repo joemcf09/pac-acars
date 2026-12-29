@@ -47,19 +47,13 @@ def exercise(site, url, folder):
         upload = page.locator("[data-nav-form]")
         expect(upload.get_by_label("Format")).to_have_value("")
         expect(page.get_by_text("No active dataset")).to_be_visible()
-        expect(upload.get_by_label("License or permission terms")).to_be_hidden()
         upload.get_by_label("ZIP package").set_input_files({"name":"fixture.zip","mimeType":"application/zip","buffer":package.getvalue()})
         upload.get_by_label("Format").select_option("pac-csv")
         expect(upload.get_by_text("ZIP waypoints.csv",exact=False)).to_be_visible()
         expect(upload.get_by_label("Dataset display name")).to_be_hidden()
-        upload.get_by_text("Optional details",exact=True).click()
-        for label,key in (("Dataset display name","name"),("Provider or source","source"),
-                          ("Release date or version","version"),("License or permission terms","license")):
-            upload.get_by_label(label,exact=True).fill(declaration()[key])
-        upload.get_by_role("checkbox").check()
         upload.get_by_role("button",name="Validate and stage").click()
         page.get_by_role("button",name="Activate validated dataset").click()
-        expect(page.get_by_role("heading",name="Active dataset · Fixture")).to_be_visible()
+        expect(page.get_by_role("heading",name="Active dataset · PAC normalized CSV")).to_be_visible()
         capture(page,"navigation-data")
 
         page.get_by_role("button",name="Preferred Routings",exact=True).click()
@@ -119,12 +113,8 @@ def exercise(site, url, folder):
         expect(upload.get_by_text("PAC reads the provider",exact=False)).to_be_visible()
         expect(upload.get_by_label("Provider or source",exact=True)).to_be_hidden()
         expect(upload.get_by_label("Release date or version")).to_be_hidden()
-        upload.get_by_label("License or permission terms").fill("PAC test fixture")
-        upload.get_by_role("checkbox").check()
-        upload.get_by_role("button",name="Validate and stage").click()
-        assert upload.get_by_label("Written authorization reference").evaluate("(node) => node.validity.valueMissing")
-        upload.get_by_label("Written authorization reference").fill("Synthetic test fixture authored by PAC")
-        upload.get_by_label("Written authorization reference").blur()
+        expect(upload.get_by_label("Written authorization reference")).to_have_count(0)
+        expect(upload.get_by_role("checkbox")).to_have_count(0)
         if target:
             upload.screenshot(path=str(Path(target)/"navigation-import-desktop.png"))
         page.set_viewport_size({"width":390,"height":844})
@@ -158,7 +148,7 @@ def exercise(site, url, folder):
         page.get_by_role("button",name="Navigation Data",exact=True).click()
         page.get_by_text("Previous releases and activity",exact=True).click()
         page.get_by_role("button",name="Restore this version").click()
-        expect(page.get_by_role("heading",name="Active dataset · Fixture")).to_be_visible()
+        expect(page.get_by_role("heading",name="Active dataset · PAC normalized CSV")).to_be_visible()
         assert not errors,errors
         browser.close()
 
