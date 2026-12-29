@@ -85,11 +85,6 @@ def check_pilot(page, accounts, size):
     art.scroll_into_view_if_needed()
     expect(art).to_be_visible()
     assert art.evaluate("(img) => img.decode().then(() => img.naturalWidth > 0)")
-    manifest = page.request.get("/static/fleet/profiles/manifest.json").json()["profiles"]
-    for code, entry in manifest.items():
-        if not entry and code != "B738F":
-            expect(page.locator(f'[data-fleet-code="{code}"]').get_by_text("Profile artwork unavailable")).to_be_visible()
-            break
     a330.get_by_text("Aircraft Details", exact=False).click()
     expect(a330.get_by_text("Minimum runway")).to_be_visible()
     a330.get_by_text("Cargo and ULD configuration", exact=False).click()
@@ -129,6 +124,13 @@ def check_pilot(page, accounts, size):
     expect(locations).to_be_focused()
     with A.db() as con:
         con.execute("UPDATE airframes SET location='PANC' WHERE reg='UX-A330'")
+
+    if size == "desktop":
+        page.route("**/static/fleet/profiles/B738F*", lambda route: route.abort())
+        page.reload()
+        b738 = page.locator('[data-fleet-code="B738F"]')
+        expect(b738.get_by_text("Profile artwork unavailable")).to_be_visible()
+        expect(b738.get_by_role("button", name="Fleet Locations", exact=False)).to_be_visible()
 
 
 def check_staff(page, accounts, size):

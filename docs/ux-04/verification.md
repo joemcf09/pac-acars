@@ -1,6 +1,6 @@
 # UX-04 · Fleet Catalogue and Fleet Locations
 
-**Staging status: conditional.** The catalogue and fleet views are available for owner evaluation with eight supplied profiles. Full artwork acceptance requires the five original PNGs below. The owner decides when to stage, merge or deploy.
+**Staging status: ready for owner evaluation after the PR checks pass.** All 13 approved catalogue profiles are included. The owner decides when to stage, merge or deploy.
 
 ## Fleet data and release integrity
 
@@ -14,7 +14,7 @@ The deployment ZIP includes the master images, responsive derivatives and manife
 
 ## Artwork inventory
 
-Eight masters matched the supplied SHA-256 inventory. They have an RGBA channel and are 1536 × 1024. Each has 480 px and 960 px WebP derivatives. The original masters are retained byte for byte.
+The eight archive masters matched the supplied SHA-256 inventory. The other five came directly from the owner’s attached PNGs. All 13 are 1536 × 1024 RGBA images. Each has 480 px and 960 px WebP derivatives. The masters are retained byte for byte and the deployed manifest records their digests and paths.
 
 | Fleet code | Master |
 | --- | --- |
@@ -23,16 +23,16 @@ Eight masters matched the supplied SHA-256 inventory. They have an RGBA channel 
 | B722F | Included |
 | B732F | Included |
 | B733F | Included |
-| B738F | Original pending · PAC 737-800BCF Freighter in Red and White |
+| B738F | Owner attachment · PAC 737-800BCF Freighter in Red and White |
 | B742F | Included |
-| B744F | Original pending · PAC Boeing 747-400F Freighter Profile |
+| B744F | Owner attachment · PAC Boeing 747-400F Freighter Profile |
 | B748F | Included |
 | B752F | Included |
-| B763F | Original pending · PAC Boeing 767-300F Freighter |
-| B77F | Original pending · PAC Boeing 777F red-white freighter profile |
-| MD11F | Original pending · PAC MD-11F Red-White Freighter |
+| B763F | Owner attachment · PAC Boeing 767-300F Freighter |
+| B77F | Owner attachment · PAC Boeing 777F red-white freighter profile |
+| MD11F | Owner attachment · PAC MD-11F Red-White Freighter |
 
-The five pending files are listed in the supplied manifest as separate saved files. The archive omits them and the inline previews do not expose original PNG bytes to the workspace. Those catalogue rows use the local fallback. Artwork is illustrative.
+Artwork is illustrative. Aircraft without an approved profile, or with an unavailable image file, display the local fallback.
 
 ## Screenshots
 
@@ -54,19 +54,19 @@ Run `python tools/benchmark_fleet_locations.py --repo <checkout>` separately aga
 
 | Origin lookup | Upstream `fd3ec4a` | UX-04 |
 | --- | ---: | ---: |
-| Idle median / max | 20.12 / 38.87 ms | 8.67 / 25.57 ms |
+| Idle median / max | 21.76 / 41.24 ms | 8.71 / 9.83 ms |
 | Idle SELECT statements | 3,394 | 14 |
-| Concurrent median / max | 136.09 / 333.30 ms | 51.76 / 86.92 ms |
+| Concurrent median / max | 80.88 / 116.90 ms | 21.16 / 31.30 ms |
 | Concurrent SELECT statements | 3,370–3,394 | 14 |
 | Eligible tails before writes | 281 | 281 |
 
-The pilot booking succeeded, Otto received HTTP 409 for that same aircraft and the separate Otto release succeeded in both runs. The single successful release took 103 ms on upstream and 113 ms on the candidate under contention. Single writer samples describe this run only. The isolated backend check additionally moves a reviewed tail before commit and races two Staff sessions for one tail. Only one release succeeds, and the failed relocation attempt leaves the aircraft available at its new station.
+The pilot booking succeeded, Otto received HTTP 409 for that same aircraft and the separate Otto release succeeded in both runs. The single successful release took 76 ms on clean upstream and 54 ms on the candidate under contention. Single writer samples describe this run only. The isolated backend check additionally moves a reviewed tail before commit and races two Staff sessions for one tail. Only one release succeeds, and the failed relocation attempt leaves the aircraft available at its new station.
 
 ## Verification commands
 
 - `python tools/run_tests.py --no-ui` passed all 258 test files locally with the Cloud loopback addresses excluded from the proxy.
 - `python tests/test_ux_04_fleet_browser.py` passed the pilot and Staff flows in Chromium on the two viewports above.
-- `python -m pytest tests/test_deploy_package.py` verifies the actual website archive, including every supplied master, both WebP sizes and the manifest over Flask's public static routes.
+- `python -m pytest tests/test_deploy_package.py` verifies the actual website archive, including all 13 masters, both WebP sizes and the manifest over Flask's public static routes.
 - `python acars_client/build/build_linux.py --output <directory>` and the unprivileged Linux installation smoke test passed locally. The Windows installer and ZIP require the GitHub Windows runner.
 - GitHub Actions links the full backend, Chromium and both ACARS packaging checks to the exact PR commit.
 
@@ -82,4 +82,4 @@ The pilot booking succeeded, Otto received HTTP 409 for that same aircraft and t
 
 ## Proposed PAC Roadmap entry
 
-**UX-04 · Fleet Catalogue Redesign and Fleet Locations.** Implemented catalogue, pilot Fleet Locations and Otto station availability views. Attach the PR, screenshots, eligibility and contention evidence. Keep owner staging acceptance pending until the five original profiles are packaged and the staging checklist is signed off. The connected GitHub integration could not read the private PAC Roadmap. [PAC Roadmap](https://github.com/users/thunder175/projects/2)
+**UX-04 · Fleet Catalogue Redesign and Fleet Locations.** Implemented catalogue, pilot Fleet Locations and Otto station availability views. Attach the PR, screenshots, eligibility and contention evidence. Record all 13 approved profiles and the exact-head CI results. Keep owner staging acceptance pending until the staging checklist is signed off. The connected GitHub integration could not read the private PAC Roadmap. [PAC Roadmap](https://github.com/users/thunder175/projects/2)

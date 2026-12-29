@@ -64,10 +64,9 @@ client = app.app.test_client()
 prefix = '/static/fleet/profiles/'
 manifest = client.get(prefix + 'manifest.json').get_json()['profiles']
 assert set(manifest) == set(app.FLEET)
+assert all(manifest.values())
 for code, entry in manifest.items():
-    if entry is None:
-        assert code not in app.FLEET_ARTWORK
-        continue
+    assert entry['master'] == f'{code}.png'
     master = client.get(prefix + entry['master'])
     assert master.status_code == 200 and master.mimetype == 'image/png'
     assert hashlib.sha256(master.data).hexdigest() == entry['sha256']

@@ -108,9 +108,9 @@ def test_profile_assets_and_manifest():
     url = "/static/fleet/profiles/"
     manifest = client.get(url + "manifest.json").json["profiles"]
     assert set(manifest) == set(json.loads((A.BASE / "data/fleet.json").read_text()))
-    files = {code:entry for code, entry in manifest.items() if entry}
-    assert set(files) == set(client.get("/api/fleet").json["artwork"])
-    for code, entry in files.items():
+    assert all(manifest.values())
+    assert set(manifest) == set(client.get("/api/fleet").json["artwork"])
+    for code, entry in manifest.items():
         assert entry["master"] == f"{code}.png"
         response = client.get(url + entry["master"])
         assert response.status_code == 200 and response.mimetype == "image/png"

@@ -3384,6 +3384,7 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .fleet-location-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem 1rem; margin-block: 1rem; }
 .fleet-location-tools label { display: grid; gap: .2rem; min-width: 0; }
 .fleet-route-link { font: inherit; color: var(--red); text-decoration: underline; background: none; border: 0; cursor: pointer; }
+html[data-theme="dark"] .fleet-route-link { color: #ff8f8f; }
 .fleet-station-group + .fleet-station-group { margin-top: .45rem; }
 .fleet-station-group { border: 1px solid var(--line); border-radius: 4px; }
 .fleet-station-group > summary { padding: .6rem; cursor: pointer; font-weight: 700; }

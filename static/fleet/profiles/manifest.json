@@ -41,7 +41,14 @@
         "B733F-960.webp"
       ]
     },
-    "B738F": null,
+    "B738F": {
+      "master": "B738F.png",
+      "sha256": "e92517a3832c5c7208a8860043f0ed4019f91d8562bfbbcc0ff4bd95a2c29e5c",
+      "webp": [
+        "B738F-480.webp",
+        "B738F-960.webp"
+      ]
+    },
     "B742F": {
       "master": "B742F.png",
       "sha256": "b22c223c3df9b87019dfbc52d1703b53b15cd2d53093449bc91f1610d4803f84",
@@ -50,7 +57,14 @@
         "B742F-960.webp"
       ]
     },
-    "B744F": null,
+    "B744F": {
+      "master": "B744F.png",
+      "sha256": "c4b74c708fa038a615543ee210a3090065769c4b8bf66ba8079535c702882a24",
+      "webp": [
+        "B744F-480.webp",
+        "B744F-960.webp"
+      ]
+    },
     "B748F": {
       "master": "B748F.png",
       "sha256": "daf212e632c194eaa4604d9f392ad6094e4765f7892869572112bd93893d6e14",
@@ -67,8 +81,29 @@
         "B752F-960.webp"
       ]
     },
-    "B763F": null,
-    "B77F": null,
-    "MD11F": null
+    "B763F": {
+      "master": "B763F.png",
+      "sha256": "596774af325d99784229f90ce3754605f9ae167ab9b9c3c7326e270fb0af1c9b",
+      "webp": [
+        "B763F-480.webp",
+        "B763F-960.webp"
+      ]
+    },
+    "B77F": {
+      "master": "B77F.png",
+      "sha256": "df30ba3b24fcb22bb87bb22a2a3cc9925082cc323a89aacedc1e9eaf3ba222f2",
+      "webp": [
+        "B77F-480.webp",
+        "B77F-960.webp"
+      ]
+    },
+    "MD11F": {
+      "master": "MD11F.png",
+      "sha256": "ba62709258e38300142ce0f116fc5cd97d2b44b758a56327086c7cd8bbafe0ce",
+      "webp": [
+        "MD11F-480.webp",
+        "MD11F-960.webp"
+      ]
+    }
   }
 }
