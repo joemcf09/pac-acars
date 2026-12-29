@@ -1189,9 +1189,20 @@ def repair_logbook():
                 d = pirep_telemetry.full_detail(row)
             except (TypeError, ValueError):
                 continue  # no usable detail: nothing to repair, and never stop the website starting
-            if not isinstance(d, dict) or not d or d.get("v", 1) >= 2:
+            if not isinstance(d, dict) or not d:
                 continue
-            items = [list(x) for x in d.get("breakdown", [])]
+            version = d.get("v", 1)
+            if not isinstance(version, (int, float)) or not version < 2:
+                continue
+            breakdown, events = d.get("breakdown", []), d.get("events", [])
+            if not isinstance(breakdown, list) or not isinstance(events, list):
+                continue
+            if any(not isinstance(item, (list, tuple)) or len(item) < 2 or not isinstance(item[0], str)
+                   or not isinstance(item[1], (int, float)) for item in breakdown):
+                continue
+            if any(not isinstance(event, dict) for event in events):
+                continue
+            items = [list(item) for item in breakdown]
             notes = []
             rate = row["landing_rate"]
             if row["source"] == "MSFS" and rate is not None:
@@ -1200,7 +1211,7 @@ def repair_logbook():
                 if d.get("landing"):
                     d["landing"]["rate_fpm"] = rate
                 notes.append("landing rate corrected")
-            jumps = sorted([e for e in d.get("events", []) if e.get("kind") == "slew" and "POSITION JUMP" in e.get("text", "")], key=lambda e: e["t"])
+            jumps = sorted([e for e in events if e.get("kind") == "slew" and "POSITION JUMP" in e.get("text", "")], key=lambda e: e["t"])
             dist = lambda e: float(re.findall(r"([\d.]+)NM", e["text"])[0])
             removed, i = 0, 0
             while i < len(jumps) - 1:

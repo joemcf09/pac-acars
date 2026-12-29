@@ -285,6 +285,9 @@ def migrate(con):
         pirep_id INTEGER, PRIMARY KEY (pilot_id, family))""")
     con.execute("""CREATE TABLE IF NOT EXISTS wallet (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT, time REAL, kind TEXT,
         amount REAL, description TEXT, pirep_id INTEGER)""")
+    # Startup backpay looks up the existing flight pay for each accepted PIREP.
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_wallet_flight_pay_by_pirep
+        ON wallet(pirep_id) WHERE kind='flight_pay'""")
     con.execute("""CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, day TEXT, kind TEXT, data TEXT, status TEXT, pilot_id TEXT, created REAL)""")
     con.execute("""CREATE TABLE IF NOT EXISTS urgent (id TEXT PRIMARY KEY, data TEXT, created REAL, expires REAL, status TEXT, pilot_id TEXT)""")
     st = C["settings"]()

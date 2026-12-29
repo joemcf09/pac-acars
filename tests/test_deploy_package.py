@@ -2,10 +2,14 @@
 local flight state next to the code; none of it may ship, or the deploy trips its size guard (or worse, uploads it)."""
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
-from zipfile import ZipFile
 from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -69,3 +73,29 @@ def test_first_deploy_of_bot_restart_fix_passes_override_to_live_updater():
     # The live updater is from the previous release and may still default to
     # skipping the bot. The client must pass the restart on this deploy too.
     assert "PAC_SVC_DISCORD_RESTART='sudo systemctl try-restart pac-discord'" in deploy.remote_update_script()
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or os.name != "posix", reason="rollback is a Linux shell workflow")
+def test_legacy_rollback_keeps_release_links_until_pirep_telemetry_is_reinlined(tmp_path):
+    current = tmp_path / "releases" / "ready"
+    legacy = tmp_path / "releases" / "legacy"
+    shared = tmp_path / "shared" / "data"
+    for path in (current, legacy, shared):
+        path.mkdir(parents=True)
+    (tmp_path / "current").symlink_to(current)
+    (tmp_path / "previous").symlink_to(legacy)
+    with sqlite3.connect(shared / "logbook.db") as con:
+        con.execute("CREATE TABLE pirep_telemetry(pirep_id PRIMARY KEY)")
+        con.execute("INSERT INTO pirep_telemetry VALUES (17)")
+
+    environment = dict(os.environ, PAC_DEPLOY_ROOT=str(tmp_path), PAC_SHARED_DATA=str(shared),
+                       PAC_RELEASES_DIR=str(legacy.parent), PAC_SVC_DISCORD_RESTART="",
+                       PAC_SVC_RESTART="false", PAC_HEALTH_TIMEOUT="0")
+    result = subprocess.run(["bash", str(ROOT / "deploy" / "rollback.sh"), "legacy"],
+                            env=environment, capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    assert "Re-inline it before downgrading" in result.stderr
+    assert (tmp_path / "current").resolve() == current
+    assert (tmp_path / "previous").resolve() == legacy
+    with sqlite3.connect(shared / "logbook.db") as con:
+        assert con.execute("SELECT pirep_id FROM pirep_telemetry").fetchall() == [(17,)]
