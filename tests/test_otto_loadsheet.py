@@ -25,7 +25,9 @@ def dense_fixture(app, now):
             data = json.loads(con.execute("SELECT data FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0])
             data["awb_doc"]["vol_m3"] = usable * .99 / len(supply) if index < len(supply) else 50
             # Place the excess AWB at the end of allocation order on all seeds.
-            con.execute("UPDATE cargo_shipments SET data=? WHERE id=?", (json.dumps(data), sid))
+            # The 99% aggregate-cube case exercises unverified legacy freight.
+            # Its uniform source groups do not model calibrated equipment.
+            con.execute("UPDATE cargo_shipments SET data=?,security_status=NULL WHERE id=?", (json.dumps(data), sid))
             con.execute("UPDATE cargo_movements SET details=? WHERE shipment_id=?",
                         (json.dumps({"deadline": now + (10 + index) * 86400}), sid))
     return supply[0], [sid for _, sid, _ in supply], excess
@@ -152,8 +154,10 @@ def test_simbrief_smaller_load_reports_selected_awb(dispatcher):
     result = json_ok(staff.post("/api/staff/otto/plan", headers=headers, json=dict(
         dispatch_body("PAC7001", frame), action="import", planning_method="simbrief", raw=json.dumps(ofp))), 409)
     assert result["loading"] == {"reason": "ofp_payload", "awbs": [frame[2]], "filed_payload_lbs": 3000}
-    heavier_fuel = simbrief_document(app, "PAC7001", frame[0], "B77F", 4_000, now, points=[point])
-    heavier_fuel["weights"]["max_tow"] = heavier_fuel["weights"]["est_tow"] - 1_000
+    preliminary = json_ok(staff.post("/api/staff/otto/loadsheet", headers=headers, json=dispatch_body("PAC7001", frame)))
+    gross = preliminary["loadsheet"]["totals"]["loaded_payload_lbs"]
+    heavier_fuel = simbrief_document(app, "PAC7001", frame[0], "B77F", gross, now, points=[point])
+    heavier_fuel["weights"]["max_tow"] = heavier_fuel["weights"]["est_tow"] - (gross - 3_000)
     result = json_ok(staff.post("/api/staff/otto/plan", headers=headers, json=dict(
         dispatch_body("PAC7001", frame), action="import", planning_method="simbrief", raw=json.dumps(heavier_fuel))), 409)
     assert result["loading"] == {"reason": "payload", "awbs": [frame[2]], "room_lbs": 3000}

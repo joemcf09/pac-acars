@@ -311,7 +311,8 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
             continue
         item = dict(row)
         item.pop("updated_at")
-        item.pop("handling")
+        if not release_fields:
+            item.pop("handling")
         by, until = item.pop("claimed_by", None), item.pop("claimed_until", None) or 0
         item["claimed_by_me"] = bool(pilot_id and by == pilot_id and until >= now)
         data = item["data"] = shipment_data(item["data"])

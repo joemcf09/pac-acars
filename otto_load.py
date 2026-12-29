@@ -4,6 +4,7 @@ import aircraft_performance
 import cargo_manifest
 import dispatch
 import otto_cargo
+import uld_load
 import volume
 
 
@@ -92,7 +93,9 @@ def figures(booking, fuel, block_min, fleet, dry_weight, ofp):
                 awb_volume={item["awb"]: otto_cargo.shipment_volume(item, manifest.get("cargo_density"))
                             for item in manifest["shipments"]},
                 figures=sheet, checks=dispatch.loadsheet_checks(sheet, limits), balance=paper["balance"],
-                loading_brief=paper["loading_brief"])
+                loading_brief=paper["loading_brief"],
+                consolidation=uld_load.consolidation_space(manifest, booking.get("cargo_room_lbs"),
+                                                           volume.effective_capacity_m3(fleet[booking["aircraft"]])))
 
 
 def view(detail):

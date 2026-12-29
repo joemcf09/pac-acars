@@ -36,7 +36,7 @@ def test_reference_covers_supported_aircraft_and_preserves_simulator_caps():
 def test_frozen_weight_cube_pieces_and_chargeable_weight():
     result = analyze(1)["results"]
     assert {r["mode"]: r["position_count"] for r in result} == {
-        "baseline": 36, "calibrated": 36, "intra": 10, "consolidated": 8, "combined": 13,
+        "baseline": 36, "calibrated": 36, "intra": 10, "consolidated": 7, "combined": 12,
     }
     assert {r["net_lbs"] for r in result} == {83_220}
     assert {r["pieces"] for r in result} == {144}
@@ -149,6 +149,18 @@ def test_full_deck_can_still_share_and_bounds_only_impossible_awbs():
     assert uld_load.open_space_allows(item, {"positions": 1, "open_uld_space": None})
     item["data"]["awb_doc"]["vol_m3"] = 3
     item["data"]["unit_details"][0]["verified_piece_dimensions_cm"] = [[300, 220, 230]]
+    assert not uld_load.open_space_allows(item, packing)
+
+
+def test_exhausted_deck_can_accept_pieces_across_competing_layouts():
+    item = awb_item(14, [1200], 4)
+    key = uld_load.shared_key(item, item["data"]["unit_details"][0], across_awbs=True)
+    packing = dict(positions=0, across_awbs=True, can_repack=True, space_alternatives=[
+        {key: [(Decimal(600), Decimal(1)), (Decimal(600), Decimal(1))]},
+        {key: [(Decimal(700), Decimal(2)), (Decimal(600), Decimal(2))]},
+    ])
+    assert uld_load.open_space_allows(item, packing)
+    packing["space_alternatives"].pop()
     assert not uld_load.open_space_allows(item, packing)
 
 

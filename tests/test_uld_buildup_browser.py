@@ -66,7 +66,7 @@ def human(context, catalogue, folder, full=False):
     if catalogue == "calibrated":
         allocation = manifest.locator("details").first
         allocation.locator("summary").click()
-        expect(allocation.locator("li")).to_have_count(2)
+        expect(allocation.locator("li")).to_have_count(3)
         expect(manifest).to_contain_text("tare")
     if folder:
         manifest.screenshot(path=folder / f"human-{catalogue}.png", animations="disabled")
@@ -112,7 +112,7 @@ def otto(context, frame, catalogue, folder, full=False):
         return
     if catalogue == "calibrated":
         inspector.locator("summary").click()
-        expect(inspector.locator("li")).to_have_count(2)
+        expect(inspector.locator("li")).to_have_count(3)
         expect(inspector).to_contain_text("ULD tare")
         deck.get_by_text("Compartment loading", exact=True).click()
         expect(deck.get_by_role("rowheader", name="Forward lower hold")).to_be_visible()
@@ -173,6 +173,40 @@ if __name__ == "__main__":
                         assert context.request.post("/api/auth/login", data=dict(pilot_id="PAC0001", password=PASSWORD)).ok
                         human(context, "calibrated", None, full=True)
                         otto(context, freight[0][0], "calibrated", None, full=True)
+            with closing(app.db()) as con, con:
+                con.execute("""UPDATE cargo_shipments SET handling='["ECC","RMD"]',
+                    data=json_set(data,'$.shc',json('["ECC","RMD"]'),'$.handling',json('["ECC","RMD"]'),
+                    '$.unit_details[0].shc',json('["ECC","RMD"]')) WHERE id=?""", (freight[-1][1],))
+            with browser.new_context(base_url=origin, viewport=dict(width=1440, height=1040)) as context:
+                context.add_init_script("localStorage.setItem('pac-consent','1')")
+                context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+                assert context.request.post("/api/auth/login", data=dict(pilot_id="PAC0001", password=PASSWORD)).ok
+                page = context.new_page()
+                page.goto("/#staff/otto")
+                page.get_by_role("button", name="Dispatch Flight").click()
+                page.get_by_label("Flight number").fill("PAC7001")
+                page.get_by_label("Aircraft type").fill("B744F")
+                page.get_by_role("button", name="Find scheduled flights").click()
+                page.get_by_role("row").filter(has_text="PAC7001").get_by_role("button", name="Plan Flight").click()
+                page.get_by_label("Aircraft", exact=True).select_option(freight[0][0])
+                choices = page.locator(".otto-cargo-table")
+                protected = choices.get_by_role("row").filter(has_text=freight[-1][2])
+                expect(protected.get_by_text("ECC · RMD")).to_be_visible()
+                expect(protected.get_by_text("Separate position required")).to_be_visible()
+                expect(protected.get_by_text("Dangerous goods require separate handling", exact=False)).to_be_visible()
+                choices.get_by_label(f"Select AWB {freight[0][2]}").check()
+                protected.get_by_role("checkbox").check()
+                expect(page.locator("[data-load-status]")).to_contain_text("Preliminary loadsheet valid")
+                expect(page.locator("[data-release-summary]")).to_contain_text("Compatible space in occupied positions")
+                page.get_by_role("tab", name="Load & Limits").click()
+                deck = page.locator("[data-load-limits]")
+                deck.locator(".ls-cell:not(.empty)").nth(1).click()
+                inspector = deck.locator("[data-load-inspector]")
+                expect(inspector).to_contain_text("Dangerous goods require separate handling")
+                expect(inspector).to_contain_text("Why this position opened")
+                expect(inspector.get_by_text("Usable volume for consolidation").locator("..")).to_contain_text("0 m³")
+                deck.locator(".ls-cell:not(.empty)").first.click()
+                expect(inspector).to_contain_text("Permitted for compatible cargo")
     finally:
         server.shutdown()
         thread.join()

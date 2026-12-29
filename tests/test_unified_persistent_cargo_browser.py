@@ -86,12 +86,15 @@ def exercise(app, url):
 
         dossier.get_by_role("tab", name="SimBrief & request", exact=False).click()
         href = dossier.locator("#sbPlan").get_attribute("href")
-        assert parse_qs(urlparse(href).query)["cargo"] == ["5.137"], href
+        assert parse_qs(urlparse(href).query)["cargo"] == ["6.137"], href
         page.once("dialog", lambda dialog: dialog.accept())
         dossier.get_by_role("button", name="Request without OFP").click()
         expect(page.locator("#view-acars")).to_be_visible()
         booking = context.request.get("/api/acars/app/hello").json()["booking"]
-        assert booking["mission"]["payload_lbs"] == booking["dispatch"]["totals"]["weight_lbs"] == 5137
+        totals = booking["dispatch"]["totals"]
+        assert totals["weight_lbs"] == 5137
+        assert totals["uld_tare_lbs"] == 1000
+        assert booking["mission"]["payload_lbs"] == totals["loaded_payload_lbs"] == 6137
         assert {shipment["shipment_id"] for shipment in booking["dispatch"]["shipments"]} == {shipment_id, forward_id}
         print("ok · Unified cargo activation, recommendation, manual unload, SimBrief and ACARS")
         browser.close()

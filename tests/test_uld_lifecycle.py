@@ -19,7 +19,7 @@ from tools.uld_packing_comparison import fixture, packing
 
 
 FREIGHT = 83_220
-TARE = 3_445
+TARE = 3_180
 LOADED = FREIGHT + TARE
 AIRCRAFT = "MD11F"
 ROUTE = "PAC7003"
@@ -113,7 +113,7 @@ def human(app, staff, pilot, records, mode, now, total_cents, kilograms):
     assert sheet["loadsheet"]["payload"] == expected
     parsed = app.parse_ofp(ofp(app, frame, expected, now))
     if mode == "combined":
-        assert len(sheet["positions"]) == 13
+        assert len(sheet["positions"]) == 12
         net_only = app.parse_ofp(ofp(app, frame, FREIGHT, now))
         refusal = pilot.post("/api/booking", json=dict(body, ofp=net_only))
         assert refusal.status_code == 409 and "ULD equipment" in refusal.json["error"]

@@ -236,13 +236,15 @@ def allocate_cargo(con, context, mission, code, room, rules, now, *, arrival_at)
     routes = context["scheduled_connectivity"](con)
     available = {item["id"]: item for item in otto_cargo.shipments(
         con, origin, destination, routes, now, otto_cargo.ROUTE_COMPATIBLE, mission=mission)}
-    candidates = [item for item in cargo_network.transfer_options(
-        con, origin, destination, routes, now=now, mission=mission, release_fields=True) if item["id"] in available]
+    candidates = [dict(available[item["id"]], claimed_by_me=item["claimed_by_me"])
+                  for item in cargo_network.transfer_options(
+                      con, origin, destination, routes, now=now, mission=mission, release_fields=True)
+                  if item["id"] in available]
     usable = volume.effective_capacity_m3(context["FLEET"][code])
     suggested = context["automatic_cargo"](con, mission, code, room=room, now=now, eligible=candidates,
         max_shipments=cargo_network.TRANSFER_LIMIT, arrival_at=arrival_at,
         check_manifest=(lambda manifest: otto_load.cube(manifest, usable, True)) if usable and volume.enabled(rules) else None)
-    return [available[item["id"]] for item in suggested], candidates
+    return suggested, candidates
 
 
 def release_inputs(con, body, context, now, *, measure=True):
@@ -448,6 +450,9 @@ def positioning_release(context, route, frame, profile, rules, index, mode, sele
         routing = dict(item["routing"], technical_stop=item["unload_sector"] != index, itinerary_origin=route["origin"])
         active[i] = dict(item, routing=routing)
     mission = positioning.mission(origin, destination, frame["type"], number, commercial=cargo)
+    # The existing multi-sector itinerary has separate custody and load plans.
+    if cargo and len(route["sectors"]) == 1 and cargo_orders.enabled(rules):
+        mission = cargo_orders.empty_offer(mission)
     schedule = dict(network=positioning.MODE, id=positioning.PREFIX + route["id"], sector=index,
                     out=sector["planned_out"] if index or route["departure"] is not None else None, in_at=None)
     return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=active,
@@ -483,7 +488,8 @@ def itinerary_cargo(con, body, context, now, route):
                 raise ValueError("Choose all available cargo for this intermediate unloading plan.")
         else:
             routing = item["routing"]
-        item.update(unload_sector=index, routing=dict(routing, unload_station=station))
+        item.update(unload_sector=index, truck=routing["classification"] == "ground",
+                    routing=dict(routing, unload_station=station))
     return mode, selected
 
 

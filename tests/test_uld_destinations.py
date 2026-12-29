@@ -21,10 +21,12 @@ import uld_load
 @contextmanager
 def destination_order(enabled):
     token = uld_load.destination_preference.set(enabled)
+    strategy = uld_load.packing_strategy.set("first_fit")
     try:
         yield
     finally:
         uld_load.destination_preference.reset(token)
+        uld_load.packing_strategy.reset(strategy)
 
 
 def mixed_load(code, origin, unload, onward, *, technical=None):
@@ -143,8 +145,9 @@ def through_rotation(app, staff, headers, clock, instance, unload, onward, feede
             comparison[label] = metrics(sheet, reviewed["release"])
             assert comparison[label]["accepted_awbs"] == awbs
     compare_pair(comparison["first_fit"], comparison["destination_aware"])
-    json_ok(staff.post(path, headers=headers, json=dict(body, action="dispatch", review=reviewed["review"])))
-    otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
+    with destination_order(True):
+        json_ok(staff.post(path, headers=headers, json=dict(body, action="dispatch", review=reviewed["review"])))
+        otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
 
     def active_flight():
         with closing(app.db()) as con:
