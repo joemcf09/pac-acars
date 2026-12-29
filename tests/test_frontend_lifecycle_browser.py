@@ -156,7 +156,8 @@ def replay_and_history(page, pirep):
     path = f"**/api/logbook/{pirep}"
     held = []
     page.route(path, lambda route: held.append(route))
-    aircraft.evaluate("el => el.click()")
+    locations.click()
+    aircraft.click()
     expect(dialog).to_be_visible()
     dialog.locator(f'[data-open="{pirep}"]').evaluate("el => el.click()")
     wait_for_held(page, held, 1)

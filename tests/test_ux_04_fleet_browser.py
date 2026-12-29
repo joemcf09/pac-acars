@@ -120,6 +120,9 @@ def check_pilot(page, accounts, size):
         con.execute("UPDATE airframes SET location='KCVG' WHERE reg='UX-A330'")
     dialog.get_by_role("button", name="Refresh", exact=True).click()
     expect(dialog.get_by_role("row").filter(has_text="UX-A330")).to_contain_text("KCVG")
+    assert dialog.locator(".staff-table-scroll").evaluate_all(
+        "(regions) => regions.every(region => region.scrollWidth <= region.clientWidth + 1)"
+    )
     capture(page, "pilot-locations-" + size)
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
