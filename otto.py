@@ -320,6 +320,15 @@ def navigation(con, frame, mission, body, context, *, at=None):
     return otto_navigation.plan(con, context, mission, frame["type"], body, feasible, at=at)
 
 
+def packing_booking(release, mission, now):
+    frame = release.frame
+    network, source_id = release.schedule["network"], release.schedule["id"]
+    selection = ",".join(item["id"] for item in release.selected)
+    return dict(mission=dict(mission, payload_lbs=0), aircraft=frame["type"], airframe=frame["reg"],
+                asset_id=frame["asset_id"], flight_number=release.number, requested_at=now, ofp=None,
+                manifest_seed=f"OTTO:{network}:{source_id}:{frame['reg']}:{selection}")
+
+
 def prepare_release(con, body, context, now, actor, release, projected_fuel=None, previous_quotes=(), *,
                     nav=None, fitted_plan=None, approved_caution=None, load_only=False, departure=None):
     rules, mission, frame = release.rules, release.mission, release.frame
@@ -351,11 +360,14 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     capacity = frame_profile["usable_fuel_lbs"]
     empty_mission = dict(mission, payload_lbs=0)
     empty_mission.pop("volume_cap", None)
-    booking = dict(mission=empty_mission, aircraft=code, airframe=reg, asset_id=frame["asset_id"],
-                   flight_number=release.number, requested_at=now, ofp=None,
-                   manifest_seed=f"OTTO:{network}:{source_id}:{reg}:{','.join(x['id'] for x in selected)}")
+    booking = packing_booking(release, empty_mission, now)
     manifest, occupied, usable = otto_load.pack(context, booking, selected, payload, room, frame_profile, rules)
+    packed_payload = manifest["weights"]["payload_lbs"]
+    if ofp and mode == "commercial" and abs(ofp["payload_lbs"] - packed_payload) > 2:
+        raise ValueError("The SimBrief payload must match the loaded payload including ULD equipment.")
     booking["dispatch"] = manifest
+    if mode == "commercial":
+        booking["otto_cargo_routing"] = {item["id"]: item["routing"] for item in selected}
     dry_weight = None if ofp else (context["learned_dow"](code, "", con=con) or {}).get("dow")
     if load_only:
         return dict(booking=booking, room_lbs=room, volume_m3=occupied, available_volume_m3=usable,
@@ -376,7 +388,6 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
         booking["mission"], code, context["FLEET"], quote_rules, lane_distance, wet_lease=wet_lease))
     if mode == "commercial":
         booking["cargo_accounting_version"] = cargo_revenue.VERSION
-        booking["otto_cargo_routing"] = {item["id"]: item["routing"] for item in selected}
         cargo_network.prepare_rotation_routing(booking)
         if previous_quotes:
             booking["cargo_commercial"] = previous_quotes[-1]["booking"]["cargo_commercial"]
@@ -1617,9 +1628,15 @@ def register(app, context, clock=None):
             profile = context["FLEET"][frame["type"]]
             depart = release.schedule["out"]
             filing_number = getattr(release, "filing_number", release.number)
+            flight_payload = release.payload
+            if release.mode == "commercial" and release.selected:
+                packing = packing_booking(release, release.mission, now)
+                manifest, _, _ = otto_load.pack(context, packing, release.selected, release.payload,
+                                                 profile["max_payload_lbs"], profile, release.rules)
+                flight_payload = manifest["weights"]["payload_lbs"]
             if body["action"] == "generate":
                 params = otto_planning.generation_params(
-                    context, profile, filing_number, frame, release.mission, release.payload, depart or now, actor)
+                    context, profile, filing_number, frame, release.mission, flight_payload, depart or now, actor)
                 if key := body.get("preferred_for_simbrief"):
                     if body.get("simbrief_route_authorized") is not True:
                         raise ValueError("Confirm that this routing may be shared with SimBrief.")
@@ -1653,13 +1670,15 @@ def register(app, context, clock=None):
                 return jsonify(params=params, signed=True, timestamp=timestamp)
             document, provenance = otto_planning.load_document(context, body, actor)
             plan = otto_planning.normalize(
-                document, provenance, release.mission, frame, profile, release.payload, depart, now, context, filing_number,
+                document, provenance, release.mission, frame, profile, flight_payload, depart, now, context, filing_number,
                 selected=release.selected)
             assess_plan(context, release, plan, actor, now=now)
             with closing(db()) as con:
                 _, _, _, _, room, fob, _ = flight_plan(
                     con, frame, release.mission, release.schedule["network"], context, release.rules, now, plan)
             otto_load.payload_limit(release.selected, room, f"The OFP fuel load leaves only {room:,} lb of allowable payload.")
+            if flight_payload > room:
+                raise ValueError("The OFP fuel load cannot lift the selected freight and ULD equipment.")
             token = otto_planning.seal().dumps(dict(inputs=plan_inputs(release, actor), plan=plan))
             return jsonify(plan_token=token, plan=dict(identity=plan["identity"], route=plan["route"],
                            distance_nm=plan["distance_nm"], block_min=plan["block_seconds"]/60,

@@ -1,0 +1,493 @@
+{
+  "releases": [
+    {
+      "aircraft": "B738F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000001",
+          "901-10000012",
+          "901-10000023",
+          "901-10000034"
+        ],
+        "estimated_cost": 27505,
+        "estimated_revenue": 3748,
+        "estimated_sector_contribution": -23757,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3800,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 26.49560297444726,
+        "median_human_preview_cpu_ms": 92.55,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000045"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 1000
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000001",
+          "901-10000012",
+          "901-10000023",
+          "901-10000034"
+        ],
+        "estimated_cost": 27505,
+        "estimated_revenue": 3748,
+        "estimated_sector_contribution": -23757,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3800,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 26.49560297444726,
+        "median_human_preview_cpu_ms": 86.71,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000045"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 1000
+      },
+      "onward": "KAFW",
+      "route": "KCVG\u2013KONT"
+    },
+    {
+      "aircraft": "B752F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000056",
+          "901-10000060",
+          "901-10000071",
+          "901-10000082"
+        ],
+        "estimated_cost": 35688,
+        "estimated_revenue": 3688,
+        "estimated_sector_contribution": -32000,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3308,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 20.675,
+        "median_human_preview_cpu_ms": 106.95,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000093"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 508
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000056",
+          "901-10000060",
+          "901-10000071",
+          "901-10000082"
+        ],
+        "estimated_cost": 35688,
+        "estimated_revenue": 3688,
+        "estimated_sector_contribution": -32000,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3308,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 20.675,
+        "median_human_preview_cpu_ms": 102.16,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000093"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 508
+      },
+      "onward": "KAFW",
+      "route": "KCVG\u2013KONT"
+    },
+    {
+      "aircraft": "B763F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000104",
+          "901-10000115",
+          "901-10000126",
+          "901-10000130"
+        ],
+        "estimated_cost": 46304,
+        "estimated_revenue": 4317,
+        "estimated_sector_contribution": -41987,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3308,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 13.783333333333333,
+        "median_human_preview_cpu_ms": 104.34,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000141"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 508
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000104",
+          "901-10000115",
+          "901-10000126",
+          "901-10000130"
+        ],
+        "estimated_cost": 46304,
+        "estimated_revenue": 4317,
+        "estimated_sector_contribution": -41987,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3308,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 13.783333333333333,
+        "median_human_preview_cpu_ms": 97.89,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000141"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 508
+      },
+      "onward": "KAFW",
+      "route": "KCVG\u2013KONT"
+    },
+    {
+      "aircraft": "B738F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000152",
+          "901-10000163",
+          "901-10000174",
+          "901-10000185"
+        ],
+        "estimated_cost": 5564,
+        "estimated_revenue": 2328,
+        "estimated_sector_contribution": -3236,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3800,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 26.49560297444726,
+        "median_human_preview_cpu_ms": 61.11,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000196"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 1000
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000152",
+          "901-10000163",
+          "901-10000174",
+          "901-10000185"
+        ],
+        "estimated_cost": 5564,
+        "estimated_revenue": 2328,
+        "estimated_sector_contribution": -3236,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3800,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 26.49560297444726,
+        "median_human_preview_cpu_ms": 60.56,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000196"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 1000
+      },
+      "onward": "KDEN",
+      "route": "KCVG\u2013KSDF"
+    },
+    {
+      "aircraft": "MD11F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000200",
+          "901-10000211",
+          "901-10000222",
+          "901-10000233"
+        ],
+        "estimated_cost": 45805,
+        "estimated_revenue": 3276,
+        "estimated_sector_contribution": -42529,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 12.807692307692308,
+        "median_human_preview_cpu_ms": 55.26,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000244"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 530
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000200",
+          "901-10000211",
+          "901-10000222",
+          "901-10000233"
+        ],
+        "estimated_cost": 45805,
+        "estimated_revenue": 3276,
+        "estimated_sector_contribution": -42529,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 12.807692307692308,
+        "median_human_preview_cpu_ms": 53.35,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000244"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 530
+      },
+      "onward": "KCVG",
+      "route": "KAFW\u2013KONT"
+    },
+    {
+      "aircraft": "MD11F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000255",
+          "901-10000266",
+          "901-10000270",
+          "901-10000281"
+        ],
+        "estimated_cost": 122101,
+        "estimated_revenue": 12177,
+        "estimated_sector_contribution": -109924,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 12.807692307692308,
+        "median_human_preview_cpu_ms": 78.11,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000292"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 530
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000255",
+          "901-10000266",
+          "901-10000270",
+          "901-10000281"
+        ],
+        "estimated_cost": 122101,
+        "estimated_revenue": 12177,
+        "estimated_sector_contribution": -109924,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 85.0,
+        "mean_position_weight_pct": 12.807692307692308,
+        "median_human_preview_cpu_ms": 61.72,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000292"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 530
+      },
+      "onward": "KCVG",
+      "route": "RKSI\u2013PANC"
+    },
+    {
+      "aircraft": "B77F",
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000303",
+          "901-10000314",
+          "901-10000325",
+          "901-10000336"
+        ],
+        "estimated_cost": 169669,
+        "estimated_revenue": 18264,
+        "estimated_sector_contribution": -151405,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 84.99999999999999,
+        "mean_position_weight_pct": 11.1,
+        "median_human_preview_cpu_ms": 116.2,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000340"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 2,
+        "tare_lbs": 530
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000303",
+          "901-10000314",
+          "901-10000325",
+          "901-10000336"
+        ],
+        "estimated_cost": 169669,
+        "estimated_revenue": 18264,
+        "estimated_sector_contribution": -151405,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 84.99999999999999,
+        "mean_position_weight_pct": 11.1,
+        "median_human_preview_cpu_ms": 139.65,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "rejected_awbs": [
+          "901-10000340"
+        ],
+        "rejection_reason": "position_envelope",
+        "single_destination_ulds": 0,
+        "tare_lbs": 530
+      },
+      "onward": "RKSI",
+      "route": "PANC\u2013VHHH"
+    }
+  ],
+  "rotations": [
+    {
+      "aircraft": "B77F",
+      "completed_sectors": [
+        {
+          "cost": 169669.0,
+          "revenue": 0.0
+        },
+        {
+          "cost": 106165.0,
+          "revenue": 37822.0
+        },
+        {
+          "cost": 8633.0,
+          "revenue": 790.0
+        }
+      ],
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000351",
+          "901-10000362",
+          "901-10000373",
+          "901-10000384"
+        ],
+        "estimated_cost": 169669,
+        "estimated_revenue": 0,
+        "estimated_sector_contribution": -169669,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 84.99999999999999,
+        "mean_position_weight_pct": 11.1,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "single_destination_ulds": 2,
+        "tare_lbs": 530
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000351",
+          "901-10000362",
+          "901-10000373",
+          "901-10000384"
+        ],
+        "estimated_cost": 169669,
+        "estimated_revenue": 0,
+        "estimated_sector_contribution": -169669,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 84.99999999999999,
+        "mean_position_weight_pct": 11.1,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "single_destination_ulds": 0,
+        "tare_lbs": 530
+      },
+      "onward": "KCLT",
+      "recognized_awb_cents": 3861118,
+      "route": "VHHH\u2013PANC\u2013KCVG"
+    },
+    {
+      "aircraft": "B77F",
+      "completed_sectors": [
+        {
+          "cost": 169669.0,
+          "revenue": 0.0
+        },
+        {
+          "cost": 83329.0,
+          "revenue": 31415.0
+        },
+        {
+          "cost": 44038.0,
+          "revenue": 4112.0
+        }
+      ],
+      "destination_aware": {
+        "accepted_awbs": [
+          "901-10000406",
+          "901-10000410",
+          "901-10000421",
+          "901-10000432"
+        ],
+        "estimated_cost": 169669,
+        "estimated_revenue": 0,
+        "estimated_sector_contribution": -169669,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 84.99999999999999,
+        "mean_position_weight_pct": 11.1,
+        "mixed_destination_ulds": 0,
+        "positions": 2,
+        "single_destination_ulds": 2,
+        "tare_lbs": 530
+      },
+      "first_fit": {
+        "accepted_awbs": [
+          "901-10000406",
+          "901-10000410",
+          "901-10000421",
+          "901-10000432"
+        ],
+        "estimated_cost": 169669,
+        "estimated_revenue": 0,
+        "estimated_sector_contribution": -169669,
+        "freight_lbs": 2800,
+        "loaded_lbs": 3330,
+        "mean_position_cube_pct": 84.99999999999999,
+        "mean_position_weight_pct": 11.1,
+        "mixed_destination_ulds": 2,
+        "positions": 2,
+        "single_destination_ulds": 0,
+        "tare_lbs": 530
+      },
+      "onward": "KORD",
+      "recognized_awb_cents": 3552661,
+      "route": "VHHH\u2013PANC\u2013KLAX"
+    }
+  ]
+}

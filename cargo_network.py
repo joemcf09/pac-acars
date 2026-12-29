@@ -10,6 +10,7 @@ import time
 import uuid
 
 import cargo_manifest
+import uld_load
 
 
 LOG = logging.getLogger(__name__)
@@ -286,13 +287,16 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     rotation = (mission or {}).get("soc_rotation")
     if rotation and rotation["technical_origin"]:
         key = "ROT:" + rotation["id"]
-        ids = [row[0] for row in con.execute("""SELECT s.id FROM cargo_shipments s WHERE s.reserved_booking_key=?
-            ORDER BY (SELECT MAX(m.id) FROM cargo_movements m
-                WHERE m.shipment_id=s.id AND m.event_type='FLIGHT_ARRIVAL'),s.awb""", (key,))]
+        rows = con.execute("""SELECT s.id, m.details FROM cargo_shipments s
+            LEFT JOIN cargo_movements m ON m.id=(SELECT MAX(last.id) FROM cargo_movements last
+                WHERE last.shipment_id=s.id AND last.event_type='FLIGHT_ARRIVAL')
+            WHERE s.reserved_booking_key=? ORDER BY m.id,s.awb""", (key,)).fetchall()
+        ids = [row["id"] for row in rows]
+        evidence = {row["id"]: shipment_data(row["details"]).get("uld_buildup") for row in rows}
         if selected_ids is not None and set(selected_ids) != set(ids):
             raise ValueError("Only the complete through manifest can continue from this technical stop.")
-        return [dict(item, claimed_by_me=True, customer_deadline=customer_deadline(con, item["id"],
-                     item["booking_key"].startswith("ORDER:"), item["data"]))
+        return [dict(item, claimed_by_me=True, uld_buildup=evidence[item["id"]],
+                     customer_deadline=customer_deadline(con, item["id"], item["booking_key"].startswith("ORDER:"), item["data"]))
                 for item in selected_transfers(con, ids, origin, destination, routes, key, pilot_id, mission=mission)]
     if rotation:
         destination = rotation["unload"]
@@ -430,7 +434,9 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
                     raise ValueError(f"Transfer shipment {row['awb']} is not routed through {destination}.")
             allowed[shipment_id] = item
     else:
-        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id, mission=mission, selected_ids=shipment_ids)}
+        # Keep warehouse provenance for the shared packer's compatibility check.
+        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id,
+                   release_fields=True, mission=mission, selected_ids=shipment_ids)}
     selected = []
     for shipment_id in shipment_ids:
         item = allowed.get(shipment_id)
@@ -691,7 +697,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
         shipment["unit_details"] = [
             {**p, "dg_entry": next((g for g in dispatch.get("dg") or []
                                     if g.get("pos") == p.get("pos") and g.get("awb") == permanent_awb), None)}
-            for p in dispatch.get("positions") or [] if p.get("awb") == permanent_awb
+            for p in uld_load.awb_units(dispatch.get("positions") or [], permanent_awb)
         ]
         if existing_status is None:
             if problem := cargo_manifest.problem({"id": shipment_id, "awb": permanent_awb, "data": shipment}):
@@ -705,7 +711,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             "pieces": shipment.get("pieces"),
             "uld_assignments": [
                 {"position": p.get("pos"), "uld": p.get("uld"), "unit": p.get("unit")}
-                for p in dispatch.get("positions") or [] if p.get("awb") == permanent_awb
+                for p in uld_load.awb_units(dispatch.get("positions") or [], permanent_awb)
             ],
         }, separators=(",", ":"))
         row = con.execute("SELECT id,data FROM cargo_shipments WHERE id=?", (shipment_id,)).fetchone()
@@ -919,6 +925,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                               **({"otto_routing": routing, "aircraft": booking["aircraft"], "registration": booking["airframe"]}
                                  if routing else {}),
                               **({"soc_rotation": rotation["id"], "retained_aboard": retained} if rotation else {}),
+                              **(uld_load.retained_units(dispatch, shipment["awb"]) if retained else {}),
                               **({"continued_rotation_from": rotation["itinerary_origin"]}
                                  if rotation and shipment_id in (booking.get("rotation_aboard") or {})
                                  and actual_station == planned_station and flight_status in ("Delivered", "Delivered late") else {}),

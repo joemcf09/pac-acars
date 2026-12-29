@@ -299,7 +299,7 @@ def _active_shipments(booking):
 
 
 def manifested_payload_lbs(booking, fallback):
-    """Physical payload on the release, less any transfer freight returned to the warehouse."""
+    """Freight on the release, excluding transport ULD tare and transfers returned to the warehouse."""
     if booking.get("cargo_released_ids"):
         return sum(s.get("weight_lbs") or 0 for s in _active_shipments(booking))
     manifest = booking.get("dispatch") or {}

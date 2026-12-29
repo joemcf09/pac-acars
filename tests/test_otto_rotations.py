@@ -139,7 +139,10 @@ def test_rotation_dispatch_through():
             jobs = {row["instance"]:row for row in con.execute("SELECT * FROM otto_rotation_dispatch")}
             first_id = jobs[a_id]["flight"]
             flight = con.execute("SELECT * FROM otto_flights WHERE id=?", (first_id,)).fetchone()
-            assert json.loads(flight["detail"])["nav_plan"]["identity"] == route
+            first_detail = json.loads(flight["detail"])
+            assert first_detail["nav_plan"]["identity"] == route
+            original_units = first_detail["booking"]["dispatch"]["positions"]
+            assert original_units[0]["tare_lbs"] > 0
             assert otto.live_plans(con, [first_id])[first_id]["points"][1][:3] == [41.1,168.1,"PACFIX"]
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == "OTTO:"+first_id
             assert not A.va.claim_airframe(con, tail, "B77F", "VHHH")
@@ -205,8 +208,11 @@ with patch.object(A.time, 'time', return_value=float(sys.argv[1])) as clock:
             next_id = con.execute("SELECT flight FROM otto_rotation_dispatch WHERE instance=?", (a_id,)).fetchone()[0]
             onward = con.execute("SELECT * FROM otto_flights WHERE id=?", (next_id,)).fetchone()
             assert onward["registration"] == tail
-            assert json.loads(onward["detail"])["booking"]["cargo_transfer_ids"] == [sid]
-            assert json.loads(onward["detail"])["payload_reconciliation"]["through_lbs"] == 4000
+            continued = json.loads(onward["detail"])
+            assert continued["booking"]["cargo_transfer_ids"] == [sid]
+            assert continued["booking"]["dispatch"]["positions"] == original_units
+            assert continued["booking"]["dispatch"]["retained_buildup"] is True
+            assert continued["payload_reconciliation"]["through_lbs"] == 4000
         tick(onward["in_at"])
         with closing(A.db()) as con:
             due = con.execute("SELECT in_at FROM otto_flights WHERE registration=?", (other,)).fetchone()[0]

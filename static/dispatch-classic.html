@@ -120,17 +120,17 @@ function loadingPlan(d) {
     const fill = !u ? "#f4f5f7" : u.dg ? "#ffe3e3" : "#e9ecf1", stroke = u?.dg ? "#C80000" : u ? "#1E2126" : "#c5c9cf";
     return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="${u?.dg ? 2.2 : 1.2}" ${u ? "" : 'stroke-dasharray="4 3"'}/>
       <text x="${x + w / 2}" y="${y + 14}" text-anchor="middle" font-size="10.5" font-weight="700" font-family="IBM Plex Mono, Consolas, monospace" fill="#1E2126">${esc(p)}</text>
-      ${u ? `<text x="${x + w / 2}" y="${y + h - 16}" text-anchor="middle" font-size="9.5" font-family="IBM Plex Mono, Consolas, monospace" fill="#1E2126">${(u.weight_lbs / 1000).toFixed(1)}k</text>
+      ${u ? `<text x="${x + w / 2}" y="${y + h - 16}" text-anchor="middle" font-size="9.5" font-family="IBM Plex Mono, Consolas, monospace" fill="#1E2126">${((u.loaded_weight_lbs ?? u.weight_lbs) / 1000).toFixed(1)}k</text>
       <text x="${x + w / 2}" y="${y + h - 5}" text-anchor="middle" font-size="8.5" font-family="IBM Plex Mono, Consolas, monospace" fill="${u.dg ? "#C80000" : "#5E6470"}">${esc(u.dg || u.shc[0] || "")}</text>` : ""}`;
   };
   main.forEach((p, i) => {
     const r = wide ? i % 2 : 0, c = wide ? Math.floor(i / 2) : i;
     s += box(p, x0 + c * (cell + gap), y0 + r * (mh + gap), cell, mh);
   });
-  s += `<text x="${x0}" y="${fy - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">MAIN DECK · ${esc(d.deck.uld)}</text>`;
+  s += `<text x="${x0}" y="${fy - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">MAIN DECK · ${d.uld_catalogue_version ? "" : esc(d.deck.uld)}</text>`;
   if (lower.length) {
     const ly = fy + fh + 30, lw = lower[0].includes("BULK") ? 150 : Math.min(62, (W - 190) / lower.length);
-    s += `<text x="${x0}" y="${ly - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">LOWER DECK · ${esc(d.deck.luld)}</text>`;
+    s += `<text x="${x0}" y="${ly - 6}" font-size="11" font-weight="700" fill="#1E2126" font-family="Saira, Segoe UI, sans-serif">LOWER DECK · ${d.uld_catalogue_version ? "" : esc(d.deck.luld)}</text>`;
     lower.forEach((p, i) => { s += box(p, x0 + i * (lw + (lower[0].includes("BULK") ? 180 : gap)), ly, lw, 50); });
   }
   return s + `</svg>`;
@@ -206,15 +206,15 @@ function render(d) {
   html += `<section class="page">${head("CARGO MANIFEST", `${d.release_no} · ${d.date}`)}${flightline}
     <div class="grid g4" style="margin-bottom:4mm">
       <div><span>Registration</span><b>${esc(d.tail)}</b></div><div><span>Units</span><b>${d.ferry ? "—" : t.units}</b></div>
-      <div><span>Pieces</span><b>${d.ferry ? "—" : fmt(t.pieces)}</b></div><div><span>Total weight</span><b>${fmt(t.weight_lbs)} lb</b><small>${kg(t.weight_lbs)}</small></div>
+      <div><span>Pieces</span><b>${d.ferry ? "—" : fmt(t.pieces)}</b></div><div><span>Loaded payload</span><b>${fmt(t.loaded_payload_lbs ?? t.weight_lbs)} lb</b><small>${t.uld_tare_lbs ? `${fmt(t.weight_lbs)} lb freight + ${fmt(t.uld_tare_lbs)} lb ULD tare` : kg(t.weight_lbs)}</small></div>
     </div>
     <h2>Loading plan</h2><div class="plan">${loadingPlan(d)}</div>
     <div class="legend"><span>▢ gray: loaded</span><span style="color:var(--red)">▢ red: dangerous goods</span><span>▢ dashed: empty</span><span>Weights in thousands of lb</span></div>
     ${d.ferry ? `<h2>Manifest</h2><p class="brief"><b>FERRY FLIGHT. NO CARGO ON BOARD.</b> Aircraft positioning only.</p>` : `
     <h2>Manifest</h2><table class="${d.positions.length > 16 ? "dense" : ""}"><thead><tr><th>Pos</th><th>Unit</th><th>Air waybill</th><th>Contents</th><th>SHC</th><th class="num">Pcs</th><th class="num">Weight lb</th><th class="num">kg</th></tr></thead><tbody>
-      ${d.positions.map(p => `<tr class="${p.dg ? "dg" : ""}"><td class="mono"><b>${esc(p.pos)}</b></td><td class="mono">${esc(p.unit)}</td><td class="mono">${esc(p.awb)}</td><td>${esc(p.contents)}</td>
-        <td>${p.shc.map(c => `<span class="shc ${c === p.dg ? "dg" : ""}">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(p.pieces)}</td><td class="num">${fmt(p.weight_lbs)}</td><td class="num">${fmt(p.weight_lbs / 2.20462)}</td></tr>`).join("")}
-      </tbody><tfoot><tr><td colspan="5">Total · main deck ${fmt(t.main_lbs)} lb · lower deck ${fmt(t.lower_lbs)} lb</td><td class="num">${fmt(t.pieces)}</td><td class="num">${fmt(t.weight_lbs)}</td><td class="num">${fmt(t.weight_lbs / 2.20462)}</td></tr></tfoot></table>
+      ${d.positions.map(p => `<tr class="${p.dg ? "dg" : ""}"><td class="mono"><b>${esc(p.pos)}</b></td><td class="mono">${esc(p.unit)}</td><td class="mono">${p.allocations ? p.allocations.map(a => `${esc(a.awb)} · ${fmt(a.pieces)} pcs · ${fmt(a.weight_lbs)} lb`).join("<br>") : esc(p.awb)}</td><td>${esc(p.contents)}</td>
+        <td>${p.shc.map(c => `<span class="shc ${c === p.dg ? "dg" : ""}">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(p.pieces)}</td><td class="num">${fmt(p.loaded_weight_lbs ?? p.weight_lbs)}</td><td class="num">${fmt((p.loaded_weight_lbs ?? p.weight_lbs) / 2.20462)}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td colspan="5">Total · main deck ${fmt(t.main_lbs)} lb · lower deck ${fmt(t.lower_lbs)} lb</td><td class="num">${fmt(t.pieces)}</td><td class="num">${fmt(t.loaded_payload_lbs ?? t.weight_lbs)}</td><td class="num">${fmt((t.loaded_payload_lbs ?? t.weight_lbs) / 2.20462)}</td></tr></tfoot></table>
     <div class="legend">${d.shc.map(c => `<span><span class="shc">${esc(c.code)}</span> ${esc(c.name)}</span>`).join("")}</div>
     ${(d.onward || []).length ? `<h2>Onward to ${esc([...new Set(d.onward.map(x => x.partner_name || "Pagani Remote Aviation"))].join(" and "))}</h2>
     <p class="brief">Freight for Interline partners, consolidated in unit <b>${esc(d.onward[0].pos)}</b> (weight included above). It's handed over at ${esc(d.destination.icao)} through the Interline Bridge, and the partner flies it on.</p>
@@ -222,6 +222,8 @@ function render(d) {
       ${d.onward.map(x => `<tr><td class="mono">${esc(x.ref)}</td><td class="mono"><b>${esc(x.dest)}</b>${x.partner ? `<br><small>${esc(x.partner)}</small>` : ""}</td><td>${esc(x.desc)}<br><small>${esc(x.why)}</small></td><td>${esc(x.consignee)}</td>
         <td>${(x.shc || []).map(c => `<span class="shc">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(x.pcs)}</td><td class="num">${fmt(x.lb)}</td></tr>`).join("")}
     </tbody></table>` : ""}
+    ${d.paper?.loading_brief?.remarks?.length ? `<h2>Dispatcher remarks</h2><ul>${d.paper.loading_brief.remarks.map(note =>
+      `<li>${esc(note.positions.join(", "))} · ${esc(note.message)}</li>`).join("")}</ul>` : ""}
     ${d.dg.length ? `<p class="brief" style="margin-top:4mm;border-color:var(--red)"><b>Dangerous goods on board.</b> See the NOTOC on the next page before departure.</p>` : `<p class="brief" style="margin-top:4mm">No dangerous goods on board.</p>`}`}
     <div class="sig"><div><span class="hand">${esc(d.staff?.loading_supervisor ? d.staff.loading_supervisor.replace(/\b(\w)(\w*)/g, (m, a, b) => a + b.toLowerCase()) : "R. Okafor")}</span>Loading supervisor · ${esc(d.origin.icao)}</div><div><span class="hand"></span>Pilot in command · load accepted</div></div>
     ${foot(2)}</section>`;

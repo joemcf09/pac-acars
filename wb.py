@@ -46,6 +46,18 @@ def position_limits_lbs(code):
     return {pac: int(m.max_kg[real] * LB_PER_KG) for pac, real in POSITION_MAP[code].items()}
 
 
+def compartment_limits_lbs(code):
+    """Aggregate limits from the same station weights used by load control."""
+    configured = data(code)
+    if not configured:
+        return {}
+    holds = {item["hold"]: item["max_kg"] for item in configured["lower_holds"]["holds"]}
+    suffix = "bulk" if code == "B738F" else "hold"
+    return {"main_deck": int(configured["main_deck"]["combined_max_kg"] * LB_PER_KG),
+            f"forward_{suffix}": int((holds["1"] + holds["2"]) * LB_PER_KG),
+            f"aft_{suffix}": int((holds["3"] + holds["4"]) * LB_PER_KG)}
+
+
 def _interp(points, x):
     """Linear interpolation over [(x, y), ...] sorted by x; holds the end values outside the range."""
     if x <= points[0][0]:

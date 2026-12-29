@@ -1,0 +1,51 @@
+{
+  "aircraft": "B748F",
+  "route": "VHHH\u2013PANC",
+  "reference_version": "2026.12.1",
+  "room_lbs": 292900,
+  "rounds": 9,
+  "evidence": "Fixed synthetic eligible inventory; no network or writes per preview.",
+  "results": [
+    {
+      "candidates": 48,
+      "packing": "baseline",
+      "selected": 29,
+      "positions": 43,
+      "net_lbs": 100240,
+      "loaded_payload_lbs": 100240,
+      "selection_cpu_ms": 72.969,
+      "release_build_cpu_ms": 4.853
+    },
+    {
+      "candidates": 48,
+      "packing": "combined",
+      "selected": 48,
+      "positions": 23,
+      "net_lbs": 230142,
+      "loaded_payload_lbs": 236237,
+      "selection_cpu_ms": 268.674,
+      "release_build_cpu_ms": 9.831
+    },
+    {
+      "candidates": 640,
+      "packing": "baseline",
+      "selected": 42,
+      "positions": 44,
+      "net_lbs": 99407,
+      "loaded_payload_lbs": 99407,
+      "selection_cpu_ms": 123.851,
+      "release_build_cpu_ms": 5.227
+    },
+    {
+      "candidates": 640,
+      "packing": "combined",
+      "selected": 92,
+      "positions": 48,
+      "net_lbs": 214197,
+      "loaded_payload_lbs": 226789,
+      "selection_cpu_ms": 722.478,
+      "release_build_cpu_ms": 13.668
+    }
+  ],
+  "exhaustive_640_awb_identity_match": true
+}

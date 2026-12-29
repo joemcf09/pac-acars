@@ -14,6 +14,7 @@ import re
 
 import cargo_manifest
 import commodity_catalog
+import uld_load
 
 AWB_PREFIX = "901"
 
@@ -464,11 +465,20 @@ def _rebalance(d):
     if not lc or not d.get("positions"):
         return
     import wb
-    plan = wb.auto_assign(d["aircraft"], d["positions"], lc["dow"], lc["tof"], lc["trip"], lc["movable"])
+    if d.get("retained_buildup"):
+        return
+    plan = wb.auto_assign(d["aircraft"], uld_load.balance_positions(d["positions"]),
+                          lc["dow"], lc["tof"], lc["trip"], lc["movable"])
     if not plan or all(k == v for k, v in plan.items()) or len(set(plan.values())) != len(plan):
+        return
+    if d.get("uld_position_limits") and any(
+            not uld_load.position_allows(d, p, plan.get(p["pos"], p["pos"])) for p in d["positions"]):
         return
     for p in d["positions"]:
         p["pos"] = plan.get(p["pos"], p["pos"])
+        limits = (d.get("uld_position_limits") or {}).get(p["pos"], {}).get("equipment", {}).get(p["uld"])
+        if limits and "allocations" in p:
+            p.update(gross_limit_lbs=limits["gross_lbs"], volume_limit_m3=limits["cube_m3"])
     d["positions"].sort(key=lambda p: (not p["pos"].startswith("M"), p["pos"]))
     for key in ("dg", "onward"):
         for item in d.get(key) or []:
@@ -477,6 +487,9 @@ def _rebalance(d):
     for sh in d.get("shipments") or []:
         if sh.get("units"):
             sh["units"] = [plan.get(x, x) for x in sh["units"]]
+        for unit in sh.get("unit_details") or []:
+            if not any(unit is p for p in d["positions"]):
+                unit["pos"] = plan.get(unit["pos"], unit["pos"])
 
 
 def offload(d, unit_ids):
@@ -572,6 +585,15 @@ def transfer_slots(d):
     return [slot for slot in position_profiles(d) if slot[0] not in occupied]
 
 
+def uses_buildup(booking):
+    mission = booking["mission"]
+    aircraft = booking["aircraft"]
+    rotation = mission.get("soc_rotation") or {}
+    return (mission.get("unified_persistent_cargo") is True and not mission.get("contract")
+            and not rotation.get("technical_origin") and aircraft in uld_load.REFERENCE["aircraft"]
+            and uld_load.mode.get() != "baseline")
+
+
 def attach_transfers(d, shipments, booking, *, packing_state=None):
     """Put previously manifested warehouse shipments into free positions on this flight."""
     if not shipments:
@@ -579,9 +601,24 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
     for item in shipments:
         if problem := cargo_manifest.problem(item):
             raise ValueError(problem)
+    rotation = (booking.get("mission") or {}).get("soc_rotation") or {}
+    technical = rotation.get("stop") == "technical"
+    retained = uld_load.restore_buildup(d, shipments) if rotation.get("technical_origin") else False
+    buildup = None
+    if (not retained and not d["positions"] and any(item["data"].get("unified_persistent_cargo") for item in shipments)
+            and booking.get("mission") and uses_buildup(booking)):
+        if uld_load.mode.get() in ("calibrated", "combined"):
+            positions = uld_load.profile(d["aircraft"])
+            main = [name for name in positions if name.startswith("M")]
+            lower = [name for name in positions if name not in main]
+            d["deck"] = dict(d["deck"], main=main, lower=lower, main_count=len(main))
+            if d.get("load_control"):
+                d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
+        buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state)
+    if (buildup or retained) and technical:
+        d["technical_stop"] = True
     deck = d["deck"]
-    slots = transfer_slots(d)
-    technical = ((booking.get("mission") or {}).get("soc_rotation") or {}).get("stop") == "technical"
+    slots = [] if buildup or retained else transfer_slots(d)
     budget = main_deck_budget(d["aircraft"])
     main_left = None if budget is None else budget - sum(cargo_manifest.weight(p["weight_lbs"])
         for p in d["positions"] if p["pos"] in deck["main"])
@@ -597,59 +634,64 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
         shipment["cargo_source_awb"] = item.get("source_awb") or shipment.get("cargo_source_awb") or item["awb"]
         shipment["awb"] = item["awb"]
         shipment.setdefault("destination", {"icao": item["destination"]})
-        loaded_units = []
-        for source in shipment["unit_details"]:
-            remaining_weight = cargo_manifest.weight(source["weight_lbs"])
-            remaining_pieces = source["pieces"]
-            dg_entry = source.get("dg_entry")
-            while remaining_weight:
-                # Keep the current fore/aft assignment when the remaining unit fits.
-                compatible = next((i for i, slot in enumerate(slots) if fits(slot, remaining_weight)), None)
-                if compatible is not None:
-                    chunk = remaining_weight
-                    unit_pieces = remaining_pieces
-                else:
-                    capacities = [max(0, min(slot[2], main_left)) if main_left is not None
-                                  and slot[0] in deck["main"] else slot[2] for slot in slots]
-                    chunk = Decimal(max(capacities, default=0))
-                    if not chunk:
-                        if slots:
-                            raise PackingError(f"AWB {item['awb']} cannot fit within the main deck weight limit.",
-                                               item["awb"], "main_deck")
-                        raise PackingError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.",
-                                           item["awb"], "positions")
-                    if remaining_pieces <= 1 or source.get("indivisible"):
-                        raise PackingError(
-                            f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions "
-                            f"({remaining_weight:,} lb for a unit that cannot be split; {chunk:,} lb available).",
-                            item["awb"], "position_weight")
-                    compatible = capacities.index(chunk)
-                    unit_pieces = max(1, min(remaining_pieces - 1, round(remaining_pieces * chunk / remaining_weight)))
-                pos, uld, _ = slots.pop(compatible)
-                if main_left is not None and pos in deck["main"]:
-                    main_left -= chunk
-                remaining_pieces -= unit_pieces
-                remaining_weight -= chunk
-                unit_rng = random.Random("{}|{}|{}".format(booking.get("manifest_seed"), item["awb"], pos))
-                unit_id = "BULK" if uld == "BULK" else _unit_id(uld, unit_rng)
-                while unit_id != "BULK" and unit_id in unit_ids:
-                    unit_id = _unit_id(uld, unit_rng)
-                unit_ids.add(unit_id)
-                position = {
-                    "pos": pos, "uld": uld, "unit": unit_id, "awb": item["awb"],
-                    "contents": source.get("contents") or shipment.get("contents") or "Transfer cargo",
-                    "shc": list(source.get("shc") or shipment.get("shc") or ["GEN"]),
-                    "pieces": unit_pieces, "weight_lbs": cargo_manifest.pounds(chunk), "dg": source.get("dg"),
-                }
-                d["positions"].append(position)
-                if source.get("indivisible"):
-                    position["indivisible"] = True
-                if dg_entry:
-                    entry = dict(dg_entry)
-                    entry.update({"pos": pos, "awb": item["awb"]})
-                    d["dg"].append(entry)
-                    dg_entry = None
-                loaded_units.append(position)
+        if retained:
+            loaded_units = list(uld_load.awb_units(d["positions"], item["awb"]))
+        elif buildup:
+            loaded_units = buildup[item["awb"]]
+        else:
+            loaded_units = []
+            for source in shipment["unit_details"]:
+                remaining_weight = cargo_manifest.weight(source["weight_lbs"])
+                remaining_pieces = source["pieces"]
+                dg_entry = source.get("dg_entry")
+                while remaining_weight:
+                    # Keep the current fore/aft assignment when the remaining unit fits.
+                    compatible = next((i for i, slot in enumerate(slots) if fits(slot, remaining_weight)), None)
+                    if compatible is not None:
+                        chunk = remaining_weight
+                        unit_pieces = remaining_pieces
+                    else:
+                        capacities = [max(0, min(slot[2], main_left)) if main_left is not None
+                                      and slot[0] in deck["main"] else slot[2] for slot in slots]
+                        chunk = Decimal(max(capacities, default=0))
+                        if not chunk:
+                            if slots:
+                                raise PackingError(f"AWB {item['awb']} cannot fit within the main deck weight limit.",
+                                                   item["awb"], "main_deck")
+                            raise PackingError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.",
+                                               item["awb"], "positions")
+                        if remaining_pieces <= 1 or source.get("indivisible"):
+                            raise PackingError(
+                                f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions "
+                                f"({remaining_weight:,} lb for a unit that cannot be split; {chunk:,} lb available).",
+                                item["awb"], "position_weight")
+                        compatible = capacities.index(chunk)
+                        unit_pieces = max(1, min(remaining_pieces - 1, round(remaining_pieces * chunk / remaining_weight)))
+                    pos, uld, _ = slots.pop(compatible)
+                    if main_left is not None and pos in deck["main"]:
+                        main_left -= chunk
+                    remaining_pieces -= unit_pieces
+                    remaining_weight -= chunk
+                    unit_rng = random.Random("{}|{}|{}".format(booking.get("manifest_seed"), item["awb"], pos))
+                    unit_id = "BULK" if uld == "BULK" else _unit_id(uld, unit_rng)
+                    while unit_id != "BULK" and unit_id in unit_ids:
+                        unit_id = _unit_id(uld, unit_rng)
+                    unit_ids.add(unit_id)
+                    position = {
+                        "pos": pos, "uld": uld, "unit": unit_id, "awb": item["awb"],
+                        "contents": source.get("contents") or shipment.get("contents") or "Transfer cargo",
+                        "shc": list(source.get("shc") or shipment.get("shc") or ["GEN"]),
+                        "pieces": unit_pieces, "weight_lbs": cargo_manifest.pounds(chunk), "dg": source.get("dg"),
+                    }
+                    d["positions"].append(position)
+                    if source.get("indivisible"):
+                        position["indivisible"] = True
+                    if dg_entry:
+                        entry = dict(dg_entry)
+                        entry.update({"pos": pos, "awb": item["awb"]})
+                        d["dg"].append(entry)
+                        dg_entry = None
+                    loaded_units.append(position)
         shipment.setdefault("shc", sorted({code for unit in loaded_units for code in unit["shc"]}))
         shipment["units"] = [p["pos"] for p in loaded_units]
         shipment["unit_details"] = loaded_units
@@ -694,7 +736,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             shipment["awb_doc"] = awb_doc
         d["shipments"].append(shipment)
 
-    if packing_state is not None:
+    if packing_state is not None and not buildup:
         # A new AWB cannot change the deterministic assignments of the fixed
         # prefix. Record capacity before the weight-and-balance reassignment.
         caps_left = [min(slot[2], max(0, main_left)) if main_left is not None
@@ -703,14 +745,19 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                              physically_available_lbs=sum(caps_left))
 
     positions = d["positions"]
-    d["weights"]["payload_lbs"] = cargo_manifest.total(p["weight_lbs"] for p in positions)
+    d["weights"]["payload_lbs"] = cargo_manifest.total(uld_load.loaded_weight(p) for p in positions)
     d["totals"] = {
         "units": len(positions),
         "pieces": sum(p["pieces"] for p in positions),
-        "weight_lbs": d["weights"]["payload_lbs"],
+        "weight_lbs": cargo_manifest.total(p["weight_lbs"] for p in positions),
         "main_lbs": cargo_manifest.total(p["weight_lbs"] for p in positions if p["pos"].startswith("M")),
         "lower_lbs": cargo_manifest.total(p["weight_lbs"] for p in positions if not p["pos"].startswith("M")),
     }
+    if buildup or retained:
+        d["totals"].update(loaded_payload_lbs=d["weights"]["payload_lbs"],
+                           uld_tare_lbs=cargo_manifest.total(p.get("tare_lbs", 0) for p in positions),
+                           loaded_main_lbs=cargo_manifest.total(uld_load.loaded_weight(p) for p in positions if p["pos"].startswith("M")),
+                           loaded_lower_lbs=cargo_manifest.total(uld_load.loaded_weight(p) for p in positions if not p["pos"].startswith("M")))
     used = sorted({code for p in positions for code in p.get("shc") or []})
     d["shc"] = [{"code": code, "name": SHC_NAMES.get(code, code)} for code in used]
     _rebalance(d)
@@ -777,7 +824,7 @@ def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=N
     # balance: where the cargo sits along the hold sets the center of gravity (%MAC) and the stabilizer trim
     main = d.get("deck", {}).get("main") or []
     pos_ix = {p: (i + .5) / max(1, len(main)) for i, p in enumerate(main)}
-    moment = sum(p["weight_lbs"] * pos_ix.get(p["pos"], .55) for p in d.get("positions", []))
+    moment = sum(uld_load.loaded_weight(p) * pos_ix.get(p["pos"], .55) for p in d.get("positions", []))
     pcg = moment / payload if payload else .5
     cal = CG_CALIBRATION.get(d.get("aircraft"), {})
     if cal.get("cargo"):          # calibrated: weighted moments of the empty aircraft, the cargo and the fuel
@@ -795,7 +842,7 @@ def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=N
     trim = f"{round((26 - mac_tow) * .2, 1):+.1f} THS" if airbus else f"{round(cal.get('trim_intercept', 9.6) - .2 * mac_tow, 1):.1f} UNITS"
     cg_source = "estimate"
     import wb  # real weight and balance where PAC has documented data for the type
-    bal = wb.balance(d["aircraft"], d.get("positions") or [], dow, tof, trip) if wb.supported(d["aircraft"]) else None
+    bal = wb.balance(d["aircraft"], uld_load.balance_positions(d.get("positions") or []), dow, tof, trip) if wb.supported(d["aircraft"]) else None
     if bal and bal.get("available"):
         zf, to, lw = bal["phases"]
         mac_zfw, mac_tow, mac_ldw = zf["pct_mac"], to["pct_mac"], lw["pct_mac"]
@@ -821,6 +868,7 @@ def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=N
                       "supy": people.total(aboard), "supy_text": people.summary(aboard), "supy_lbs": supy_lbs},
         "people": aboard,
         "ops_rules": __import__("ops_rules").rules(d, airports),
+        "loading_brief": uld_load.loading_brief(d, (booking or {}).get("cargo_room_lbs")),
         "balance": bal,
         "min_release_fuel": min_release, "contingency": contingency,
         "dispatcher": {"name": rng.choice(DISPATCHERS), "cert": f"ADX {rng.randrange(2000000, 3999999)}"},

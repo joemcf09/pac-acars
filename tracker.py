@@ -595,7 +595,9 @@ class FlightRecorder:
         (weight_alarm) while it lasts, and once in the printer."""
         info = self.booking.get("aircraft_info") or {}
         ofp = self.booking.get("ofp") or {}
-        plan_zfw = ofp.get("zfw_lbs") or ((self.booking.get("dispatch") or {}).get("totals") or {}).get("zfw_lbs")
+        manifest = self.booking.get("dispatch") or {}
+        totals = manifest.get("totals") or {}
+        plan_zfw = ofp.get("zfw_lbs") or totals.get("zfw_lbs")
         before = p in ("PREFLIGHT", "PUSHBACK", "TAXI_OUT")
         if not before:
             self.weight_alarm = None
@@ -615,6 +617,13 @@ class FlightRecorder:
         elif info.get("mtow_lbs") and s.weight_lbs > info["mtow_lbs"] + 1500:
             alarm = {"kind": "mtow", "gross": round(s.weight_lbs), "limit": info["mtow_lbs"], "over": round(s.weight_lbs - info["mtow_lbs"]),
                      "text": f"Gross weight {s.weight_lbs:,.0f} lb is above the {info['mtow_lbs']:,.0f} lb maximum take-off weight. Check fuel and payload."}
+        elif (tare := totals.get("uld_tare_lbs")) and ofp.get("zfw_lbs") and "loaded_payload_lbs" in totals:
+            difference = plan_zfw - zfw
+            if difference >= .75 * tare and abs(difference - tare) <= min(500, .25 * tare):
+                loaded = totals["loaded_payload_lbs"]
+                alarm = {"kind": "uld_tare", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw),
+                         "text": f"Simulator zero-fuel weight is {difference:,.0f} lb below the OFP. "
+                                 f"Check that the loader includes {tare:,.0f} lb of ULD equipment in the {loaded:,.0f} lb loaded payload."}
         # the sim's loader adds weight over a minute or two: only alarm once the reading has held for 30 s
         if not self.db.check("weight_alarm", bool(alarm), t, 30):
             if not alarm:
@@ -628,6 +637,8 @@ class FlightRecorder:
                         "PAYLOAD MAY BE LOADED TWICE (SIM EFB AND AIRCRAFT TABLET). CLEAR ONE BEFORE PUSHBACK")
             elif a["kind"] == "mzfw":
                 head = f"WEIGHT CHECK  ZFW {a['sim_zfw']:,}LB IS ABOVE THE {a['limit']:,}LB MAX ZERO FUEL WEIGHT. CHECK THE PAYLOAD"
+            elif a["kind"] == "uld_tare":
+                head = a["text"]
             else:
                 head = f"WEIGHT CHECK  GROSS WEIGHT {a['gross']:,}LB IS ABOVE THE {a['limit']:,}LB MAX TAKEOFF WEIGHT. CHECK FUEL AND PAYLOAD"
             self._ul(t, "PAC LOAD CONTROL  " + head)

@@ -193,8 +193,11 @@ function ottoReview(r, showTimes = true) {
           aviation.zoned(r.planned_out, r.airport_zones?.[r.origin])?.day)]] : [])])}
     ${ottoRangeAdvisory(r.range_advisory, r.planning_method === "simbrief")}
     <h4>Payload and fuel plan</h4>
-    ${ottoDefinition([["Selected payload", `${ottoPounds(r.payload_lbs)} selected`],
-      ["Maximum payload", ottoPounds(r.room_lbs)], ["Payload utilization", r.room_lbs ? Math.round(100*r.payload_lbs/r.room_lbs) + "%" : "—"],
+    ${ottoDefinition([["Commercial freight", ottoPounds(r.payload_lbs)],
+      ...(r.loadsheet?.cargo_weights ? [["ULD tare", ottoPounds(r.loadsheet.cargo_weights.uld_tare_lbs)],
+        ["Loaded payload", ottoPounds(r.loadsheet.cargo_weights.loaded_payload_lbs)]] : []),
+      ["Maximum payload", ottoPounds(r.room_lbs)],
+      ["Payload utilization", r.room_lbs ? Math.round(100*(r.loadsheet?.cargo_weights?.loaded_payload_lbs ?? r.payload_lbs)/r.room_lbs) + "%" : "—"],
       ...(r.available_volume_m3 ? [["Volume utilization", Math.round(100*r.volume_m3/r.available_volume_m3) + "%"]] : []),
       ["Fuel onboard", r.onboard_fuel_lbs == null ? r.fuel_reason || "Unavailable" : ottoPounds(r.onboard_fuel_lbs)],
       ["Estimated uplift", r.uplift_lbs == null ? "Unavailable" : ottoPounds(r.uplift_lbs)],
@@ -203,7 +206,7 @@ function ottoReview(r, showTimes = true) {
         ["Reserved payload", ottoPounds(r.payload_reconciliation.reserved_lbs)],
         ["Through payload", ottoPounds(r.payload_reconciliation.through_lbs)],
         ["Unused capacity", ottoPounds(r.payload_reconciliation.unused_lbs)],
-        ["Capacity constraint", r.payload_reconciliation.constraint]] : [])])}
+        ["Allocation result", r.payload_reconciliation.constraint]] : [])])}
     ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
     ${ottoFrozenLoad(r.loadsheet)}
     <h4>Financial estimate</h4>
@@ -862,12 +865,15 @@ async function staffOtto() {
           const button = event.target.closest("[data-remove-awb]");
           if (button) picker.remove(button.dataset.removeAwb);
         };
-        loadLimits.innerHTML = packed ? ottoLoadDeck(packed, "", true) : `<p class="muted">${waiting}</p>`;
+        loadLimits.innerHTML = packed ? ottoLoadDeck(packed, loadLimits.dataset.selectedPos, true) : `<p class="muted">${waiting}</p>`;
         loadManifest.innerHTML = packed ? ottoLoadManifest(packed, true) : '<p class="muted">No valid manifest for the current selection.</p>';
         if (packed) [loadLimits, loadManifest].forEach(host => wireOttoLoad(host, packed, id => picker.remove(id)));
       }
       function queueLoad({clear = false, suspend = false} = {}) {
-        if (clear) packed = null;
+        if (clear) {
+          packed = null;
+          delete loadLimits.dataset.selectedPos;
+        }
         clearTimeout(loadTimer);
         loadVersion++;
         queuedLoad = false;

@@ -105,13 +105,16 @@ def test_unified_persistent_cargo():
                                            "ofp": {"payload_lbs": 0}}).status_code == 409
     tail = stock(A, 1, now=now, origin="PANC", destination="KCVG")[0][0]
     booked = json_ok(pilot.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]],
-                                                    "ofp": {"payload_lbs": connect["gross_weight_lbs"]}}))
+                                                    "ofp": {"payload_lbs": selected["loadsheet"]["payload"]}}))
     assert staff.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]]}).status_code == 409
     # Rollback while reserved keeps the manifest. Re-activation also preserves the existing booking.
     setting(staff, False)
     assert json_ok(pilot.get("/api/dispatch"))["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
     hello = json_ok(pilot.get("/api/acars/app/hello"))
-    assert hello["booking"]["mission"]["payload_lbs"] == hello["booking"]["dispatch"]["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
+    acars = hello["booking"]
+    assert acars["dispatch"]["totals"]["weight_lbs"] == acars["cargo_weights"]["net_freight_lbs"] == connect["gross_weight_lbs"]
+    assert acars["mission"]["payload_lbs"] == acars["cargo_weights"]["loaded_payload_lbs"] == selected["loadsheet"]["payload"]
+    assert acars["cargo_weights"]["loaded_payload_lbs"] > connect["gross_weight_lbs"]
     setting(staff, True)
     json_ok(pilot.delete("/api/booking"))
     with closing(A.db()) as con:

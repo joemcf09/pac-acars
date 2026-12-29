@@ -978,18 +978,16 @@ function pacLoadFactor(lf) {
   const n = v => Number(v).toLocaleString('en-US');
   const bar = (label, pct, sub) => `<div class="pd-metric"><small>${label}</small><strong>${Math.round(pct)}%</strong>
     <span class="pd-lf"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></span><span class="pd-sub">${sub}</span></div>`;
-  const pill = lf.over_volume ? ['Over the hold volume', 'warn'] : lf.limited_by === 'volume' ? ['Volume limited', ''] : ['Weight limited', ''];
+  const pill = lf.over_volume ? ['Over the hold volume', 'warn'] : null;
   const why = lf.over_volume
-    ? `The manifested freight is estimated to exceed the aircraft's rated cargo volume.`
-    : lf.limited_by === 'volume'
-      ? `The hold fills before the weight limit: this freight averages ${n(lf.load_density)} kg/m³, lighter than the ${n(lf.design_density)} kg/m³ at which this aircraft fills by weight and space together.`
-      : `This freight averages ${n(lf.load_density)} kg/m³, denser than the ${n(lf.design_density)} kg/m³ at which this aircraft fills by weight and space together, so weight runs out first.`;
+    ? "The manifested freight is estimated to exceed the aircraft's rated cargo volume."
+    : `Freight density averages ${n(lf.load_density)} kg/m³. A whole AWB still has to fit the assigned positions.`;
   return `<section class="pd-timing" data-pd-section="Load factor">
     <h3>Manifest load factor</h3>
     <div class="pd-grid pd-grid-3">
-      ${bar('By weight', lf.weight_pct, `${n(lf.payload_lbs)} of ${n(lf.max_payload_lbs)} lb`)}
+      ${bar('By loaded weight', lf.weight_pct, `${n(lf.payload_lbs)} of ${n(lf.max_payload_lbs)} lb`)}
       ${bar('By rated volume', lf.volume_pct, `${n(lf.volume_ft3)} of ${n(lf.capacity_ft3)} ft³`)}
-      <div class="pd-metric"><small>Limited by</small><strong>${lf.limited_by === 'volume' ? 'Volume' : 'Weight'}</strong><span class="pd-sub"><span class="pd-pill ${pill[1]}">${pill[0]}</span></span></div>
+      <div class="pd-metric"><small>Higher utilization</small><strong>${lf.limited_by === 'volume' ? 'Volume' : 'Weight'}</strong>${pill ? `<span class="pd-sub"><span class="pd-pill ${pill[1]}">${pill[0]}</span></span>` : ""}</div>
     </div>
     <p class="pd-note">${why}${lf.provisional ? ' This aircraft\'s cargo volume is a provisional figure.' : ''} Shown for information: it does not change the grade, pay or revenue.</p>
   </section>`;

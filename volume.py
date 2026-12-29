@@ -51,12 +51,13 @@ def load_factors(d, ac):
     weight, vol = consignment(d)
     if not weight or not vol:
         return None
-    wlf, vlf = weight / max_lbs, vol / cap
+    loaded = ((d or {}).get("totals") or {}).get("loaded_payload_lbs") or weight
+    wlf, vlf = loaded / max_lbs, vol / cap
     return {"informational": True,
             "weight_pct": round(wlf * 100, 1), "volume_pct": round(vlf * 100, 1),
             "limited_by": "volume" if vlf > wlf else "weight",
             "over_volume": vlf > 1.0,
-            "payload_lbs": int(weight), "max_payload_lbs": int(max_lbs),
+            "payload_lbs": int(loaded), "net_freight_lbs": int(weight), "max_payload_lbs": int(max_lbs),
             "volume_ft3": round(vol * FT3_PER_M3), "capacity_ft3": round(cap * FT3_PER_M3),
             # kg per cubic metre: how dense this load is, and the density at which the aircraft fills by weight and
             # volume at the same moment (lighter freight than that cubes out first)

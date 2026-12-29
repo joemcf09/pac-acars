@@ -1,0 +1,276 @@
+{
+  "scenario": "Synthetic RKSI\u2013PANC MD-11F, 10 fixed AWBs, 83,220 lb",
+  "reference_version": "2026.12.1",
+  "results": [
+    {
+      "mode": "baseline",
+      "awbs": 10,
+      "pieces": 144,
+      "net_lbs": 83220,
+      "cargo_m3": 178.197748,
+      "baseline_aircraft_cube_pct": 31.00000005564335,
+      "remaining_cube_m3": 339.1505517165486,
+      "position_count": 36,
+      "positions_freed": 0,
+      "profile_positions": 36,
+      "loaded_lbs": 83220,
+      "tare_lbs": 0,
+      "remaining_payload_lbs": 114280,
+      "median_ms": 7.325,
+      "mean_position_weight_pct": 31.512973137973137,
+      "mean_position_cube_pct": null,
+      "balance": null,
+      "mac_zfw": 21.9,
+      "structural_checks": [
+        {
+          "name": "Zero fuel weight",
+          "value": 337020,
+          "limit": 451300,
+          "code": "MZFW",
+          "margin": 114280,
+          "ok": true
+        },
+        {
+          "name": "Take-off weight",
+          "value": 487410,
+          "limit": 625500,
+          "code": "MTOW",
+          "margin": 138090,
+          "ok": true
+        },
+        {
+          "name": "Landing weight",
+          "value": 362630,
+          "limit": 481500,
+          "code": "MLW",
+          "margin": 118870,
+          "ok": true
+        },
+        {
+          "name": "Payload",
+          "value": 83220,
+          "limit": 197500,
+          "code": "MAX PL",
+          "margin": 114280,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "mode": "calibrated",
+      "awbs": 10,
+      "pieces": 144,
+      "net_lbs": 83220,
+      "cargo_m3": 178.197748,
+      "baseline_aircraft_cube_pct": 31.00000005564335,
+      "remaining_cube_m3": 339.1505517165486,
+      "position_count": 36,
+      "positions_freed": 0,
+      "profile_positions": 36,
+      "loaded_lbs": 92760,
+      "tare_lbs": 9540,
+      "remaining_payload_lbs": 104740,
+      "median_ms": 11.984,
+      "mean_position_weight_pct": 35.08836996336996,
+      "mean_position_cube_pct": 33.31677368694529,
+      "balance": null,
+      "mac_zfw": 21.7,
+      "structural_checks": [
+        {
+          "name": "Zero fuel weight",
+          "value": 346560,
+          "limit": 451300,
+          "code": "MZFW",
+          "margin": 104740,
+          "ok": true
+        },
+        {
+          "name": "Take-off weight",
+          "value": 496950,
+          "limit": 625500,
+          "code": "MTOW",
+          "margin": 128550,
+          "ok": true
+        },
+        {
+          "name": "Landing weight",
+          "value": 372170,
+          "limit": 481500,
+          "code": "MLW",
+          "margin": 109330,
+          "ok": true
+        },
+        {
+          "name": "Payload",
+          "value": 92760,
+          "limit": 197500,
+          "code": "MAX PL",
+          "margin": 104740,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "mode": "intra",
+      "awbs": 10,
+      "pieces": 144,
+      "net_lbs": 83220,
+      "cargo_m3": 178.197748,
+      "baseline_aircraft_cube_pct": 31.00000005564335,
+      "remaining_cube_m3": 339.1505517165486,
+      "position_count": 10,
+      "positions_freed": 26,
+      "profile_positions": 36,
+      "loaded_lbs": 83220,
+      "tare_lbs": 0,
+      "remaining_payload_lbs": 114280,
+      "median_ms": 10.413,
+      "mean_position_weight_pct": 64.01538461538462,
+      "mean_position_cube_pct": null,
+      "balance": null,
+      "mac_zfw": 20.1,
+      "structural_checks": [
+        {
+          "name": "Zero fuel weight",
+          "value": 337020,
+          "limit": 451300,
+          "code": "MZFW",
+          "margin": 114280,
+          "ok": true
+        },
+        {
+          "name": "Take-off weight",
+          "value": 487410,
+          "limit": 625500,
+          "code": "MTOW",
+          "margin": 138090,
+          "ok": true
+        },
+        {
+          "name": "Landing weight",
+          "value": 362630,
+          "limit": 481500,
+          "code": "MLW",
+          "margin": 118870,
+          "ok": true
+        },
+        {
+          "name": "Payload",
+          "value": 83220,
+          "limit": 197500,
+          "code": "MAX PL",
+          "margin": 114280,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "mode": "consolidated",
+      "awbs": 10,
+      "pieces": 144,
+      "net_lbs": 83220,
+      "cargo_m3": 178.197748,
+      "baseline_aircraft_cube_pct": 31.00000005564335,
+      "remaining_cube_m3": 339.1505517165486,
+      "position_count": 8,
+      "positions_freed": 28,
+      "profile_positions": 36,
+      "loaded_lbs": 83220,
+      "tare_lbs": 0,
+      "remaining_payload_lbs": 114280,
+      "median_ms": 8.963,
+      "mean_position_weight_pct": 80.01923076923077,
+      "mean_position_cube_pct": null,
+      "balance": null,
+      "mac_zfw": 19.9,
+      "structural_checks": [
+        {
+          "name": "Zero fuel weight",
+          "value": 337020,
+          "limit": 451300,
+          "code": "MZFW",
+          "margin": 114280,
+          "ok": true
+        },
+        {
+          "name": "Take-off weight",
+          "value": 487410,
+          "limit": 625500,
+          "code": "MTOW",
+          "margin": 138090,
+          "ok": true
+        },
+        {
+          "name": "Landing weight",
+          "value": 362630,
+          "limit": 481500,
+          "code": "MLW",
+          "margin": 118870,
+          "ok": true
+        },
+        {
+          "name": "Payload",
+          "value": 83220,
+          "limit": 197500,
+          "code": "MAX PL",
+          "margin": 114280,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "mode": "combined",
+      "awbs": 10,
+      "pieces": 144,
+      "net_lbs": 83220,
+      "cargo_m3": 178.197748,
+      "baseline_aircraft_cube_pct": 31.00000005564335,
+      "remaining_cube_m3": 339.1505517165486,
+      "position_count": 13,
+      "positions_freed": 23,
+      "profile_positions": 36,
+      "loaded_lbs": 86665,
+      "tare_lbs": 3445,
+      "remaining_payload_lbs": 110835,
+      "median_ms": 6.073,
+      "mean_position_weight_pct": 51.281065088757394,
+      "mean_position_cube_pct": 82.4305196298335,
+      "balance": null,
+      "mac_zfw": 20.4,
+      "structural_checks": [
+        {
+          "name": "Zero fuel weight",
+          "value": 340465,
+          "limit": 451300,
+          "code": "MZFW",
+          "margin": 110835,
+          "ok": true
+        },
+        {
+          "name": "Take-off weight",
+          "value": 490855,
+          "limit": 625500,
+          "code": "MTOW",
+          "margin": 134645,
+          "ok": true
+        },
+        {
+          "name": "Landing weight",
+          "value": 366075,
+          "limit": 481500,
+          "code": "MLW",
+          "margin": 115425,
+          "ok": true
+        },
+        {
+          "name": "Payload",
+          "value": 86665,
+          "limit": 197500,
+          "code": "MAX PL",
+          "margin": 110835,
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

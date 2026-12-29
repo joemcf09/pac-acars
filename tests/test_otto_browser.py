@@ -148,7 +148,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         assert reviewed.value.json()["aircraft"] == aircraft_type
         assert reviewed.value.json()["planning_method"] == ("simbrief" if secure else "estimated")
         review = page.locator("[data-review]")
-        expect(review.get_by_text("20,400 lb selected", exact=True)).to_be_visible()
+        expect(review.get_by_text("Commercial freight", exact=True).locator("..")).to_contain_text("20,400 lb")
         expect(review.get_by_text("Departure local", exact=True).locator("..")).to_contain_text("UTC-")
         expect(review.get_by_text("Arrival local", exact=True).locator("..")).to_contain_text("UTC-")
         table = page.get_by_role("table", name="Estimated revenue by AWB")
