@@ -919,7 +919,7 @@ async function renderCargoIntegrity(panel) {
 
 function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) {
   const outcomes = {A:"Verified withdrawal", B:"Verified restoration", C:"Verified completed-operation reconciliation",
-    D:"Already reconciled", E:"Protected", F:"Insufficient evidence"};
+    D:"Already reconciled", E:"Protected", F:"Insufficient evidence", G:"Administrative Legacy Withdrawal"};
   host.innerHTML = `<details data-bulk-tools><summary>Bulk Reconciliation</summary>
     <p class="muted">Verification checks each AWB against current records. Run the audit first to refresh finding selections.
       Completed flights with unresolved custody require separate review.</p>
@@ -927,6 +927,7 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
       <button type="button" data-verify="selected" class="btn small"></button>
       <button type="button" data-verify="filtered" class="btn small">Verify all matching findings</button>
       <button type="button" data-verify="orphans" class="btn small">Verify orphaned bookings</button>
+      <button type="button" data-verify="legacy" class="btn small">Verify legacy withdrawal candidates</button>
     </div>
     <p role="status" data-bulk-message></p>
     <div data-bulk-operation></div>
@@ -974,11 +975,13 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
     const actions = data.may_modify && data.state === "verified";
     const running = data.may_modify && data.state === "approved";
     const review = data.preview;
+    const administrative = review?.outcome === "G";
     const counts = data.counts;
     const outcomeOptions = Object.entries(outcomes).map(([code, name]) => `<option value="${code}"
       ${code === outcomeFilter ? "selected" : ""}>${esc(name)}</option>`).join("");
     view.innerHTML = `<h4>Verification and recovery</h4>
       <p>${fmt(data.examined)} examined · ${fmt((data.outcomes.A?.count || 0) + (data.outcomes.B?.count || 0))} verified eligible ·
+        ${data.outcomes.G ? `${fmt(data.outcomes.G.count)} eligible for administrative withdrawal ·` : ""}
         ${fmt(data.outcomes.E?.count || 0)} protected · ${fmt(data.outcomes.F?.count || 0)} require review ·
         ${fmt(data.outcomes.D?.count || 0)} already reconciled</p>
       ${cargoTable(["Recommended outcome", "AWBs", "Gross weight"], Object.entries(data.outcomes).map(([code, part]) =>
@@ -988,7 +991,8 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
         ${fmt(counts.queued || 0)} remaining · ${pounds(data.weight_reconciled_lbs)} reconciled
         ${counts.cancelled ? ` · ${fmt(counts.cancelled)} cancelled` : ""}</p>
       ${counts.applied ? `<p>${fmt(data.applied_outcomes.A || 0)} provisional AWBs withdrawn ·
-        ${fmt(data.applied_outcomes.B || 0)} reservations or claims restored</p>` : ""}
+        ${fmt(data.applied_outcomes.B || 0)} reservations or claims restored
+        ${data.applied_outcomes.G ? ` · ${fmt(data.applied_outcomes.G)} administratively withdrawn` : ""}</p>` : ""}
       ${data.reason ? `<p>Administrative reason ${esc(data.reason)}</p>` : ""}
       <a class="btn ghost small" href="${endpoint}/${data.id}?format=csv">Export reconciliation CSV</a>
       ${data.may_modify && ["verified", "approved", "building"].includes(data.state) ?
@@ -1000,29 +1004,34 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
           fmt(change.available_lbs || 0), fmt(change.admission_used_lbs || 0), fmt(change.reserved_lbs || 0)]))}</details>` : ""}
       ${actions ? `<form class="row" data-bulk-preview>
         <label>Recovery action <select name="outcome"><option value="A">Withdraw verified provisional cargo</option>
-          <option value="B">Restore verified reservations or claims</option></select></label>
-        <label>Eligible AWBs <select name="selection"><option value="all">All independently verified for this action</option>
-          <option value="stations">Verified at selected stations</option><option value="selected">Individually selected</option></select></label>
+          <option value="B">Restore verified reservations or claims</option>
+          ${data.outcomes.G ? '<option value="G" selected>Administrative Legacy Withdrawal</option>' : ""}</select></label>
+        <label>Eligible AWBs <select name="selection"><option value="all">All eligible for this action</option>
+          <option value="stations">Eligible at selected stations</option><option value="selected">Individually selected</option></select></label>
         <label>Station codes <input name="stations" placeholder="LIMC HAAB"></label>
         <button type="submit" class="btn small">Preview bulk reconciliation</button></form>` : ""}
       ${review ? `<details ${actions ? "open" : ""}><summary>Reviewed recovery group</summary>
-        <p>${review.outcome === "A" ? "Withdraw" : "Restore"} ${fmt(review.count)} independently verified AWBs,
+        <p>${administrative ? "Administratively withdraw" : review.outcome === "A" ? "Withdraw" : "Restore"}
+          ${fmt(review.count)} ${administrative ? "eligible legacy AWBs" : "independently verified AWBs"},
           totaling ${pounds(review.weight_lbs)}, across ${fmt(review.stations.length)} stations.</p>
+        ${administrative ? "<p>Historical cancellation may be unrecorded. This decision records an administrative withdrawal.</p>" : ""}
         <p>${esc(review.financial_impact)} ${esc(review.warning)}</p>
         ${cargoTable(["Station", "Physical lb before → after", "Available lb before → after", "Reserved lb before → after",
           "Admission headroom lb before → after"], review.stations.map(row => [esc(row.station),
           ...["physical_lbs", "available_lbs", "reserved_lbs", "admission_headroom_lbs"].map(key =>
             `${fmt(Math.round(row.before[key]))} → ${fmt(Math.round(row.after[key]))}`)]))}
         ${actions ? `<form class="row" data-bulk-confirm><label>Administrative reason <input name="reason" required maxlength="240"></label>
+          ${administrative ? '<label><input type="checkbox" name="acknowledged" required> I acknowledge that historical cancellation evidence may be unavailable</label>' : ""}
           <label><input type="checkbox" required> Approve this exact recovery group</label>
-          <button type="submit" class="btn small">Confirm ${review.outcome === "A" ? "withdrawal" : "restoration"}</button></form>
+          <button type="submit" class="btn small">Confirm ${administrative ? "administrative withdrawal" :
+            review.outcome === "A" ? "withdrawal" : "restoration"}</button></form>
           <p class="muted">Preview expires ${esc(cargoClock(data.expires_at))}.</p>` : ""}</details>` : ""}
       <div class="row"><label>Recommended action <select data-bulk-outcome><option value="">All outcomes</option>${outcomeOptions}</select></label>
         <label>Verification status <select data-bulk-status><option value="">All statuses</option>
           ${["verified", "queued", "applied", "skipped", "cancelled"].map(value =>
             `<option ${value === statusFilter ? "selected" : ""}>${value}</option>`).join("")}</select></label></div>
       ${cargoTable(["Select", "AWB", "Station", "Cargo source", "Weight", "Outcome", "Status", "Evidence"],
-        data.records.map(row => [actions && ["A","B"].includes(row.outcome)
+        data.records.map(row => [actions && ["A","B","G"].includes(row.outcome)
           ? `<input type="checkbox" data-bulk-pick="${row.ordinal}" data-outcome="${row.outcome}" aria-label="Select ${esc(row.awb)}"
               ${chosen.has(row.ordinal) ? "checked" : ""}>` : "—",
           esc(row.awb), esc(row.station), esc(row.evidence.source || "—"), pounds(row.lbs), esc(outcomes[row.outcome]),
@@ -1059,7 +1068,8 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
     on("[data-bulk-confirm]", "submit", event => {
       event.preventDefault();
       attempt(async () => {
-        await send("/" + operation + "/approve", {token:review.token, reason:event.target.elements.reason.value, confirmed:true});
+        await send("/" + operation + "/approve", {token:review.token, reason:event.target.elements.reason.value,
+          confirmed:true, acknowledged:event.target.elements.acknowledged?.checked === true});
         await load();
       });
     });

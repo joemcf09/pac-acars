@@ -5,7 +5,7 @@ from threading import Thread
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from test_cargo_bulk_reconciliation import INTEGRITY, provisional
+from test_cargo_bulk_reconciliation import INTEGRITY, legacy_provisional, provisional
 from test_soc_operations import setup
 from test_staff_schedules import PASSWORD
 
@@ -58,6 +58,24 @@ def test_review_and_repair_a_cross_page_selection(tmp_path, monkeypatch):
             with closing(A.db()) as con:
                 assert dict(con.execute("SELECT status,COUNT(*) FROM cargo_shipments GROUP BY status")) == {
                     "BOOKED":25, "WITHDRAWN":2}
+            with closing(A.db()) as con, con:
+                legacy_provisional(con, 40)
+            bulk.get_by_role("button", name="Verify legacy withdrawal candidates", exact=True).click()
+            expect(bulk).to_contain_text("26 eligible for administrative withdrawal")
+            bulk.get_by_role("button", name="Preview bulk reconciliation", exact=True).click()
+            expect(bulk).to_contain_text("Administratively withdraw 26 eligible legacy AWBs")
+            bulk.get_by_label("Administrative reason").fill("Legacy fixture authorization")
+            bulk.get_by_label("Approve this exact recovery group").check()
+            approve = bulk.get_by_role("button", name="Confirm administrative withdrawal", exact=True)
+            approve.click()
+            expect(approve).to_be_visible()
+            bulk.get_by_label("I acknowledge that historical cancellation evidence may be unavailable").check()
+            approve.click()
+            expect(bulk).to_contain_text("26 approved")
+            bulk.get_by_role("button", name="Process approved AWBs", exact=True).click()
+            expect(bulk).to_contain_text("26 administratively withdrawn")
+            with closing(A.db()) as con:
+                assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='LEGACY_ADMIN_WITHDRAWN'").fetchone()[0] == 26
     finally:
         server.shutdown()
         thread.join(timeout=5)

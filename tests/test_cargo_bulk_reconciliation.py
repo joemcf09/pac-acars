@@ -188,3 +188,114 @@ def test_unlisted_cargo_preserves_booking_and_blocks_arrival(tmp_path, monkeypat
             cargo_network.record_arrival(con, booking, booking["dispatch"]["shipments"],
                                          {"arr":"PANC", "status":"Delivered"}, "OTTO:fixture", "otto", 200)
         assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL'").fetchone()[0] == 0
+
+
+def legacy_provisional(con, i):
+    sid, awb = provisional(con, i)
+    con.execute("DELETE FROM cargo_movements WHERE shipment_id=? AND event_type='BOOKING_CANCELLED'", (sid,))
+    return sid, awb
+
+
+def test_administrative_legacy_withdrawal_requires_signed_cohort_and_rechecks_custody(tmp_path, monkeypatch):
+    import app as A
+    import cargo_reconciliation as repair
+
+    monkeypatch.setattr(A, "DB_PATH", tmp_path / "administrative.sqlite")
+    monkeypatch.setattr(A, "SETTINGS_PATH", tmp_path / "administrative-settings.json")
+    staff, pilot, _, _, _ = setup(A)
+    with closing(A.db()) as con, con:
+        eligible = [legacy_provisional(con, i) for i in range(28)]
+        active, pending, moved, partner, recognized, deck, incomplete, late = [
+            legacy_provisional(con, i)[0] for i in range(100, 108)]
+        # Retaining an archived booking (with no transport) does not bar eligibility.
+        con.execute("""INSERT INTO manual_pirep_booking_snapshots
+            (pilot_id,booking_key,flight,dep,arr,aircraft,booked_at) VALUES ('PAC0002','101','PAC7001','KDFW','PANC','B77F',101)""")
+        con.execute("INSERT INTO bookings(pilot_id,requested_at,data) VALUES ('PAC0002',200,?)",
+                    (json.dumps({"requested_at":200, "dispatch":{"shipments":[{"shipment_id":active}]}}),))
+        con.execute("INSERT INTO pireps(filed_at,review_status,detail) VALUES (100,'Pending',?)",
+                    (json.dumps({"cargo_settlement":{"plan":{"lines":[{"id":pending}]}}}),))
+        add_movement(con, moved, "FLIGHT_ARRIVAL", 30, "fixture-arrival")
+        con.execute("UPDATE cargo_shipments SET data=json_set(data,'$.interline',1) WHERE id=?", (partner,))
+        con.execute("INSERT INTO cargo_commercial_operations(operation,state,result) VALUES ('fixture','settled',?)",
+                    (json.dumps({"items":[{"shipment_id":recognized,"amount_cents":2000}]}),))
+        con.execute("UPDATE bookings SET data=json_set(data,'$.rotation_aboard',json(?))", (json.dumps({deck:[0]}),))
+        con.execute("DELETE FROM cargo_movements WHERE shipment_id=?", (incomplete,))
+        con.execute("DELETE FROM cargo_movements WHERE shipment_id=?", (late,))
+        financial = [list(map(tuple, con.execute("SELECT * FROM " + table))) for table in
+                     ("cargo_commercial_operations", "cargo_commercial_effects", "wallet", "company_ledger")]
+    headers = {"X-Cargo-Confirmation":staff.get(INTEGRITY).get_json()["confirmation"]}
+    assert pilot.post(BULK + "/verify", headers=headers, json={"mode":"legacy"}).status_code == 403
+
+    def post(path, body, code=200):
+        response = staff.post(path, headers=headers, json=body)
+        assert response.status_code == code, response.get_json()
+        return response.get_json()
+
+    operation = post(BULK + "/verify", {"mode":"legacy"})["operation"]
+    path = BULK + "/" + operation
+    data = staff.get(path).get_json()
+    assert data["outcomes"]["G"] == {"count":28, "weight_lbs":28 * 41299}
+    assert data["outcomes"]["E"]["count"] == 6
+    assert data["outcomes"]["F"]["count"] == 2
+    assert data["pages"] == 2
+    post(path + "/preview", {"outcome":"G"})
+    preview = staff.get(path).get_json()["preview"]
+    assert preview["count"] == 28
+    station = preview["stations"][0]
+    assert station["before"]["physical_lbs"] - station["after"]["physical_lbs"] == 28 * 41299
+    assert station["before"]["available_lbs"] == station["after"]["available_lbs"]
+    reason = "Owner-approved legacy withdrawal fixture"
+    approval = {"token":preview["token"], "reason":reason, "confirmed":True, "acknowledged":True}
+    post(path + "/approve", approval | {"acknowledged":False}, 409)
+    post(path + "/approve", approval | {"token":"wrong signature"}, 409)
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE cargo_bulk_operations SET preview=json_set(preview,'$.token','forged') WHERE id=?", (operation,))
+    assert "signature" in post(path + "/approve", approval | {"token":"forged"}, 409)["error"]
+    post(path + "/preview", {"outcome":"G"})
+    preview = staff.get(path).get_json()["preview"]
+    approval["token"] = preview["token"]
+    with closing(A.db()) as con, con:
+        con.execute("""UPDATE cargo_bulk_records SET evidence=json_set(evidence,'$.review','changed')
+            WHERE operation=? AND ordinal=1""", (operation,))
+    assert "cohort" in post(path + "/approve", approval, 409)["error"]
+    post(path + "/preview", {"outcome":"G"})
+    approval["token"] = staff.get(path).get_json()["preview"]["token"]
+    post(path + "/approve", approval)
+
+    with closing(A.db()) as con, con:
+        con.execute("""INSERT INTO pireps(filed_at,review_status,detail) VALUES (200,'Pending',?)""",
+                    (json.dumps({"cargo_settlement":{"plan":{"lines":[{"id":eligible[0][0]}]}}}),))
+        con.execute("CREATE TABLE diagnostic_snapshot (profile TEXT, projection_version INTEGER)")
+    assert "read-only" in post(path + "/step", {"processed":0}, 409)["error"]
+    with closing(A.db()) as con, con:
+        con.execute("DROP TABLE diagnostic_snapshot")
+    assert post(path + "/step", {"processed":0})["processed"] == 25
+    assert post(path + "/step", {"processed":0})["processed"] == 25
+    assert post(path + "/step", {"processed":25}) == dict(operation=operation,state="complete",processed=28)
+    assert post(path + "/step", {"processed":28})["processed"] == 28
+    result = staff.get(path).get_json()
+    assert result["applied_outcomes"] == {"G":27}
+    assert result["counts"]["skipped"] == 1
+    assert result["actual_changes"]["KDFW"]["physical_lbs"] == -27 * 41299
+    sid, awb = eligible[1]
+    shipment_path = "/api/cargo/shipments/" + sid
+    limited_event = pilot.get(shipment_path).get_json()["movements"][-1]
+    admin_event = staff.get(shipment_path).get_json()["movements"][-1]
+    assert limited_event["details"] == {} and limited_event["pilot_id"] is None
+    assert admin_event["details"]["reason"] == reason
+    with closing(A.db()) as con:
+        tracking = A.cargo_track.lookup(con, awb)
+        assert tracking["status_text"] == "Administratively withdrawn by PAC"
+        assert reason not in json.dumps(tracking)
+        events = con.execute("SELECT * FROM cargo_movements WHERE event_type=?", (repair.ADMIN_LEGACY_EVENT,)).fetchall()
+        assert len(events) == 27
+        assert all(row["pilot_id"] == "PAC0001" for row in events)
+        for row in events:
+            evidence = json.loads(row["details"])
+            assert (evidence["operation"], evidence["reason"]) == (operation, reason)
+            assert evidence["eligibility"]["historical_cancellation_retained"] is False
+            assert evidence["eligibility"]["booking_movements"]
+        assert [list(map(tuple, con.execute("SELECT * FROM " + table))) for table in
+                ("cargo_commercial_operations", "cargo_commercial_effects", "wallet", "company_ledger")] == financial
+        assert all(con.execute("SELECT status FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == "BOOKED"
+                   for sid in [active, pending, moved, partner, recognized, deck, incomplete, late, eligible[0][0]])

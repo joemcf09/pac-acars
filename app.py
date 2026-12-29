@@ -8826,13 +8826,18 @@ def cargo_shipment_detail(shipment_id):
             p.name AS pilot_name, m.flight_number, m.pirep_id, m.status, m.details FROM cargo_movements m
             LEFT JOIN pilots p ON p.id=m.pilot_id
             WHERE m.shipment_id=? ORDER BY m.event_time,m.id""", (shipment_id,)).fetchall()
+        may_review_withdrawal = (any(event["event_type"] == cargo_reconciliation.ADMIN_LEGACY_EVENT for event in movements)
+                                 and auth.scheduling_administrator(con, auth.session_pilot(con)))
     try:
         shipment = dict(row)
         shipment["data"] = json.loads(shipment["data"])
         shipment["handling"] = json.loads(shipment["handling"] or "[]")
         history = [dict(event) for event in movements]
         for event in history:
-            event["details"] = json.loads(event["details"] or "{}")
+            if event["event_type"] == cargo_reconciliation.ADMIN_LEGACY_EVENT and not may_review_withdrawal:
+                event.update(details={}, pilot_id=None, pilot_name=None)
+            else:
+                event["details"] = json.loads(event["details"] or "{}")
     except (TypeError, ValueError, json.JSONDecodeError):
         app.logger.exception("Invalid persisted cargo record for shipment %s", shipment_id)
         return jsonify({"error": "Shipment history could not be read. Contact PAC staff."}), 500

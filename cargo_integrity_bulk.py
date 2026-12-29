@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from contextlib import closing
 import csv
+from hashlib import sha256
 import io
 import json
 import math
@@ -11,6 +12,7 @@ import time
 from uuid import UUID, uuid4, uuid5
 
 from flask import Response, jsonify, request
+from itsdangerous import BadData, URLSafeSerializer
 
 import auth
 import cargo_legacy
@@ -24,6 +26,7 @@ PUBLICATION_BATCH = 250
 READ_SECONDS = 45
 PAGE_SIZE = 25
 ACTIONS = {"withdraw_cancelled_provisional": "A", "release_cancelled_transfer": "B", "release_expired_claim": "B"}
+LEGACY_WITHDRAWAL = "G"
 PRIVATE = {"Cache-Control": "private, no-store"}
 
 
@@ -80,6 +83,10 @@ def candidates(con, body):
         # Include any booked provisional identity or reservation so live ownership can be checked.
         rows = con.execute("""SELECT id AS shipment_id,awb,current_station AS station,gross_weight_lbs
             FROM cargo_shipments WHERE status='BOOKED' ORDER BY awb LIMIT ?""", (MAX_CANDIDATES + 1,))
+    elif mode == "legacy":
+        rows = con.execute("""SELECT id AS shipment_id,awb,current_station AS station,gross_weight_lbs
+            FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key IS NULL
+                AND booking_key LIKE 'PAC%:%' ORDER BY awb LIMIT ?""", (MAX_CANDIDATES + 1,))
     elif mode == "filtered":
         filters = body.get("filters", {})
         if not isinstance(filters, dict):
@@ -97,7 +104,7 @@ def candidates(con, body):
         rows = con.execute("""SELECT * FROM cargo_integrity_findings
             WHERE shipment_id IN (SELECT value FROM json_each(?)) ORDER BY awb,shipment_id""", (json.dumps(selected),))
     else:
-        raise ValueError("Choose selected findings, filtered findings or orphaned bookings.")
+        raise ValueError("Choose selected findings, filtered findings, orphaned bookings or legacy candidates.")
     result = [dict(row) for row in rows]
     if len(result) > MAX_CANDIDATES:
         raise ValueError(f"Verification is limited to {MAX_CANDIDATES:,} candidates. Narrow the finding filters.")
@@ -133,17 +140,19 @@ def outcome(diagnostic, plan, retained):
 
 def verify(con, operation, body, now, *, airports=None):
     requested = candidates(con, body)
+    administrative = body["mode"] == "legacy"
     stored = {row["id"]: row["awb"] for row in con.execute("""SELECT id,awb FROM cargo_shipments
         WHERE id IN (SELECT value FROM json_each(?))""", (json.dumps([row["shipment_id"] for row in requested]),))}
     plans, diagnostics = {}, {}
-    evidence = reconciliation.repair_evidence(con, selected=stored)
+    evidence = reconciliation.repair_evidence(con, selected=stored, administrative=administrative)
     projected = "diagnostic_snapshot" in evidence[0]
     records = []
     for batch in groups(requested, reconciliation.MAX_REPAIRS):
         awbs = [stored[row["shipment_id"]] for row in batch if row["shipment_id"] in stored]
         if awbs:
             plans = {entry["awb"]: entry for entry in reconciliation.repair_plan(
-                con, awbs, now, evidence=evidence, diagnostics=diagnostics, airports=airports)}
+                con, awbs, now, evidence=evidence, diagnostics=diagnostics, airports=airports,
+                administrative=administrative)}
         for candidate in batch:
             sid = candidate["shipment_id"]
             awb = stored.get(sid, candidate["awb"])
@@ -152,15 +161,23 @@ def verify(con, operation, body, now, *, airports=None):
             current = diagnostic or json.loads(candidate.get("data", "{}"))
             if body["mode"] == "orphans" and "booked_without_owning_booking" not in current.get("findings", {}):
                 continue
-            result = outcome(diagnostic, plan, sid in evidence[-1])
+            if administrative:
+                classification = (plan or {}).get("classification")
+                result = LEGACY_WITHDRAWAL if classification == "Administrative" else "E" if classification == "Protected" else "F"
+            else:
+                result = outcome(diagnostic, plan, sid in evidence[-1])
             if projected and result in ("A", "B"):
                 result = "F"
-            comparison = plan if result in ("A", "B") else None
-            detail = dict(source=current.get("source"), classification=current.get("classification"),
+            comparison = plan if result in ("A", "B", LEGACY_WITHDRAWAL) else None
+            detail = dict(source=current.get("source"),
+                          classification=(plan or {}).get("classification") if administrative else current.get("classification"),
                           status=current.get("status"), findings=sorted(current.get("findings", {})),
                           custody=current.get("custody"), destination=current.get("destination"),
-                          review=("Projected evidence requires verification against an operational copy." if projected else None)
+                          review=("Projected evidence requires verification against an operational copy."
+                                  if projected and not administrative else None)
                           or (plan or current).get("action") or (
+                              "Eligible for administrative withdrawal. Historical cancellation is unverified."
+                              if result == LEGACY_WITHDRAWAL else
                               "Verified against booking, movement, retained manifest and financial evidence." if comparison else
                               "Preserve the retained records pending custody verification."),
                           comparison=comparison,
@@ -168,6 +185,8 @@ def verify(con, operation, body, now, *, airports=None):
                           movements=[{key: move.get(key) for key in (
                               "id", "event_type", "event_time", "from_station", "to_station", "status", "pirep_id")}
                               for move in (current.get("movements") or [])[-10:]])
+            if administrative:
+                detail["audit_classification"] = current.get("classification")
             weight = cargo_manifest.positive(current.get("gross_weight_lbs")) or cargo_manifest.positive(
                 current.get("affected_weight_lbs"))
             records.append((operation, len(records) + 1, sid, awb, current.get("station", candidate["station"]),
@@ -181,7 +200,7 @@ def changes_for(row):
     """Warehouse deltas attributable to a committed or independently verified transition."""
     change = json.loads(row["evidence"])["comparison"]
     lbs = row["lbs"]
-    if row["outcome"] == "A":
+    if row["outcome"] in ("A", LEGACY_WITHDRAWAL):
         return Counter(physical_lbs=-lbs, admission_used_lbs=-lbs, reserved_lbs=-lbs)
     if change["recovery"] == "release_cancelled_transfer":
         # The verification rejects live claims. Apply the same test as the warehouse availability view.
@@ -202,8 +221,8 @@ def station_changes(rows, *, unified):
 
 def preview(con, operation, body, now, station_inventory):
     action = body.get("outcome")
-    if action not in ("A", "B"):
-        raise ValueError("Review withdrawal and restoration separately.")
+    if action not in ("A", "B", LEGACY_WITHDRAWAL):
+        raise ValueError("Review each recovery action separately.")
     stations = body.get("stations", [])
     selected = body.get("ordinals", [])
     if (not isinstance(stations, list) or len(stations) > MAX_CANDIDATES
@@ -229,11 +248,28 @@ def preview(con, operation, body, now, station_inventory):
         after["admission_headroom_lbs"] = warehouses.station_capacity(
             code, config, after["physical_lbs"], after["admission_used_lbs"], unified=unified)["admission_headroom_lbs"]
         summaries.append(dict(station=code, before=before, after=after))
-    return dict(token=uuid4().hex, ordinals=[row["ordinal"] for row in rows], outcome=action, unified=unified,
-                previewed_at=now,
-                count=len(rows), weight_lbs=sum(row["lbs"] for row in rows), stations=summaries,
-                financial_impact="No change to commercial terms, recognized amounts or the treasury.",
-                warning="Each AWB will be checked again. Other warehouse activity can change the station totals.")
+    result = dict(token=uuid4().hex, ordinals=[row["ordinal"] for row in rows], outcome=action, unified=unified,
+                  previewed_at=now, count=len(rows), weight_lbs=sum(row["lbs"] for row in rows), stations=summaries,
+                  financial_impact="No change to commercial terms, recognized amounts or the treasury.",
+                  warning="Each AWB will be checked again. Other warehouse activity can change the station totals.")
+    if action == LEGACY_WITHDRAWAL:
+        result["cohort_digest"] = cohort_digest(rows)
+    return result
+
+
+def payload_digest(value):
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def cohort_digest(rows):
+    return payload_digest([[row["ordinal"], row["shipment_id"], row["awb"], row["outcome"],
+                            row["station"], row["lbs"], row["evidence"]] for row in rows])
+
+
+def binding(entry, review):
+    preview_data = {key: value for key, value in review.items() if key not in ("token", "acknowledged")}
+    return dict(operation=entry["id"], actor=entry["actor"], subject=entry["subject"],
+                preview_digest=payload_digest(preview_data))
 
 
 def operation_detail(con, operation, *, page=1, outcome_filter="", status_filter=""):
@@ -289,21 +325,37 @@ def get_operation(con, operation):
     return row
 
 
-def approve(con, operation, body, now):
+def approve(con, operation, body, now, *, signer=None):
     reason = staff_text(body.get("reason", ""), 240, "Administrative reason")
+    reviewed = json.loads(operation["preview"]) if operation["preview"] else None
+    administrative = reviewed and reviewed["outcome"] == LEGACY_WITHDRAWAL
+    if administrative and body.get("acknowledged") is not True:
+        raise ValueError("Acknowledge that historical cancellation evidence may be unavailable.")
     if operation["state"] in ("approved", "complete") and operation["preview"]:
-        if (body.get("token") == json.loads(operation["preview"])["token"]
+        if (body.get("token") == reviewed["token"]
                 and body.get("confirmed") is True and reason == operation["reason"]):
             return
     if operation["state"] != "verified" or not operation["preview"] or operation["expires_at"] < now:
         raise ValueError("Review a fresh bulk preview.")
-    reviewed = json.loads(operation["preview"])
     if body.get("token") != reviewed["token"] or body.get("confirmed") is not True:
         raise ValueError("Explicitly confirm the current server-generated preview.")
     if not reason:
         raise ValueError("Enter an administrative reason.")
     if "diagnostic_snapshot" in reconciliation.tables_in(con):
         raise ValueError("Diagnostic exports are read-only. Use an authorized operational clone to test repairs.")
+    if administrative:
+        try:
+            signed = signer.loads(reviewed["token"]) if signer else None
+        except BadData as error:
+            raise ValueError("The administrative withdrawal preview signature is invalid.") from error
+        cohort = con.execute("""SELECT * FROM cargo_bulk_records WHERE operation=?
+            AND ordinal IN (SELECT value FROM json_each(?)) ORDER BY ordinal""",
+            (operation["id"], json.dumps(reviewed["ordinals"]))).fetchall()
+        if (signed != binding(operation, reviewed) or len(cohort) != reviewed["count"]
+                or cohort_digest(cohort) != reviewed["cohort_digest"]):
+            raise ValueError("The signed administrative withdrawal cohort has changed. Review a fresh preview.")
+        reviewed["acknowledged"] = True
+        con.execute("UPDATE cargo_bulk_operations SET preview=? WHERE id=?", (json.dumps(reviewed), operation["id"]))
     con.execute("""UPDATE cargo_bulk_records SET status='queued' WHERE operation=?
         AND ordinal IN (SELECT value FROM json_each(?))""", (operation["id"], json.dumps(reviewed["ordinals"])))
     con.execute("UPDATE cargo_bulk_operations SET state='approved',reason=?,approved_at=? WHERE id=?",
@@ -323,6 +375,10 @@ def step(con, operation, now, airports, processed):
     if operation["state"] != "approved":
         raise ValueError("Approve a current bulk preview before processing.")
     oid = operation["id"]
+    review = json.loads(operation["preview"])
+    administrative = review["outcome"] == LEGACY_WITHDRAWAL
+    if administrative and not review.get("acknowledged"):
+        raise ValueError("Administrative withdrawal requires explicit acknowledgement.")
     if type(processed) is not int or processed < 0:
         raise ValueError("Load current operation progress before processing.")
     if progress(con, oid)["processed"] != processed:
@@ -332,14 +388,14 @@ def step(con, operation, now, airports, processed):
     exists = dict(con.execute("""SELECT id,awb FROM cargo_shipments WHERE id IN (SELECT value FROM json_each(?))""",
                               (json.dumps([row["shipment_id"] for row in pending]),)))
     same = [row["awb"] for row in pending if exists.get(row["shipment_id"]) == row["awb"]]
-    evidence = reconciliation.repair_evidence(con, selected=exists)
+    evidence = reconciliation.repair_evidence(con, selected=exists, administrative=administrative)
     reviewed = {item["awb"]: item for item in reconciliation.repair_plan(
-        con, same, now, evidence=evidence, airports=airports)} if same else {}
+        con, same, now, evidence=evidence, airports=airports, administrative=administrative)} if same else {}
     eligible, skipped = [], []
     for row in pending:
         comparison = json.loads(row["evidence"])["comparison"]
         fresh = reviewed.get(row["awb"])
-        if comparison == fresh:
+        if comparison == fresh and row["outcome"] == review["outcome"]:
             eligible.append((row["ordinal"], fresh))
         else:
             skipped.append((json.dumps(dict(reason="Identity, custody or evidence changed since preview.", current=fresh)),
@@ -347,7 +403,7 @@ def step(con, operation, now, airports, processed):
     if eligible:
         changes = reconciliation.apply(con, str(uuid5(UUID(oid), str(pending[0]["ordinal"]))), operation["actor"],
                                        [item for _, item in eligible], now, reason=operation["reason"],
-                                       evidence=evidence, airports=airports)
+                                       evidence=evidence, airports=airports, administrative_operation=oid if administrative else None)
         con.executemany("UPDATE cargo_bulk_records SET status='applied',result=? WHERE operation=? AND ordinal=?",
                         [(json.dumps(change), oid, ordinal) for (ordinal, _), change in zip(eligible, changes)])
     con.executemany("UPDATE cargo_bulk_records SET status='skipped',result=? WHERE operation=? AND ordinal=?", skipped)
@@ -371,6 +427,9 @@ def export(con, entry):
 
 def register(app, database, endpoint, confirmed, station_inventory, *, airports, preview_seconds):
     base = endpoint + "/bulk"
+
+    def preview_signer():
+        return URLSafeSerializer(app.secret_key, salt="cargo-administrative-legacy-withdrawal")
 
     @app.get(base)
     def bulk_history():
@@ -462,9 +521,13 @@ def register(app, database, endpoint, confirmed, station_inventory, *, airports,
                             if entry["state"] != "verified":
                                 raise ValueError("This verification can no longer be previewed.")
                             reviewed = preview(con, operation, body, now, station_inventory)
+                            if reviewed["outcome"] == LEGACY_WITHDRAWAL:
+                                reviewed["token"] = preview_signer().dumps(binding(entry, reviewed))
                         elif action == "approve":
-                            approve(con, entry, body, time.time())
+                            approve(con, entry, body, time.time(), signer=preview_signer())
                         elif action == "step":
+                            if "diagnostic_snapshot" in reconciliation.tables_in(con):
+                                raise ValueError("Diagnostic exports are read-only. Use an authorized operational clone to test repairs.")
                             step(con, entry, time.time(), airports, body.get("processed"))
                             return jsonify(operation=operation, **progress(con, operation)), 200, PRIVATE
                         elif entry["state"] not in ("complete", "cancelled"):

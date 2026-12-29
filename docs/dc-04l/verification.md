@@ -36,11 +36,28 @@ The pre-DC-01 booking code in the parent of `849854f` allowed a booking update t
 
 DC-01 calls the cancellation lifecycle before replacing a booking and includes provisional AWBs in full cancellation. DC-04L preserves the cancelling owner when freight cannot be safely released and rolls back a failed automated SOC expiry. The shared human and Otto arrival path rejects an incomplete owned manifest. Manual PIREP completion checks custody before closing the booking. Ordinary settled manifests and technical stops still use the existing arrival lifecycle, including reassignment to the rotation owner.
 
-## Production recovery decision
+## Administrative Legacy Withdrawal
 
-The read-only bulk verifier classified all 507 orphaned candidates as **F · Insufficient evidence**. Across the earlier 867-AWB evidence set, 852 require further evidence and 15 retain protective handling, including the five completed-operation cases and six active-manifest cases. There were zero A withdrawals, zero B restorations and zero C completed-operation reconciliations. The sole expired claim flagged by the archive is on an already withdrawn AWB.
+The 507 orphaned AWBs still lack the evidence required for the ordinary verified cancellation or restoration rules. Administrative Legacy Withdrawal is a separate action for legacy provisional booking cargo with verified absence of active custody, transport and financial commitments. The administrator acknowledges that historical cancellation evidence may be unavailable. Matching an archived booking header is compatible with eligibility. A flight manifest, arrival, retained-aircraft marker, active booking or claim, partner obligation, commercial terms or recognition, or a pending settlement reference protects the AWB.
 
-No repairs were previewed for approval or executed. Available inventory, actual physical occupancy, reservations, financial effects and treasury were untouched. The table reports observed inventory at capture. There is no observed recovery delta. The sanitized capture preserves selected financial rows for linkage and should not be read as a full treasury balance.
+The December 29 snapshot returned **507 of 507 eligible orphaned AWBs across 42 stations**. The broader scan examined 521 current booked provisional candidates and excluded 14 weighing **349,530 lb**. Nine on current manifests account for 297,000 lb at LIMC and EGSS. The five completed-operation flags account for the remaining 52,530 lb at VHHH and KDTW. The six current manifest-only records and 259 historical missing rows remain unchanged and have no booked shipment to withdraw.
+
+| Station | Eligible AWBs | Excluded AWBs | Physical occupancy before → after (lb) | Available freight (lb, unchanged) | Admission headroom before → after (lb) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIMC | 89 | 5 | 1,770,268 → 258,512 | 96,512 | 0 → 251,488 |
+| HAAB | 18 | 0 | 453,280 → 73,780 | 73,780 | 0 → 138,720 |
+| KSJC | 16 | 0 | 317,000 → 0 | 0 | 0 → 212,500 |
+| EGKK | 12 | 0 | 275,800 → 0 | 0 | 0 → 212,500 |
+| YBBN | 15 | 0 | 156,000 → 0 | 0 | 56,500 → 212,500 |
+| KONT | 4 | 0 | 331,680 → 182,720 | 182,720 | 0 → 29,780 |
+| EDDP | 10 | 0 | 295,390 → 202,770 | 202,770 | 0 → 9,730 |
+| VHHH | 4 | 4 | 938,647 → 830,147 | 796,327 | 761,353 → 869,853 |
+| EGSS | 0 | 4 | 149,335 → 149,335 | 9,871 | 63,165 → 63,165 |
+| KDTW | 0 | 1 | 27,225 → 27,225 | 8,515 | 185,275 → 185,275 |
+
+The isolated run used an untouched, checksum-verified baseline and a disposable copy that retained its diagnostic marker. The authorization was exercised on isolated metadata, with the signed cohort then passed to the same bounded revalidation and withdrawal engine. The copy emulated the production movement ID sequence, which is absent from the diagnostic projection. The website blocks execution against a diagnostic export.
+
+The run completed in **21 transactions** of at most 25 AWBs. It removed **8,080,490 lb** of booked physical occupancy and conservative admission usage. Station ceilings yielded **6,101,637 lb** of additional admission headroom across the 42 affected stations. The 162,000 lb on LIMC's active manifest remained protected. All existing identities, original booking references, manifest rows, movements, shipment data, partner records and recorded financial rows compared exactly. The captured recognition total remained **$1,078,709.01**. The retained company ledger and wallet matched each row and total. The sanitized capture provides those financial projections and cannot attest to unrelated live treasury records. Retrying every batch added zero duplicate movements. The 507 new movements are labeled `LEGACY_ADMIN_WITHDRAWN`, with actor, time, operation, reason and eligibility evidence. The run left available freight unchanged and did not exercise normal replenishment. Production remained unchanged.
 
 ## Verification and recovery
 
@@ -52,20 +69,18 @@ No repairs were previewed for approval or executed. Available inventory, actual 
 | D · Already reconciled | Current retained evidence shows a valid record or no outstanding custody work. |
 | E · Protected | Live bookings, retained manifests and aircraft cargo, pending arrival or settlement, partner commitments, frozen terms or recognized effects require their established custody or financial workflows. |
 | F · Insufficient evidence | Missing or contradictory information, including a missing owner alone, requires more evidence. Preserve the AWB and its inventory record. |
+| G · Administrative Legacy Withdrawal | Legacy provisional booking stock passes the administrative custody and finance checks. The CEO or Site Administrator signs off on the exact cohort and acknowledges the uncertainty of historical cancellation. |
 
 In **Staff → Cargo & Commercial → Cargo Demand Management → Cargo Integrity**, verify checked findings across pages, every match in the applied filters, or current orphan-booking candidates. Review the group and its individual AWBs. Choose all verified AWBs for the action, restrict by station or select individual AWBs across pages. Compare station physical inventory, available freight, reserves and admission headroom. An expired claim may already count as available because the warehouse uses the expiry clock.
 
-Only the active CEO or a Site Administrator can create and approve an operation from a current same-origin website session. The server stores the exact cohort, current values and movement proof. Confirmation identifies the action, count, weight and stations and requires an administrative reason. Confirm withdrawal and restoration separately. Approve within five minutes. The same requesting account can resume after a browser or server interruption. Overlapping approvals cannot queue the same AWB. Every batch rechecks custody and evidence in the write transaction before using the existing repair service. Changed records are skipped with current evidence. Audit history and CSV export retain per-AWB comparisons and results. Pausing or cancelling stops pending work and preserves all committed batches. The workspace does not schedule automatic repairs.
+Only the active CEO or a Site Administrator can create and approve an operation from a current same-origin website session. The server stores the exact cohort, current values and movement proof. Confirmation identifies the action, count, weight and stations and requires an administrative reason. Approve each action separately within five minutes. For administrative withdrawal, select **Verify legacy withdrawal candidates**, review the eligible and excluded AWBs, choose **Administrative Legacy Withdrawal** and preview the eligible cohort. The signed preview binds the requesting administrator, exact AWB identities, evidence and expected station changes. Acknowledge that historical cancellation may be unavailable and give a reason before confirming. The same requesting account can resume after a browser or server interruption. Overlapping approvals cannot queue the same AWB. Every batch rechecks custody and evidence in the write transaction before using the existing repair service. Changed records are skipped with current evidence. Audit history and CSV export retain per-AWB comparisons and results. Pausing or cancelling stops pending work and preserves all committed batches. The workspace does not schedule automatic repairs.
 
-## Owner staging acceptance
+## Owner acceptance
 
-1. Keep the verified Cargo Integrity ZIP, its capture metadata and the earlier CSV unchanged. Use the [ADM-02 read-only procedure](../adm-02/diagnostic-snapshots.md) for any follow-up captures.
-2. Obtain original cancellation, release, movement or partner evidence for any proposed recovery. The sanitized ZIP is suitable for investigation. An owner-authorized operational staging clone is required for any repair test with actual eligible records. Keep outbound integrations isolated.
-3. Before testing, record AWB identities and movement history, physical and conservative admission stock, admission headroom, available cargo, reservations, retained aircraft and partner custody, historical cargo, terms and effects, wallet and treasury balances.
-4. Preview and approve A and B independently, only where the original records verify the prerequisites. Keep E and F protected. Review the five completed-operation cases and six active-manifest cases without adjusting financial recognition or creating shipments from manifest weight.
-5. Exercise bounded execution, concurrency, pause, resumption and partial cancellation on the operational clone. Reconcile every committed AWB, occupancy delta and ledger amount. Confirm the historical 20 lb LIMC difference against the original dated warehouse detail if retained.
-
-The draft remains a candidate for staging validation. **NO-GO for production reconciliation** with the current evidence. The production cohort remains protected.
+1. Preserve the December 29 baseline and station reports. The verified snapshot identifies the eligible cohort under the approved administrative policy. Current production records may have changed since capture.
+2. Keep the PR in draft for owner acceptance. An operational staging copy, if used for further acceptance, must keep outbound integrations isolated. Run the custody and financial checks on that copy before comparing occupancy and headroom.
+3. An authorized administrator initiates **Verify legacy withdrawal candidates** in live Cargo Integrity only after acceptance. Inspect exclusions and the current signed preview. Confirm the operation with an administrative reason and the historical-evidence acknowledgement. The execution checks each record again and skips any changed evidence.
+4. Reconcile the resulting station occupancy, legitimate available freight, retained custody and financial rows. Keep the earlier 20 lb LIMC discrepancy and the five completed-operation and six active-manifest cases in their separate investigations.
 
 ## Isolated load and concurrency measurements
 
