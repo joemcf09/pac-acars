@@ -6240,13 +6240,22 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     if rotation and (rotation["stop"] == "technical" or rotation["technical_origin"]):
         booking["manifest_seed"] = f"{rotation['id']}:{rotation['load_sector']}:{booking['aircraft']}"
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
-    previous = booking.get("dispatch") if unified else None
-    if previous is not None:
-        # A new OFP can amend the release without rebuilding its booked cargo.
-        # Keep the original allocations, AWBs and NOTOC, even across an upgrade.
+    previous = booking.get("dispatch")
+    freeze_cargo = previous and (
+        unified or selected or previous.get("dg") or booking.get("signed")
+        or any(p.get("protected_equipment") for p in previous.get("positions", ()))
+    )
+    if freeze_cargo:
+        # Keep booked warehouse freight, signed loads and existing DG evidence
+        # when amending the OFP, even if the generation catalogue has changed.
+        gross = previous["weights"]["payload_lbs"]
+        room = booking.get("cargo_room_lbs")
+        ofp_payload = (booking.get("ofp") or {}).get("payload_lbs")
+        if (room is not None and gross > room) or (ofp_payload is not None and abs(ofp_payload - gross) > 2):
+            raise ValueError("The new fuel and payload plan must fit the booked cargo and ULD equipment.")
         flight_fields = ("sta", "block_min", "alternate", "route", "cruise", "distance_nm", "ofp_id", "fuel")
         manifest = dict(deepcopy(previous), **{key: manifest[key] for key in flight_fields},
-                        weights=dict(manifest["weights"], payload_lbs=previous["weights"]["payload_lbs"]))
+                        weights=dict(manifest["weights"], payload_lbs=gross))
     else:
         if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
             shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])

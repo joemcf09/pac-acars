@@ -123,6 +123,25 @@ def test_special_and_legacy_eligibility():
     assert dispatch.DG["id8000"]["imp"] == "RMD"
 
 
+def test_legacy_booked_dg_survives_a_catalogue_change():
+    import app
+
+    route = dict(app.ROUTES["PAC7005"], payload_lbs=12_000)
+    booking = dict(mission=route, aircraft="B744F", flight_number=route["id"], manifest_seed="legacy DG",
+                   requested_at=1798512000)
+    captain = dict(id="FIXTURE", name="Fixture")
+    old_pool = [("E-commerce parcels", ["ECC"], "id8000")]
+    with patch.object(dispatch, "pool_for", return_value=old_pool):
+        previous = dispatch.generate(booking, FLEET, captain)
+    assert previous["dg"] and all(entry["un"] == "ID8000" for entry in previous["dg"])
+    amended = dict(booking, dispatch=previous, ofp=dict(payload_lbs=previous["weights"]["payload_lbs"],
+                                                        request_id="matched-amendment"))
+    updated = app.build_dispatch_with_transfers(amended, [], room_lbs=100_000, captain=captain)
+    assert updated["ofp_id"] == "matched-amendment"
+    for key in ("positions", "shipments", "dg", "totals"):
+        assert updated[key] == previous[key]
+
+
 def test_bounded_retry_frees_a_mixed_destination_position():
     inputs = ((900, 6.7, 9, "KONT"), (4900, 8.0, 2, "KLAX"), (5300, 3.7, 1, "KLAX"),
               (1900, 8.3, 2, "KONT"), (3000, 11.6, 3, "KONT"), (1600, 6.3, 7, "KONT"),
@@ -315,6 +334,16 @@ def test_shanghai_replays_and_klax_dispatch(tmp_path):
             assert saved["positions"] == booked["dispatch"]["positions"]
             assert saved["shipments"] == booked["dispatch"]["shipments"]
             assert otto.advance(app.db, app.app.logger, lambda: quote["planned_in"] + 1) == (3, 0)
+            direct_records, _, _ = stock_items(app, now, items, "B763F")
+            direct = dict(unscheduled, registration=direct_records[0][0], cargo_ids=[r[1] for r in direct_records])
+            direct.pop("route_token")
+            route_plan = json_ok(staff.post(API + "/plan", headers=headers, json=dict(direct, action="route")))
+            direct["route_token"] = route_plan["token"]
+            direct_id, _, direct_quote = submit(staff, headers["X-Otto-Confirmation"], direct)
+            direct_release = json_ok(staff.get(API + f"/{direct_id}"))["release"]
+            assert direct_release["loadsheet"] == direct_quote["loadsheet"]
+            assert direct_release["loadsheet"]["totals"] == prefixes[-1]["totals"]
+            assert otto.advance(app.db, app.app.logger, lambda: direct_quote["planned_in"] + 1) == (3, 0)
     if output := os.environ.get("PAC_ULD_01A_REPORT"):
         Path(output).write_text(json.dumps(dict(klax=counts, shanghai={":".join(k): v for k, v in comparisons.items()}),
                                           indent=2, sort_keys=True) + "\n")
