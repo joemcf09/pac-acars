@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 import csv
+from hashlib import sha256
 import json
 
 import cargo_legacy
@@ -14,6 +15,11 @@ HISTORICAL = {"DELIVERED", "DELIVERED_LATE", "WITHDRAWN"}
 RECEIPTS = {"ORDER_RECEIVED", "SPLIT_LOAD_WAITING"}
 QUANTITY_FIELDS = {"metadata_weight": "weight_lbs", "metadata_pieces": "pieces"}
 MAX_REPAIRS = 25
+ADMIN_LEGACY_WITHDRAWAL = "administrative_legacy_withdrawal"
+ADMIN_LEGACY_EVENT = "LEGACY_ADMIN_WITHDRAWN"
+ADMIN_LEGACY_EVIDENCE = cargo_legacy.BOOKING_EVIDENCE | {
+    "airframes", "otto_audit", "bridge_pieces", "cargo_commercial_operations", "cargo_movements",
+}
 
 
 def migrate(con):
@@ -606,25 +612,105 @@ def publish(con, report, *, prepared=None):
                 (summary["snapshot_at"], json.dumps(summary)))
 
 
-def repair_plan(con, awbs, now, *, handling=None):
+def repair_evidence(con, *, selected=None, administrative=False):
+    from warehouses import onboard_cargo
+
+    tables = tables_in(con)
+    return (tables, held_manifests(con, tables), cargo_legacy.evidence_index(con, tables),
+            onboard_cargo(con) if {"airframes", "otto_flights", "otto_audit"} <= tables else {},
+            retained_manifest_references(con, tables, selected, administrative=administrative)
+            if selected is not None else None)
+
+
+def administrative_legacy_plan(con, row, identity, diagnostic, tables, retained):
+    """Classify provisional booking inventory independently of historical cancellation."""
+    history = movements(con, row["id"])
+    key = row["booking_key"]
+    owner = cargo_legacy.owner_identity(key)
+    data = safe_object(row["data"])
+    findings = diagnostic["findings"]
+    state = diagnostic["custody"]
+    reasons = []
+    protected = []
+    if ADMIN_LEGACY_EVIDENCE - tables:
+        reasons.append("Required custody or financial evidence is unavailable.")
+    if (row["status"] != "BOOKED" or row["reserved_booking_key"] is not None
+            or row["reserved_previous_status"] is not None or not isinstance(owner, tuple)
+            or diagnostic["source"] != "Human or legacy"):
+        reasons.append("The AWB is not legacy provisional booking inventory.")
+    if (state["active"] or diagnostic["held"] or state["category"] in ("retained_aboard", "airborne", "settling")
+            or "booked_after_completed_operation" in findings or "conflicting_manifest_owners" in findings):
+        protected.append("Booking, flight, aircraft or settlement custody references the AWB.")
+    if retained:
+        protected.append("A retained operational manifest or settlement record references the AWB.")
+    if (diagnostic["bridge"] or cargo_network.external_custody(key, data) or data.get("customer_ref")
+            or data.get("contract") or data.get("contract_id") or "bridge_inbound" in tables and con.execute(
+                "SELECT 1 FROM bridge_inbound WHERE awb=? LIMIT 1", (row["awb"],)).fetchone()):
+        protected.append("Partner cargo or a customer commitment references the AWB.")
+    if diagnostic["terms"] or diagnostic["effects"] or diagnostic["review"] or diagnostic["recognized_cents"]:
+        protected.append("Commercial terms, a financial review or recognition references the AWB.")
+    if row["claimed_by"] is not None or row["claimed_until"] is not None:
+        protected.append("This AWB has a pilot claim marker.")
+    if (not data or "invalid_routing_reference" in findings or row["current_station"] != row["origin"]
+            or cargo_manifest.positive(row["gross_weight_lbs"]) is None
+            or findings.keys() & {"awb", "shipment_id", "destination"}):
+        reasons.append("The recorded origin, route, identity or physical weight needs further review.")
+
+    def provisional_history(event):
+        details = safe_object(event["details"])
+        return (event["to_station"] == row["origin"] and event["from_station"] in (None, row["origin"])
+                and event["pirep_id"] is None and not (details.get("otto_id") or details.get("retained_aboard"))
+                and (event["event_type"] == "BOOKED" and event["status"] == "BOOKED"
+                     and event["event_key"].startswith(f"booking:{key}:")
+                     or event["event_type"] == "BOOKING_CANCELLED" and details.get("booking_key") == key
+                     and details.get("action") in ("cancelled", "expired")))
+
+    if not any(event["event_type"] == "BOOKED" for event in history):
+        reasons.append("The original provisional booking movement could not be verified.")
+    if any(not provisional_history(event) for event in history):
+        protected.append("Movement history includes transport, physical custody or an inconsistent booking reference.")
+    if "provisional_booking_origin_record" not in findings and not protected:
+        reasons.append("The current evidence does not classify this AWB as an orphaned provisional booking.")
+    if protected or reasons:
+        return dict(identity, classification="Protected" if protected else "Incomplete",
+                    action=" ".join(protected + reasons))
+    before = {field: row[field] for field in ("status", "reserved_booking_key", "reserved_previous_status",
+                                               "claimed_by", "claimed_until")}
+    proof = [key, row["source_awb"], row["origin"], row["destination"], row["current_station"],
+             row["gross_weight_lbs"], row["pieces"], data, history]
+    return dict(identity, classification="Administrative", recovery=ADMIN_LEGACY_WITHDRAWAL, before=before,
+                after=dict(before, status="WITHDRAWN"),
+                prerequisite=dict(owner=key, station=row["current_station"], gross_weight_lbs=row["gross_weight_lbs"],
+                                  booking_movements=[event["id"] for event in history if event["event_type"] == "BOOKED"],
+                                  historical_cancellation_retained=any(event["event_type"] == "BOOKING_CANCELLED"
+                                                                       for event in history),
+                                  no_custody_or_financial_reference=True,
+                                  digest=sha256(json.dumps(proof, sort_keys=True).encode()).hexdigest()))
+
+
+def repair_plan(con, awbs, now, *, handling=None, evidence=None, diagnostics=None, airports=None, administrative=False):
     if not isinstance(awbs, list) or not 1 <= len(awbs) <= MAX_REPAIRS or any(
             not isinstance(awb, str) or not 1 <= len(awb) <= 40 for awb in awbs) or len(set(awbs)) != len(awbs):
         raise ValueError(f"Choose 1 to {MAX_REPAIRS} distinct AWBs.")
     if handling and (not isinstance(handling, dict) or set(handling) - set(awbs)):
         raise ValueError("Handling evidence must reference a selected AWB.")
-    tables = tables_in(con)
-    held = held_manifests(con, tables)
-    legacy = cargo_legacy.evidence_index(con, tables)
-    selected = dict(con.execute("SELECT id,awb FROM cargo_shipments WHERE awb IN (SELECT value FROM json_each(?))",
-                                (json.dumps(awbs),)))
-    retained = None
+    tables, held, legacy, onboard, retained = evidence or repair_evidence(con, administrative=administrative)
+    if administrative and retained is None:
+        selected = dict(con.execute("SELECT id,awb FROM cargo_shipments WHERE awb IN (SELECT value FROM json_each(?))",
+                                    (json.dumps(awbs),)))
+        retained = retained_manifest_references(con, tables, selected, administrative=True)
     results = []
     for awb in awbs:
         row = con.execute("SELECT * FROM cargo_shipments WHERE awb=?", (awb,)).fetchone()
         if not row:
             raise ValueError(f"AWB {awb} was not found.")
         identity = dict(awb=awb, shipment_id=row["id"], revision=row["updated_at"])
-        diagnostic = describe(con, dict(row), tables, held, now, legacy=legacy)
+        diagnostic = describe(con, dict(row), tables, held, now, legacy=legacy, onboard=onboard, airports=airports)
+        if diagnostics is not None:
+            diagnostics[awb] = diagnostic
+        if administrative:
+            results.append(administrative_legacy_plan(con, row, identity, diagnostic, tables, retained.get(row["id"])))
+            continue
         if handling and awb in handling:
             data = safe_object(row["data"])
             original = interline_handling_receipt(dict(row), data, movements(con, row["id"]),
@@ -641,6 +727,8 @@ def repair_plan(con, awbs, now, *, handling=None):
             continue
         if recovery := diagnostic["custody"]["recovery"]:
             if retained is None:
+                selected = dict(con.execute("SELECT id,awb FROM cargo_shipments WHERE awb IN (SELECT value FROM json_each(?))",
+                                            (json.dumps(awbs),)))
                 retained = retained_manifest_references(con, tables, selected)
             if row["id"] in retained:
                 results.append(dict(identity, classification="Protected",
@@ -653,8 +741,11 @@ def repair_plan(con, awbs, now, *, handling=None):
             else:
                 after.update(status=row["reserved_previous_status"] if row["reserved_booking_key"] else "WITHDRAWN",
                              reserved_booking_key=None, reserved_previous_status=None)
+            proof = [row["booking_key"], row["current_station"], row["origin"], row["destination"],
+                     row["gross_weight_lbs"], row["pieces"], movements(con, row["id"])]
+            digest = sha256(json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             results.append(dict(identity, classification="Repairable", recovery=recovery, before=before, after=after,
-                                prerequisite=diagnostic["custody"]))
+                                prerequisite=dict(diagnostic["custody"], digest=digest)))
             continue
         data = safe_object(row["data"])
         after = {field: diagnostic["findings"][code]["expected"] for code, field in QUANTITY_FIELDS.items()
@@ -664,27 +755,68 @@ def repair_plan(con, awbs, now, *, handling=None):
     return results
 
 
-def retained_manifest_references(con, tables, selected):
+def retained_manifest_references(con, tables, selected, *, administrative=False):
     """Check selected identities in retained manifests before a custody change."""
     references = defaultdict(list)
-    identities = json.dumps([{"id": sid, "awb": awb} for sid, awb in selected.items()])
-    for table, column, path in (("pireps", "detail", "$.dispatch.shipments"),
-                                ("otto_flights", "detail", "$.booking.dispatch.shipments"),
-                                ("manual_pirep_booking_snapshots", "dispatch", "$.shipments")):
+    if not selected:
+        return references
+    awbs = {awb: sid for sid, awb in selected.items()}
+    sources = [("pireps", "detail", "$.dispatch.shipments", "$.shipment_id"),
+               ("otto_flights", "detail", "$.booking.dispatch.shipments", "$.shipment_id")]
+    if administrative:
+        sources.extend([("pireps", "detail", "$.dispatch.offloaded_cargo", "$.shipment_id"),
+                        ("pireps", "detail", "$.cargo_settlement.plan.lines", "$.id"),
+                        ("cargo_commercial_operations", "result", "$.items", "$.shipment_id"),
+                        ("cargo_commercial_operations", "result", "$.shipments", "$.shipment_id")])
+    else:
+        sources.append(("manual_pirep_booking_snapshots", "dispatch", "$.shipments", "$.shipment_id"))
+
+    def record(table, sid, awb):
+        for matched in {sid if isinstance(sid, str) and sid in selected else None,
+                        awbs.get(awb) if isinstance(awb, str) else None} - {None}:
+            if table not in references[matched]:
+                references[matched].append(table)
+
+    for table, column, path, identity in sources:
         if table not in tables:
             continue
         columns = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
         if column not in columns:
             continue
-        for row in con.execute(f"""
-            SELECT DISTINCT json_extract(wanted.value,'$.id') AS sid
+        for sid, awb in con.execute(f"""
+            SELECT json_extract(line.value,?),json_extract(line.value,'$.awb')
             FROM {table} AS source
             JOIN json_each(CASE WHEN json_valid(source.{column}) THEN json_extract(source.{column},?) END) AS line
-            JOIN json_each(?) AS wanted
-              ON line.type='object' AND CASE WHEN line.type='object' THEN
-                 json_extract(line.value,'$.shipment_id')=json_extract(wanted.value,'$.id') OR
-                 json_extract(line.value,'$.awb')=json_extract(wanted.value,'$.awb') END""", (path, identities)):
-            references[row["sid"]].append(table)
+            WHERE line.type='object'""", (identity, path)):
+            record(table, sid, awb)
+    def held_booking(table, booking):
+        if not isinstance(booking, dict):
+            return
+        for line in cargo_network.held_booking_lines(booking):
+            record(table, line.get("shipment_id"), line.get("awb"))
+        released = booking.get("cargo_released_ids")
+        selected_ids = booking.get("cargo_transfer_ids")
+        if isinstance(selected_ids, list):
+            for sid in selected_ids:
+                if not isinstance(released, list) or sid not in released:
+                    record(table, sid, None)
+        deck = booking.get("rotation_aboard")
+        if isinstance(deck, dict):
+            for sid in deck:
+                record(table, sid, None)
+
+    if administrative:
+        if "bookings" in tables:
+            for row in con.execute("SELECT data FROM bookings"):
+                held_booking("bookings", safe_object(row["data"]))
+        if "otto_flights" in tables:
+            for row in con.execute("SELECT detail FROM otto_flights WHERE status IN ('Committed','Enroute','Settling')"):
+                flight = safe_object(row["detail"])
+                held_booking("otto_flights", flight.get("booking"))
+                remaining = flight.get("remaining")
+                for sector in remaining if isinstance(remaining, list) else ():
+                    if isinstance(sector, dict):
+                        held_booking("otto_flights", sector.get("booking"))
     return references
 
 
@@ -716,9 +848,15 @@ def reversal_plan(con, reverse, now):
     return changes
 
 
-def apply(con, operation, actor, approved, now, *, reverse=None, reason=None):
+def apply(con, operation, actor, approved, now, *, reverse=None, reason=None, evidence=None, airports=None,
+          administrative_operation=None):
     """Caller holds an IMMEDIATE write transaction. Return the recorded result on exact retry."""
-    request = json.dumps({"approved": approved, "reason": reason} if reason is not None else approved, sort_keys=True)
+    approval = {"approved": approved, "reason": reason} if reason is not None else approved
+    if administrative_operation:
+        if not reason or reverse:
+            raise ValueError("Administrative withdrawal requires an authorized bulk operation and reason.")
+        approval["administrative_operation"] = administrative_operation
+    request = json.dumps(approval, sort_keys=True)
     existing = con.execute("SELECT * FROM cargo_manifest_repairs WHERE operation=?", (operation,)).fetchone()
     if existing:
         if (existing["actor"], existing["request"], existing["reverses"]) != (actor, request, reverse):
@@ -730,8 +868,10 @@ def apply(con, operation, actor, approved, now, *, reverse=None, reason=None):
         changes = reversal_plan(con, reverse, now)
     else:
         handling = {entry["awb"]: entry["handling_evidence"] for entry in approved if "handling_evidence" in entry}
-        changes = repair_plan(con, [entry["awb"] for entry in approved], now, handling=handling)
-        if any(entry["classification"] != "Repairable" for entry in changes):
+        changes = repair_plan(con, [entry["awb"] for entry in approved], now, handling=handling,
+                              evidence=evidence, airports=airports, administrative=bool(administrative_operation))
+        classification = "Administrative" if administrative_operation else "Repairable"
+        if any(entry["classification"] != classification for entry in changes):
             raise ValueError("The batch includes an AWB that cannot be repaired.")
     if changes != approved:
         raise ValueError("The approved comparison has changed. Run a new dry-run.")
@@ -741,6 +881,16 @@ def apply(con, operation, actor, approved, now, *, reverse=None, reason=None):
             if recovery == "release_expired_claim":
                 cargo_network.release_claim(con, sid, change["before"]["claimed_by"])
                 con.execute("UPDATE cargo_shipments SET updated_at=? WHERE id=?", (now, sid))
+            elif recovery == ADMIN_LEGACY_WITHDRAWAL:
+                from cargo_orders import withdraw_order
+
+                proof = change["prerequisite"]
+                shipment = dict(id=sid, status=change["before"]["status"], current_station=proof["station"])
+                if not withdraw_order(con, shipment, now, actor, ADMIN_LEGACY_EVENT, f"legacy-admin:{operation}:{sid}",
+                                      dict(operation=administrative_operation, batch=operation, actor=actor, reason=reason,
+                                           booking_key=proof["owner"], previous_status=shipment["status"],
+                                           eligibility=proof)):
+                    raise ValueError("Administrative withdrawal did not produce the reviewed result.")
             else:
                 cargo_network.release_booking(con, {}, None, actor=actor, only_ids={sid}, now=now,
                                               owner_key=change["prerequisite"]["owner"])

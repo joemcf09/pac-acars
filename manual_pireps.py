@@ -147,6 +147,8 @@ def complete(con, r):
         if (booking.get('dispatch') or {}).get('shipments'):
             cargo_network.record_flight(con, booking, {'arr': arr, 'status': 'Delivered', 'flight_number': r['flight_number']}, r['id'], pilot)
             out['cargo'] = con.execute("SELECT COUNT(*) FROM cargo_movements WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'", (r['id'],)).fetchone()[0]
+        if cargo_network.booking_retains_cargo(con, cargo_network.booking_cargo_key(booking, pilot)):
+            raise ValueError("Booked cargo remains in this booking's custody. Review cargo before closing it.")
         if event_id:
             import economics
             con.execute("UPDATE pireps SET payload_lbs=? WHERE id=?",

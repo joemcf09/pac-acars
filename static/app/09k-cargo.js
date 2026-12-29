@@ -697,6 +697,7 @@ async function renderCargoIntegrity(panel) {
   section.innerHTML = `<h3>Cargo Integrity</h3>
     <form class="row staff-filters" data-integrity-filters>
       <label>Search AWB or station <input type="search" name="q"></label>
+      <label>Station <input name="station" maxlength="4" size="5"></label>
       <label>Classification <select name="classification"><option value="">All findings</option>
         ${classes.map(value => `<option>${value}</option>`).join("")}</select></label>
       <label>Source <select name="source"><option value="">All sources</option></select></label>
@@ -704,6 +705,13 @@ async function renderCargoIntegrity(panel) {
         <option value="source">Cargo source</option><option value="classification">Classification</option>
         <option value="weight">Heaviest freight</option></select></label>
       <button type="submit" class="btn small">Filter</button>
+      <details><summary>More filters</summary>
+        <label>Finding <select name="finding"><option value="">All findings</option></select></label>
+        <label>Minimum weight (lb) <input type="number" min="0" name="min_weight"></label>
+        <label>Maximum weight (lb) <input type="number" min="0" name="max_weight"></label>
+        <label>Evidence from <input type="date" name="from_at"></label>
+        <label>Evidence through <input type="date" name="to_at"></label>
+      </details>
     </form>
     <p class="muted" data-integrity-summary></p>
     <div class="row">
@@ -713,6 +721,7 @@ async function renderCargoIntegrity(panel) {
     <p role="status" data-integrity-status></p>
     <div data-integrity-results></div>
     <div data-integrity-repair></div>
+    <div data-integrity-bulk></div>
     <div class="row" aria-label="Finding pages">
       <button type="button" class="btn ghost small" data-integrity-prev disabled>Previous</button>
       <span data-integrity-page></span>
@@ -723,6 +732,8 @@ async function renderCargoIntegrity(panel) {
   const previous = get("[data-integrity-prev]"), next = get("[data-integrity-next]");
   const status = get("[data-integrity-status]");
   let page = 1, confirmation, filters = new URLSearchParams(), revision = 0;
+  let bulk;
+  const picked = new Set();
   const load = async () => {
     const requestRevision = ++revision;
     try {
@@ -738,10 +749,16 @@ async function renderCargoIntegrity(panel) {
       form.elements.source.replaceChildren(new Option("All sources", ""),
         ...Object.keys(summary?.sources || {}).sort().map(source => new Option(source, source)));
       form.elements.source.value = chosen;
+      const finding = form.elements.finding.value;
+      form.elements.finding.replaceChildren(new Option("All findings", ""),
+        ...Object.keys(summary?.discrepancies || {}).sort().map(code => new Option(code.replaceAll("_", " "), code)));
+      form.elements.finding.value = finding;
       get("[data-integrity-results]").innerHTML = cargoTable(
-        ["AWB", "Station", "Cargo source", "Weight", "Classification", "Findings", "Next action",
+        [...(data.can_repair ? ["Verify"] : []), "AWB", "Station", "Cargo source", "Weight", "Classification", "Findings", "Next action",
          ...(data.financial_access ? ["Commercial disposition", "Recognized revenue"] : [])],
-        data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
+        data.findings.map(row => [...(data.can_repair ? [
+          `<input type="checkbox" data-verify-awb="${esc(row.shipment_id)}" aria-label="Verify ${esc(row.awb)}"
+            ${picked.has(row.shipment_id) ? "checked" : ""}>`] : []), /^[a-f0-9]{32}$/.test(row.shipment_id)
           ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
           : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
           esc(row.classification), renderEvidence(row), esc(row.action), ...(data.financial_access ? [esc([
@@ -754,7 +771,16 @@ async function renderCargoIntegrity(panel) {
         await toggleCargoHistory(row);
         button.setAttribute("aria-expanded", row.getAttribute("aria-expanded"));
       });
-      if (data.can_repair && !get("[data-integrity-repair]").hasChildNodes()) wireRepair();
+      if (data.can_repair && !bulk) {
+        wireRepair();
+        bulk = cargoBulkReconciliation(get("[data-integrity-bulk]"), endpoint + "/bulk",
+          () => confirmation, () => Object.fromEntries(filters), picked);
+      }
+      section.querySelectorAll("[data-verify-awb]").forEach(input => input.onchange = () => {
+        if (input.checked) picked.add(input.dataset.verifyAwb);
+        else picked.delete(input.dataset.verifyAwb);
+        bulk?.selection();
+      });
       page = data.page;
       get("[data-integrity-page]").textContent = `Page ${page} of ${data.pages} · ${fmt(data.count)} findings`;
       previous.disabled = page <= 1;
@@ -865,6 +891,10 @@ async function renderCargoIntegrity(panel) {
   form.onsubmit = event => {
     event.preventDefault();
     filters = new URLSearchParams(new FormData(form));
+    for (const field of ["from_at", "to_at"]) {
+      const date = filters.get(field);
+      if (date) filters.set(field, Date.parse(date) / 1000 + (field === "to_at" ? 86399.999 : 0));
+    }
     page = 1;
     load();
   };
@@ -885,6 +915,239 @@ async function renderCargoIntegrity(panel) {
     }
   };
   await load();
+}
+
+function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) {
+  const outcomes = {A:"Verified withdrawal", B:"Verified restoration", C:"Verified completed-operation reconciliation",
+    D:"Already reconciled", E:"Protected", F:"Insufficient evidence", G:"Administrative Legacy Withdrawal"};
+  host.innerHTML = `<details data-bulk-tools><summary>Bulk Reconciliation</summary>
+    <p class="muted">Verification checks each AWB against current records. Run the audit first to refresh finding selections.
+      Completed flights with unresolved custody require separate review.</p>
+    <div class="row">
+      <button type="button" data-verify="selected" class="btn small"></button>
+      <button type="button" data-verify="filtered" class="btn small">Verify all matching findings</button>
+      <button type="button" data-verify="orphans" class="btn small">Verify orphaned bookings</button>
+      <button type="button" data-verify="legacy" class="btn small">Verify legacy withdrawal candidates</button>
+    </div>
+    <p role="status" data-bulk-message></p>
+    <div data-bulk-operation></div>
+    <details data-bulk-history><summary>Bulk reconciliation history</summary><div data-bulk-history-results></div></details>
+    </details>`;
+  const view = host.querySelector("[data-bulk-operation]");
+  const message = host.querySelector("[data-bulk-message]");
+  const tools = host.querySelector("[data-bulk-tools]");
+  const history = host.querySelector("[data-bulk-history]");
+  const verifyButton = host.querySelector('[data-verify="selected"]');
+  const chosen = new Map();
+  let operation, resultPage = 1, outcomeFilter = "", statusFilter = "";
+  let busy = false, processing = false, pause = false, cancelAfterBatch = false;
+  const json = value => esc(JSON.stringify(value ?? {}, null, 2));
+  const pounds = value => cargoLb(Math.round(value || 0));
+  const send = (path, body) => api(endpoint + path, {method:"POST",
+    headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":confirmation()}, body});
+  function selection() {
+    verifyButton.textContent = `Verify selected findings (${fmt(picked.size)})`;
+    verifyButton.disabled = busy || !picked.size;
+  }
+  async function attempt(work) {
+    if (busy) return;
+    busy = true;
+    host.querySelectorAll("[data-verify]").forEach(button => button.disabled = true);
+    message.textContent = "";
+    try {
+      await work();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      busy = false;
+      host.querySelectorAll("[data-verify]").forEach(button => button.disabled = false);
+      selection();
+    }
+  }
+  const load = async () => {
+    const query = new URLSearchParams({page:resultPage, outcome:outcomeFilter, status:statusFilter});
+    const data = await api(endpoint + "/" + operation + "?" + query);
+    resultPage = data.page;
+    draw(data);
+    return data;
+  };
+  function draw(data) {
+    const actions = data.may_modify && data.state === "verified";
+    const running = data.may_modify && data.state === "approved";
+    const review = data.preview;
+    const administrative = review?.outcome === "G";
+    const counts = data.counts;
+    const outcomeOptions = Object.entries(outcomes).map(([code, name]) => `<option value="${code}"
+      ${code === outcomeFilter ? "selected" : ""}>${esc(name)}</option>`).join("");
+    view.innerHTML = `<h4>Verification and recovery</h4>
+      <p>${fmt(data.examined)} examined · ${fmt((data.outcomes.A?.count || 0) + (data.outcomes.B?.count || 0))} verified eligible ·
+        ${data.outcomes.G ? `${fmt(data.outcomes.G.count)} eligible for administrative withdrawal ·` : ""}
+        ${fmt(data.outcomes.E?.count || 0)} protected · ${fmt(data.outcomes.F?.count || 0)} require review ·
+        ${fmt(data.outcomes.D?.count || 0)} already reconciled</p>
+      ${cargoTable(["Recommended outcome", "AWBs", "Gross weight"], Object.entries(data.outcomes).map(([code, part]) =>
+        [esc(outcomes[code]), fmt(part.count), pounds(part.weight_lbs)]))}
+      <p>${esc(data.state)} · ${fmt(data.approved)} approved · ${fmt(data.processed)} processed ·
+        ${fmt(counts.applied || 0)} reconciled · ${fmt(counts.skipped || 0)} skipped ·
+        ${fmt(counts.queued || 0)} remaining · ${pounds(data.weight_reconciled_lbs)} reconciled
+        ${counts.cancelled ? ` · ${fmt(counts.cancelled)} cancelled` : ""}</p>
+      ${counts.applied ? `<p>${fmt(data.applied_outcomes.A || 0)} provisional AWBs withdrawn ·
+        ${fmt(data.applied_outcomes.B || 0)} reservations or claims restored
+        ${data.applied_outcomes.G ? ` · ${fmt(data.applied_outcomes.G)} administratively withdrawn` : ""}</p>` : ""}
+      ${data.reason ? `<p>Administrative reason ${esc(data.reason)}</p>` : ""}
+      <a class="btn ghost small" href="${endpoint}/${data.id}?format=csv">Export reconciliation CSV</a>
+      ${data.may_modify && ["verified", "approved", "building"].includes(data.state) ?
+        '<button type="button" class="btn ghost small" data-bulk-cancel>Cancel remaining work</button>' : ""}
+      ${running ? '<button type="button" class="btn small" data-bulk-run>Process approved AWBs</button><button type="button" class="btn ghost small" data-bulk-pause hidden>Pause after current batch</button>' : ""}
+      ${Object.keys(data.actual_changes).length ? `<details><summary>Committed warehouse changes</summary>${cargoTable(
+        ["Station", "Physical change (lb)", "Available change (lb)", "Admission weight change (lb)", "Reserved change (lb)"],
+        Object.entries(data.actual_changes).map(([code, change]) => [esc(code), fmt(change.physical_lbs || 0),
+          fmt(change.available_lbs || 0), fmt(change.admission_used_lbs || 0), fmt(change.reserved_lbs || 0)]))}</details>` : ""}
+      ${actions ? `<form class="row" data-bulk-preview>
+        <label>Recovery action <select name="outcome"><option value="A">Withdraw verified provisional cargo</option>
+          <option value="B">Restore verified reservations or claims</option>
+          ${data.outcomes.G ? '<option value="G" selected>Administrative Legacy Withdrawal</option>' : ""}</select></label>
+        <label>Eligible AWBs <select name="selection"><option value="all">All eligible for this action</option>
+          <option value="stations">Eligible at selected stations</option><option value="selected">Individually selected</option></select></label>
+        <label>Station codes <input name="stations" placeholder="LIMC HAAB"></label>
+        <button type="submit" class="btn small">Preview bulk reconciliation</button></form>` : ""}
+      ${review ? `<details ${actions ? "open" : ""}><summary>Reviewed recovery group</summary>
+        <p>${administrative ? "Administratively withdraw" : review.outcome === "A" ? "Withdraw" : "Restore"}
+          ${fmt(review.count)} ${administrative ? "eligible legacy AWBs" : "independently verified AWBs"},
+          totaling ${pounds(review.weight_lbs)}, across ${fmt(review.stations.length)} stations.</p>
+        ${administrative ? "<p>Historical cancellation may be unrecorded. This decision records an administrative withdrawal.</p>" : ""}
+        <p>${esc(review.financial_impact)} ${esc(review.warning)}</p>
+        ${cargoTable(["Station", "Physical lb before → after", "Available lb before → after", "Reserved lb before → after",
+          "Admission headroom lb before → after"], review.stations.map(row => [esc(row.station),
+          ...["physical_lbs", "available_lbs", "reserved_lbs", "admission_headroom_lbs"].map(key =>
+            `${fmt(Math.round(row.before[key]))} → ${fmt(Math.round(row.after[key]))}`)]))}
+        ${actions ? `<form class="row" data-bulk-confirm><label>Administrative reason <input name="reason" required maxlength="240"></label>
+          ${administrative ? '<label><input type="checkbox" name="acknowledged" required> I acknowledge that historical cancellation evidence may be unavailable</label>' : ""}
+          <label><input type="checkbox" required> Approve this exact recovery group</label>
+          <button type="submit" class="btn small">Confirm ${administrative ? "administrative withdrawal" :
+            review.outcome === "A" ? "withdrawal" : "restoration"}</button></form>
+          <p class="muted">Preview expires ${esc(cargoClock(data.expires_at))}.</p>` : ""}</details>` : ""}
+      <div class="row"><label>Recommended action <select data-bulk-outcome><option value="">All outcomes</option>${outcomeOptions}</select></label>
+        <label>Verification status <select data-bulk-status><option value="">All statuses</option>
+          ${["verified", "queued", "applied", "skipped", "cancelled"].map(value =>
+            `<option ${value === statusFilter ? "selected" : ""}>${value}</option>`).join("")}</select></label></div>
+      ${cargoTable(["Select", "AWB", "Station", "Cargo source", "Weight", "Outcome", "Status", "Evidence"],
+        data.records.map(row => [actions && ["A","B","G"].includes(row.outcome)
+          ? `<input type="checkbox" data-bulk-pick="${row.ordinal}" data-outcome="${row.outcome}" aria-label="Select ${esc(row.awb)}"
+              ${chosen.has(row.ordinal) ? "checked" : ""}>` : "—",
+          esc(row.awb), esc(row.station), esc(row.evidence.source || "—"), pounds(row.lbs), esc(outcomes[row.outcome]),
+          esc(row.status), `<details><summary>${esc(row.result?.reason || row.evidence.review)}</summary>
+            <pre>${json(row.result || row.evidence)}</pre></details>`]))}
+      <div class="row"><button type="button" class="btn ghost small" data-bulk-prev ${data.page <= 1 ? "disabled" : ""}>Previous</button>
+        <span>Verification page ${data.page} of ${data.pages}</span>
+        <button type="button" class="btn ghost small" data-bulk-next ${data.page >= data.pages ? "disabled" : ""}>Next</button></div>`;
+    for (const input of view.querySelectorAll("[data-bulk-pick]")) input.onchange = () => {
+      const ordinal = Number(input.dataset.bulkPick);
+      if (input.checked) chosen.set(ordinal, input.dataset.outcome);
+      else chosen.delete(ordinal);
+    };
+    const on = (selector, event, fn) => view.querySelector(selector)?.addEventListener(event, fn);
+    on("[data-bulk-prev]", "click", () => attempt(async () => { resultPage -= 1; await load(); }));
+    on("[data-bulk-next]", "click", () => attempt(async () => { resultPage += 1; await load(); }));
+    on("[data-bulk-outcome]", "change", event => attempt(async () => { outcomeFilter = event.target.value; resultPage = 1; await load(); }));
+    on("[data-bulk-status]", "change", event => attempt(async () => { statusFilter = event.target.value; resultPage = 1; await load(); }));
+    on("[data-bulk-preview]", "submit", event => {
+      event.preventDefault();
+      attempt(async () => {
+        const form = event.target;
+        const outcome = form.elements.outcome.value;
+        const body = {outcome};
+        if (form.elements.selection.value === "selected") body.ordinals = [...chosen].filter(([, code]) => code === outcome).map(([ordinal]) => ordinal);
+        if (form.elements.selection.value === "stations") {
+          body.stations = form.elements.stations.value.trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+          if (!body.stations.length) throw new Error("Enter at least one station.");
+        }
+        await send("/" + operation + "/preview", body);
+        await load();
+      });
+    });
+    on("[data-bulk-confirm]", "submit", event => {
+      event.preventDefault();
+      attempt(async () => {
+        await send("/" + operation + "/approve", {token:review.token, reason:event.target.elements.reason.value,
+          confirmed:true, acknowledged:event.target.elements.acknowledged?.checked === true});
+        await load();
+      });
+    });
+    on("[data-bulk-cancel]", "click", () => {
+      if (!window.confirm("Cancel remaining work? Committed batches remain in effect.")) return;
+      if (processing) {
+        pause = true;
+        cancelAfterBatch = true;
+        return;
+      }
+      attempt(async () => {
+        await send("/" + operation + "/cancel", {});
+        await load();
+      });
+    });
+    on("[data-bulk-run]", "click", () => attempt(async () => {
+      pause = false;
+      cancelAfterBatch = false;
+      processing = true;
+      try {
+        let processed = data.processed;
+        while (host.isConnected && tools.open && !pause) {
+          view.querySelector("[data-bulk-pause]").hidden = false;
+          view.querySelector("[data-bulk-run]").disabled = true;
+          const progress = await send("/" + operation + "/step", {processed});
+          processed = progress.processed;
+          message.textContent = `${fmt(processed)} of ${fmt(data.approved)} approved AWBs processed.`;
+          if (progress.state !== "approved") break;
+          // Let ACARS, stocking and Otto writers acquire SQLite between repair batches.
+          await new Promise(resolve => setTimeout(resolve, 75));
+        }
+      } finally {
+        processing = false;
+        if (cancelAfterBatch) await send("/" + operation + "/cancel", {});
+        if (host.isConnected) await load();
+      }
+    }));
+    on("[data-bulk-pause]", "click", () => { pause = true; });
+  }
+  async function openOperation(id) {
+    operation = id;
+    chosen.clear();
+    resultPage = 1;
+    outcomeFilter = statusFilter = "";
+    await load();
+  }
+  for (const button of host.querySelectorAll("[data-verify]")) button.onclick = () => attempt(async () => {
+    message.textContent = "Verifying booking, custody and movement evidence…";
+    const response = await send("/verify", {mode:button.dataset.verify, ids:[...picked], filters:filters()});
+    await openOperation(response.operation);
+    message.textContent = "Verification completed.";
+  });
+  async function loadHistory(page = 1) {
+    const box = history.querySelector("[data-bulk-history-results]");
+    try {
+      const data = await api(endpoint + "?page=" + page);
+      box.innerHTML = data.history.length ? cargoTable(["Recorded", "Administrator", "Status", "Reason", "Review"], data.history.map(row =>
+        [esc(cargoClock(row.created_at)), esc(row.actor), esc(row.state), esc(row.reason || "—"),
+          `<button type="button" class="btn ghost small" data-open-bulk="${row.id}">Open operation</button>`])) : "<p>No bulk operations recorded.</p>";
+      box.querySelectorAll("[data-open-bulk]").forEach(button => button.onclick = () => attempt(() => openOperation(button.dataset.openBulk)));
+      if (data.pages > 1) {
+        const nav = document.createElement("div");
+        nav.className = "row";
+        nav.innerHTML = `<button type="button" class="btn ghost small" ${data.page <= 1 ? "disabled" : ""}>Previous</button>
+          <span>Page ${data.page} of ${data.pages}</span>
+          <button type="button" class="btn ghost small" ${data.page >= data.pages ? "disabled" : ""}>Next</button>`;
+        box.append(nav);
+        const [previous, next] = nav.querySelectorAll("button");
+        previous.onclick = () => loadHistory(data.page - 1);
+        next.onclick = () => loadHistory(data.page + 1);
+      }
+    } catch (error) {
+      box.textContent = error.message;
+    }
+  }
+  history.ontoggle = () => { if (history.open) loadHistory(); };
+  selection();
+  return {selection};
 }
 
 function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {}) {

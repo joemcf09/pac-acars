@@ -59,6 +59,8 @@ def events(shipment, movements, block_min=None):
             out.append(_ev("DIS", t, frm, None, "Forwarder transferred the freight to another carrier"))
         elif kind == "ORDER_ADMIN_WITHDRAWN":
             out.append(_ev("DIS", t, frm, None, "Withdrawn from PAC station inventory"))
+        elif kind == "LEGACY_ADMIN_WITHDRAWN":
+            out.append(_ev("DIS", t, frm, None, "PAC administratively withdrew the consignment"))
         elif kind == "FLIGHT_ARRIVAL":
             mins = (block_min or {}).get(m["pirep_id"])
             if frm:
@@ -119,6 +121,8 @@ def lookup(con, awb):
         status_text = "Withdrawn from a flight booking"
     if s["status"] == "WITHDRAWN" and any(m["event_type"] == "ORDER_ADMIN_WITHDRAWN" for m in moves):
         status_text = "Withdrawn from PAC station inventory"
+    if s["status"] == "WITHDRAWN" and any(m["event_type"] == "LEGACY_ADMIN_WITHDRAWN" for m in moves):
+        status_text = "Administratively withdrawn by PAC"
     return {"awb": s["awb"], "origin": s["origin"], "destination": s["destination"], "station": s["current_station"],
             "status": s["status"], "status_text": status_text,
             "goods": s["commodity"], "pieces": s["pieces"], "weight_lbs": round(s["gross_weight_lbs"] or 0),

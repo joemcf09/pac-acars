@@ -13,6 +13,7 @@ from flask import Response, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
+import cargo_integrity_bulk as bulk
 import cargo_reconciliation as reconciliation
 from cargo_management_api import can_manage
 from finance_api import report_access
@@ -81,18 +82,13 @@ def publish_snapshot(con, report, prepared):
             time.sleep(.025)
 
 
-def register(app, database, endpoint, *, airports=None):
+def register(app, database, endpoint, *, airports=None, station_inventory):
     @app.get(endpoint)
     def cargo_integrity_findings():
-        filters, args = [], []
-        for name in ("classification", "station", "source"):
-            if value := request.args.get(name, "").strip()[:80]:
-                filters.append(f"{name}=?")
-                args.append(value)
-        if text := request.args.get("q", "").strip()[:80]:
-            filters.append("(instr(upper(awb), upper(?)) OR instr(upper(station), upper(?)))")
-            args.extend((text, text))
-        where = " WHERE " + " AND ".join(filters) if filters else ""
+        try:
+            where, args = bulk.finding_filters(request.args)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400, PRIVATE
         order = SORT.get(request.args.get("sort"), SORT["awb"])
         with closing(database()) as con, con:
             con.execute("BEGIN")
@@ -102,6 +98,8 @@ def register(app, database, endpoint, *, airports=None):
             audit = con.execute("SELECT summary FROM cargo_integrity_snapshot WHERE id=1").fetchone()
             summary = json.loads(audit[0]) if audit else None
             finance = report_access(con, pilot, "ledger", export=request.args.get("format") == "csv")
+            if not finance and request.args.get("finding", "").strip() in reconciliation.FINANCIAL_FINDINGS:
+                return jsonify(error="Financial report access is required for this finding filter."), 403, PRIVATE
             if summary and not finance:
                 summary["discrepancies"] = reconciliation.operational_findings(summary["discrepancies"])
             query = "SELECT data FROM cargo_integrity_findings" + where + f" ORDER BY {order}, awb"
@@ -218,6 +216,8 @@ def register(app, database, endpoint, *, airports=None):
                     token = signer.dumps(dict(operation=operation, actor=actor["id"], reverse=reverse,
                                               digest=comparison_digest(plan))) if all("after" in row for row in plan) else None
                     return jsonify(dry_run=True, comparison=plan, operation=operation, preview=token), 200, PRIVATE
+                if "diagnostic_snapshot" in reconciliation.tables_in(con):
+                    raise ValueError("Diagnostic exports are read-only. Use an authorized operational clone to test repairs.")
                 if body.get("confirmed") is not True:
                     raise ValueError("Explicitly confirm the reviewed repair.")
                 reason = staff_text(body.get("reason", ""), 240, "Administrative reason")
@@ -240,3 +240,6 @@ def register(app, database, endpoint, *, airports=None):
         except (ValueError, AttributeError, TypeError) as exc:
             error = str(exc) if isinstance(exc, ValueError) else "Supply a valid remediation request."
             return jsonify(error=error), 409, PRIVATE
+
+    bulk.register(app, database, endpoint, confirmed, station_inventory, airports=airports,
+                  preview_seconds=PREVIEW_SECONDS)

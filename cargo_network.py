@@ -819,23 +819,39 @@ def return_rotation_cargo(con, booking, pilot, *, owner_key=None):
             (owner, owner_key or booking_cargo_key(booking, pilot), json.dumps(booking["rotation_aboard"])))
 
 
+def booking_retains_cargo(con, key, manifested=()):
+    """A booking owner may close only after all of its booked AWBs are accounted for."""
+    if key is None:
+        return False
+    excluded = set(manifested)
+    rows = con.execute("""SELECT id FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key=?
+        UNION ALL SELECT id FROM cargo_shipments WHERE status='BOOKED' AND booking_key=? AND reserved_booking_key IS NULL""",
+        (key, key))
+    return any(row["id"] not in excluded for row in rows)
+
+
 def record_flight(con, booking, pirep, pirep_id, pilot_id):
     dispatch = booking.get("dispatch") or {}
     released = set(booking.get("cargo_released_ids") or [])
     shipments = [s for s in dispatch.get("shipments") or [] if s.get("shipment_id") not in released]
+    key = booking_cargo_key(booking, pilot_id)
     # Filing is atomic. An exact replay must not re-register cargo now reserved elsewhere.
     if shipments and all(s.get("shipment_id") and con.execute("SELECT 1 FROM cargo_movements WHERE event_key=?",
             (f"pirep:{pirep_id}:{s['shipment_id']}",)).fetchone() for s in shipments):
+        if booking_retains_cargo(con, key):
+            raise ValueError("Booked cargo remains after this report. Review custody before closing the booking.")
         return
     registered = register_booking(con, booking, pilot_id)
     if len(registered) != len(shipments):
         raise RuntimeError("Not every dispatch shipment has a persistent cargo record.")
-    record_arrival(con, booking, shipments, pirep, booking_cargo_key(booking, pilot_id),
+    record_arrival(con, booking, shipments, pirep, key,
                    f"pirep:{pirep_id}", time.time(), pilot_id=pilot_id, pirep_id=pirep_id)
 
 
 def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pilot_id=None, pirep_id=None, service_at=None, otto_id=None):
     """Move the exact cargo owned by a committed flight, inside the caller's write transaction."""
+    if booking_retains_cargo(con, key, (line["shipment_id"] for line in shipments)):
+        raise ValueError("Booked cargo is missing from this arrival manifest. Review cargo custody before settlement.")
     dispatch = booking.get("dispatch") or {}
     planned_station = (dispatch.get("destination") or (booking.get("mission") or {}).get("destination") or {}).get("icao")
     actual_station = str(pirep.get("arr") or "").upper()

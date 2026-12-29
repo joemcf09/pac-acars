@@ -28,7 +28,7 @@ exact_offload native_tariff staff_verified_remaining approved_charge partially_r
 already_recognized unresolved external_unresolved no_charge settled voided
 active review completed interrupted waiting booked flight hold pending sending sent acknowledged
 taken releasing released delivered offered failed accepted claimed expired
-ORDER_RECEIVED ORDER_WITHDRAWN ORDER_ADMIN_WITHDRAWN FLIGHT_ARRIVAL FLIGHT_REJECTED
+ORDER_RECEIVED ORDER_WITHDRAWN ORDER_ADMIN_WITHDRAWN LEGACY_ADMIN_WITHDRAWN FLIGHT_ARRIVAL FLIGHT_REJECTED
 FLIGHT_REINSTATED FLIGHT_NOT_CREDITED BOOKING_CANCELLED BOOKED BOOKING_REINSTATED
 TRANSFER_BOOKED TRANSFER_CANCELLED TRANSFER_RELEASED ROTATION_OFFLOADED INTERLINE_RECEIVED
 SPLIT_LOAD_WAITING SPLIT_LOAD_REVOKED SPLIT_LOAD_RESTORED INTERLINE_DELIVERED PARTNER_HANDED_OFF
@@ -71,10 +71,11 @@ BOOKING = obj("requested_at soc_started_at asset_id:key flight_number:flight", d
               cargo_transfer_ids=["key"], cargo_released_ids=["key"], release_start=obj("at requested_at"),
               rotation_aboard=("map", "key", [NUMBER]), otto_cargo_routing=("map", "key", ROUTING))
 DETAIL = obj("room_lbs", dispatch=DISPATCH, booking=BOOKING, cargo_manifest_exclusions=[EXCLUSION],
+             cargo_settlement=obj("", plan=obj("", lines=[obj("id:key awb:awb")])),
              remaining=[obj("", booking=BOOKING, report=obj("dep:airport arr:airport"))])
 MOVEMENT = obj(
     "deadline weight_lbs pieces booking_key:owner remaining_lbs original_pieces action:enum bridge_id:key "
-    "otto_id:key retained_aboard registration:key previous_status:enum",
+    "otto_id:key retained_aboard registration:key previous_status:enum actor:pilot operation:key batch:key",
     source_awbs=["awb"], otto_routing=ROUTING, soc_rotation=ROTATION)
 PLAN = obj("id:key", sectors=[obj("number dep arr origin:airport destination:airport unload:airport technical_origin")])
 RECOGNITION = obj("revenue_cents weight_lbs",

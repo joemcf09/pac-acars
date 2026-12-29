@@ -856,6 +856,7 @@ const CARGO_EVENT = {
   TRANSFER_BOOKED: e => `Booked for its next leg on ${e.flight_number || "a PAC flight"}`,
   TRANSFER_CANCELLED: e => `Booking cancelled, waiting at ${e.to_station || "the station"} again`,
   BOOKING_CANCELLED: () => "Flight-specific cargo closed after cancellation or amendment",
+  LEGACY_ADMIN_WITHDRAWN: () => "Withdrawn under PAC’s administrative legacy policy",
   BOOKING_REINSTATED: () => "Restored to the booking",
   FLIGHT_ARRIVAL: e => (e.details?.care ? (x => x + ` · ${e.details.care.label}`) : (x => x))(e.details?.trucked_from ? `Arrived ${e.to_station}, then by truck to ${e.details.final_destination}: delivered${e.status === "DELIVERED_LATE" ? " late" : ""}` : ({ DELIVERED: `Arrived ${e.to_station}, delivered`, DELIVERED_LATE: `Arrived ${e.to_station}, delivered late`, AT_STATION: `Arrived ${e.to_station}, waiting for its next leg`,
     HELD_AT_STATION: `Diverted to ${e.to_station}, held there`, EXCEPTION: `Arrived ${e.to_station}: exception` }[e.status] || `Arrived ${e.to_station}`)),

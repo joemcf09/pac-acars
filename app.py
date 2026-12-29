@@ -49,6 +49,7 @@ import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_manifest
 import cargo_reconciliation
+import cargo_integrity_bulk
 import cargo_network
 import cargo_revenue
 import fleet_economics
@@ -590,6 +591,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
         cargo_reconciliation.migrate(con)
+        cargo_integrity_bulk.migrate(con)
         con.execute("""CREATE INDEX IF NOT EXISTS idx_staff_cargo_configuration ON staff_role_audit(audit_id)
             WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'""")
         con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_shipments_created ON cargo_shipments(created_at)")
@@ -5017,6 +5019,7 @@ def booking_cargo_in_use(con, pid, booking):
 
 
 def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, actor=None):
+    cancel_requested = canceled
     if canceled:
         filed = con.execute("""SELECT e.pirep_id FROM pireps p LEFT JOIN pirep_effects e ON p.id=e.pirep_id
                                WHERE p.pilot_id=? AND p.booking_key=?""",
@@ -5051,6 +5054,8 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
         cargo_network.release_booking(con, booking, pid,
                                       reason="expired" if scheduled_expiry is not None else "cancelled",
                                       actor=actor or ("PAC SOC" if scheduled_expiry is not None else pid))
+    if cancel_requested and cargo_network.booking_retains_cargo(con, cargo_network.booking_cargo_key(booking, pid)):
+        raise BookingConflict("Booked cargo remains in this booking's custody. Ask Staff to reconcile it before closing the booking.")
     con.execute("DELETE FROM bookings WHERE pilot_id=? AND requested_at=?", (pid, booking["requested_at"]))
     if canceled:
         mission = booking.get("mission") or {}
@@ -5065,6 +5070,18 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
             con.execute(f"""UPDATE {table} SET status={status}, pilot_id=NULL
                             WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL){scope}""", args)
         va.release_airframe(con, booking.get("airframe"))
+
+
+def expire_booking(con, pid, booking, *, scheduled_expiry=None):
+    con.execute("SAVEPOINT booking_expiry")
+    try:
+        remove_booking(con, pid, booking, canceled=True, scheduled_expiry=scheduled_expiry)
+    except BookingConflict:
+        con.execute("ROLLBACK TO booking_expiry")
+        return False
+    finally:
+        con.execute("RELEASE booking_expiry")
+    return True
 
 
 def maintain_dated_bookings():
@@ -5089,11 +5106,8 @@ def maintain_dated_bookings():
                 booking = json.loads(row["booking_data"]) if row["booking_data"] else None
                 if booking:
                     booking.setdefault("requested_at", row["requested_at"])
-                    try:
-                        remove_booking(con, row["pilot_id"], booking, canceled=True, scheduled_expiry=(row,now))
-                    except BookingConflict:
-                        continue
-                    released.append(row["pilot_id"])
+                    if expire_booking(con, row["pilot_id"], booking, scheduled_expiry=(row,now)):
+                        released.append(row["pilot_id"])
                 elif rotations.covering(con, row["service"], row["leg"], row["service_day"], schedule_fleet()):
                     con.execute("INSERT OR IGNORE INTO soc_rotation_accounted_sector VALUES(?,?)", (row["id"], row["dep"]))
                 else:
@@ -5101,11 +5115,8 @@ def maintain_dated_bookings():
             expired = con.execute(expired_rotation_bookings,
                 (dated.policy(settings()).late_hours*3600, now, batch_size)).fetchall()
             for row in expired:
-                try:
-                    remove_booking(con, row["pilot_id"], BookingSnapshot(row), canceled=True)
-                except BookingConflict:
-                    continue
-                released.append(row["pilot_id"])
+                if expire_booking(con, row["pilot_id"], BookingSnapshot(row)):
+                    released.append(row["pilot_id"])
         if max(len(candidates), len(expired)) < batch_size:
             complete = True
             break
@@ -8816,13 +8827,18 @@ def cargo_shipment_detail(shipment_id):
             p.name AS pilot_name, m.flight_number, m.pirep_id, m.status, m.details FROM cargo_movements m
             LEFT JOIN pilots p ON p.id=m.pilot_id
             WHERE m.shipment_id=? ORDER BY m.event_time,m.id""", (shipment_id,)).fetchall()
+        may_review_withdrawal = (any(event["event_type"] == cargo_reconciliation.ADMIN_LEGACY_EVENT for event in movements)
+                                 and auth.scheduling_administrator(con, auth.session_pilot(con)))
     try:
         shipment = dict(row)
         shipment["data"] = json.loads(shipment["data"])
         shipment["handling"] = json.loads(shipment["handling"] or "[]")
         history = [dict(event) for event in movements]
         for event in history:
-            event["details"] = json.loads(event["details"] or "{}")
+            if event["event_type"] == cargo_reconciliation.ADMIN_LEGACY_EVENT and not may_review_withdrawal:
+                event.update(details={}, pilot_id=None, pilot_name=None)
+            else:
+                event["details"] = json.loads(event["details"] or "{}")
     except (TypeError, ValueError, json.JSONDecodeError):
         app.logger.exception("Invalid persisted cargo record for shipment %s", shipment_id)
         return jsonify({"error": "Shipment history could not be read. Contact PAC staff."}), 500
@@ -9271,7 +9287,18 @@ company.register(app, globals())
 import cargo_management_api
 cargo_management_api.register(app, globals())
 import cargo_integrity_api
-cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity", airports=AIRPORTS)
+
+
+def cargo_integrity_inventory(con, now, stations):
+    st = settings()
+    config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+    unified = cargo_orders.enabled(st)
+    return config, unified, warehouses.station_inventory(
+        con, config, now=now, unified=unified, stations=stations, human_airborne=cargo_airborne_shipments(con, now))
+
+
+cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity", airports=AIRPORTS,
+                             station_inventory=cargo_integrity_inventory)
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
 import investor_relations
