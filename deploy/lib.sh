@@ -87,7 +87,7 @@ http_ok() {
 # automatic rollback runs, rather than exiting the script early. Callers invoke
 # this as `svc_restart || true` and let the health gate judge the outcome; the
 # function itself also swallows its own non-zero so a bare call is safe too.
-svc_restart()  { eval "$SVC_RESTART" || return 1; }
+svc_restart()  { eval "$SVC_RESTART" 8>&- || return 1; }
 svc_stop()     { eval "$SVC_STOP" || return 1; }
 svc_isactive() { eval "$SVC_ISACTIVE"; }
 
@@ -138,4 +138,19 @@ prune_releases() {
       rm -rf "$path" && log "pruned old release $name"
     fi
   done < <(list_releases)
+}
+
+# Serialize service interruptions and release switches for the same installation.
+deploy_lock() {
+  mkdir -p "$ROOT"
+  [ -e "$ROOT/.deploy.lock" ] || (umask 022; : > "$ROOT/.deploy.lock")
+  exec 8<"$ROOT/.deploy.lock"
+  flock -n 8 || die "Another deployment or offline maintenance operation is active."
+}
+
+deploy_database_ready() {
+  if [ -f "$CURRENT_LINK/database_compaction.py" ] && [ -f "$SHARED_DATA/.maintenance-logbook.db/control.sqlite" ]; then
+    python3 "$CURRENT_LINK/database_compaction.py" "$SHARED_DATA/logbook.db" boot-check ||
+      die "Resolve offline database recovery first."
+  fi
 }

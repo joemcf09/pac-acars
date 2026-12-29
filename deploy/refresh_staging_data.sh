@@ -19,7 +19,7 @@ mkdir -p "$STAGE"
 rsync -a --delete \
   --exclude 'logbook.db' --exclude 'logbook.db-wal' --exclude 'logbook.db-shm' \
   --exclude 'bot_secret' --exclude 'hoppie_logon' --exclude 'secret_key' --exclude 'backups/' \
-  --exclude '/investor_relations/' \
+  --exclude '/.maintenance-*/' --exclude '/investor_relations/' \
   "$LIVE/" "$STAGE/"
 # the database with SQLite's online backup, so a flight being filed on the live site can't corrupt the copy
 python3 - "$LIVE/logbook.db" "$STAGE/logbook.db" <<'PY'

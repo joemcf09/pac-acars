@@ -4,12 +4,14 @@ Run:  python app.py      then open http://localhost:5050
 """
 from __future__ import annotations
 
+import atexit
 import io
 import json
 import tarfile
 import zlib
 import math
 import threading
+import tempfile
 import os
 import re
 import unicodedata
@@ -77,6 +79,8 @@ import scheduled_aircraft
 import schedule_operations as dated
 import worker_health
 import pirep_telemetry
+import database_maintenance
+from maintenance_lock import Busy as MaintenanceBusy, hold as hold_maintenance
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
 import acars_checkpoints
@@ -110,6 +114,11 @@ BASE = Path(__file__).parent
 RESOURCE_DATA = BASE / "data"
 DATA = Path(os.environ.get("PAC_DATA_DIR") or RESOURCE_DATA).expanduser().resolve()
 DB_PATH = DATA / "logbook.db"
+if __name__ == "__main__":
+    service_lease = hold_maintenance(DB_PATH, service=True, shared=True)
+    service_lease.__enter__()
+    atexit.register(service_lease.__exit__, None, None, None)
+database_maintenance.require_online(DB_PATH)
 SETTINGS_PATH = DATA / "settings.json"
 BOOKING_PATH = DATA / "booking.json"
 FLIGHT_STATE_PATH = DATA / "flight_state.pkl"
@@ -5334,38 +5343,90 @@ BACKUP_DIR = DATA / "backups"
 BACKUP_KEEP = 14
 
 
+def backup_limit():
+    value = os.environ.get("PAC_APP_BACKUP_KEEP", str(BACKUP_KEEP))
+    return min(100, max(1, int(value))) if value.isascii() and value.isdecimal() and len(value) <= 3 else BACKUP_KEEP
+
+
 def portable_logbook_snapshot(target):
-    """Create a standalone download that can also be opened by a rollback-journal installation."""
-    with closing(sqlite3.connect(DB_PATH)) as source, closing(sqlite3.connect(target)) as snapshot:
-        source.backup(snapshot)
+    """Create a verified standalone logbook using the online SQLite backup API."""
+    database = Path(DB_PATH).resolve()
+    with closing(database_maintenance.connect(database, readonly=True)) as source:
+        size = database_maintenance.storage(source, database)["allocated"]
+        if shutil.disk_usage(target.parent).free < size + database_maintenance.RESERVE:
+            raise OSError("Insufficient filesystem headroom for a verified backup.")
+        database_maintenance.engine.verified_backup(source, database, target, size,
+                                                    full_check=True, space_check=False)
+    with closing(sqlite3.connect(target)) as snapshot:
         if snapshot.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
             raise ValueError("Could not prepare a standalone backup logbook.")
 
 
 def backup_data(reason="startup"):
-    """Copies the logbook database (safely, with SQLite's backup API) and the settings files into data/backups."""
+    """Serialize server backups with administrative database maintenance."""
+    with hold_maintenance(DB_PATH):
+        database_maintenance.require_online(DB_PATH)
+        return _backup_data(reason)
+
+
+def _backup_data(reason):
     if not DB_PATH.exists():
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = BACKUP_DIR / f"{stamp}-{reason}"
-    dest.mkdir(parents=True, exist_ok=True)
-    portable_logbook_snapshot(dest / "logbook.db")
-    for f in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key", "stand_positions.json",
-              "liveries.json", acars_checkpoints.LEGACY_NAME):
-        if (DATA / f).exists():
-            shutil.copy2(DATA / f, dest / f)
-    for f in DATA.glob("pilot_photo.*"):
-        shutil.copy2(f, dest / f.name)
-    for d in ("fleet_photos", shop_art.DIRECTORY):
-        if (DATA / d).exists():
-            shutil.copytree(DATA / d, dest / d, dirs_exist_ok=True)
-    for f in DATA.glob("pilot_photo.*"):
-        shutil.copy2(f, dest / f.name)
-    olds = sorted([p for p in BACKUP_DIR.iterdir() if p.is_dir()], key=lambda p: p.name)
-    for old in olds[:-BACKUP_KEEP]:
+    if dest.exists():
+        dest = BACKUP_DIR / f"{stamp}-{reason}-{uuid4().hex[:8]}"
+    BACKUP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="backup-", dir=DATA) as folder:
+        prepared = Path(folder) / "prepared"
+        prepared.mkdir(mode=0o700)
+        portable_logbook_snapshot(prepared / "logbook.db")
+        for name in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key",
+                     "stand_positions.json", "liveries.json", acars_checkpoints.LEGACY_NAME):
+            if (DATA / name).exists():
+                shutil.copy2(DATA / name, prepared / name)
+        for photo in DATA.glob("pilot_photo.*"):
+            shutil.copy2(photo, prepared / photo.name)
+        for directory in ("fleet_photos", shop_art.DIRECTORY):
+            if (DATA / directory).exists():
+                shutil.copytree(DATA / directory, prepared / directory)
+        verified = time.time()
+        (prepared / "backup-complete.json").write_text(
+            json.dumps({"completed_at": verified, "integrity_verified_at": verified}), encoding="utf-8")
+        database_maintenance.flush_file(prepared / "logbook.db")
+        database_maintenance.flush_file(prepared / "backup-complete.json")
+        database_maintenance.flush_directory(prepared)
+        os.replace(prepared, dest)
+        database_maintenance.flush_directory(BACKUP_DIR)
+    # Only routinely generated copies participate in rotating retention.
+    rotating = sorted(path for path in BACKUP_DIR.iterdir() if path.is_dir() and not path.is_symlink()
+                      and re.fullmatch(r"\d{8}-\d{6}-(startup|manual)(-[a-f0-9]{8})?", path.name)
+                      and (path / "backup-complete.json").is_file())
+    for old in rotating[:-backup_limit()]:
         shutil.rmtree(old, ignore_errors=True)
-    (dest / "backup-complete.json").write_text(json.dumps({"completed_at": time.time()}), encoding="utf-8")
     return dest
+
+
+def last_verified_backup():
+    verified = None
+    try:
+        at = int((DATA / ".backup-verified").read_text(encoding="ascii"))
+        if 0 < at <= time.time():
+            verified = at
+    except (OSError, ValueError):
+        pass
+    if BACKUP_DIR.is_dir():
+        for path in BACKUP_DIR.iterdir():
+            marker = path / "backup-complete.json"
+            if path.is_symlink() or not marker.is_file() or not (path / "logbook.db").is_file():
+                continue
+            try:
+                at = json.loads(marker.read_text(encoding="utf-8"))["integrity_verified_at"]
+                if type(at) in (float, int) and 0 < at <= time.time():
+                    verified = max(verified or 0, at)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+    return verified
 
 
 # ---------------------------------------------------------------- full backup and restore (download / upload)
@@ -5420,7 +5481,9 @@ def backup_download():
     # Each download owns its archive until the WSGI response closes.
     archive = tempfile.TemporaryFile(dir=DATA)
     try:
-        full_backup_zip(archive)
+        with hold_maintenance(DB_PATH):
+            database_maintenance.require_online(DB_PATH)
+            full_backup_zip(archive)
         length = archive.tell()
         archive.seek(0)
         filename = f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
@@ -5429,6 +5492,9 @@ def backup_download():
         response.cache_control.private = True
         response.cache_control.no_store = True
         return response
+    except MaintenanceBusy as exc:
+        archive.close()
+        return jsonify(error=str(exc)), 409
     except BaseException:
         archive.close()
         raise
@@ -5463,17 +5529,25 @@ def backup_release_changes(archive, names):
 @app.post("/api/staff/backup/restore")
 def backup_restore():
     """Puts a full backup back. The current data is backed up first, so a restore can itself be undone."""
-    import sqlite3 as _sq
-    import staff_roles
-    import tempfile
-    import zipfile
-
     actor = auth.current_id()
     with closing(db()) as con:
         if not staff_roles.can_administer(con, actor):
             return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
     if not auth.same_origin_browser_request(app):
         return jsonify(error="Use a same-origin request to restore a backup."), 403
+    try:
+        with hold_maintenance(DB_PATH):
+            database_maintenance.require_online(DB_PATH, exclusive_change=True)
+            return _backup_restore(actor)
+    except MaintenanceBusy as exc:
+        return jsonify(error=str(exc)), 409
+
+
+def _backup_restore(actor):
+    import tempfile
+    import zipfile
+
+    _sq = sqlite3
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
@@ -5533,7 +5607,7 @@ def backup_restore():
                         restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
                 except ValueError as exc:
                     return jsonify({"error": str(exc)}), 400
-                before = backup_data("before-restore")  # the current state, in case you want it back
+                before = _backup_data("before-restore")  # the current state, in case you want it back
                 for d in USER_DIRS:
                     if any(n.startswith(d + "/") for n in names) and (DATA / d).exists():
                         shutil.rmtree(DATA / d)
@@ -5574,12 +5648,18 @@ def list_backups():
 
 @app.get("/api/staff/backups")
 def staff_backups():
-    return jsonify({"folder": str(BACKUP_DIR), "keep": BACKUP_KEEP, "backups": list_backups()})
+    return jsonify({"folder": str(BACKUP_DIR), "keep": backup_limit(), "backups": list_backups()})
 
 
 @app.post("/api/staff/backups")
 def staff_backup_now():
-    d = backup_data("manual")
+    try:
+        d = backup_data("manual")
+    except MaintenanceBusy as exc:
+        return jsonify(error=str(exc)), 409
+    except (OSError, sqlite3.Error, ValueError):
+        app.logger.exception("Server backup failed")
+        return jsonify(error="The server backup could not be created and verified."), 503
     return jsonify({"ok": bool(d), "folder": str(BACKUP_DIR), "backups": list_backups()})
 
 
@@ -9437,6 +9517,8 @@ occ_flight_context.register(app, globals())
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
 import diagnostic_backups
 diagnostic_backups.register(app, globals())
+import database_maintenance_api
+database_maintenance_api.register(app, lambda: Path(DB_PATH).resolve(), last_verified_backup)
 import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))

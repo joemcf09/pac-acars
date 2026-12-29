@@ -37,6 +37,13 @@ def migrate(con):
         id INTEGER PRIMARY KEY CHECK(id=1),
         state TEXT NOT NULL, last_id INTEGER NOT NULL, end_id INTEGER NOT NULL,
         moved INTEGER NOT NULL, skipped INTEGER NOT NULL)""")
+    columns = {row[1] for row in con.execute("PRAGMA table_info(pirep_telemetry_migration)")}
+    for name in ("processed", "before_bytes", "after_bytes", "generation"):
+        if name not in columns:
+            con.execute(f"ALTER TABLE pirep_telemetry_migration ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+    con.execute("""CREATE TABLE IF NOT EXISTS pirep_telemetry_skips (
+        generation INTEGER NOT NULL, pirep_id INTEGER NOT NULL,
+        reason TEXT NOT NULL, PRIMARY KEY (generation, pirep_id)) WITHOUT ROWID""")
 
 
 def members(document):
