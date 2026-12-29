@@ -45,9 +45,16 @@ def exercise(site, url, folder):
         open_staff_page(page,"otto")
         page.get_by_role("button",name="Navigation Data",exact=True).click()
         upload = page.locator("[data-nav-form]")
+        expect(upload.get_by_label("Format")).to_have_value("")
+        expect(page.get_by_text("No active dataset")).to_be_visible()
+        expect(upload.get_by_label("License or permission terms")).to_be_hidden()
         upload.get_by_label("ZIP package").set_input_files({"name":"fixture.zip","mimeType":"application/zip","buffer":package.getvalue()})
         upload.get_by_label("Format").select_option("pac-csv")
-        for label,key in (("Dataset name","name"),("Provider or source","source"),("Source revision","version"),("Reuse license","license")):
+        expect(upload.get_by_text("ZIP waypoints.csv",exact=False)).to_be_visible()
+        expect(upload.get_by_label("Dataset display name")).to_be_hidden()
+        upload.get_by_text("Optional details",exact=True).click()
+        for label,key in (("Dataset display name","name"),("Provider or source","source"),
+                          ("Release date or version","version"),("License or permission terms","license")):
             upload.get_by_label(label,exact=True).fill(declaration()[key])
         upload.get_by_role("checkbox").check()
         upload.get_by_role("button",name="Validate and stage").click()
@@ -109,14 +116,25 @@ def exercise(site, url, folder):
         upload.get_by_label("ZIP package").set_input_files(
             {"name":"terminal-fixture.zip","mimeType":"application/zip","buffer":terminal_zip})
         upload.get_by_label("Format").select_option("fsbuild")
-        for label,value in (("Dataset name","Terminal Fixture"),("Provider or source","Synthetic PAC test"),
-                            ("Source revision","1"),("Reuse license","PAC test fixture"),
-                            ("Written authorization reference","Synthetic test fixture authored by PAC")):
-            upload.get_by_label(label,exact=False).fill(value)
+        expect(upload.get_by_text("PAC reads the provider",exact=False)).to_be_visible()
+        expect(upload.get_by_label("Provider or source",exact=True)).to_be_hidden()
+        expect(upload.get_by_label("Release date or version")).to_be_hidden()
+        upload.get_by_label("License or permission terms").fill("PAC test fixture")
         upload.get_by_role("checkbox").check()
         upload.get_by_role("button",name="Validate and stage").click()
+        assert upload.get_by_label("Written authorization reference").evaluate("(node) => node.validity.valueMissing")
+        upload.get_by_label("Written authorization reference").fill("Synthetic test fixture authored by PAC")
+        upload.get_by_label("Written authorization reference").blur()
+        if target:
+            upload.screenshot(path=str(Path(target)/"navigation-import-desktop.png"))
+        page.set_viewport_size({"width":390,"height":844})
+        assert upload.evaluate("(form) => form.scrollWidth <= form.clientWidth")
+        if target:
+            upload.screenshot(path=str(Path(target)/"navigation-import-mobile.png"))
+        page.set_viewport_size({"width":1440,"height":1000})
+        upload.get_by_role("button",name="Validate and stage").click()
         page.get_by_role("button",name="Activate validated dataset").click()
-        expect(page.get_by_role("heading",name="Active dataset · Terminal Fixture")).to_be_visible()
+        expect(page.get_by_role("heading",name="Active dataset · PAC TEST ONLY · AIRAC 2613 rev 1")).to_be_visible()
         page.get_by_text("Airport reference inspector",exact=True).click()
         page.get_by_label("PAC airport identifier").fill("KLAX")
         page.get_by_role("button",name="Inspect airport").click()
@@ -138,6 +156,7 @@ def exercise(site, url, folder):
         editor.get_by_role("region",name="Route preview map").get_by_role("button",name="Zoom in").click()
         editor.get_by_role("button",name="Close",exact=True).click()
         page.get_by_role("button",name="Navigation Data",exact=True).click()
+        page.get_by_text("Previous releases and activity",exact=True).click()
         page.get_by_role("button",name="Restore this version").click()
         expect(page.get_by_role("heading",name="Active dataset · Fixture")).to_be_visible()
         assert not errors,errors

@@ -67,6 +67,10 @@ def metadata(directory, source):
     source.update(revision=revision, provider=str(cycle.get("provider",""))[:200],
                   manufacturer=str(cycle.get("manufacturerLong",""))[:200], fsbuild_metadata=cycle,
                   source_license_notice=notice, change_log=change)
+    provider = source["provider"].strip()
+    source["source"] = source["source"] or (provider if provider.isprintable() else "FSBuild")
+    source["version"] = source["version"] or f"AIRAC {code} rev {revision}"
+    source["name"] = source["name"] or f'{source["source"]} · {source["version"]}'[:1000]
     return (code, revision, effective, expires), files
 
 
@@ -95,8 +99,7 @@ def terminal_leg(line):
             line[36:45].strip(),line[82:].strip())
 
 
-def import_package(builder,terminal,directory,read_text):
-    expected, files = metadata(directory,builder.source)
+def import_package(builder, terminal, expected, files, read_text):
 
     def rows(filename):
         with read_text(files[filename],"cp1252") as stream:
