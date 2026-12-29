@@ -50,6 +50,14 @@ def outcome(data, source):
         rotations[sector["instance"]].append(sector)
     complete = {name for name, legs in rotations.items() if len(legs) == 4 and legs[-1]["destination"] == "VHHH"}
     corridor = {key: sector_totals(legs) for key, legs in sorted(rotations.items()) if key in complete}
+    path_sectors = defaultdict(list)
+    path_rotations = Counter()
+    for name in sorted(complete):
+        legs = rotations[name]
+        endpoint = legs[1]["destination"]
+        path = f"VHHH–PANC–{endpoint}–PANC–VHHH"
+        path_rotations[path] += 1
+        path_sectors[path].extend(legs)
     statuses = data["cargo_accounting"]["network_native"]
     expiry = {key: value for key, value in statuses.items() if key.endswith(("EXPIRED", "WITHDRAWN"))}
     reasons = Counter(data["release_holds"].values())
@@ -62,11 +70,14 @@ def outcome(data, source):
                  return_to_service=len(data["maintenance_returns"]), days_flown=len(data["daily"]),
                  scheduled_dedicated_departures=sum(data["daily"].values()) + data["daily_missed"],
                  dedicated_actual_outbound=sum(data["daily"].values()), holds_by_reason=reasons,
-                 dedicated_all=sector_totals(sectors), dedicated_flow=data["flow"],
+                 dedicated_all=sector_totals(sectors), dedicated_flow=data["flow"], final_destinations=data["by_endpoint"],
+                 all_vhhh_destinations=data["all_destination_balance"],
                  reverse_cargo=data["cargo_accounting"]["north_america_to_asia"],
                  connections=data["connection_windows"], stocking_ms=data["worker_ms"],
                  dedicated_by_sector={f"{a}–{b}": sector_totals(rows) for (a, b), rows in sorted(groups.items())},
                  complete_rotations=len(complete), unfinished_rotations=len(rotations) - len(complete),
+                 complete_by_corridor={path: dict(rotations=path_rotations[path], **sector_totals(legs))
+                                       for path, legs in path_sectors.items()},
                  complete_rotation_totals=sector_totals([s for s in sectors if s["instance"] in complete]),
                  positive_complete_rotations=sum(row["contribution"] > 0 for row in corridor.values()))
     assert not data["treasury"]["bridge_difference"]

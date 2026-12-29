@@ -868,7 +868,7 @@ def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=N
                       "supy": people.total(aboard), "supy_text": people.summary(aboard), "supy_lbs": supy_lbs},
         "people": aboard,
         "ops_rules": __import__("ops_rules").rules(d, airports),
-        "loading_brief": uld_load.loading_brief(d),
+        "loading_brief": uld_load.loading_brief(d, (booking or {}).get("cargo_room_lbs")),
         "balance": bal,
         "min_release_fuel": min_release, "contingency": contingency,
         "dispatcher": {"name": rng.choice(DISPATCHERS), "cert": f"ADX {rng.randrange(2000000, 3999999)}"},

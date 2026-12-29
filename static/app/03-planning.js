@@ -350,15 +350,18 @@ function lsFocus(root, pos) {
 }
 const LS_CLASS = p => p.dg ? "dg" : p.shc.some(c => ["PER", "PIL", "COL", "PES", "PEF", "CRT", "EAT"].includes(c)) ? "cool" : p.shc.includes("VAL") ? "val" : p.shc.some(c => ["AOG", "HEA", "BIG"].includes(c)) ? "heavy" : p.shc.some(c => ["AVI", "LHO", "HEG"].includes(c)) ? "avi" : "gen";
 const preciseCube = new Intl.NumberFormat("en-US", {maximumFractionDigits: 2});
-function uldAllocationDetails(position, link = esc) {
+function uldAllocationDetails(position, link = esc, shipments = []) {
   if (!position.allocations) return "";
   return `<details><summary>${position.allocations.length} AWB${position.allocations.length === 1 ? "" : "s"}</summary>
-    <ul>${position.allocations.map(a => `<li>${link(a.awb)} · ${fmt(a.pieces)} pcs · ${fmt(a.weight_lbs)} lb · ${preciseCube.format(a.volume_m3)} m³</li>`).join("")}</ul></details>`;
+    <ul>${position.allocations.map(a => {
+      const final = shipments.find(shipment => shipment?.awb === a.awb)?.destination?.icao;
+      return `<li>${link(a.awb)} · ${fmt(a.pieces)} pcs · ${fmt(a.weight_lbs)} lb · ${preciseCube.format(a.volume_m3)} m³${final ? ` · ${esc(final)}` : ""}</li>`;
+    }).join("")}</ul></details>`;
 }
 function cargoLoadingBrief(brief) {
   if (!brief) return "";
   return `<details class="ls-guide"><summary>Compartment loading${brief.remarks.length ? " and dispatcher remarks" : ""}</summary>
-    <div class="ls-table-wrap"><table class="ls-table"><thead><tr><th>Compartment</th><th>Positions</th><th>Loaded weight</th><th>Freight volume</th></tr></thead>
+    <div class="ls-table-wrap"><table class="ls-table"><thead><tr><th>Compartment</th><th>Positions</th><th>Loaded / modeled limit</th><th>Freight volume</th></tr></thead>
     <tbody>${brief.compartments.map(hold => `<tr><th scope="row">${esc(hold.label)}</th>
       <td>${fmt(hold.occupied)} / ${fmt(hold.positions)}</td><td>${fmt(hold.weight)} / ${fmt(hold.gross_lbs)} lb</td>
       <td>${preciseCube.format(hold.cargo_volume)} / ${preciseCube.format(hold.volume_m3)} m³</td></tr>`).join("")}</tbody></table></div>
@@ -390,7 +393,7 @@ function wireLsTabs(el, ls) {
   });
   el.querySelectorAll(".ls-cell[data-pos]").forEach(c => c.addEventListener("click", () => {
     const p = (ls.positions || []).find(x => x.pos === c.dataset.pos), sh = p && (ls.shipments || []).find(x => x.awb === p.awb), box = el.querySelector("#lsUnit");
-    if (p && box) box.innerHTML = `<b class="mono">${esc(p.pos)}</b> · <span class="mono">${esc(p.unit)}</span> · ${esc(p.contents)} · ${fmt(p.weight_lbs)} lb · ${p.pieces} pcs${sh ? ` · ${esc(sh.shipper.name)} → ${esc(sh.consignee.name)}` : ""} ${p.allocations ? ` · ${fmt(p.loaded_weight_lbs)} lb loaded · ${fmt(p.tare_lbs)} lb tare · ${preciseCube.format(p.volume_m3)} / ${preciseCube.format(p.volume_limit_m3)} m³${uldAllocationDetails(p, trackAwb)}` :
+    if (p && box) box.innerHTML = `<b class="mono">${esc(p.pos)}</b> · <span class="mono">${esc(p.unit)}</span> · ${esc(p.contents)} · ${fmt(p.weight_lbs)} lb · ${p.pieces} pcs${sh ? ` · ${esc(sh.shipper.name)} → ${esc(sh.consignee.name)}` : ""} ${p.allocations ? ` · ${fmt(p.loaded_weight_lbs)} lb loaded · ${fmt(p.tare_lbs)} lb tare · ${preciseCube.format(p.volume_m3)} / ${preciseCube.format(p.volume_limit_m3)} m³${uldAllocationDetails(p, trackAwb, ls.shipments)}` :
       ` · AWB <span class="mono">${esc(p.awb)}</span>`}`;
   }));
 }
@@ -507,7 +510,7 @@ function loadsheetHTML(ls, m) {
   </div>
   <div class="ls-pane" data-lspane="manifest" ${S.lsTab === "manifest" && units ? "" : "hidden"}>
   ${units ? `<div class="ls-man"><p class="ls-leave-hint">Over a limit? Tick <b>Leave</b> on units to leave them at the station: the weights and balance update, and the cargo waits in the warehouse for another flight. Rearrange what's left in the load planner after you request the flight.</p><div class="ls-table-wrap"><table class="ls-table"><thead><tr><th>Leave</th><th>Pos</th><th>Unit</th><th>AWB</th><th>Contents</th><th>SHC</th><th class="r">Pcs</th><th class="r">Weight</th></tr></thead><tbody>
-    ${ls.positions.map(p => `<tr data-pos="${esc(p.pos)}"><td>${p.transfer ? `<span class="muted" title="Transfer cargo: untick it in Choose transfer cargo">·</span>` : `<input type="checkbox" data-leave="${esc(p.key || p.unit)}" aria-label="Leave ${esc(p.unit)} in ${esc(p.pos)} behind" ${units <= 1 ? "disabled" : ""}>`}</td><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.unit)}</td><td class="mono">${p.allocations ? uldAllocationDetails(p, trackAwb) : trackAwb(p.awb)}</td><td>${esc(p.contents)}</td><td>${p.shc.map(c => `<span class="shc${c === p.dg ? " dg" : ""}">${esc(c)}</span>`).join(" ")}</td><td class="r">${fmt(p.pieces)}</td><td class="r">${fmt(p.loaded_weight_lbs ?? p.weight_lbs)}${p.tare_lbs ? `<br><small>incl. ${fmt(p.tare_lbs)} tare</small>` : ""}</td></tr>`).join("")}
+    ${ls.positions.map(p => `<tr data-pos="${esc(p.pos)}"><td>${p.transfer ? `<span class="muted" title="Transfer cargo: untick it in Choose transfer cargo">·</span>` : `<input type="checkbox" data-leave="${esc(p.key || p.unit)}" aria-label="Leave ${esc(p.unit)} in ${esc(p.pos)} behind" ${units <= 1 ? "disabled" : ""}>`}</td><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.unit)}</td><td class="mono">${p.allocations ? uldAllocationDetails(p, trackAwb, ls.shipments) : trackAwb(p.awb)}</td><td>${esc(p.contents)}</td><td>${p.shc.map(c => `<span class="shc${c === p.dg ? " dg" : ""}">${esc(c)}</span>`).join(" ")}</td><td class="r">${fmt(p.pieces)}</td><td class="r">${fmt(p.loaded_weight_lbs ?? p.weight_lbs)}${p.tare_lbs ? `<br><small>incl. ${fmt(p.tare_lbs)} tare</small>` : ""}</td></tr>`).join("")}
     ${(ls.offloaded || []).map(p => `<tr class="ls-left"><td><input type="checkbox" checked data-leave="${esc(p.key || p.unit)}" aria-label="Load ${esc(p.unit)} again"></td><td class="mono">—</td><td class="mono">${esc(p.unit)}</td><td class="mono">${esc(p.awb || "")}</td><td>${esc(p.contents || "")} <span class="tag grey">Left at ${esc(ls.origin?.icao || "the station")}</span></td><td></td><td class="r">${fmt(p.pieces)}</td><td class="r">${fmt(p.weight_lbs)}</td></tr>`).join("")}
     </tbody><tfoot><tr><td colspan="6">Total aboard</td><td class="r">${fmt(ls.totals.pieces)}</td><td class="r">${fmt(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs)}</td></tr></tfoot></table></div></div>` : ""}
   </div>

@@ -229,14 +229,14 @@ function ottoLoadInspector(sheet, pos, editable) {
     ${ottoDefinition([["ULD type", unit?.uld || profile?.uld || "Unavailable"], ["ULD identifier", unit?.unit || "Available"],
       ["Position weight limit", profile ? ottoPounds(unit?.gross_limit_lbs ?? profile.cap_lbs) : "Unavailable"],
       ["Position utilization", profile ? Math.round(100 * (unit?.loaded_weight_lbs ?? unit?.weight_lbs ?? 0) / (unit?.gross_limit_lbs ?? profile.cap_lbs)) + "%" : null],
-      ...(unit ? [["AWB", unit.allocations ? null : unit.awb], ["Cargo", unit.contents], ["Pieces", String(unit.pieces)],
+      ...(unit ? [...(unit.allocations ? [] : [["AWB", unit.awb], ["Final destination", ottoLoadDestination(item)]]),
+        ["Cargo", unit.contents], ["Pieces", String(unit.pieces)],
         ["Net freight weight", ottoPounds(unit.weight_lbs)], ["ULD tare", unit.tare_lbs == null ? null : ottoPounds(unit.tare_lbs)],
         ["Loaded weight", unit.loaded_weight_lbs == null ? null : ottoPounds(unit.loaded_weight_lbs)],
         ["Estimated volume", unit.volume_m3 != null ? `${ottoLoadDecimal.format(unit.volume_m3)} / ${ottoLoadDecimal.format(unit.volume_limit_m3)} m³` :
           estimate == null ? "Unavailable" : ottoLoadDecimal.format(estimate) + " m³"],
-        ["Handling", unit.shc?.join(" · ") || "—"], ["Final destination", unit.allocations ? null : ottoLoadDestination(item)],
-        ["Piece handling", unit.indivisible ? "Indivisible" : null]] : [])])}
-    ${unit ? uldAllocationDetails(unit) : ""}
+        ["Handling", unit.shc?.join(" · ") || "—"], ...(unit.indivisible ? [["Piece handling", "Indivisible"]] : [])] : [])])}
+    ${unit ? uldAllocationDetails(unit, esc, cargo) : ""}
     ${editable ? cargo.map(ottoLoadRemove).join(" ") : ""}`;
 }
 

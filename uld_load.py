@@ -185,13 +185,17 @@ def compartment_limits(code, positions):
     return limits
 
 
-def loading_brief(dispatch):
+def loading_brief(dispatch, room_lbs=None):
     """Report physical load and existing special-handling evidence by compartment."""
     capacity = dispatch.get("uld_compartment_limits")
     if not capacity:
         return None
     layout = dispatch["uld_position_limits"]
+    payload_ceiling = dispatch["weights"].get("max_payload_lbs") or math.inf
+    if room_lbs is not None:
+        payload_ceiling = min(room_lbs, payload_ceiling)
     compartments = {name: dict(rule, label=COMPARTMENT_LABELS[name], occupied=0, weight=0,
+                               gross_lbs=min(payload_ceiling, rule["gross_lbs"]),
                                cargo_volume=0, tare=0) for name, rule in capacity.items()}
     positions = dispatch["positions"]
     by_position = {p["pos"]: p for p in positions}

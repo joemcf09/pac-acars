@@ -63,7 +63,9 @@ def otto(context, frame, catalogue, folder):
         inspector.locator("summary").click()
         expect(inspector.locator("li")).to_have_count(2)
         expect(inspector).to_contain_text("ULD tare")
-        expect(deck.get_by_text("Compartment loading")).to_be_visible()
+        deck.get_by_text("Compartment loading", exact=True).click()
+        expect(deck.get_by_role("rowheader", name="Forward lower hold")).to_be_visible()
+        expect(deck.get_by_role("rowheader", name="Aft lower hold")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert sheet["totals"]["loaded_payload_lbs"] > sheet["totals"]["weight_lbs"]
     if folder:
