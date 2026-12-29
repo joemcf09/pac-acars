@@ -19,7 +19,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib.sh"
 
-REFERENCE_FILES=(airports.json cargo_demand.json cargo_markets.json cargo_tariffs.json commodities.json commodity_valuations.json commodity_import_expenses.json conflict_zones_shapes.json fleet.json fleet_economics.json missions.json legacy_crew_operators.json routes.json runways.json)
+REFERENCE_FILES=(airports.json cargo_demand.json cargo_markets.json cargo_tariffs.json commodities.json commodity_valuations.json commodity_import_expenses.json conflict_zones_shapes.json fleet.json fleet_economics.json missions.json legacy_crew_operators.json routes.json runways.json uld_configurations.json)
 # space the migration needs beyond the pilot-data copy: room for the release venv, plus headroom
 VENV_MARGIN_KB="${PAC_VENV_MARGIN_KB:-614400}"     # ~600 MiB
 SAFETY_KB="${PAC_DISK_SAFETY_KB:-1048576}"         # ~1 GiB

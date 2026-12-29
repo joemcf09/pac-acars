@@ -1,7 +1,10 @@
 """What tools/deploy.py puts in the package. Running the ACARS client from source leaves a 900+ MB Edge profile and
 local flight state next to the code; none of it may ship, or the deploy trips its size guard (or worse, uploads it)."""
+import os
 import re
+import subprocess
 import sys
+from zipfile import ZipFile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +34,22 @@ def test_program_files_and_reference_data_still_ship():
     for rel in ("app.py", "analysis.py", "static/app/01-core.js", "app_bundle.py", "acars_client/client.py", "acars_client/ui.html",
                 "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json", "data/cargo_markets.json"):
         assert _wanted(rel), rel
+
+
+def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
+    archive = tmp_path / "deploy.zip"
+    deploy.package(archive)
+    with ZipFile(archive) as package:
+        package.extractall(tmp_path)
+    release = tmp_path / "pac-acars"
+    shared_data = tmp_path / "shared"
+    shared_data.mkdir()
+    environment = dict(os.environ, PAC_DATA_DIR=str(shared_data), PAC_PUBLIC="1", PAC_STAGING="1", PYTHONPATH="")
+    result = subprocess.run(
+        [sys.executable, "-c", "import app, uld_load; assert app.PUBLIC_MODE and uld_load.profile('MD11F')"],
+        cwd=release, env=environment, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_pilot_data_still_never_ships():
