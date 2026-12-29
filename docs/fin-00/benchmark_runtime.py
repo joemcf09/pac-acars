@@ -31,6 +31,20 @@ def samples(values):
             "max_ms": round(max(values), 2)}
 
 
+def fingerprint(value):
+    """Compare JSON values, including SQLite numbers emitted as 1 or 1.0."""
+    def normalize(item):
+        if isinstance(item, dict):
+            return {key: normalize(nested) for key, nested in item.items()}
+        if isinstance(item, list):
+            return [normalize(nested) for nested in item]
+        if isinstance(item, float) and item.is_integer():
+            return int(item)
+        return item
+
+    return hashlib.sha256(json.dumps(normalize(value), sort_keys=True).encode()).hexdigest()
+
+
 def populate(app, count, track_bytes, as_of, operational):
     base = as_of.timestamp() - 730 * 86400
     span = 730 * 86400 / count
@@ -237,8 +251,9 @@ def run(args):
             timings.append((perf_counter() - started) * 1000)
             cpu.append((process_time() - cpu_start) * 1000)
             states.append(response.status_code)
-            outcomes.append(hashlib.sha256(response.data).hexdigest() if response.status_code == 200
-                            else (response.get_json(silent=True) or {}).get("code", str(response.status_code)))
+            payload = response.get_json(silent=True) or {}
+            outcomes.append(fingerprint(payload) if response.status_code == 200
+                            else payload.get("code", str(response.status_code)))
             query_counts.append(len(trace) + 1)  # schema check runs before the trace is installed
             snapshot_times.extend(timing)
         if name in ("historical_overview", "historical_network", "historical_ledger", "overview_current",
