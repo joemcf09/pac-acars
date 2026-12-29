@@ -75,6 +75,7 @@ import schedule_calendar
 import scheduled_aircraft
 import schedule_operations as dated
 import worker_health
+import pirep_telemetry
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
 import acars_checkpoints
@@ -527,6 +528,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
             landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
+        pirep_telemetry.migrate(con)
         airspace_policy.migrate(con, conflict_zones.legacy_zones(settings(strict=True)),
                                 conflict_zones.legacy_geometry(str(RESOURCE_DATA)))
         legacy_partner.migrate(con)
@@ -549,8 +551,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import aog
         aog.init(con)
         mx.migrate(con)
-        # Each flight's row carries its whole recorded track, so finding flights by pilot or review status without an index
-        # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
+        # Legacy reports can carry inline telemetry. Date and pilot indexes also
+        # keep queries bounded on logbooks whose recorder data has been separated.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_feed ON pireps(demo, review_status, filed_at)")
         # Cover retained-history aggregates without reading each flight's recorder payload.
@@ -605,6 +607,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi_operations.migrate(con)
         import acmi_lifecycle
         acmi_lifecycle.migrate(con)
+        import finance_reporting
+        finance_reporting.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -1174,12 +1178,15 @@ def repair_logbook():
     slew does not come back, so only paired jumps are removed."""
     import re
     with db() as con:
-        for row in con.execute("SELECT id, mission_id, source, landing_rate, status, detail FROM pireps").fetchall():
+        rows = con.execute(f"""SELECT p.id,p.mission_id,p.source,p.landing_rate,p.status,p.detail,{pirep_telemetry.COLUMNS}
+            FROM pireps p {pirep_telemetry.JOIN}
+            WHERE CASE WHEN json_valid(p.detail) THEN COALESCE(json_extract(p.detail,'$.v'),1)<2 ELSE 1 END""").fetchall()
+        for row in rows:
             try:
-                d = json.loads(row["detail"] or "{}")
+                d = pirep_telemetry.full_detail(row)
             except (TypeError, ValueError):
                 continue  # no usable detail: nothing to repair, and never stop the website starting
-            if not d or d.get("v", 1) >= 2:
+            if not isinstance(d, dict) or not d or d.get("v", 1) >= 2:
                 continue
             items = [list(x) for x in d.get("breakdown", [])]
             notes = []
@@ -1225,8 +1232,14 @@ def repair_logbook():
             reward = (MISSIONS.get(row["mission_id"]) or va.live_mission(row["mission_id"], True) or ROUTES.get(row["mission_id"]) or va.programme_snapshot().legs.get(row["mission_id"]) or {}).get("reward", 0)
             points = 0 if status == "Failed" else round(reward * score / 100)
             d["breakdown"], d["v"] = items, 2
-            con.execute("UPDATE pireps SET landing_rate=?, score=?, grade=?, status=?, points=?, detail=? WHERE id=?",
-                        (rate, score, grade, status, points, json.dumps(d), row["id"]))
+            separated = row["version"] is not None
+            telemetry = pirep_telemetry.split_filing(d) if separated else None
+            changed = con.execute("""UPDATE pireps SET landing_rate=?,score=?,grade=?,status=?,points=?,detail=?
+                WHERE id=? AND detail IS ? AND EXISTS(SELECT 1 FROM pirep_telemetry WHERE pirep_id=pireps.id)=?""",
+                (rate, score, grade, status, points, json.dumps(d), row["id"], row["detail"], separated))
+            if changed.rowcount and separated:
+                con.execute("DELETE FROM pirep_telemetry WHERE pirep_id=?", (row["id"],))
+                pirep_telemetry.store(con, row["id"], telemetry)
 
 
 # ---------------------------------------------------------------- network and charters
@@ -5376,9 +5389,21 @@ def backup_download():
     with closing(db()) as con:
         if not staff_roles.can_administer(con, auth.current_id()):
             return jsonify(error="Full backup export requires CEO and Site Administrator authority."), 403
-    out = Path(tempfile.gettempdir()) / f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
-    full_backup_zip(out)
-    return send_file(out, as_attachment=True, download_name=out.name, mimetype="application/zip")
+    # Each download owns its archive until the WSGI response closes.
+    archive = tempfile.TemporaryFile(dir=DATA)
+    try:
+        full_backup_zip(archive)
+        length = archive.tell()
+        archive.seek(0)
+        filename = f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
+        response = send_file(archive, as_attachment=True, download_name=filename, mimetype="application/zip")
+        response.content_length = length
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
+    except BaseException:
+        archive.close()
+        raise
 
 
 def _safe_member(name):
@@ -5560,10 +5585,11 @@ def pirep_approach(pid):
     """The final approach of a filed flight against the ideal 3-degree glidepath (for the approach chart)."""
     import analysis
     with db() as con:
-        r = con.execute("SELECT detail, pilot_id FROM pireps WHERE id=?", (pid,)).fetchone()
+        r = con.execute(f"""SELECT p.detail,{pirep_telemetry.COLUMNS}
+            FROM pireps p {pirep_telemetry.JOIN} WHERE p.id=?""", (pid,)).fetchone()
     if not r:
         return jsonify({"error": "Flight not found."}), 404
-    d = json.loads(r["detail"] or "{}")
+    d = pirep_telemetry.full_detail(r)
     ap = analysis.approach_profile(d.get("profile"), d.get("landing_analysis"), gc_distance_nm)
     if not ap:
         return jsonify({"approach": None, "why": "This flight has no approach to chart (no runway was identified, or it didn't land)."})
@@ -7490,6 +7516,7 @@ def file_pirep():
               "time_checks": p.get("time_checks"), "engine_review": p.get("engine_review"), "load_factors": p.get("load_factors"),
               "heritage": p.get("heritage"), "soc": booking["mission"].get("soc"),
               "soc_basic": booking["mission"].get("soc_basic")}
+    telemetry = pirep_telemetry.split_filing(detail)
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
@@ -7556,7 +7583,9 @@ def file_pirep():
         if not filed:
             raise RuntimeError("PIREP filing did not create or find its booking record.")
         pid = filed["id"]
-        if not inserted.rowcount:
+        if inserted.rowcount:
+            pirep_telemetry.store(con, pid, telemetry)
+        else:
             # A previous attempt committed before booking cleanup. Return its actual charges
             # even if fuel prices or the airline policy changed before this retry.
             stored = json.loads(existing["detail"] or "{}") if existing else {}
@@ -9023,7 +9052,8 @@ def staff_delete_cargo_note(nid):
 @app.get("/api/logbook/<int:pid>")
 def logbook_entry(pid):
     with db() as con:
-        r = con.execute("SELECT * FROM pireps WHERE id=?", (pid,)).fetchone()
+        r = con.execute(f"""SELECT p.*,{pirep_telemetry.COLUMNS}
+            FROM pireps p {pirep_telemetry.JOIN} WHERE p.id=?""", (pid,)).fetchone()
     if not r:
         return jsonify({"error": "PIREP not found."}), 404
     r = dict(r)
@@ -9031,7 +9061,9 @@ def logbook_entry(pid):
         import auth
         if r["pilot_id"] != va.current_pilot_id() and not auth.is_staff():
             return jsonify({"error": "Not found."}), 404
-    r["detail"] = json.loads(r["detail"] or "{}")
+    r["detail"] = pirep_telemetry.full_detail(r)
+    for field in ("version", "encoding", "raw_bytes", "digest", "payload"):
+        del r[field]
     # who flew it, for the landing and takeoff cards (not whoever happens to be looking at it)
     pid_ = str(r.get("pilot_id") or "")
     with db() as con:

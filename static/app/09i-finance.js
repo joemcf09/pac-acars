@@ -9,6 +9,18 @@ const FINANCE_AREAS = [
 const FINANCE_OBSERVER_AREAS = ["overview", "statements", "fleet", "network", "costs", "trends"];
 const FINANCE_API = "/api/staff/finance/";
 
+async function financeRead(path, signal) {
+  const options = {signal, cache: "no-store"};
+  try {
+    return await api(FINANCE_API + path, options);
+  } catch (error) {
+    if (error.data?.code !== "database_busy") throw error;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    signal.throwIfAborted();
+    return api(FINANCE_API + path, options);
+  }
+}
+
 function financeCan(key) {
   return !!(S.me?.staff || S.me?.staff_ceo || hasRoleGrant(key));
 }
@@ -188,7 +200,7 @@ function staffFinance() {
   const buttons = [...host.querySelectorAll("[data-fin-report]")];
   const title = host.querySelector("[data-fin-title]"), exportLink = host.querySelector("[data-fin-export]");
   const extra = host.querySelector("[data-fin-extra]"), filterCount = host.querySelector("[data-fin-filter-count]");
-  let controller, requestNumber = 0, cursor = null, past = [], displayed, focusSort;
+  let controller, requestNumber = 0, cursor = null, past = [], displayed, focusSort, resultKey;
   const primaryKeys = new Set(["period", "quarter", "year", "start", "end", "compare"]);
   const dates = () => {
     const value = form.elements.period.value;
@@ -205,6 +217,7 @@ function staffFinance() {
   function select(report, focus = false) {
     if (report === displayed) return;
     displayed = state.report = report;
+    resultKey = null;
     cursor = null;
     past = [];
     title.textContent = options.find(([key]) => key === report)[2];
@@ -283,10 +296,12 @@ function staffFinance() {
     const signal = controller.signal, revision = ++requestNumber, report = state.report;
     const sortToRestore = focusSort;
     focusSort = null;
-    interval.replaceChildren();
     exportLink.hidden = true;
     exportLink.removeAttribute("href");
+    if (dialog.open) dialog.close();
     if (!form.reportValidity()) {
+      interval.replaceChildren();
+      resultKey = null;
       output.innerHTML = financeState("Enter the selected reporting dates.", "error");
       return;
     }
@@ -309,9 +324,22 @@ function staffFinance() {
       return;
     }
     if (cursor) query.set("cursor", JSON.stringify(cursor));
-    output.innerHTML = financeState("Loading report…", "loading");
+    const path = report + "?" + query;
+    const retained = path === resultKey ? output.querySelector("[data-fin-content]") : null;
+    const showStatus = (message, kind, stale) => {
+      if (!stale) {
+        interval.replaceChildren();
+        resultKey = null;
+      }
+      output.innerHTML = financeState(message, kind);
+      if (stale) {
+        retained.inert = true;
+        output.append(retained);
+      }
+    };
+    showStatus(retained ? "Refreshing report… Showing the last successful result." : "Loading report…", "loading", retained);
     try {
-      const data = await api(FINANCE_API + report + "?" + query, {signal, cache: "no-store"});
+      const data = await financeRead(path, signal);
       if (!active() || revision !== requestNumber) return;
       showPeriod(data, report, inputs.period);
       const exp = new URLSearchParams(query);
@@ -334,8 +362,8 @@ function staffFinance() {
           undated: row.undated})), ["source", "earliest", "latest", "undated"]) : "")
         + financeTable("Metric definitions", Object.entries(data.definitions).map(([key, definition]) =>
           ({metric: financeMeaning(key), ...definition})), ["metric", "unit", "status", "basis"]);
-      output.innerHTML = financeBody(report, data, query) + navigation + truncation
-        + financeDisclosure("Basis, coverage and limitations", methodology);
+      output.innerHTML = '<div data-fin-content>' + financeBody(report, data, query) + navigation + truncation
+        + financeDisclosure("Basis, coverage and limitations", methodology) + "</div>";
       if (sortToRestore) output.querySelector(`[data-fin-sort="${sortToRestore}"]`)?.focus({preventScroll: true});
       output.querySelectorAll("[data-fin-statement]").forEach(section => {
         section.ontoggle = async () => {
@@ -347,7 +375,7 @@ function staffFinance() {
           const kind = section.dataset.finStatement;
           detailQuery.set("detail", kind);
           try {
-            const detail = await api(FINANCE_API + "statements?" + detailQuery, {signal, cache: "no-store"});
+            const detail = await financeRead("statements?" + detailQuery, signal);
             if (!active() || revision !== requestNumber) return;
             body.innerHTML = kind === "activity" ? financeTable("Operating activities", detail.activities,
               [...FINANCE_GROUP_COLS, "cargo_revenue"]) : financeTable("Recorded flight cost breakdown",
@@ -368,8 +396,8 @@ function staffFinance() {
           try {
             let fields = row;
             if (report === "ledger") {
-              const detail = await api(FINANCE_API + `ledger/${encodeURIComponent(row.source)}/${encodeURIComponent(row.id)}?` +
-                new URLSearchParams(state.period), {signal, cache: "no-store"});
+              const detail = await financeRead(`ledger/${encodeURIComponent(row.source)}/${encodeURIComponent(row.id)}?` +
+                new URLSearchParams(state.period), signal);
               fields = detail.transaction;
             }
             if (!active() || !dialog.open || revision !== requestNumber) return;
@@ -412,7 +440,7 @@ function staffFinance() {
               Object.entries(identity).forEach(([key, value]) => comparisonQuery.set(key, value));
               comparisonQuery.set("drill", "1");
               try {
-                const result = await api(FINANCE_API + report + "?" + comparisonQuery, {signal, cache: "no-store"});
+                const result = await financeRead(report + "?" + comparisonQuery, signal);
                 if (!active() || !dialog.open || revision !== requestNumber || !comparison.isConnected) return;
                 const previous = result.drill_comparison[0];
                 const selected = result.rows[0];
@@ -437,9 +465,20 @@ function staffFinance() {
         output.querySelector("[data-fin-prev]").onclick = () => { cursor = past.pop(); load(); };
         output.querySelector("[data-fin-next]").onclick = () => { past.push(cursor); cursor = data.cursor; load(); };
       }
+      resultKey = path;
     } catch (error) {
       if (error.name === "AbortError" || !active() || revision !== requestNumber) return;
-      output.innerHTML = financeState(error.message, "error");
+      const recoverable = !error.status || [429, 503].includes(error.status);
+      const stale = retained && recoverable;
+      showStatus(error.message + (stale ? " Showing the last successful report (stale)." : ""), "error", stale);
+      if (recoverable) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "finance-button finance-secondary";
+        retry.textContent = "Retry report";
+        retry.onclick = load;
+        output.firstElementChild.after(retry);
+      }
       if (error.status === 403) refreshStaffAuthorization();
     }
   }

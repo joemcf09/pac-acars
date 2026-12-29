@@ -8,3 +8,9 @@ The authenticated Projects integration returned `Resource not accessible by inte
 - **Staging acceptance** — Owner review of representative ownership and ledger evidence remains pending. First verify acquisition/lease and maintenance accounting and a human, Otto and positioning settlement under the released configuration. A production snapshot was unavailable.
 - **Production** — Await a separate owner decision. The reference starts inactive. Record the configured revision, flight effective date and authorized rollback target.
 - **DC-05** — Keep separate. Review sustained outstation-direction utilization, feasible readiness, physical capacity, commercial yield and service cadence before designing any demand floor.
+
+## Finance reporting performance and PIREP telemetry
+
+- **FIN-03** — The draft implements the Finance covering index and measures 118 ms warm at 100,000 synthetic PIREPs after separation. Verify the current-quarter report and exact treasury and ledger balances on owner-approved staging. Use server outcomes to distinguish SQLite locks from execution timeouts.
+- **FIN-03A** — Validate the lossless recorder format and the bounded migration, interruption, restore and re-inline procedure. Review storage distribution on an authorized isolated backup. Keep any physical compaction as separate, owner-authorized maintenance.
+- **Owner gate** — Keep the combined PR in draft. Accept the staging results before approving deployment or historical migration. [Findings](reporting-performance.md) · [Staging and recovery](telemetry-operations.md)

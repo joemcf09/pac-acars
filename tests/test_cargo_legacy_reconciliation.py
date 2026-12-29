@@ -47,11 +47,13 @@ def balances(con):
 def test_recovery_requires_custody_evidence_and_signed_approval(tmp_path, monkeypatch):
     import app as A
     import cargo_reconciliation as R
+    import finance_reporting
 
     monkeypatch.setattr(A, "DB_PATH", tmp_path / "legacy.sqlite")
     staff, pilot, _, observer, _ = setup(A)
     claim, transfer, temporary, unknown, partner = [f"901-8300000{i}" for i in range(5)]
     with closing(A.db()) as con, con:
+        assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
         warehouse(con, "claim", claim, UNITS)
         con.execute("UPDATE cargo_shipments SET claimed_by='PAC0002',claimed_until=2 WHERE id='claim'")
         cancelled_transfer(con, "transfer", transfer)
@@ -93,7 +95,9 @@ def test_recovery_requires_custody_evidence_and_signed_approval(tmp_path, monkey
         assert con.execute("SELECT status FROM cargo_shipments WHERE id='transfer'").fetchone()[0] == "BOOKED"
         assert con.execute("SELECT COUNT(*) FROM cargo_manifest_repairs").fetchone()[0] == 0
         con.execute("DROP TRIGGER fixture_abort")
-    result = staff.post(ENDPOINT + "/repair", headers=headers, json=request)
+    with finance_reporting.snapshot(A.DB_PATH) as (reader, _):
+        result = staff.post(ENDPOINT + "/repair", headers=headers, json=request)
+        assert reader.execute("SELECT COUNT(*) FROM cargo_manifest_repairs").fetchone()[0] == 0
     assert result.status_code == 200, result.get_json()
     assert staff.post(ENDPOINT + "/repair", headers=headers, json=request).get_json() == result.get_json()
     assert staff.post(ENDPOINT + "/repair", headers=headers, json=request | {"reason":"Changed approval"}).status_code == 409

@@ -25,10 +25,86 @@ COST_KEYS = ("fuel", "crew", "maintenance", "ownership", "landing_fees", "naviga
 INCIDENT_KEYS = ("incidents", "damage_repairs", "hard_landing_inspection", "tail_strike_repairs",
                  "diversion", "insurance_deductible")
 CORE_OBJECTS = {"pireps", "system_flights", "otto_flights", "flight_operations", "wallet", "company_ledger", "staff_role_permissions"}
+LOCK_WAIT = 0.15
+SQL_DEADLINE = 2.6
 
 
 class Unavailable(Exception):
+    def __init__(self, message, category="unavailable"):
+        super().__init__(message)
+        self.category = category
+
+
+class ReportRead:
+    def __init__(self):
+        self.started = time.monotonic()
+        self.interrupted = False
+        self.period = self.comparison = None
+        self.step("open")
+
+    def step(self, stage):
+        self.stage = stage
+        self.stage_started = time.monotonic()
+
+
+class ReportConnection(sqlite3.Connection):
     pass
+
+
+def query_stage(con, stage):
+    if isinstance(con, ReportConnection) and con.report_read:
+        con.report_read.step(stage)
+
+
+def failure_category(error, read):
+    if isinstance(error, Unavailable):
+        return error.category
+    if isinstance(error, OSError):
+        return "file_access"
+    code = (getattr(error, "sqlite_errorcode", 0) or 0) & 255
+    if code == sqlite3.SQLITE_INTERRUPT:
+        return "deadline" if read.interrupted else "interrupted"
+    if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return "sqlite_busy" if code == sqlite3.SQLITE_BUSY else "sqlite_locked"
+    if code == sqlite3.SQLITE_SCHEMA:
+        return "schema"
+    if code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_PERM, sqlite3.SQLITE_READONLY):
+        return "file_access"
+    if code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+        return "database"
+    if isinstance(error, sqlite3.OperationalError):
+        message = str(error).lower()
+        if message.startswith(("no such table:", "no such column:", "no such index:", "no such function:")):
+            return "schema"
+        if message == "malformed json":
+            return "report_data"
+        if message == "incomplete input" or message.startswith((
+                "near ", "ambiguous column name:", "misuse of ", "wrong number of arguments to ")):
+            return "invalid_sql"
+    return "unavailable"
+
+
+def migrate(con):
+    # SQLite maintains this projection from the authoritative row in the same
+    # transaction. Legacy reports benefit before any telemetry is moved.
+    con.execute(f"""CREATE INDEX IF NOT EXISTS idx_pireps_finance_summary
+        ON pireps(filed_at,id,category,mission_id,block_min,fuel_used_lbs,payload_lbs,
+                  revenue,cost,profit,status,demo,review_status,{recorded_sql("human", AMOUNTS)})
+        WHERE demo=0 AND review_status='Accepted'""")
+    # An orphan check needs IDs of every report, including pending and
+    # rejected records. The narrow secondary index avoids fetching core pages.
+    con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_report_reference ON pireps(id)")
+    # Cover the dated postings and lifetime treasury scans without opening
+    # the base rows. The Human summary index also covers its treasury scan.
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_finance_otto_cash
+        ON otto_flights(completed_at,revenue,cost) WHERE status='Completed'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_finance_wallet_time
+        ON wallet(time,kind,amount,pirep_id)""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_finance_company_time
+        ON company_ledger(time,kind,amount)""")
+    con.execute("DROP INDEX IF EXISTS idx_wallet_finance_time")
+    con.execute("DROP INDEX IF EXISTS idx_company_ledger_finance_time")
+    con.execute("DROP INDEX IF EXISTS idx_finance_pirep_cash")
 
 
 def identity(path):
@@ -37,26 +113,41 @@ def identity(path):
 
 
 @contextmanager
-def snapshot(path):
+def snapshot(path, *, read=None):
     """Bound both lock wait and VM work. Close before serializing any response."""
     if sqlite3.sqlite_version_info < (3, 35):
-        raise Unavailable("Finance requires SQLite 3.35 or newer.")
-    path = Path(path).resolve(strict=True)
+        raise Unavailable("Finance requires SQLite 3.35 or newer.", "schema")
+    path = Path(path).absolute()
     source = identity(path)
-    connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.08)
-    connection.row_factory = sqlite3.Row
-    expires = time.monotonic() + 2.6
-    connection.set_progress_handler(lambda: int(time.monotonic() >= expires), 2000)
+    connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=LOCK_WAIT, factory=ReportConnection)
+    connection.report_read = read
+    expires = time.monotonic() + SQL_DEADLINE
+
+    def expired():
+        if time.monotonic() < expires:
+            return 0
+        if read:
+            read.interrupted = True
+        return 1
+
     try:
+        connection.row_factory = sqlite3.Row
+        connection.set_progress_handler(expired, 2000)
+        query_stage(connection, "schema")
         connection.execute("PRAGMA query_only=ON")
         connection.execute("BEGIN")
         objects = {r[0] for r in connection.execute(
             "SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
         if not CORE_OBJECTS <= objects:
-            raise Unavailable("Finance needs a prepared PAC logbook.")
+            raise Unavailable("Finance needs a prepared PAC logbook.", "schema")
         yield connection, objects
-        if source != identity(path):
-            raise Unavailable("The logbook changed while this report was running. Refresh to try again.")
+        query_stage(connection, "verify_snapshot")
+        try:
+            unchanged = source == identity(path)
+        except FileNotFoundError:
+            unchanged = False
+        if not unchanged:
+            raise Unavailable("The logbook changed while this report was running. Refresh to try again.", "replaced")
     finally:
         connection.close()
 
@@ -75,22 +166,44 @@ MISSION_CATEGORIES = ("Challenge", "Express", "Heavy lift", "Humanitarian", "Med
 MISSION_SQL = quoted(MISSION_CATEGORIES)
 CARGO_CATEGORY_SQL = MISSION_SQL + "," + quoted(("Scheduled", "Charter", "Tour", "Unscheduled Cargo"))
 
-OPS = """SELECT 'human' source,id,filed_at ts,asset_id,airframe registration,aircraft,dep,arr,category,
-          mission_id,block_min,distance_nm,fuel_used_lbs,payload_lbs,revenue,cost,profit,status,
-          CAST(id AS TEXT) operation_id {human_detail}
-        FROM pireps WHERE demo=0 AND review_status='Accepted' AND filed_at>=:start AND filed_at<:end
-        UNION ALL
-        SELECT 'system',id,completed_at,asset_id,registration,aircraft,dep,arr,'Automatic ferry',
-          NULL,block_min,distance_nm,fuel_used_lbs,NULL,revenue,cost,-cost,status,
-          COALESCE(operation_id,id) {system_detail}
-        FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
-        UNION ALL
-        SELECT 'otto',id,completed_at,asset_id,registration,aircraft,dep,arr,
-          CASE WHEN loading_mode='positioning' THEN 'Otto positioning'
-               WHEN source_id LIKE 'positioning:%' THEN 'Unscheduled Cargo' ELSE 'Scheduled' END,
-          CASE WHEN network='soc' THEN 'SOC:' || source_id ELSE source_id END,
-          block_min,distance_nm,fuel_used_lbs,payload_lbs,revenue,cost,revenue-cost,status,id {otto_detail}
-        FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end"""
+OP_COLUMNS = ("source", "id", "ts", "asset_id", "registration", "aircraft", "dep", "arr", "category", "mission_id",
+              "block_min", "distance_nm", "fuel_used_lbs", "payload_lbs", "revenue", "cost", "profit", "status", "operation_id")
+SUMMARY_COLUMNS = ("source", "category", "mission_id", "block_min", "fuel_used_lbs", "payload_lbs", "revenue", "cost",
+                   "profit", "status", "operation_id")
+HUMAN_INDEX = "idx_pireps_finance_summary"
+OP_SOURCES = (
+    ("human", "pireps", "filed_at", "demo=0 AND review_status='Accepted'",
+     {"registration": "airframe", "operation_id": "CAST(id AS TEXT)"}),
+    ("system", "system_flights", "completed_at", "status='Completed'",
+     {"category": "'Automatic ferry'", "mission_id": "NULL", "payload_lbs": "NULL",
+      "profit": "-cost", "operation_id": "COALESCE(operation_id,id)"}),
+    ("otto", "otto_flights", "completed_at", "status='Completed'",
+     {"category": """CASE WHEN loading_mode='positioning' THEN 'Otto positioning'
+         WHEN source_id LIKE 'positioning:%' THEN 'Unscheduled Cargo' ELSE 'Scheduled' END""",
+      "mission_id": "CASE WHEN network='soc' THEN 'SOC:' || source_id ELSE source_id END",
+      "profit": "revenue-cost", "operation_id": "id"}),
+)
+
+
+def operations_sql(columns, fields=(), *, indexed=False, only_source=None):
+    branches = []
+    for source, table, timestamp, scope, overrides in OP_SOURCES:
+        if only_source is not None and source != only_source:
+            continue
+        values = {"source": f"'{source}'", "ts": timestamp, **overrides}
+        projection = [f"{values.get(column, column)} AS {column}" for column in columns]
+        if fields:
+            projection.append(f"{recorded_sql(source, fields)} AS recorded")
+        if "soc_service" in fields:
+            service = "CASE WHEN json_valid(detail) THEN json_extract(detail,'$.booking.mission.soc.service') END"
+            projection.append(f"{service if source == 'otto' else 'NULL'} AS otto_service")
+        if "expedited_at" in fields:
+            projection.append(f"{'expedited_at' if source == 'otto' else 'NULL'} AS expedited")
+        index = f"INDEXED BY {HUMAN_INDEX}" if indexed and source == "human" else ""
+        branches.append(f"""SELECT {','.join(projection)} FROM {table} {index}
+            WHERE {scope} AND {timestamp}>=:start AND {timestamp}<:end""")
+    return " UNION ALL ".join(branches)
+
 
 PRICED = "revenue IS NOT NULL OR source='system'"
 CONTRIBUTION = "revenue-COALESCE(cost,0)"
@@ -165,21 +278,67 @@ def parameters(period, **extra):
     return dict(zip(("start", "end"), period.bounds)) | extra
 
 
-def ops_cte(detail=False):
-    return OPS.format(human_detail=",detail" if detail else "", system_detail=",detail" if detail else "",
-                      otto_detail=",json_object('economics',CASE WHEN json_valid(settlement) THEN json(settlement) END,'soc',"
-                                  "CASE WHEN json_valid(detail) THEN json_extract(detail,'$.booking.mission.soc') END,"
-                                  "'expedited_at',expedited_at)" if detail else "")
+def ops_cte():
+    return operations_sql(OP_COLUMNS)
 
 
-EXPENSE_DETAIL = """CASE WHEN json_valid(detail) THEN
-        CASE WHEN source='system' THEN json_extract(detail,'$.aircraft_allocation')
-             ELSE json_extract(detail,'$.economics.aircraft_allocation') END END aircraft_allocation,
-    CASE WHEN json_valid(detail) AND source!='system' THEN
-        COALESCE(json_extract(detail,'$.economics.cargo_revenue.unresolved_awbs'),0)>0
-        OR COALESCE(json_extract(detail,'$.economics.cargo_revenue.exceptions.external_unresolved'),0)>0
-        OR COALESCE(json_extract(detail,'$.economics.cargo_revenue.exceptions.unresolved'),0)>0
-    ELSE 0 END unresolved_commercial"""
+# The legacy PIREP document may contain megabytes of recorder data. Extract
+# requested paths together while reading it, before any sort or aggregation.
+# Otto expenses live in settlement. Its SOC identity lives in booking detail.
+AMOUNTS = ("aircraft_allocation", "unresolved_awbs", "external_unresolved", "unresolved")
+COST_DETAIL = ("costs_blob", "fuel_method", "fuel_policy")
+GROUP_DETAIL = ("capacity", "ownership", "training", "soc_service", "expedited_at")
+PATHS = {
+    "aircraft_allocation": "$.economics.aircraft_allocation",
+    "unresolved_awbs": "$.economics.cargo_revenue.unresolved_awbs",
+    "external_unresolved": "$.economics.cargo_revenue.exceptions.external_unresolved",
+    "unresolved": "$.economics.cargo_revenue.exceptions.unresolved",
+    "costs_blob": "$.economics.costs",
+    "fuel_method": "$.economics.fuel_settlement.method",
+    "fuel_policy": "$.economics.fuel_settlement.policy_enabled",
+    "capacity": "$.economics.operating_terms.aircraft.max_payload_lbs",
+    "ownership": "$.economics.operating_terms.ownership",
+    "training": "$.training",
+    "soc_service": "$.soc.service",
+    "expedited_at": None,
+}
+
+
+def recorded_sql(source, fields):
+    storage = "settlement" if source == "otto" else "detail"
+    slots = []
+    for name in fields:
+        path = PATHS[name]
+        if source == "system" and name in ("aircraft_allocation", "costs_blob"):
+            path = path.replace("$.economics.", "$.")
+        if source == "otto":
+            path = path.replace("$.economics.", "$.") if path and path.startswith("$.economics.") else None
+        slots.append(path or "$[#]")
+    paths = quoted([*slots, "$[#]"])
+    return f"CASE WHEN json_valid({storage}) THEN json_extract({storage},{paths}) END"
+
+
+def projected_ops(fields, *, where="", columns=OP_COLUMNS, indexed=False, only_source=None):
+    ops = operations_sql(columns, fields, indexed=indexed, only_source=only_source)
+    aliases = []
+    for index, field in enumerate(fields):
+        value = f"json_extract(recorded,'$[{index}]')"
+        if field == "soc_service":
+            value = f"CASE WHEN source='otto' THEN otto_service ELSE {value} END"
+        if field == "expedited_at":
+            value = "expedited"
+        aliases.append(f"{value} AS {field}")
+    return f"""ops AS ({ops}), projected AS MATERIALIZED (
+        SELECT {','.join(columns)},{','.join(aliases)} FROM ops {where})"""
+
+
+def has_index(con, name):
+    return bool(con.execute("SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?", (name,)).fetchone())
+
+
+UNRESOLVED = """CASE WHEN source='system' THEN 0 ELSE
+    COALESCE(unresolved_awbs,0)>0 OR COALESCE(external_unresolved,0)>0 OR COALESCE(unresolved,0)>0
+    END AS unresolved_commercial"""
 
 ALLOCATED_COMPLETE = f"({PRICED}) AND cost IS NOT NULL AND aircraft_allocation IS NOT NULL AND NOT unresolved_commercial"
 EXPENSE_TOTALS = f"""COUNT(aircraft_allocation) fin03_flights,
@@ -192,11 +351,18 @@ EXPENSE_TOTALS = f"""COUNT(aircraft_allocation) fin03_flights,
 
 
 def expense_summary(con, args, *, scheduled=False):
+    query_stage(con, "flight_summary")
     where = "WHERE category='Scheduled'" if scheduled else ""
-    return con.execute(f"""WITH ops AS ({ops_cte(True)}), amounts AS (
-        SELECT *,{EXPENSE_DETAIL} FROM ops {where})
-        SELECT source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
-        FROM amounts GROUP BY source""", args).fetchall()
+    indexed = has_index(con, HUMAN_INDEX)
+    # Aggregate each source before unioning the three small result sets.
+    queries = []
+    for source in ("human", "otto", "system"):
+        ops = projected_ops(AMOUNTS, where=where, columns=SUMMARY_COLUMNS, indexed=indexed, only_source=source)
+        queries.append(f"""SELECT * FROM (WITH {ops}, amounts AS (
+            SELECT *,{UNRESOLVED} FROM projected)
+            SELECT '{source}' source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
+            FROM amounts HAVING COUNT(*)>0)""")
+    return con.execute(" UNION ALL ".join(queries), args).fetchall()
 
 
 def flight_summary(con, period):
@@ -217,14 +383,19 @@ def allocation_metrics(ops):
 
 
 def posted(con, period, *, check_orphans=False):
+    query_stage(con, "company_postings")
     args = parameters(period)
     company = con.execute("""SELECT kind,COUNT(*) count,COUNT(amount) amount_count,SUM(amount) amount
         FROM company_ledger WHERE time>=:start AND time<:end GROUP BY kind ORDER BY kind""", args)
     ledger = [{**dict(r), "class": ("operating" if r["kind"] in OPERATING_LEDGER else
                                   "investing" if r["kind"] in INVESTING else "unclassified"),
                "amount": money(r["amount"])} for r in company]
-    orphan_sql = f""", COUNT(CASE WHEN kind IN ({PAY_SQL}) AND pirep_id IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.id=w.pirep_id) THEN 1 END) orphaned""" if check_orphans else ""
+    orphan_sql = ""
+    if check_orphans:
+        index = "INDEXED BY idx_pireps_report_reference" if has_index(con, "idx_pireps_report_reference") else ""
+        orphan_sql = f""", COUNT(CASE WHEN kind IN ({PAY_SQL}) AND pirep_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM pireps p {index} WHERE p.id=w.pirep_id) THEN 1 END) orphaned"""
+    query_stage(con, "wallet_postings")
     wallet = [dict(row) for row in con.execute(f"""SELECT kind,COUNT(*) count,COUNT(amount) amount_count,
         SUM(amount) amount{orphan_sql} FROM wallet w WHERE time>=:start AND time<:end
         AND kind IN ({PAY_SQL},{MEMO_SQL}) GROUP BY kind ORDER BY kind""", args)]
@@ -268,18 +439,22 @@ CASH_BRANCHES = (
     ("wallet", "time", "-amount", "wallet", f"kind IN ({PAY_SQL})"),
     ("company", "time", "amount", "company_ledger", "1"),
 )
+
+
 CASH = " UNION ALL ".join(f"""
     SELECT '{source}' source, SUM(CASE WHEN {ts}<:start THEN {amount} ELSE 0 END) before,
         SUM(CASE WHEN {ts}>=:start AND {ts}<:end THEN {amount} ELSE 0 END) movement,
         SUM({amount}) all_time, MIN({ts}) first_at, MAX({ts}) last_at,
         SUM(CASE WHEN {ts} IS NULL OR {ts}>=:as_of THEN {amount} ELSE 0 END) outside_as_of,
         COUNT(CASE WHEN {ts} IS NULL THEN 1 END) undated
-    FROM {table} WHERE {scope} HAVING COUNT(*)>0
+    FROM {table}{' {human_index}' if source == 'human' else ''} WHERE {scope} HAVING COUNT(*)>0
 """ for source, ts, amount, table, scope in CASH_BRANCHES)
 
 
 def treasury(con, period, capital, as_of, metrics):
-    rows = con.execute(CASH, parameters(period, as_of=as_of)).fetchall()
+    query_stage(con, "treasury")
+    index = f"INDEXED BY {HUMAN_INDEX}" if has_index(con, HUMAN_INDEX) else ""
+    rows = con.execute(CASH.format(human_index=index), parameters(period, as_of=as_of)).fetchall()
     totals = lambda key: aggregate(rows, key) or 0
     opening = capital + totals("before")
     movement = totals("movement")
@@ -325,25 +500,7 @@ def numeric(expr):
 
 
 def detail_cte():
-    # Materialize only a narrow projection. The original JSON may include a full
-    # track and is never fetched by Python or written to a report.
-    return f"""ops AS ({ops_cte(True)}), details AS MATERIALIZED (
-        SELECT source,id,ts,asset_id,registration,aircraft,dep,arr,category,mission_id,block_min,distance_nm,
-            fuel_used_lbs,payload_lbs,revenue,cost,profit,status,operation_id,{EXPENSE_DETAIL},
-            CASE WHEN json_valid(detail) THEN
-                CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
-                ELSE json_extract(detail,'$.economics.costs') END END costs_blob,
-            CASE WHEN json_valid(detail) THEN
-                json_extract(detail,'$.economics.operating_terms.aircraft.max_payload_lbs') END capacity,
-            CASE WHEN json_valid(detail) THEN
-                json_extract(detail,'$.economics.operating_terms.ownership') END ownership,
-            CASE WHEN json_valid(detail) THEN json_extract(detail,'$.economics.fuel_settlement.method') END fuel_method,
-            CASE WHEN json_valid(detail) THEN json_extract(detail,'$.economics.fuel_settlement.policy_enabled') END fuel_policy,
-            CASE WHEN json_valid(detail) THEN json_extract(detail,'$.training') END training,
-            CASE WHEN json_valid(detail) THEN json_extract(detail,'$.soc.service') END soc_service,
-            CASE WHEN source='otto' AND json_valid(detail) THEN json_extract(detail,'$.expedited_at') END expedited_at
-        FROM ops {{filter}}
-    ), classified AS (
+    return f"""{projected_ops((*AMOUNTS, *GROUP_DETAIL), where="{filter}")}, classified AS (
         SELECT *, CASE
             WHEN source='system' THEN 'Automatic ferry'
             WHEN source='otto' THEN
@@ -360,9 +517,8 @@ def detail_cte():
                AND NOT COALESCE(training,0) AND payload_lbs>=0 THEN payload_lbs END cargo,
           CASE WHEN typeof(capacity) IN ('integer','real') AND capacity>0 AND capacity<=1e9 THEN capacity END ceiling,
           CASE WHEN source IN ('human','otto') AND mission_id LIKE 'SOC:%' AND typeof(soc_service)='text' THEN soc_service END service,
-          CASE WHEN json_valid(costs_blob) THEN
-            CASE WHEN json_type(costs_blob)='object' THEN costs_blob END END cost_json
-        FROM details
+          {UNRESOLVED}
+        FROM projected
     )"""
 
 
@@ -421,6 +577,7 @@ FILTER_FIELDS = {"asset": "asset_id", "type": "aircraft", "origin": "dep", "dest
 
 
 def grouped(con, period, filters, *, group, sort="contribution", direction="desc", limit=MAX_PAGE, cargo=False):
+    query_stage(con, "grouped_flights")
     fields, labels, key = GROUPS[group]
     conditions = {name: FILTER_FIELDS[name] for name in filters}
     # These fields depend on the recorded detail or the activity classification.
@@ -429,7 +586,7 @@ def grouped(con, period, filters, *, group, sort="contribution", direction="desc
     projected = [f"{conditions[name]}=:{name}" for name in ("service", "ownership", "activity") if name in filters]
     detailed = cargo or group in ("activity", "service", "ownership") or bool(projected)
     cte = detail_cte().format(filter=where) if detailed else (
-        f"ops AS ({ops_cte(True)}), classified AS (SELECT *,{EXPENSE_DETAIL} FROM ops {where})")
+        f"{projected_ops(AMOUNTS, where=where)}, classified AS (SELECT *,{UNRESOLVED} FROM projected)")
     query = f"""WITH {cte}
         SELECT {key}, {labels},{SCALARS},{EXPENSE_TOTALS}{',' + CARGO if cargo else ''}
         FROM classified {'WHERE ' + ' AND '.join(projected) if projected else ''} GROUP BY {fields}
@@ -445,7 +602,8 @@ def grouped(con, period, filters, *, group, sort="contribution", direction="desc
     return {"rows": data, "truncated": len(rows) > limit}
 
 
-def cost_details(con, period, source_filter=None):
+def cost_details(con, period, source_filter=None, *, hours=None):
+    query_stage(con, "flight_costs")
     # Extract only documented numeric lines from the small cost object.
     # Unknown components and incomplete breakdowns stay in the residual.
     def cost_value(key):
@@ -455,19 +613,15 @@ def cost_details(con, period, source_filter=None):
     incident = "+".join(f"COALESCE({cost_value(key)},0)" for key in INCIDENT_KEYS)
     fuel = cost_value("fuel")
     source_where = "AND source=:source" if source_filter else ""
-    query = f"""WITH ops AS ({ops_cte(True)}), blobs AS MATERIALIZED (
-        SELECT source,cost,fuel_used_lbs,{EXPENSE_DETAIL},
-          CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
-            ELSE json_extract(detail,'$.economics.costs') END END cost_blob,
-          CASE WHEN source IN ('human','otto') AND json_valid(detail) THEN
-            json_extract(detail,'$.economics.fuel_settlement.method') END fuel_method,
-          CASE WHEN source IN ('human','otto') AND json_valid(detail) THEN
-            json_extract(detail,'$.economics.fuel_settlement.policy_enabled') END fuel_policy
-        FROM ops WHERE ({PRICED}) {source_where}
-    ), costs AS MATERIALIZED (
-        SELECT source,cost,fuel_used_lbs,fuel_method,fuel_policy,aircraft_allocation,unresolved_commercial,CASE WHEN json_valid(cost_blob)
-            THEN CASE WHEN json_type(cost_blob)='object' THEN cost_blob END END cost_json
-        FROM blobs
+    where = f"WHERE ({PRICED}) {source_where}"
+    columns = ("source", "block_min", "fuel_used_lbs", "revenue", "cost")
+    ops = projected_ops((*AMOUNTS, *COST_DETAIL), where=where, columns=columns)
+    comparison_totals = """, SUM(CASE WHEN block_min>0 AND cost IS NOT NULL THEN cost END) block_cost,
+        SUM(CASE WHEN block_min>0 AND cost IS NOT NULL THEN block_min END) cost_minutes""" if hours is not None else ""
+    query = f"""WITH {ops}, costs AS MATERIALIZED (
+        SELECT source,cost,block_min,fuel_used_lbs,fuel_method,fuel_policy,aircraft_allocation,{UNRESOLVED},
+            CASE WHEN json_valid(costs_blob) THEN CASE WHEN json_type(costs_blob)='object' THEN costs_blob END END cost_json
+        FROM projected
     )
         SELECT source,COUNT(*) priced,COUNT(cost_json) detail_covered,SUM(COALESCE(cost,0)) scalar,
         COUNT(aircraft_allocation) fin03_flights,COUNT(*)-COUNT(aircraft_allocation) legacy_flights,
@@ -476,10 +630,12 @@ def cost_details(con, period, source_filter=None):
         COUNT(CASE WHEN fuel_method='weighted_average' THEN 1 END) inventory_settlements,
         COUNT(CASE WHEN fuel_method='departure_price' AND fuel_policy=1 THEN 1 END) fuel_fallbacks,
         SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN {fuel} END) matched_fuel_cost,
-        SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN fuel_used_lbs END) matched_fuel_lbs
+        SUM(CASE WHEN fuel_used_lbs>0 AND {fuel} IS NOT NULL THEN fuel_used_lbs END) matched_fuel_lbs{comparison_totals}
         FROM costs GROUP BY source"""
     result = []
     for row in con.execute(query, parameters(period, source=source_filter)):
+        if hours is not None:
+            hours[row["source"]] = (row["cost_minutes"], row["block_cost"])
         keys = (*COST_KEYS, "incidents")
         residual = row["scalar"] - sum(row[key] or 0 for key in keys)
         result.append({"source": row["source"], "priced": row["priced"], "detail_covered": row["detail_covered"],
@@ -499,24 +655,21 @@ def variance(q1, c1, q0, c0):
 
 
 def cost_report(con, period, prior, source=None):
-    lines = cost_details(con, period, source)
+    current_hours, earlier_hours = {}, {}
+    lines = cost_details(con, period, source, hours=current_hours if prior else None)
     ledger, wallet = posted(con, period)
     comparisons = []
     if prior:
-        previous = {r["source"]: r for r in cost_details(con, prior, source)}
-        current_hours = {r["source"]: r for r in flight_summary(con, period)}
-        earlier_hours = {r["source"]: r for r in flight_summary(con, prior)}
+        previous = {r["source"]: r for r in cost_details(con, prior, source, hours=earlier_hours)}
         for row in lines:
             key = row["source"]
             before = previous.get(key)
-            if before and key in earlier_hours:
-                this, earlier = current_hours[key], earlier_hours[key]
+            if before:
                 models = lambda item: {kind for kind in ("fin03_flights", "legacy_flights") if item[kind]}
                 comparable = len(models(row)) == 1 and models(row) == models(before)
                 comparisons.append({"source": key, "fuel": variance(row["matched_fuel_lbs"], row["matched_fuel_cost"],
                                       before["matched_fuel_lbs"], before["matched_fuel_cost"]),
-                                    "flight": variance(this["cost_minutes"], this["block_cost"],
-                                                       earlier["cost_minutes"], earlier["block_cost"]) if comparable else None})
+                                    "flight": variance(*current_hours[key], *earlier_hours[key]) if comparable else None})
     return {"flight_costs": lines, "company_ledger": ledger, "wallet": wallet, "variances": comparisons}
 
 
@@ -528,6 +681,7 @@ def fleet_columns(con, alias=""):
 
 
 def fleet_position(con, now):
+    query_stage(con, "fleet_position")
     column = fleet_columns(con)
     ownership = f"COALESCE({column('ownership')},'owned')"
     holdings = [dict(r) for r in con.execute(f"""SELECT {ownership} ownership,status,COUNT(*) aircraft,
@@ -547,6 +701,7 @@ def fleet_position(con, now):
 
 
 def current_fleet(con, now, filters):
+    query_stage(con, "current_fleet")
     column = fleet_columns(con, "f.")
     ownership = f"COALESCE({column('ownership')},'owned')"
     conditions = {"asset": "f.asset_id", "type": "f.type", "ownership": ownership}
@@ -571,6 +726,7 @@ def current_fleet(con, now, filters):
 
 
 def schedule_cohort(con, objects, period, now, late_hours, service=None):
+    query_stage(con, "schedule_cohort")
     if not {"soc_operating_mode", "soc_sector", "soc_cancellation", "soc_retention"} <= objects:
         return {"status": "unavailable", "reason": "Dated scheduled records are unavailable."}
     mode = con.execute("SELECT mode,lifecycle_since FROM soc_operating_mode WHERE id=1").fetchone()
@@ -612,6 +768,7 @@ def schedule_cohort(con, objects, period, now, late_hours, service=None):
 
 
 def stock(con, objects, now):
+    query_stage(con, "cargo_stock")
     if not {"cargo_shipments", "cargo_movements"} <= objects:
         return None
     from cargo_network import waiting_clocks_sql
@@ -625,6 +782,7 @@ def stock(con, objects, now):
 
 
 def retained_deliveries(con, objects, period):
+    query_stage(con, "cargo_deliveries")
     if not {"cargo_shipments", "cargo_movements"} <= objects:
         return None
     # A delivered status alone has no historical timestamp. Confirm the
@@ -634,18 +792,18 @@ def retained_deliveries(con, objects, period):
         SELECT 1 FROM otto_flights f WHERE f.status='Completed'
         AND f.id=json_extract(CASE WHEN json_valid(m.details) THEN m.details END,'$.otto_id')
         AND m.event_key='OTTO:' || f.id || ':arrival:' || m.shipment_id))""" if "otto_flights" in objects else ""
-    row = con.execute(f"""WITH arrivals AS (
-        SELECT m.shipment_id,m.status,m.event_time,
-               ROW_NUMBER() OVER (PARTITION BY m.shipment_id ORDER BY m.event_time,m.id) AS first_arrival
-        FROM cargo_movements m LEFT JOIN pireps p ON p.id=m.pirep_id
-        WHERE m.event_time<:end AND m.event_type='FLIGHT_ARRIVAL'
-        AND m.status IN ('DELIVERED','DELIVERED_LATE') AND ((p.demo=0 AND p.review_status='Accepted') {otto})
-    ) SELECT COUNT(*) shipment_records,
+    eligible = f"""m.event_type='FLIGHT_ARRIVAL' AND m.status IN ('DELIVERED','DELIVERED_LATE')
+        AND (EXISTS (SELECT 1 FROM pireps p WHERE p.id=m.pirep_id AND p.demo=0 AND p.review_status='Accepted') {otto})"""
+    row = con.execute(f"""SELECT COUNT(*) shipment_records,
         SUM(CASE WHEN s.gross_weight_lbs>=0 THEN s.gross_weight_lbs END) delivered_weight_lbs,
         COUNT(CASE WHEN a.status='DELIVERED_LATE' THEN 1 END) late_awbs,
         SUM(CASE WHEN a.status='DELIVERED_LATE' AND s.gross_weight_lbs>=0 THEN s.gross_weight_lbs ELSE 0 END) late_weight_lbs
-    FROM arrivals a JOIN cargo_shipments s ON s.id=a.shipment_id
-    WHERE a.first_arrival=1 AND a.event_time>=:start AND s.status IN ('DELIVERED','DELIVERED_LATE')""",
+    FROM cargo_movements a JOIN cargo_shipments s ON s.id=a.shipment_id
+    WHERE a.event_time>=:start AND a.event_time<:end
+        AND s.status IN ('DELIVERED','DELIVERED_LATE') AND ({eligible.replace("m.", "a.")})
+        AND NOT EXISTS (SELECT 1 FROM cargo_movements m
+            WHERE m.shipment_id=a.shipment_id AND m.event_time<=a.event_time
+            AND (m.event_time,m.id)<(a.event_time,a.id) AND ({eligible}))""",
                       parameters(period)).fetchone()
     return dict(row) if row["shipment_records"] else None
 
@@ -654,6 +812,7 @@ ACMI_OBJECTS = {"acmi_contracts", "acmi_customers", "acmi_contract_terms", "acmi
 
 
 def commercial(con, objects, period, enabled, filters, limit=MAX_PAGE):
+    query_stage(con, "commercial_terms")
     if not enabled or not ACMI_OBJECTS <= objects:
         return {"status": "unavailable", "reason": "Managed ACMI is disabled or its commercial tables are unavailable."}
     args = parameters(period, **{"customer": None, "contract": None, **filters}, limit=limit + 1)
@@ -697,7 +856,8 @@ def commercial(con, objects, period, enabled, filters, limit=MAX_PAGE):
 TRANSACTIONS = f"""
  SELECT filed_at ts,'human' source,CAST(id AS TEXT) id,'flight' kind,'flight' class,
     COALESCE(profit,revenue-COALESCE(cost,0)) amount,revenue,cost
- FROM pireps WHERE demo=0 AND review_status='Accepted' AND revenue IS NOT NULL AND filed_at>=:start AND filed_at<:end
+ FROM pireps {{human_index}}
+ WHERE demo=0 AND review_status='Accepted' AND revenue IS NOT NULL AND filed_at>=:start AND filed_at<:end
  UNION ALL
  SELECT completed_at,'system',id,'automatic_ferry','flight',-cost,revenue,cost
  FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
@@ -718,12 +878,14 @@ TRANSACTIONS = f"""
 
 
 def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=None):
+    query_stage(con, "ledger_detail" if detail else "ledger_totals")
     where = """(:source IS NULL OR source=:source) AND (:kind IS NULL OR kind=:kind)
                AND (:class IS NULL OR class=:class)"""
     args = parameters(period, **{"source": None, "kind": None, "class": None, "memo": 0, **filters},
                       limit=limit + 1, before=cursor[0] if cursor else None,
                       old_source=cursor[1] if cursor else None, old_id=cursor[2] if cursor else None)
-    with_sql = f"WITH tx AS ({TRANSACTIONS})"
+    index = f"INDEXED BY {HUMAN_INDEX}" if has_index(con, HUMAN_INDEX) else ""
+    with_sql = f"WITH tx AS ({TRANSACTIONS.format(human_index=index)})"
     projection = """ts,source,id,kind,class,amount,revenue,cost,
                      CASE WHEN class!='memo' THEN amount END treasury_amount"""
     if detail:
@@ -734,10 +896,13 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
             from cargo_network import shipment_data
 
             if detail[0] == "human":
-                raw = con.execute("SELECT detail FROM pireps WHERE id=?", (detail[1],)).fetchone()
-                flight_detail = shipment_data(raw[0]) if raw else {}
-                economy = flight_detail.get("economics") or {}
-                cargo_flight = bool((flight_detail.get("dispatch") or {}).get("shipments"))
+                raw = con.execute("""SELECT CASE WHEN json_valid(detail) THEN
+                    json_extract(detail,'$.economics.cargo_revenue','$.dispatch.shipments') END
+                    FROM pireps WHERE id=?""", (detail[1],)).fetchone()
+                from json import loads
+                commercial, shipments = loads(raw[0]) if raw and raw[0] else (None, None)
+                economy = {"cargo_revenue": commercial}
+                cargo_flight = bool(shipments)
             else:
                 raw = con.execute("SELECT settlement FROM otto_flights WHERE id=?", (detail[1],)).fetchone()
                 economy = shipment_data(raw[0]) if raw else {}
@@ -754,6 +919,7 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
         SUM(amount) total,SUM(CASE WHEN class!='memo' THEN amount END) treasury_total,
         SUM(CASE WHEN class='unclassified' THEN amount END) unclassified
         FROM tx WHERE {where}""", args).fetchone()
+    query_stage(con, "ledger_page")
     rows = con.execute(f"""{with_sql} SELECT {projection} FROM tx WHERE {where}
         AND (:before IS NULL OR (ts,source,id)<(:before,:old_source,:old_id))
         ORDER BY ts DESC,source DESC,id DESC LIMIT :limit""", args).fetchall()
@@ -764,6 +930,7 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
 
 
 def trend_costs(con, period):
+    query_stage(con, "trend_costs")
     human = {key: numeric(f"json_extract(detail,'$.economics.costs.{key}')") for key in ("fuel", "maintenance")}
     system = {key: numeric(f"json_extract(detail,'$.costs.{key}')") for key in ("fuel", "maintenance")}
     rows = con.execute(f"""SELECT SUM(fuel) fuel,SUM(maintenance) maintenance FROM (
@@ -782,6 +949,7 @@ def trend_costs(con, period):
 
 
 def trend_cargo(con, period):
+    query_stage(con, "trend_cargo")
     row = con.execute(f"""WITH {detail_cte().format(filter="WHERE source IN ('human','otto')")}
         SELECT {CARGO} FROM classified""", parameters(period)).fetchone()
     return cargo_metrics(row)

@@ -6,7 +6,6 @@ import io
 import json
 from math import isfinite
 import re
-import sqlite3
 from threading import BoundedSemaphore, Lock
 from time import monotonic
 
@@ -37,6 +36,16 @@ LEDGER_SOURCES = {"human", "system", "otto", "wallet", "company"}
 SOURCES = {"human", "system", "otto"}
 LEDGER_CLASSES = {"operating", "investing", "payroll", "flight", "unclassified", "memo"}
 BASICS = {"overview", "statements"}
+READ_ERRORS = {
+    "sqlite_busy": ("database_busy", "The logbook is temporarily busy. Try again shortly."),
+    "sqlite_locked": ("database_busy", "The logbook is temporarily busy. Try again shortly."),
+    "deadline": ("report_deadline", "Finance reached its execution time limit for this report. Refresh to try again."),
+    "schema": ("report_schema", "The logbook schema is unavailable for Finance. Contact a PAC administrator."),
+    "invalid_sql": ("report_schema", "Finance could not read the reporting schema. Contact a PAC administrator."),
+    "database": ("report_database", "Finance could not read the logbook. Contact a PAC administrator."),
+    "file_access": ("report_database", "The logbook is unavailable for Finance. Try again shortly."),
+    "replaced": ("logbook_changed", "The logbook changed while Finance was reading it. Refresh to try again."),
+}
 EXPENSE_COLUMNS = ("expense_basis", "legacy_flights", "fin03_flights", "unresolved_commercial_flights", "allocation_covered",
                    "direct_expenses", "direct_contribution", "aircraft_allocation", "fully_allocated_profit")
 EXPORT_COLUMNS = {
@@ -115,6 +124,10 @@ META_FIELDS = {
 }
 
 
+class InvalidRequest(ValueError):
+    pass
+
+
 def report_access(con, pilot, report, *, export=False):
     """Use Finance Center report and export capabilities in other workspaces."""
     if not pilot:
@@ -135,23 +148,23 @@ def parse_args(report, exporting=False):
     if exporting:
         allowed = (allowed | {"report"}) - {"limit", "cursor", "drill"}
     if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args):
-        raise ValueError("Unknown or repeated report filter.")
+        raise InvalidRequest("Unknown or repeated report filter.")
     if any(len(value) > (200 if key == "cursor" else 80) for key, value in request.args.items()):
-        raise ValueError("Report filter is too long.")
+        raise InvalidRequest("Report filter is too long.")
     filters = {k: request.args[k] for k in FILTERS.get(report, ()) if request.args.get(k)}
     for key, value in filters.items():
         if not value.isprintable() or (key not in ("kind", "category")
                                        and not re.fullmatch(r"[A-Za-z0-9 _./:-]+", value)):
-            raise ValueError("Invalid report filter.")
+            raise InvalidRequest("Invalid report filter.")
         if key in ("origin", "destination") and not re.fullmatch(r"[A-Z0-9]{3,5}", value):
-            raise ValueError("Enter an airport code in uppercase.")
+            raise InvalidRequest("Enter an airport code in uppercase.")
     if "source" in filters and filters["source"] not in (LEDGER_SOURCES if report == "ledger" else SOURCES):
-        raise ValueError("Unknown transaction or operation source.")
+        raise InvalidRequest("Unknown transaction or operation source.")
     if "class" in filters and filters["class"] not in LEDGER_CLASSES:
-        raise ValueError("Unknown transaction class.")
+        raise InvalidRequest("Unknown transaction class.")
     if "memo" in filters:
         if filters["memo"] not in ("0", "1"):
-            raise ValueError("Choose whether to include wallet memos.")
+            raise InvalidRequest("Choose whether to include wallet memos.")
         filters["memo"] = int(filters["memo"])
     return filters
 
@@ -161,7 +174,7 @@ def order_for(report):
     sort = request.args.get("sort", "contribution")
     direction = request.args.get("direction", "asc")
     if group not in GROUPS[report] or sort not in reporting.GROUP_SORTS or direction not in ("asc", "desc"):
-        raise ValueError("Choose a supported group and sort order.")
+        raise InvalidRequest("Choose a supported group and sort order.")
     return {"group": group, "sort": sort, "direction": direction}
 
 
@@ -177,7 +190,7 @@ def ledger_page(period):
                 or not isinstance(cursor[2], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", cursor[2])):
             raise ValueError
     except (ValueError, RecursionError):
-        raise ValueError("Invalid ledger page or cursor.") from None
+        raise InvalidRequest("Invalid ledger page or cursor.") from None
     return cursor, size
 
 
@@ -265,7 +278,7 @@ def report_data(con, objects, report, period, prior, settings, now, filters, *, 
         statement_detail = request.args.get("detail")
         if statement_detail:
             if export or statement_detail not in ("activity", "costs"):
-                raise ValueError("Choose a valid statement breakdown.")
+                raise InvalidRequest("Choose a valid statement breakdown.")
             if statement_detail == "activity":
                 return {"activities": reporting.grouped(con, period, {}, group="activity", cargo=True)["rows"]}
             return {"flight_costs": reporting.cost_details(con, period)}
@@ -284,7 +297,7 @@ def report_data(con, objects, report, period, prior, settings, now, filters, *, 
             exact = {"route": {"origin", "destination"}, "asset": {"asset"}, "type": {"type"},
                      "ownership": {"ownership"}, "service": {"service"}, "activity": {"activity"}}
             if drill != "1" or not exact[order["group"]] <= filters.keys():
-                raise ValueError("Choose a single recorded aircraft, route, service or activity.")
+                raise InvalidRequest("Choose a single recorded aircraft, route, service or activity.")
             group_args = dict(order, limit=1, cargo=report == "network")
             current = reporting.grouped(con, period, filters, **group_args)
             previous = reporting.grouped(con, prior, filters, **group_args)["rows"] if prior else []
@@ -318,7 +331,7 @@ def report_data(con, objects, report, period, prior, settings, now, filters, *, 
         cost_trend, cargo_trend = (request.args.get(key, "0") for key in ("cost_trend", "cargo_trend"))
         offset = request.args.get("trend_offset", "0")
         if cost_trend not in ("0", "1") or cargo_trend not in ("0", "1") or (cost_trend == cargo_trend == "1") or offset not in ("0", "1", "2", "3"):
-            raise ValueError("Choose a valid trend dataset and historical window.")
+            raise InvalidRequest("Choose a valid trend dataset and historical window.")
         detail = "costs" if cost_trend == "1" else "network" if cargo_trend == "1" else None
         if detail and detail not in grants:
             return None
@@ -326,7 +339,10 @@ def report_data(con, objects, report, period, prior, settings, now, filters, *, 
     if report == "ledger":
         cursor, size = (None, limit) if export else ledger_page(period)
         return reporting.transaction_ledger(con, period, filters, cursor=cursor, limit=size, detail=detail)
-    inputs = finance_scenarios.validated(request.get_json(silent=True))
+    try:
+        inputs = finance_scenarios.validated(request.get_json(silent=True))
+    except ValueError as exc:
+        raise InvalidRequest(str(exc)) from None
     needs_cost = "fuel_pct" in inputs or "selected_cost_pct" in inputs
     if needs_cost and "costs" not in grants:
         return None
@@ -335,7 +351,10 @@ def report_data(con, objects, report, period, prior, settings, now, filters, *, 
     baseline = reporting.company_metrics(ops, ledger, wallet, period)
     lines = reporting.cost_details(con, period) if needs_cost else []
     costs = {key: reporting.aggregate(lines, key) for key in ("fuel", *finance_scenarios.COST_OPTIONS)}
-    return finance_scenarios.calculate(inputs, baseline, costs)
+    try:
+        return finance_scenarios.calculate(inputs, baseline, costs)
+    except ValueError as exc:
+        raise InvalidRequest(str(exc)) from None
 
 
 def register(app, database, load_settings):
@@ -356,10 +375,14 @@ def register(app, database, load_settings):
             return jsonify(error="Submit the scenario from the Finance Center."), 403
         if request.method == "POST" and not 0 < (request.content_length or 0) <= 8192:
             return jsonify(error="Invalid scenario request size."), 413
+        log_report = report if report in capabilities.FINANCE_REPORTS or report == "scenario" else "unknown"
         if not admission.slots.acquire(blocking=False):
-            return jsonify(error="Finance is busy. Try again shortly."), 429
+            app.logger.info("Staff Finance outcome=admission_busy report=%s", log_report)
+            return jsonify(code="report_running", error="A Finance report is already running. Try again shortly."), 429
+        read = reporting.ReportRead()
         try:
-            with reporting.snapshot(database()) as (con, objects):
+            with reporting.snapshot(database(), read=read) as (con, objects):
+                read.step("authorization")
                 pilot = auth.session_pilot(con)
                 if not pilot:
                     return jsonify(error="Please sign in to the website.", signin=True), 401
@@ -379,16 +402,30 @@ def register(app, database, load_settings):
                 if not permitted:
                     return jsonify(error="This Finance report requires an assigned capability."), 403
                 if not admission.accept(pid):
-                    return jsonify(error="Too many finance requests. Try again shortly."), 429
+                    return jsonify(code="rate_limited", error="Too many finance requests. Try again shortly."), 429
+                read.step("filters")
                 as_of = datetime.now(timezone.utc)
-                period, prior = requested(request.args, as_of)
+                try:
+                    period, prior = requested(request.args, as_of)
+                except ValueError as exc:
+                    raise InvalidRequest(str(exc)) from None
+                read.period = period.label
+                read.comparison = prior.label if prior else None
                 filters = parse_args(report, export)
                 if detail and (detail[0] not in LEDGER_SOURCES or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", detail[1])):
-                    raise ValueError("Invalid transaction reference.")
+                    raise InvalidRequest("Invalid transaction reference.")
                 if detail:
                     filters["memo"] = 1
-                data = report_data(con, objects, report, period, prior, load_settings(), as_of.timestamp(), filters,
+                read.step("settings")
+                settings = load_settings()
+                read.step("report")
+                data = report_data(con, objects, report, period, prior, settings, as_of.timestamp(), filters,
                                    export=export, detail=detail, grants=grants)
+            read.step("response")
+            elapsed = (monotonic() - read.started) * 1000
+            if elapsed >= 500:
+                app.logger.info("Staff Finance outcome=slow report=%s elapsed_ms=%.1f comparison=%s",
+                                log_report, elapsed, bool(prior))
             if data is None:
                 return jsonify(error="This calculation requires access to the underlying Finance report."), 403
             if detail and data["transaction"] is None:
@@ -398,15 +435,26 @@ def register(app, database, load_settings):
                         "filters": filters, "notes": NOTES[report],
                         "definitions": {key: dict(zip(("unit", "basis", "status"), METRIC_META[key])) for key in META_FIELDS[report]}}
             return download(report, envelope, data) if export else jsonify(**envelope, **data)
-        except ValueError as exc:
+        except InvalidRequest as exc:
             return jsonify(error=str(exc)), 400
-        except reporting.Unavailable as exc:
-            return jsonify(error=str(exc)), 503
-        except (OSError, sqlite3.Error):
-            app.logger.warning("Staff Finance report unavailable (%s).", report)
-            return jsonify(error="The report could not read the logbook in time. Try again or choose a shorter period."), 503
+        except Exception as exc:
+            return unavailable(report, export, read, exc)
         finally:
             admission.slots.release()
+
+    def unavailable(report, export, read, error):
+        category = reporting.failure_category(error, read)
+        now = monotonic()
+        app.logger.warning(
+            "Staff Finance unavailable report=%s export=%s period=%s comparison=%s stage=%s category=%s elapsed_ms=%.1f "
+            "stage_ms=%.1f lock_wait_ms=%.0f sql_deadline_ms=%.0f exception=%s sqlite_code=%s errno=%s",
+            report if report in capabilities.FINANCE_REPORTS or report == "scenario" else "unknown",
+            export, read.period, read.comparison, read.stage, category, (now - read.started) * 1000,
+            (now - read.stage_started) * 1000,
+            reporting.LOCK_WAIT * 1000, reporting.SQL_DEADLINE * 1000, type(error).__name__,
+            getattr(error, "sqlite_errorcode", None), getattr(error, "errno", None))
+        code, message = READ_ERRORS.get(category, ("report_unavailable", "Finance could not load this report. Try again shortly."))
+        return jsonify(code=code, error=message), 503
 
     def view(report):
         return lambda: run(report)

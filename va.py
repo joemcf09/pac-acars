@@ -3018,7 +3018,8 @@ def staff_ratings(pid):
 # ---------------------------------------------------------------- my stats, records, collection and monthly recap
 def _flown(pilot_id, start=None, end=None):
     """The pilot's real flights (no demos, not rejected), oldest first."""
-    q = "SELECT * FROM pireps WHERE pilot_id=? AND demo=0 AND review_status!='Rejected'"
+    q = """SELECT id,flight_number,dep,arr,aircraft,filed_at,landing_rate,status,block_min,grade,distance_nm,
+        payload_lbs,points,score FROM pireps WHERE pilot_id=? AND demo=0 AND review_status!='Rejected'"""
     args = [pilot_id]
     if start is not None:
         q += " AND filed_at>=? AND filed_at<?"
@@ -3498,9 +3499,12 @@ def staff_overview():
         reviews = [dict(r) for r in con.execute(
             """SELECT p.id, p.filed_at, p.flight_number, p.mission_title, p.dep, p.arr, p.planned_arr, p.aircraft, p.airframe,
                p.landing_rate, p.landing_g, p.score, p.grade, p.status, p.points, p.flags, p.review_status, p.review_note, r.name pilot, p.pilot_id,
-               p.detail
-               FROM pireps p LEFT JOIN pilots r ON r.id=p.pilot_id WHERE p.demo=0 ORDER BY
-               CASE p.review_status WHEN 'Pending' THEN 0 ELSE 1 END, p.filed_at DESC LIMIT 60""")]
+               CASE WHEN json_valid(p.detail) THEN
+                   json_extract(p.detail,'$.manual','$.breakdown','$.checkride','$.type_checkride') END AS review_fields
+               FROM (SELECT id FROM pireps WHERE demo=0 ORDER BY
+                   CASE review_status WHEN 'Pending' THEN 0 ELSE 1 END, filed_at DESC LIMIT 60) recent
+               JOIN pireps p ON p.id=recent.id LEFT JOIN pilots r ON r.id=p.pilot_id
+               ORDER BY CASE p.review_status WHEN 'Pending' THEN 0 ELSE 1 END,p.filed_at DESC""")]
         apps = [dict(r) for r in con.execute(
             """SELECT a.*, (p.id IS NOT NULL) on_roster FROM applications a LEFT JOIN pilots p ON p.id=a.pilot_id
                ORDER BY CASE a.status WHEN 'Pending' THEN 0 ELSE 1 END, a.submitted DESC""")]
@@ -3511,10 +3515,10 @@ def staff_overview():
             transfer_pending = 0
     for r in reviews:
         r["flags"] = json.loads(r["flags"] or "[]")
-        d = json.loads(r.pop("detail") or "{}")
-        r["manual"] = bool(d.get("manual"))
-        r["breakdown"] = d.get("breakdown", [])
-        r["checkride"], r["type_checkride"] = d.get("checkride"), d.get("type_checkride")
+        raw = r.pop("review_fields")
+        manual, breakdown, r["checkride"], r["type_checkride"] = json.loads(raw) if raw else (None, None, None, None)
+        r["manual"] = bool(manual)
+        r["breakdown"] = breakdown if breakdown is not None else []
     for p in roster:
         p.pop("password_hash", None)
         p.pop("password_set", None)
@@ -3618,6 +3622,7 @@ def staff_waive(pid):
     idxs = {int(i) for i in (b.get("items") or []) if str(i).isdigit()}
     note = C["clean_text"](b.get("note"), 300)
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM pireps WHERE id=?", (pid,)).fetchone()
         if not row:
             return jsonify({"error": "PIREP not found."}), 404

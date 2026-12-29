@@ -9,3 +9,8 @@
 - [Proposed PAC Roadmap update](roadmap.md)
 
 Review this as a draft. Enable the reference only on isolated staging for owner acceptance. The proposed rates are intended to preserve losses from weak freight, inefficient assignments and necessary positioning while identifying the portion of each trip's result attributable to the use of an owned or leased aircraft.
+
+## Finance reporting performance and PIREP telemetry
+
+- [FIN-03 and FIN-03A findings and benchmark](reporting-performance.md)
+- [Telemetry migration, recovery and owner staging acceptance](telemetry-operations.md)

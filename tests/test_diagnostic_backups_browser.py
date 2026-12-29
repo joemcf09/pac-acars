@@ -20,7 +20,7 @@ def test_ceo_and_site_administrator_have_independent_diagnostic_workspaces(tmp_p
     url = f"http://127.0.0.1:{server.server_port}"
     try:
         with sync_playwright() as playwright, playwright.chromium.launch() as browser:
-            for pid, profile in (("PAC0101", "cargo"), ("PAC0102", "system")):
+            for pid, profile in (("PAC0101", "cargo"), ("PAC0102", "system"), ("PAC0102", "finance")):
                 with browser.new_context(base_url=url, accept_downloads=True) as context:
                     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
                     context.add_init_script("localStorage.setItem('pac-consent','1')")

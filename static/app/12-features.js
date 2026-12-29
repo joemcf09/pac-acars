@@ -140,6 +140,12 @@ async function staffOperationsHealth() {
         <dt>Duration</dt><dd>${esc(task.elapsed_seconds ?? task.duration_seconds ?? "—")} s</dd></dl>
         ${task.last_error ? `<p>Last error · ${esc(when(task.last_error_at))} · ${esc(task.last_error)}</p>` : ""}
       </details>`).join("")}`)).join("");
+    const telemetry = d.logbook?.pirep_telemetry;
+    const telemetryCard = telemetry ? card('PIREP telemetry', {level: 'notice',
+      message: `Historical migration ${telemetry.state}.`},
+      `<dl><dt>Separate telemetry records</dt><dd>${esc(telemetry.separated)}</dd>
+      ${telemetry.last_id == null ? '' : `<dt>Last PIREP reviewed</dt><dd>${esc(telemetry.last_id)} / ${esc(telemetry.end_id)}</dd>
+        <dt>Records skipped in this run</dt><dd>${esc(telemetry.skipped)}</dd>`}</dl>`) : '';
     root.innerHTML = `<div class="ops-heading"><div><h2>Operations health</h2><p class="muted">Read-only snapshot · Checked ${esc(when(d.checked_at))}</p></div><button class="btn ghost small" type="button" id="opsRefresh">Refresh status</button></div><div class="ops-grid">` +
       card('Mission worker',d.worker,`<dl><dt>Last successful refresh</dt><dd>${esc(when(d.worker.last_success_at))} · ${esc(ago(d.worker.age_seconds))}</dd><dt>Last run duration</dt><dd>${d.worker.duration_seconds == null ? 'Not recorded' : esc(d.worker.duration_seconds) + ' seconds'}</dd></dl>`) +
       card('Mission boards',d.boards,d.boards.counts ? `<div class="ops-counts">${Object.entries(d.boards.counts).map(([label,count]) => `<div><strong>${esc(count)}</strong><span>${esc(label)}</span></div>`).join('')}</div>` : '') +
@@ -147,7 +153,7 @@ async function staffOperationsHealth() {
       card('Discord bot',d.discord,`<p>Last heartbeat: ${esc(when(d.discord.last_seen))} · ${esc(ago(d.discord.age_seconds))}</p>`) +
       (d.vatsim ? card('VATSIM listing readiness',d.vatsim,`${d.vatsim.counts ? `<div class="ops-counts">${Object.entries(d.vatsim.counts).map(([label,count]) => `<div><strong>${esc(count)}</strong><span>${esc(label)}</span></div>`).join('')}</div>` : ''}<p><a href="/api/staff/vatsim-flights.csv">Download the flight list for VATSIM</a> (callsign, origin, destination, date)</p>`) : '') +
       card('Application backups',d.backups,`<p>${esc(d.backups.name || 'No backup recorded')}</p><p>${esc(ago(d.backups.age_seconds))}</p>`) +
-      workerCards + '</div><p class="muted">Refreshes only when you open this tab or select Refresh status.</p>';
+      telemetryCard + workerCards + '</div><p class="muted">Refreshes only when you open this tab or select Refresh status.</p>';
     $('#opsRefresh').onclick = staffOperationsHealth;
   } catch (e) {
     if (!root.isConnected || S.staffTab !== 'health') return;

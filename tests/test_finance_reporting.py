@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -26,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 import app as A
 import auth
 import company
+import finance_api
 import finance_reporting as F
 from finance_periods import requested
 import staff_capabilities as caps
@@ -304,7 +306,63 @@ assert response(finance, "network" + Q).json["schedule"]["mode"] == "legacy"
 with closing(sqlite3.connect(A.DB_PATH)) as locked:
     locked.execute("BEGIN EXCLUSIVE")
     locked.execute("UPDATE wallet SET amount=999999 WHERE id=1")
-    assert response(finance, "overview" + Q, 503).json["error"]
+    assert response(finance, "overview" + Q, 503).json["code"] == "database_busy"
     locked.rollback()
 assert response(finance, "overview" + Q).json["treasury"]["period_movement"] == -205
+
+
+def run_sql(sql):
+    def query(con, *_args, **_kwargs):
+        F.query_stage(con, "flight_summary")
+        con.execute(sql).fetchall()
+    return query
+
+
+logs = io.StringIO()
+handler = logging.StreamHandler(logs)
+A.app.logger.addHandler(handler)
+try:
+    for sql, category in (("SELECT finance_private_column FROM pireps", "schema"),
+                          ("SELECT * FROM finance_private_table", "schema"),
+                          ("SELECT FROM finance_private_table", "invalid_sql"),
+                          ("SELECT json_extract('private_payload', '$.test')", "report_data")):
+        with patch.object(finance_api, "report_data", side_effect=run_sql(sql)):
+            payload = response(finance, "overview" + Q, 503).json
+            assert payload["code"] == ("report_unavailable" if category == "report_data" else "report_schema")
+            assert "private" not in payload["error"]
+        assert f"stage=flight_summary category={category}" in logs.getvalue()
+
+    long_query = """WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000000)
+                    SELECT SUM(i) FROM n"""
+    with patch.object(F, "SQL_DEADLINE", .2), patch.object(finance_api, "report_data", side_effect=run_sql(long_query)):
+        assert response(finance, "overview" + Q, 503).json["code"] == "report_deadline"
+    assert "stage=flight_summary category=deadline" in logs.getvalue()
+    with patch.object(F, "identity", side_effect=[(0, 1), (0, 2)]):
+        assert response(finance, "overview" + Q, 503).json["code"] == "logbook_changed"
+    assert "stage=verify_snapshot category=replaced" in logs.getvalue()
+    with patch.object(F, "identity", side_effect=PermissionError(13, "private filename")):
+        assert response(finance, "overview" + Q, 503).json["code"] == "report_database"
+    assert "stage=open category=file_access" in logs.getvalue() and "errno=13" in logs.getvalue()
+    assert "private" not in logs.getvalue() and "sql_deadline_ms=200" in logs.getvalue()
+finally:
+    A.app.logger.removeHandler(handler)
+
+
+def report_with_concurrent_request(*args, **kwargs):
+    assert response(finance, "overview" + Q, 429).json["code"] == "report_running"
+    return original_report(*args, **kwargs)
+
+
+original_report = finance_api.report_data
+with patch.object(finance_api, "report_data", side_effect=report_with_concurrent_request):
+    response(finance, "overview" + Q)
+
+with F.snapshot(A.DB_PATH) as (con, _):
+    trace = []
+    con.set_trace_callback(trace.append)
+    F.flight_summary(con, requested({"quarter": "2025-Q1", "compare": "none"}, datetime.now(timezone.utc))[0])
+    con.set_trace_callback(None)
+    statement = next(sql for sql in trace if "WITH ops AS" in sql)
+    plan = [r[3] for r in con.execute("EXPLAIN QUERY PLAN " + statement)]
+    assert any("idx_pireps_finance_summary" in row and "filed_at>?" in row for row in plan), plan
 print("ok — Finance calendars, authoritative reconciliation, coverage, ledger and scoped authorization")

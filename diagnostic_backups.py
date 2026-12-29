@@ -23,7 +23,7 @@ from flask import Response, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
-from diagnostic_projection import MAX_JSON_BYTES, PROFILES, PROJECTION_VERSION, Projection, SETTINGS
+from diagnostic_projection import FINANCE_SETTINGS, MAX_JSON_BYTES, PROFILES, PROJECTION_VERSION, Projection, SETTINGS
 import staff_roles
 
 
@@ -76,6 +76,7 @@ CATEGORIES = (
     (("cargo_shipments", "cargo_orders", "cargo_features"), "Cargo and AWBs"),
     (("cargo_movements",), "Cargo movement history"),
     (("bookings", "manual_pirep_booking"), "Manifests"),
+    (("pirep_telemetry",), "PIREP telemetry"),
     (("pireps", "pirep_", "manual_pirep"), "Human flights and PIREPs"),
     (("acars_",), "ACARS tracking and checkpoints"),
     (("otto_",), "Otto operations"),
@@ -152,6 +153,8 @@ def project_database(raw, clean, profile, projection, deadline):
     required = {"airframes", "pireps", "otto_flights"}
     if profile == "cargo":
         required |= {"bookings", "cargo_shipments", "cargo_movements", "cargo_commercial_terms"}
+    if profile == "finance":
+        required |= {"system_flights", "wallet", "company_ledger", "maint", "soc_rotation_instance"}
     with closing(readonly(raw)) as source, closing(sqlite3.connect(clean)) as target:
         source.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
         target.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
@@ -173,14 +176,23 @@ def project_database(raw, clean, profile, projection, deadline):
                     raise ValueError(f"Unsupported diagnostic schema for {name}.")
                 names = ",".join(map(quote, columns))
                 # Never copy database DDL, row payloads, triggers, indexes, or extensions verbatim.
-                definition = ",".join(quote(k) + (" TEXT" if v != "n" else "") for k, v in columns.items())
+                numeric_id = profile == "finance" and name in ("pireps", "wallet", "company_ledger", "cargo_movements")
+                definition = ",".join(quote(k) + (" INTEGER PRIMARY KEY" if numeric_id and k == "id"
+                                                   else " TEXT" if v != "n" else "") for k, v in columns.items())
                 target.execute(f"CREATE TABLE {quote(name)} ({definition})")
                 where = (" WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'"
                          if name == "staff_role_audit" else "")
                 expressions = []
                 for field, rule in columns.items():
                     column = quote(field)
-                    if rule == "n":
+                    if profile == "finance" and (name, field) == ("pireps", "detail"):
+                        # Legacy detail can contain a full recorder track. Remove it in
+                        # SQLite before fetching the retained object for sanitization.
+                        expressions.append(f"""CASE WHEN detail IS NULL THEN NULL
+                            WHEN typeof(detail)!='text' OR length(CAST(detail AS BLOB))>{MAX_JSON_BYTES} THEN 0
+                            WHEN json_valid(detail) THEN json_remove(detail,'$.track','$.profile','$.timeline','$.events')
+                            END""")
+                    elif rule == "n":
                         expressions.append(f"CASE WHEN typeof({column}) IN ('integer','real') THEN {column} END")
                     elif rule == "redact":
                         expressions.append(f"CASE WHEN {column} IS NOT NULL THEN 'Redacted' END")
@@ -205,8 +217,19 @@ def project_database(raw, clean, profile, projection, deadline):
                 total += len(batch)
                 rows_by_table[name] = total
                 for index, fields in enumerate(INDEXES.get(name, ())):
-                    fields = ",".join(quote(field) for field in fields.split(","))
-                    target.execute(f"CREATE INDEX {quote('diag_' + name + '_' + str(index))} ON {quote(name)} ({fields})")
+                    keys = fields.split(",")
+                    if set(keys) <= columns.keys():
+                        index_columns = ",".join(map(quote, keys))
+                        target.execute(f"CREATE INDEX {quote('diag_' + name + '_' + str(index))} ON {quote(name)} ({index_columns})")
+            if profile == "finance":
+                from finance_reporting import migrate as finance_indexes
+
+                finance_indexes(target)
+                target.execute("CREATE INDEX idx_pireps_asset_filed ON pireps(asset_id,filed_at)")
+                target.execute("CREATE INDEX idx_pireps_feed ON pireps(demo,review_status,filed_at)")
+                target.execute("CREATE INDEX soc_sector_reports ON pireps(mission_id)")
+                target.execute("CREATE INDEX idx_system_flight_time ON system_flights(completed_at)")
+                target.execute("CREATE INDEX otto_history ON otto_flights(completed_at) WHERE status='Completed'")
             if {"cargo_commercial_reviews", "cargo_commercial_review_decisions"} <= rows_by_table.keys():
                 target.execute(REVIEW_VIEW)
             target.execute("CREATE TABLE diagnostic_snapshot (profile TEXT, projection_version INTEGER, notice TEXT)")
@@ -250,7 +273,7 @@ def archive(live, data, settings, airports, fleet, routes, profile, root, update
             raw, clean = workspace / "source.sqlite", workspace / "diagnostic.sqlite"
             update("capturing")
             captured, source_size = online_snapshot(live, raw, deadline)
-            settings_copy = projection.project(SETTINGS, settings())
+            settings_copy = projection.project(FINANCE_SETTINGS if profile == "finance" else SETTINGS, settings())
             update("sanitizing")
             version, counts, absent = project_database(raw, clean, profile, projection, deadline)
             raw.unlink()

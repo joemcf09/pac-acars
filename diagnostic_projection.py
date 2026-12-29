@@ -10,8 +10,10 @@ import math
 import re
 import secrets
 
+import acmi
 import cargo_management
 import cargo_markets
+from finance_reporting import COST_KEYS, INCIDENT_KEYS, INVESTING, MISSION_CATEGORIES, MONTHLY_MEMOS, OPERATING_LEDGER, TREASURY_PAY
 
 
 PROJECTION_VERSION = 1
@@ -158,9 +160,63 @@ CARGO = {
     "staff_role_audit": fields("audit_id actor_pilot_id:pilot action:enum role_id:enum timestamp")
                         | {"after_state": ("json", obj("", configuration=CONFIG))},
 }
+FINANCE_LABELS = frozenset((*MISSION_CATEGORIES, *INVESTING, *MONTHLY_MEMOS, *OPERATING_LEDGER, *TREASURY_PAY,
+    *acmi.STATUSES, *acmi.SERVICE_MODELS, *acmi.AIRCRAFT_COMMITMENTS,
+    "Ferry", "Automatic ferry", "Scheduled", "Charter", "Tour", "Contract", "Training", "Manual", "Unscheduled Cargo",
+    "Checkride", "Type checkride", "Failed", "Delivered late", "Incomplete", "On order", "Retired", "owned", "leased",
+    "wet_lease", "open", "grounding", "departure_price", "weighted_average", "basic", "advanced", "dedicated",
+    "pooled", "airline", "customer", "operator", "pac", "retained_aboard", "pending_review", "unpaid",
+    "unpaid_legacy_onward", "unverified_progress"))
+FINANCE_COSTS = dict.fromkeys((*COST_KEYS, *INCIDENT_KEYS), NUMBER)
+FINANCE_CARGO = obj("recognized_awbs unresolved_awbs deferred_awbs revenue_cents eligible_cents",
+    exceptions=obj("external_unresolved unresolved"),
+    shipments=[obj("id:key shipment_id:key awb:key amount_cents weight_lbs reason:finance_label "
+                   "treatment:finance_label movement:finance_label")])
+FINANCE_ECONOMICS = obj("aircraft_allocation", costs=FINANCE_COSTS, cargo_revenue=FINANCE_CARGO,
+    operating_terms=obj("ownership:finance_label", aircraft=obj("max_payload_lbs")),
+    fuel_settlement=obj("method:finance_label policy_enabled"))
+FINANCE_SOC = obj("service:key")
+FINANCE_DETAIL = obj("training", economics=FINANCE_ECONOMICS, soc=FINANCE_SOC,
+    dispatch=obj("", shipments=[obj("")]))
+FINANCE = {
+    "pireps": fields("id filed_at airframe:key asset_id:key aircraft:aircraft dep:airport arr:airport category:finance_label "
+                     "mission_id:soc_ref block_min distance_nm fuel_used_lbs payload_lbs revenue cost profit "
+                     "status:finance_label review_status:enum demo") | {"detail": ("json", FINANCE_DETAIL)},
+    "system_flights": fields("id:key completed_at asset_id:key registration:key aircraft:aircraft dep:airport arr:airport "
+                             "block_min distance_nm fuel_used_lbs revenue cost status:enum operation_id:key")
+        | {"detail": ("json", obj("aircraft_allocation", costs=FINANCE_COSTS))},
+    "otto_flights": fields("id:key completed_at asset_id:key registration:key aircraft:aircraft dep:airport arr:airport "
+                           "block_min distance_nm fuel_used_lbs payload_lbs revenue cost status:enum loading_mode:enum "
+                           "source_id:ref network:enum expedited_at") | {"settlement": ("json", FINANCE_ECONOMICS),
+        "detail": ("json", obj("", booking=obj("", mission=obj("", soc=FINANCE_SOC))))},
+    "wallet": fields("id time kind:finance_label amount pirep_id"),
+    "company_ledger": fields("id time kind:finance_label amount"),
+    "airframes": fields("reg:key type:aircraft asset_id:key status:finance_label ownership:finance_label "
+                        "lease_rate next_payment lease_until fuel_continuity fuel_onboard_lbs fuel_value_usd fuel_updated_at"),
+    "maint": fields("asset_id:key status:finance_label severity:finance_label due"),
+    "soc_rotation_instance": fields("asset:key status:enum"),
+    "soc_operating_mode": GENERAL["soc_operating_mode"],
+    "soc_sector": fields("id:key service:key dep arr destination:airport state:enum"),
+    "soc_cancellation": fields("id:key"),
+    "soc_retention": fields("service:key departure_day:date state:enum sectors"),
+    "cargo_shipments": fields("id:key status:enum reserved_booking_key:owner current_station:airport "
+                              "destination:airport gross_weight_lbs updated_at booking_key:owner origin:airport "
+                              "claimed_by:pilot claimed_until created_at") | {"data": ("json", obj("deadline"))},
+    "cargo_movements": fields("id shipment_id:key event_key:ref event_type:enum event_time from_station:airport "
+                              "to_station:airport status:enum pirep_id") | {"details": ("json", obj("deadline otto_id:key"))},
+    "acmi_customers": fields("id:key name:redact code:key"),
+    "acmi_contracts": fields("id:key customer_id:key name:redact status:finance_label starts_at ends_at base:airport "
+                             "approved_aircraft_count current_version current_tier"),
+    "acmi_contract_terms": fields("contract_id:key version") | {"eligible_types": ("json", ["aircraft"]),
+        "cost_policy": ("json", obj("fuel:finance_label landing_fees:finance_label handling:finance_label navigation:finance_label"))},
+    "acmi_terms_models": fields("contract_id:key version service_model:finance_label aircraft_commitment:finance_label"),
+    "acmi_tiers": fields("contract_id:key version ordinal target_minutes rate_cents name:redact"),
+}
+FINANCE_SETTINGS = obj("starting_capital acmi_enabled", scheduled_operations_policy=obj("late_hours"))
 PROFILES = {
     "cargo": ("Cargo Integrity Diagnostic Snapshot", CARGO),
     "system": ("General System Diagnostics", GENERAL),
+    "finance": ("Finance Diagnostics", FINANCE),
 }
 SETTINGS = obj("unified_persistent_cargo cargo_orders_enabled cargo_orders_hub_target cargo_orders_station_target "
                "cargo_orders_stations cargo_intermediate_rollover_enabled volumetric_loading calibrated_commodity_mix "
@@ -210,6 +266,10 @@ class Projection:
             return None
         if rule in ("key", "pilot"):
             return ("PAC" if rule == "pilot" else "") + self.identifier(value)
+        if rule == "finance_label":
+            return value if value in FINANCE_LABELS or value in OPERATIONAL else self.identifier(value)
+        if rule == "soc_ref":
+            return "SOC:" + self.identifier(value[4:]) if value.startswith("SOC:") else self.identifier(value) if value else ""
         if rule in ("owner", "ref"):
             return self.reference(value)
         if rule == "awb":

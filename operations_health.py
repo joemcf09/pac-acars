@@ -6,6 +6,7 @@ import sqlite3
 import time
 import schedules
 import worker_health as background_health
+import pirep_telemetry
 from contextlib import closing
 from pathlib import Path
 from threading import Lock
@@ -177,12 +178,13 @@ def register(app, context):
             path = Path(context["DB_PATH"]).resolve()
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.08)) as con:
                 journal = con.execute("PRAGMA journal_mode").fetchone()[0]
+                telemetry = pirep_telemetry.status(con)
             sidecar = path.with_name(path.name + "-wal")
             try:
                 wal_bytes = sidecar.stat().st_size
             except FileNotFoundError:
                 wal_bytes = 0
-            return {"journal_mode": journal, "wal_bytes": wal_bytes, "sqlite": sqlite3.sqlite_version}
+            return {"journal_mode": journal, "wal_bytes": wal_bytes, "sqlite": sqlite3.sqlite_version, "pirep_telemetry": telemetry}
         response=jsonify({'checked_at':now,'worker':safe(lambda:worker_health(context['DATA'],now)),
                           'boards':safe(lambda:board_health(context['DB_PATH'],now)),
                           'discord':safe(discord),'backups':safe(lambda:backup_health(context['BACKUP_DIR'],now)),

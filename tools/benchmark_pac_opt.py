@@ -45,6 +45,7 @@ PATHS = {
     "acmi": "/api/staff/acmi", "otto": "/api/staff/otto?tab=active",
     "otto_history": "/api/staff/otto?tab=history&period=all",
     "fin_ledger": "/api/staff/finance/ledger", "relief": "/api/staff/relief",
+    "fin_overview": "/api/staff/finance/overview?period=quarter&compare=none",
     "fleet": "/api/staff/fleet-types", "soc": "/api/staff/schedules/network-health",
     "campaigns": "/api/staff/cargo-campaigns", "ir": "/api/staff/finance/publications",
     "otto_options": "/api/staff/otto/options?network=legacy&source_id=PAC7001",
@@ -263,13 +264,14 @@ def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault
             if not failure and response.status_code >= 400:
                 payload = response.get_json(silent=True) or {}
                 error = payload.get("error", "")
-                if payload.get("state") == "database_busy" or "OperationalError: database is locked" in error:
+                if (payload.get("state") == "database_busy" or payload.get("code") == "database_busy"
+                        or "OperationalError: database is locked" in error):
                     failure = "sqlite_busy"
                 elif name.startswith("network_") and response.status_code == 503:
                     failure = "dashboard_" + (payload.get("state") or "access_unavailable")
-                elif name == "fin_ledger" and response.status_code == 429:
-                    failure = "finance_slot" if error.startswith("Finance is busy") else "finance_rate"
-                elif name == "fin_ledger" and response.status_code == 503:
+                elif name in ("fin_ledger", "fin_overview") and response.status_code == 429:
+                    failure = "finance_slot" if payload.get("code") == "report_running" or error.startswith("Finance is busy") else "finance_rate"
+                elif name in ("fin_ledger", "fin_overview") and response.status_code == 503:
                     failure = "finance_read_unavailable"
                 elif name == "soc" and response.status_code == 409 and error == "The timetable is busy. Retry this operation.":
                     failure = "soc_read_busy"
@@ -692,7 +694,15 @@ def run(args, directory):
                 "concurrent_inventory": inventory_during_settlement(app, otto, inventory, arrival+120, active)}
 
     scope = {"time": lambda: EPOCH, "monotonic": time.monotonic}
-    with patch.object(network_dashboard, "time", SimpleNamespace(**scope)):
+    import finance_api
+
+    class FinanceClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromtimestamp(EPOCH, tz)
+
+    with patch.object(network_dashboard, "time", SimpleNamespace(**scope)), \
+            patch.object(finance_api, "datetime", FinanceClock if args.finance_overview else datetime):
         metrics = {}
         paths = PATHS if not args.focus else {
             key: PATHS[key] for key in ("home", "network_7d", "network_90d", "personnel", "cargo_stock")}
@@ -732,6 +742,8 @@ def run(args, directory):
         mix = ("home", "map", "pilot", "acars", dashboard, "personnel", "maintenance", "acmi")
         if args.endurance:
             mix += ("fin_ledger", "soc", "otto_history", "cargo_stock", "campaigns")
+        if args.finance_overview:
+            mix = ("fin_overview", *mix)
         before_bytes = app.DB_PATH.stat().st_size
         trace = Recorder() if args.trace else None
         if trace:
@@ -779,6 +791,7 @@ def main():
     parser.add_argument("--long-dashboard-window", action="store_true", help="Use 90 instead of 7 days for each mixed-workload dashboard request")
     parser.add_argument("--dashboard-recovery", action="store_true", help="Check whether the report becomes fresh after the request queue drains")
     parser.add_argument("--wal", action="store_true", help="Enable WAL only on the fresh benchmark logbook")
+    parser.add_argument("--finance-overview", action="store_true", help="Include current-quarter Finance with no comparison at the fixture cutoff")
     parser.add_argument("--workload-only", action="store_true", help="Run the mixed workload without separate quiet probes")
     parser.add_argument("--server-slots", type=int, default=0, help="Model this many Waitress handler slots including request queue time")
     parser.add_argument("--trace", type=Path, help="Write an opt-in SQLite contention timeline for the isolated fixture")
