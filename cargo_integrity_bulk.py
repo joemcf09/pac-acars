@@ -14,6 +14,7 @@ from flask import Response, jsonify, request
 
 import auth
 import cargo_legacy
+import cargo_manifest
 import cargo_reconciliation as reconciliation
 import warehouses
 from staff_roles import text as staff_text
@@ -160,9 +161,15 @@ def verify(con, operation, body, now, *, airports=None):
                           or (plan or current).get("action") or (
                               "Verified against booking, movement, retained manifest and financial evidence." if comparison else
                               "Preserve the retained records pending custody verification."),
-                          comparison=comparison)
+                          comparison=comparison,
+                          retained_manifests=evidence[-1].get(sid, []),
+                          movements=[{key: move.get(key) for key in (
+                              "id", "event_type", "event_time", "from_station", "to_station", "status", "pirep_id")}
+                              for move in (current.get("movements") or [])[-10:]])
+            weight = cargo_manifest.positive(current.get("gross_weight_lbs")) or cargo_manifest.positive(
+                current.get("affected_weight_lbs"))
             records.append((operation, len(records) + 1, sid, awb, current.get("station", candidate["station"]),
-                            current.get("gross_weight_lbs") or current.get("affected_weight_lbs") or 0, result,
+                            float(weight or 0), result,
                             "verified", json.dumps(detail)))
         diagnostics.clear()
     return records

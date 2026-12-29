@@ -938,7 +938,8 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
   const history = host.querySelector("[data-bulk-history]");
   const verifyButton = host.querySelector('[data-verify="selected"]');
   const chosen = new Map();
-  let operation, resultPage = 1, outcomeFilter = "", statusFilter = "", busy = false, pause = false;
+  let operation, resultPage = 1, outcomeFilter = "", statusFilter = "";
+  let busy = false, processing = false, pause = false, cancelAfterBatch = false;
   const json = value => esc(JSON.stringify(value ?? {}, null, 2));
   const pounds = value => cargoLb(Math.round(value || 0));
   const send = (path, body) => api(endpoint + path, {method:"POST",
@@ -1063,25 +1064,38 @@ function cargoBulkReconciliation(host, endpoint, confirmation, filters, picked) 
       });
     });
     on("[data-bulk-cancel]", "click", () => {
-      if (window.confirm("Cancel remaining work? Committed batches remain in effect.")) attempt(async () => {
+      if (!window.confirm("Cancel remaining work? Committed batches remain in effect.")) return;
+      if (processing) {
+        pause = true;
+        cancelAfterBatch = true;
+        return;
+      }
+      attempt(async () => {
         await send("/" + operation + "/cancel", {});
         await load();
       });
     });
     on("[data-bulk-run]", "click", () => attempt(async () => {
       pause = false;
-      let processed = data.processed;
-      while (host.isConnected && tools.open && !pause) {
-        view.querySelector("[data-bulk-pause]").hidden = false;
-        view.querySelector("[data-bulk-run]").disabled = true;
-        const progress = await send("/" + operation + "/step", {processed});
-        processed = progress.processed;
-        message.textContent = `${fmt(processed)} of ${fmt(data.approved)} approved AWBs processed.`;
-        if (progress.state !== "approved") break;
-        // Let ACARS, stocking and Otto writers acquire SQLite between repair batches.
-        await new Promise(resolve => setTimeout(resolve, 75));
+      cancelAfterBatch = false;
+      processing = true;
+      try {
+        let processed = data.processed;
+        while (host.isConnected && tools.open && !pause) {
+          view.querySelector("[data-bulk-pause]").hidden = false;
+          view.querySelector("[data-bulk-run]").disabled = true;
+          const progress = await send("/" + operation + "/step", {processed});
+          processed = progress.processed;
+          message.textContent = `${fmt(processed)} of ${fmt(data.approved)} approved AWBs processed.`;
+          if (progress.state !== "approved") break;
+          // Let ACARS, stocking and Otto writers acquire SQLite between repair batches.
+          await new Promise(resolve => setTimeout(resolve, 75));
+        }
+      } finally {
+        processing = false;
+        if (cancelAfterBatch) await send("/" + operation + "/cancel", {});
+        if (host.isConnected) await load();
       }
-      if (host.isConnected) await load();
     }));
     on("[data-bulk-pause]", "click", () => { pause = true; });
   }

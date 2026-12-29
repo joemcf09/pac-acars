@@ -39,6 +39,7 @@ def test_bulk_preview_retry_partial_cancel_and_preservation(tmp_path, monkeypatc
         con.execute("INSERT INTO pireps(pilot_id,filed_at,booking_key,review_status,detail) VALUES ('PAC0003',102,'101','Accepted','{}')")
         history_count = con.execute("SELECT COUNT(*) FROM cargo_movements").fetchone()[0]
         protected = balances(con)
+        ledger = [tuple(row) for row in con.execute("SELECT * FROM company_ledger ORDER BY id")]
 
     headers = {"X-Cargo-Confirmation": staff.get(INTEGRITY).get_json()["confirmation"]}
     for client in (pilot, observer):
@@ -93,6 +94,11 @@ def test_bulk_preview_retry_partial_cancel_and_preservation(tmp_path, monkeypatc
         con.execute("UPDATE cargo_bulk_operations SET expires_at=? WHERE id=?", (time.time() - 1, filtered))
     post("/" + filtered + "/approve", approved, 409)
     _, approved = approve(filtered)
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE pilots SET staff=1 WHERE id='PAC0002'")
+    site_headers = {"X-Cargo-Confirmation":pilot.get(INTEGRITY).get_json()["confirmation"]}
+    assert pilot.get(BULK + "/" + filtered).get_json()["may_modify"] is False
+    assert pilot.post(BULK + "/" + filtered + "/approve", headers=site_headers, json=approved).status_code == 403
     post("/" + filtered + "/approve", approved)
     post("/" + filtered + "/approve", approved)
     _, overlap = approve(other)
@@ -104,6 +110,13 @@ def test_bulk_preview_retry_partial_cancel_and_preservation(tmp_path, monkeypatc
                     (json.dumps({"requested_at":100, "dispatch":{"shipments":[{"shipment_id":candidates[0][0]}]}}),))
         con.execute("INSERT INTO pireps(filed_at,status,detail) VALUES (2,'Delivered',?)",
                     (json.dumps({"dispatch":{"shipments":[{"awb":candidates[1][1]}]}}),))
+        con.execute("""INSERT INTO otto_flights(id,actor,request_key,network,source_id,flight_number,asset_id,
+            registration,aircraft,dep,arr,committed_at,out_at,in_at,block_min,flight_min,distance_nm,payload_lbs,
+            fuel_used_lbs,status,detail)
+            VALUES ('bulk-fixture','PAC0001','bulk-fixture','legacy','PAC7001','PAC7001','fixture',
+            'N000TEST','B77F','KDFW','PANC',1,3,4,400,375,2500,41299,40000,'Settling',?)""",
+            (json.dumps({"booking":{"dispatch":{"shipments":[{"shipment_id":candidates[3][0]}]}}}),))
+        con.execute("UPDATE cargo_shipments SET reserved_booking_key='OTTO:bulk-fixture' WHERE id=?", (candidates[3][0],))
         con.execute("""CREATE TRIGGER fixture_abort BEFORE UPDATE OF status ON cargo_shipments
                        WHEN NEW.id = '00000000000000000000000000000002'
                        BEGIN SELECT RAISE(ABORT,'fixture failure'); END""")
@@ -114,10 +127,10 @@ def test_bulk_preview_retry_partial_cancel_and_preservation(tmp_path, monkeypatc
     assert post("/" + filtered + "/step", dict(processed=0))["processed"] == 25
     assert post("/" + filtered + "/step", dict(processed=0))["processed"] == 25
     partial = detail(filtered)
-    assert partial["counts"]["applied"] == 23
-    assert partial["counts"]["skipped"] == 2
+    assert partial["counts"]["applied"] == 22
+    assert partial["counts"]["skipped"] == 3
     assert partial["counts"]["queued"] == 4
-    assert partial["actual_changes"]["KDFW"]["physical_lbs"] == -23 * 41299
+    assert partial["actual_changes"]["KDFW"]["physical_lbs"] == -22 * 41299
 
     # Opening the same operation after interruption retains progress. Cancelling leaves committed batches intact.
     post("/" + filtered + "/cancel", {})
@@ -137,10 +150,12 @@ def test_bulk_preview_retry_partial_cancel_and_preservation(tmp_path, monkeypatc
     assert detail(mixed)["actual_changes"]["KDFW"]["available_lbs"] == 41299
     with closing(A.db()) as con, con:
         assert balances(con) == protected
-        assert con.execute("SELECT COUNT(*) FROM cargo_movements").fetchone()[0] == history_count + 24
+        assert [tuple(row) for row in con.execute("SELECT * FROM company_ledger ORDER BY id")] == ledger
+        assert con.execute("SELECT COUNT(*) FROM cargo_movements").fetchone()[0] == history_count + 23
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 2
+        assert con.execute("SELECT status FROM otto_flights WHERE id='bulk-fixture'").fetchone()[0] == "Settling"
         assert dict(con.execute("SELECT status,COUNT(*) FROM cargo_shipments GROUP BY status")) == {
-            "AT_STATION":1, "BOOKED":9, "WITHDRAWN":23}
+            "AT_STATION":1, "BOOKED":10, "WITHDRAWN":22}
 
 
 def test_unlisted_cargo_preserves_booking_and_blocks_arrival(tmp_path, monkeypatch):
