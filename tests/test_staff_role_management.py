@@ -310,7 +310,9 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     staff_routes -= station_operations
     integrity = "/api/staff/cargo-demand/integrity"
     integrity_operations = {("GET", integrity), ("POST", integrity + "/scan")}
-    integrity_admin = {("POST", integrity + "/repair"), ("GET", integrity + "/history")}
+    integrity_admin = {("POST", integrity + "/repair"), ("GET", integrity + "/history"),
+                       ("GET", integrity + "/bulk"), ("GET", integrity + "/bulk/<operation>"),
+                       ("POST", integrity + "/bulk/verify"), ("POST", integrity + "/bulk/<operation>/<action>")}
     assert integrity_operations | integrity_admin <= staff_routes
     assert observer_access.observer_read_allowed(integrity, "GET")
     assert all(not observer_access.observer_read_allowed(path, method)

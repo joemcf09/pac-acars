@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 import csv
+from hashlib import sha256
 import json
 
 import cargo_legacy
@@ -606,25 +607,31 @@ def publish(con, report, *, prepared=None):
                 (summary["snapshot_at"], json.dumps(summary)))
 
 
-def repair_plan(con, awbs, now, *, handling=None):
+def repair_evidence(con, *, selected=None):
+    from warehouses import onboard_cargo
+
+    tables = tables_in(con)
+    return (tables, held_manifests(con, tables), cargo_legacy.evidence_index(con, tables),
+            onboard_cargo(con) if {"airframes", "otto_flights", "otto_audit"} <= tables else {},
+            retained_manifest_references(con, tables, selected) if selected is not None else None)
+
+
+def repair_plan(con, awbs, now, *, handling=None, evidence=None, diagnostics=None, airports=None):
     if not isinstance(awbs, list) or not 1 <= len(awbs) <= MAX_REPAIRS or any(
             not isinstance(awb, str) or not 1 <= len(awb) <= 40 for awb in awbs) or len(set(awbs)) != len(awbs):
         raise ValueError(f"Choose 1 to {MAX_REPAIRS} distinct AWBs.")
     if handling and (not isinstance(handling, dict) or set(handling) - set(awbs)):
         raise ValueError("Handling evidence must reference a selected AWB.")
-    tables = tables_in(con)
-    held = held_manifests(con, tables)
-    legacy = cargo_legacy.evidence_index(con, tables)
-    selected = dict(con.execute("SELECT id,awb FROM cargo_shipments WHERE awb IN (SELECT value FROM json_each(?))",
-                                (json.dumps(awbs),)))
-    retained = None
+    tables, held, legacy, onboard, retained = evidence or repair_evidence(con)
     results = []
     for awb in awbs:
         row = con.execute("SELECT * FROM cargo_shipments WHERE awb=?", (awb,)).fetchone()
         if not row:
             raise ValueError(f"AWB {awb} was not found.")
         identity = dict(awb=awb, shipment_id=row["id"], revision=row["updated_at"])
-        diagnostic = describe(con, dict(row), tables, held, now, legacy=legacy)
+        diagnostic = describe(con, dict(row), tables, held, now, legacy=legacy, onboard=onboard, airports=airports)
+        if diagnostics is not None:
+            diagnostics[awb] = diagnostic
         if handling and awb in handling:
             data = safe_object(row["data"])
             original = interline_handling_receipt(dict(row), data, movements(con, row["id"]),
@@ -641,6 +648,8 @@ def repair_plan(con, awbs, now, *, handling=None):
             continue
         if recovery := diagnostic["custody"]["recovery"]:
             if retained is None:
+                selected = dict(con.execute("SELECT id,awb FROM cargo_shipments WHERE awb IN (SELECT value FROM json_each(?))",
+                                            (json.dumps(awbs),)))
                 retained = retained_manifest_references(con, tables, selected)
             if row["id"] in retained:
                 results.append(dict(identity, classification="Protected",
@@ -653,8 +662,11 @@ def repair_plan(con, awbs, now, *, handling=None):
             else:
                 after.update(status=row["reserved_previous_status"] if row["reserved_booking_key"] else "WITHDRAWN",
                              reserved_booking_key=None, reserved_previous_status=None)
+            proof = [row["booking_key"], row["current_station"], row["origin"], row["destination"],
+                     row["gross_weight_lbs"], row["pieces"], movements(con, row["id"])]
+            digest = sha256(json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             results.append(dict(identity, classification="Repairable", recovery=recovery, before=before, after=after,
-                                prerequisite=diagnostic["custody"]))
+                                prerequisite=dict(diagnostic["custody"], digest=digest)))
             continue
         data = safe_object(row["data"])
         after = {field: diagnostic["findings"][code]["expected"] for code, field in QUANTITY_FIELDS.items()
@@ -667,7 +679,9 @@ def repair_plan(con, awbs, now, *, handling=None):
 def retained_manifest_references(con, tables, selected):
     """Check selected identities in retained manifests before a custody change."""
     references = defaultdict(list)
-    identities = json.dumps([{"id": sid, "awb": awb} for sid, awb in selected.items()])
+    if not selected:
+        return references
+    awbs = {awb: sid for sid, awb in selected.items()}
     for table, column, path in (("pireps", "detail", "$.dispatch.shipments"),
                                 ("otto_flights", "detail", "$.booking.dispatch.shipments"),
                                 ("manual_pirep_booking_snapshots", "dispatch", "$.shipments")):
@@ -676,15 +690,15 @@ def retained_manifest_references(con, tables, selected):
         columns = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
         if column not in columns:
             continue
-        for row in con.execute(f"""
-            SELECT DISTINCT json_extract(wanted.value,'$.id') AS sid
+        for sid, awb in con.execute(f"""
+            SELECT json_extract(line.value,'$.shipment_id'),json_extract(line.value,'$.awb')
             FROM {table} AS source
             JOIN json_each(CASE WHEN json_valid(source.{column}) THEN json_extract(source.{column},?) END) AS line
-            JOIN json_each(?) AS wanted
-              ON line.type='object' AND CASE WHEN line.type='object' THEN
-                 json_extract(line.value,'$.shipment_id')=json_extract(wanted.value,'$.id') OR
-                 json_extract(line.value,'$.awb')=json_extract(wanted.value,'$.awb') END""", (path, identities)):
-            references[row["sid"]].append(table)
+            WHERE line.type='object'""", (path,)):
+            for matched in {sid if isinstance(sid, str) and sid in selected else None,
+                            awbs.get(awb) if isinstance(awb, str) else None} - {None}:
+                if table not in references[matched]:
+                    references[matched].append(table)
     return references
 
 
@@ -716,7 +730,7 @@ def reversal_plan(con, reverse, now):
     return changes
 
 
-def apply(con, operation, actor, approved, now, *, reverse=None, reason=None):
+def apply(con, operation, actor, approved, now, *, reverse=None, reason=None, evidence=None, airports=None):
     """Caller holds an IMMEDIATE write transaction. Return the recorded result on exact retry."""
     request = json.dumps({"approved": approved, "reason": reason} if reason is not None else approved, sort_keys=True)
     existing = con.execute("SELECT * FROM cargo_manifest_repairs WHERE operation=?", (operation,)).fetchone()
@@ -730,7 +744,8 @@ def apply(con, operation, actor, approved, now, *, reverse=None, reason=None):
         changes = reversal_plan(con, reverse, now)
     else:
         handling = {entry["awb"]: entry["handling_evidence"] for entry in approved if "handling_evidence" in entry}
-        changes = repair_plan(con, [entry["awb"] for entry in approved], now, handling=handling)
+        changes = repair_plan(con, [entry["awb"] for entry in approved], now, handling=handling,
+                              evidence=evidence, airports=airports)
         if any(entry["classification"] != "Repairable" for entry in changes):
             raise ValueError("The batch includes an AWB that cannot be repaired.")
     if changes != approved:
