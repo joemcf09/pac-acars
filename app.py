@@ -913,6 +913,15 @@ def ofp_takeoff_weight_error(ofp):
     return None
 
 
+def ofp_aircraft_problem(ofp, aircraft_code):
+    ac = FLEET.get(aircraft_code)
+    filed = (ofp or {}).get("aircraft_icao")
+    if ac and filed and filed not in (ac["icao"], ac["simbrief_type"]):
+        return (f"Your SimBrief plan is for a {filed}, but you selected the {ac['name']} ({ac['icao']}). "
+                f"Generate a new OFP using a {ac['icao']} profile for this flight.")
+    return None
+
+
 def validate_ofp(ofp, mission, aircraft_code):
     errors, warnings = [], []
     if not ofp.get("origin") or not ofp.get("destination"):
@@ -925,12 +934,10 @@ def validate_ofp(ofp, mission, aircraft_code):
     takeoff_error = ofp_takeoff_weight_error(ofp)
     if takeoff_error:
         errors.append(takeoff_error)
+    if problem := ofp_aircraft_problem(ofp, aircraft_code):
+        errors.append(problem)
     ac = FLEET.get(aircraft_code)
     if ac:
-        if ofp.get("aircraft_icao") and ofp["aircraft_icao"] not in (ac["icao"], ac["simbrief_type"]):
-            # pilots may plan with their own SimBrief airframe, but it has to be the same aircraft type
-            errors.append(f"Your SimBrief plan is for a {ofp['aircraft_icao']}, but this flight is booked on the {ac['name']} ({ac['icao']}). "
-                          f"Plan it again with a {ac['icao']} airframe (your own SimBrief airframe is fine, as long as it's a {ac['icao']}).")
         if ofp.get("payload_lbs", 0) > ac["max_payload_lbs"]:
             errors.append(f"Your plan carries {ofp['payload_lbs']:,} lb, more than the {ac['name']}'s limit of {ac['max_payload_lbs']:,} lb. Check the aircraft picked in step 1, or lower the payload in SimBrief.")
         if mission.get("volume_cap") and ofp.get("payload_lbs", 0) > mission["payload_lbs"]:
@@ -966,7 +973,10 @@ def ofp_performance_problem(ofp, code):
     if ramp_limit and (aircraft_performance.number(ofp.get("ramp_weight_lbs")) or 0) > ramp_limit:
         return "The OFP ramp weight exceeds the SimBrief airframe ramp weight limit."
     block = aircraft_performance.number(ofp.get("block_fuel_lbs")) or 0
-    if block and block > (profile.get("usable_fuel_lbs") or 0):
+    capacity = aircraft_performance.number(profile.get("usable_fuel_lbs")) or 0
+    if block and capacity <= 0:
+        return "The aircraft needs verified usable fuel capacity for release."
+    if block > capacity:
         return "The OFP block fuel exceeds verified tank capacity."
     if not complete_ofp(ofp):
         return None
@@ -3544,17 +3554,10 @@ def import_ofp():
     except (ValueError, ET.ParseError, TypeError, AttributeError) as e:
         return jsonify({"error": str(e)}), 400
     ac_code = mission["aircraft"][0] if mission.get("charter") else body.get("aircraft")
-    if not isinstance(ac_code, str):
-        ac_code = None
-    if not mission.get("charter") and not body.get("load_revision") and ofp.get("aircraft_icao"):
-        cur = FLEET.get(ac_code)
-        if not cur or ofp["aircraft_icao"] not in (cur["icao"], cur["simbrief_type"]):
-            # the plan is for another type this flight allows (e.g. the 767 on the 757/767 checkride): use that one
-            match = next((a for a in mission.get("aircraft") or [] if FLEET.get(a) and ofp["aircraft_icao"] in (FLEET[a]["icao"], FLEET[a]["simbrief_type"])), None)
-            if match:
-                ac_code = match
-    if ac_code not in FLEET:
+    if not isinstance(ac_code, str) or ac_code not in FLEET:
         return jsonify(error="Choose the aircraft for this flight before importing its OFP."), 400
+    if problem := ofp_aircraft_problem(ofp, ac_code):
+        return jsonify(ofp=ofp, errors=[problem], warnings=[], aircraft=ac_code)
     rules = settings()
     wet_lease = volume.enabled(rules) and wet_lease_airframe(ac_code, body.get("airframe"))
     fitted = fit_mission(mission, ac_code, rules=rules, wet_lease=wet_lease)
@@ -3757,6 +3760,8 @@ def create_booking():
     ofp = body.get("ofp")
     if ofp is not None and not isinstance(ofp, dict):
         return jsonify(error="The OFP must be a flight plan object."), 400
+    if problem := ofp_aircraft_problem(ofp, ac):
+        return jsonify(error=problem), 400
     takeoff_error = ofp_takeoff_weight_error(ofp)
     if takeoff_error:
         return jsonify({"error": takeoff_error}), 400
@@ -6119,10 +6124,9 @@ def _learned_dow(code, pilot_id, *, con=None):
 def airframe_ownership(code, reg):
     if reg:
         with db() as con:
-            row = con.execute("SELECT * FROM airframes WHERE reg=? AND type=?",
-                              (str(reg).upper(), code)).fetchone()
-            if row:
-                return dict(row).get("ownership")
+            row = con.execute("SELECT type,ownership FROM airframes WHERE reg=?", (str(reg).upper(),)).fetchone()
+            if row and row["type"] in (code, *heritage_types(code)):
+                return row["ownership"]
     return None
 
 

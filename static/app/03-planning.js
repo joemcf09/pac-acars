@@ -1061,8 +1061,8 @@ function startDossierWatch() {
       if (S.dWatch === w && S.selected === mission && lsKey(mission) === loadKey && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
         S.ofpImportError = null;
         if (load.cargo_transfer_ids) S.cargoTransferIds[mission.id] = load.cargo_transfer_ids;
-        const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
-        toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `Your SimBrief plan arrived. Switched to the ${S.fleet[sw].name} to match it.` : "Your SimBrief plan arrived and was imported.");
+        S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
+        toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : "Your SimBrief plan arrived and was imported.");
         return;
       }
     } catch (e) {
@@ -1074,10 +1074,6 @@ function startDossierWatch() {
     if (S.dWatch === w) w.timer = setTimeout(tick, 15000);
   };
   w.timer = setTimeout(tick, 12000);
-}
-function ofpAircraft(r) {   // PAC switched to the type the SimBrief plan is for (one this flight allows): follow it
-  if (!r.aircraft || r.aircraft === S.aircraft || !S.fleet[r.aircraft] || S.selected?.charter) return null;
-  S.aircraft = r.aircraft; S.airframe = defaultAirframe(S.selected, r.aircraft); return r.aircraft;
 }
 /* One-click OFP through the SimBrief API: PAC's server signs the request (the key never reaches the browser), SimBrief's
    own window generates the plan, and when that window closes the plan is fetched by its id. */
@@ -1129,9 +1125,9 @@ async function importOfp(raw, ofpId, load, m = S.selected, loadKey = lsKey(m), t
     if (planning.cargo_transfer_ids) S.cargoTransferIds[m.id] = planning.cargo_transfer_ids;
     S.ofpImportError = null;
     stopDossierWatch();
-    const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
+    S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
-    toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
+    toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : "OFP imported.");
   } catch (e) {
     if (ofpId && current() && tries < 3 && /hasn't finished/.test(e.message)) {
       setTimeout(() => importOfp(raw, ofpId, load, m, loadKey, tries + 1), 2500); return;

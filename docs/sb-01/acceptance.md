@@ -39,10 +39,28 @@ New imports keep the original declared unit separately from the canonical pound 
 
 The supported standard X‑Plane datarefs report kilograms and are converted once. MSFS SimConnect requests both weights in pounds. Simulated regression tests exercise both adapter contracts, the warnings and the PIREP path. Aircraft add-ons must supply correct values to the simulator's standard weight variables. ACARS identifies the planned aircraft profile when it has a discrepancy. It can distinguish a profile mismatch when the booked and OFP types are both available. X‑Plane weight telemetry alone cannot identify the loaded aircraft type.
 
+## Heritage compatibility
+
+SimBrief generation, OFP identity checks, loadsheet limits, ACARS performance and the PIREP aircraft type use the selected Heritage type. The assigned tail still supplies its registration, rank and rating eligibility, operating terms and reservation. Fleet hours, cycles, maintenance counters and location follow that same tail. A matching custom SimBrief profile is accepted when its aircraft type matches the selected Heritage type. An OFP for the assigned modern type is rejected without switching the selection, including an import that predates load revisions.
+
+The regression fixtures use all seven substitutions published by PAC on 30 December 2026. [PAC fleet configuration](https://pac-va.com/api/fleet)
+
+| Heritage type flown | Assigned fleet types |
+| --- | --- |
+| B722F | B738F |
+| B732F | B738F |
+| B733F | B738F |
+| B742F | B744F, B748F, MD11F |
+| R722F | B738F |
+
+The published R722F profile has no verified usable fuel capacity. SimBrief supports the standard R722 profile. The positive regression uses a synthetic capacity for the isolated R722F fixture, and a separate check confirms that PAC blocks release when the capacity is absent. Staff need to enter the simulator aircraft's verified usable capacity to exercise that release in staging. [SimBrief aircraft types](https://www.simbrief.com/home/index.php?page=aircraft&sort=code)
+
 ## Owner staging acceptance
 
 1. Review the draft PR and confirm the backend, Chromium, Linux and Windows checks against its head. Deploy the server build to staging.
 2. Use the same tail, 737-800BCF type and approved cargo on TNCC–MPTO and TNCC–KMIA. Keep the raw LBS and KGS reports for each, including the original external KG plan if the pilot can export it. Check Generate, Fetch, manual JSON/XML and the watcher, then verify their stored OFP ID, aircraft profile, declaration, route, alternate, fuel and weights.
 3. Use both the PAC and pilot-owned SimBrief profiles. Check scheduled service revision, selected AWBs, consolidated equipment and offloads from preview through booking and release. Repeat for a mission, urgent job, charter, an existing booking and an Otto import. Exercise Unified Persistent Cargo on and off. Check that the 6,304 and 6,250 kg examples are rejected for a released 13,870 lb load and that the displayed rounded entry is accepted.
 4. Sign and fly the staging release with the Windows 1.4.6.1 build in the reported X‑Plane aircraft and with a supported MSFS aircraft. If applicable, repeat X‑Plane on Linux. Compare ZFW, gross weight and fuel before pushback, at takeoff and in the submitted staging PIREP. Exercise an overweight test, missing tare, a stale plan and a correctly loaded plan. Keep the original and amended reports with the staging evidence.
-5. Publish the new desktop installers after acceptance. The website fixes imports and cargo handling for existing clients. The revised preflight advisory and stale-release refresh/start checks require the desktop update.
+5. On eligible long-runway staging routes, exercise all seven Heritage substitutions in the table. Select the Heritage aircraft and an eligible modern tail. Verify that Generate sends the Heritage profile and the assigned registration. Fetch a matching KGS OFP and import its LBS equivalent. Try a modern-type OFP for the same tail and confirm the selected type and tail stay put. Repeat the fuel and load review for a wet-leased substitute. Before the R722F release test, confirm Staff has entered verified usable fuel capacity for the simulator add-on.
+6. Check that the release and ULD diagram use the Heritage type's limits. Start ACARS with a matching release, then compare preflight and takeoff weights. File the staging PIREP and confirm it records the Heritage type. Verify the registration, fleet hours, cycle, maintenance movement and destination all belong to the assigned modern airframe. Also attempt a booking on an ineligible tail or restricted mission and confirm the existing eligibility checks refuse it.
+7. Publish the new desktop installers after acceptance. The website fixes imports and cargo handling for existing clients. The revised preflight advisory and stale-release refresh/start checks require the desktop update.
