@@ -37,6 +37,56 @@ python tools/cargo_sustainability.py --control D --seed 231 \
 
 The full matched comparison is in progress. Earlier departure-generation evidence remains available in [the pre-revision evidence](replay.md) as a control for engineering and initial operations.
 
+## Controlled flight and duty results
+
+The KCVG–KSFO shed fixture held 367,200 lb for KCLT plus small direct and KLAX consignments. The baseline loaded only 2,400 lb for KSFO. In the road-enabled candidate, autoscan could add a 2,400 lb KLAX consignment to each flight. The 2022 catchment reference for this direction was 482 lb/day, of which 120 lb/day was allocated to the PAC airport pair. The relative capture model offered up to 19,560 lb on the B757F and 29,300 lb on the B767F after inventory and local limits.
+
+| Case | Whole supplemental AWBs with road enabled | Net loaded without new road option | Net loaded with 300 nm option | Projected contribution including road |
+| --- | ---: | ---: | ---: | ---: |
+| KCVG–KSFO B757F | 2 | 15,802 lb | 18,202 lb | −$12,219 |
+| KCVG–KSFO B767F | 3 | 30,285 lb | 32,685 lb | −$3,147 |
+
+Projected expenses retain the existing fuel, crew, maintenance, ownership, landing, navigation and handling assumptions. Each modeled KLAX road movement costs about $954, and enabled cases improve against their disabled counterpart by approximately $2,123. Both remain unprofitable in this cold fixture at current tariffs. Tests also cover simultaneous human and Otto loadsheets and gross payload in the pilot's SimBrief handoff. [Road disabled case records](research-corridors-0.json) · [300 nm case records](research-corridors-300.json)
+
+The Pacific 747 fixture completed all 56 sectors and 14 return duties in both arms. The enabled arm delivered 355 departure-backed AWBs and reported $1.91 million in operating contribution. The intentionally sparse disabled arm reported −$9.68 million. These are complete duty results including maintenance policy, two existing catalogue aircraft, same-tail technical continuation and 75-minute minimum turn. Idle reserve capital remains outside the comparison. Technical paths to KCVG and KLAX also passed the cold loadsheet checks. The KLAX path needed a replay-only B748F equipment allowance on the downstream sector.
+
+The supplementary global ring KORD–LIMC–OMDW–VHHH–PANC–KORD ran all five intended duties and all 25 sectors in each arm with minimum 120-minute turns. It used existing published catalogue sectors in a synthetic commercial rotation for the fixture. Enabled generation delivered 188 departure AWBs and reduced the known operating loss from $3.97 million to $0.83 million. Four additional stops entail costs and the observed freight mix did not pay for the duty. [Pacific duty](research-daily-747.json) · [Global ring](research-global-ring.json)
+
+## Representative screening
+
+The replay uses one deterministic seed, a 3-day warm-up and 10 measured days. Each arm completed 193 commercial sectors and two positioning sectors. Financial contribution is based on recognized revenue and existing modeled costs before the separately reported road sensitivity. The utilization column divides commercial net freight by allowed gross aircraft payload, so it excludes tare in the numerator. Gross payload utilization and aircraft-family distributions are in the data appendix.
+
+| Arm | Empty commercial | Final deliveries | Expired | Domestic net freight / gross room | Operating contribution | Modeled trucking cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 8 | 1,159 | 77 | 54.9% | $1,645,985 | unmeasured |
+| B | 8 | 906 | 76 | 42.1% | −$740,006 | $7,321 |
+| C | 3 | 1,000 | 64 | 49.2% | $45,604 | $6,820 |
+| D35 | 5 | 969 | 71 | 47.8% | −$163,628 | $7,718 |
+| D45 | 3 | 1,000 | 64 | 49.2% | $45,604 | $6,820 |
+| D55 | 3 | 1,045 | 72 | 52.1% | $763,082 | $8,087 |
+
+[Summary with route, operator and regional detail](research-screen.json) · [Raw matched replay dumps](research-screen-raw.json.gz)
+
+Observed FAF commodity flows are especially sparse for PANC–KCVG and KCVG–PANC. Domestic air/truck-air estimates allocate approximately 2 and 5 lb/day to those airport pairs. T-100 enplaned dedicated-carrier freight is much larger, approximately 305 million and 66 million lb annually, and can include hub and connecting traffic. In B, recognized revenue on those two physical sectors fell from $1.82 million to $0.28 million. Departures and rate tables stayed matched. This explains much of the overall revenue reduction and identifies the commercial mix and supply of eligible freight as binding limits. A dedicated-sector volume estimate would misclassify a potentially large amount of connecting traffic as local origin demand if substituted into the FAF table. Spot partially recovers deliveries and contribution. Increasing the spot reference to 55% exceeds the initial domestic utilization objective in this screen and still trails upstream contribution and deliveries.
+
+## Performance and packaging
+
+The API fixture has 1,000 or 100,000 active AWBs across the network, with 155 at KCVG. It opens separate sessions for human planning, Otto planning and ACARS telemetry on a second aircraft. The larger repeat used 40 matched samples per arm after caching route-level road eligibility within each warehouse search. Here are the 100,000 AWB repeat results in milliseconds.
+
+| Operation | Upstream p50 / p95 | Candidate p50 / p95 |
+| --- | ---: | ---: |
+| Preliminary human loadsheet | 216 / 614 | 256 / 609 |
+| Otto loadsheet | 65 / 190 | 99 / 268 |
+| Booking confirmation | 102 / 238 | 162 / 355 |
+| Human planning with Otto | 454 / 949 | 558 / 1264 |
+| Otto planning with human | 200 / 474 | 206 / 712 |
+| ACARS live with planning | 115 / 313 | 117 / 379 |
+| ACARS checkpoint with planning | 190 / 448 | 200 / 406 |
+
+The initial smaller repeat showed a larger live-telemetry p95 difference, so the absolute latency estimates are sensitive to runner contention. In the 40-sample comparison, live telemetry p95 increased from 313 to 379 ms, and checkpoint p95 decreased from 448 to 406 ms. This leaves a deployment performance gate for concurrent live telemetry and Otto planning. In the instrumented 100,000-AWB run, the first capture used about 53 ms. Its SQLite writer phase took 5.6 ms with a 0.18 ms acquisition delay. Repeat human loadsheets used 38 SQL statements in both arms and the ACARS live/checkpoint requests used four/six SQL statements respectively in both arms. The first candidate request performed 100 SQL statements including the native AWB admissions versus 40 in upstream. The process high-water RSS was about 191 MiB. Wall-clock stocking and Otto duty timings are recorded separately because they include differing freight and packing work. [Performance samples](research-performance.json)
+
+On the published calibration revision the Linux and Windows ACARS packaging jobs passed. The local synthetic deploy and rollback both reached the health gate and retained the shared pilot data. The local migration suite passed 34/34 checks. The production-equivalent script initially missed its one-second health probe and the Cloud user could not initialize `systemd-analyze` under `/run/systemd`. The subsequent deploy and rollback health polls both passed. The systemd unit is unchanged from upstream.
+
 ## Decision while verification is open
 
 - **Technical merge — NO-GO while the revised test and replay report is open.**

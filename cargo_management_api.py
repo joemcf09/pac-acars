@@ -92,16 +92,22 @@ def stock_status(con, config, legacy, now, unified, attempt):
                                activity=worker_health.snapshot("interline")["state"]))
 
 
-def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
-               payload_limit=None, revised_allocation=False, research=False):
-    fields = config["fields"]
-    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100, research=research)
+def od_network_evidence(con, context, routes, fields, now, payload_limit, revised_allocation):
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields),
                                  revised_allocation=revised_allocation)
     queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
+    return history, published, graph, queue_load
+
+
+def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
+               payload_limit=None, revised_allocation=False, research=False, network_evidence=None):
+    fields = config["fields"]
+    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100, research=research)
+    history, published, graph, queue_load = network_evidence or od_network_evidence(
+        con, context, routes, fields, now, payload_limit, revised_allocation)
     factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
     scale = prod(factors.values())
     shed = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
@@ -541,12 +547,14 @@ def register(app, context):
 
                 revised_allocation = cargo_supply.allocation_enabled(st)
                 research = cargo_markets.research_enabled(st)
+                evidence = od_network_evidence(con, context, routes, config["fields"], now, payload_limit, revised_allocation)
                 saved = measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
                                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation,
-                                   research=research)
+                                   research=research, network_evidence=evidence)
                 proposed = saved if draft == config else measure_od(
                     con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
-                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation, research=research)
+                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation, research=research,
+                    network_evidence=evidence if draft["fields"] == config["fields"] else None)
                 return jsonify(revision=revision, departure=departure, current=saved, proposed=proposed), 200, PRIVATE
         except (TypeError, ValueError) as error:
             return jsonify(error=str(error)), 400
@@ -601,11 +609,14 @@ def register(app, context):
                 def fit(route):
                     return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
+                revised_allocation = cargo_supply.allocation_enabled(st)
+                evidence = od_network_evidence(con, context, routes, config["fields"], now, payload_limit, revised_allocation)
+
                 def measure(draft, origin, final):
                     return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,
-                                      physical=physical, payload_limit=payload_limit,
-                                      revised_allocation=cargo_supply.allocation_enabled(st),
-                                      research=cargo_markets.research_enabled(st))
+                                      physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation,
+                                      research=cargo_markets.research_enabled(st),
+                                      network_evidence=evidence if draft["fields"] == config["fields"] else None)
 
                 return jsonify(revision=revision,card=card,
                     forecast=cargo_advice.forecast(con,context,config,card,now,pilot["id"],measure)), 200, PRIVATE

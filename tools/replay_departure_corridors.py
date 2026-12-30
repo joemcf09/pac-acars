@@ -15,7 +15,7 @@ from otto_fixtures import stock
 cases = [
     ("PAC1094", "B752F"), ("PAC1094", "B763F"), ("PAC1001", "B763F"), ("PAC1002", "B752F"),
     ("PAC1004", "B763F"), ("PAC1009", "B733F"), ("PAC1017", "B738F"), ("PAC1024", "B763F"),
-    ("PAC1022", "B738F"), ("PAC7003", "B748F"), ("PAC7005", "B748F"), ("PAC3023", "B77F"),
+    ("PAC1022", "B738F"), ("PAC1058", "B732F"), ("PAC7003", "B748F"), ("PAC7005", "B748F"), ("PAC3023", "B77F"),
     ("PAC3022", "B77F"), ("PAC2016", "B763F"), ("PAC2004", "B763F"),
     ("PAC7001", "B748F", "PAC7008"), ("PAC1469", "B748F", "PAC7014"), ("PAC7001", "B748F", "PAC7009"),
 ]
@@ -26,6 +26,7 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--road-radius", type=int, choices=(0, 300), default=300)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file.")
@@ -36,6 +37,10 @@ def main():
         import cargo_departures as D
         import cargo_network as N
         import cargo_orders as O
+        import cargo_markets
+        import cargo_management
+        import cargo_revenue
+        import economics
         import cargo_tariffs
         import commodity_catalog
 
@@ -68,16 +73,32 @@ def main():
                             con.execute("UPDATE cargo_shipments SET data=? WHERE id=?", (
                                 json.dumps(json.loads(row["data"]) | {O.SETTING: True}), truck))
                     with closing(A.db()) as con:
-                        routed = D.routing(mission, rules)
+                        routed = D.routing(mission, rules) if args.road_radius else mission
                         available = N.transfer_options(con, origin, arrival, A.scheduled_connectivity(con),
                                                       now=now, release_fields=True, mission=routed)
                         selected = A.automatic_cargo(con, routed, code, room=room, now=now, eligible=available)
+                        config = cargo_management.current(con, rules, O.policy(rules))[0]
+                        spot = D.estimate(con, routed, code, A.FLEET, room, selected, config, now)
                         new = D.capture(con, vars(A), routed, code, room, selected, now,
                                         arrival_at=now+route["target_block_min"]*60) if enabled else []
                         booked = dict(mission=mission, aircraft=code, ofp=None, flight_number=route_id,
                                       requested_at=now, manifest_seed="dc06-fixture")
                         manifest = A.build_dispatch_with_transfers(booked, [*selected, *(new or [])], room_lbs=room,
                             captain={"id": "PAC-OPS", "name": "PAC Operations"})
+                        modeled = None
+                        if not onward:
+                            distance = route["distance_nm"]
+                            booked.update(dict(dispatch=manifest, cargo_accounting_version=cargo_revenue.VERSION))
+                            booked.update(economics.booking_freight_terms(routed, code, A.FLEET, rules, distance))
+                            A.prepare_cargo_commercial(con, booked)
+                            fuel = A.plan_estimate(route, code)["fuel"]
+                            estimate = economics.estimate(routed, code, A.FLEET, rules, distance,
+                                                          manifest["totals"]["weight_lbs"], route["target_block_min"],
+                                                          fuel["trip"]+fuel["taxi"], booking=booked)
+                            road = sum(N.station_distance(arrival, item["destination"]) * 1.15078 * 1.25 * 2.26
+                                       for item in selected if item.get("departure_road_feeder"))
+                            modeled = dict(revenue=estimate["revenue"], costs=estimate["costs"],
+                                           estimated_road_cost=round(road), contribution=round(estimate["profit"]-road))
                         records.append(dict(route_id=route_id, code=code, origin=origin, unload=unload,
                             next_sector=following[0] if following else None, replay_only_equipment=lacking,
                             target_pct=45 if enabled else None, room_lbs=room, eligible_awbs=len(available),
@@ -85,6 +106,10 @@ def main():
                             supplemental_awbs=len(new or []), supplemental_destinations=sorted({x["destination"] for x in new or []}),
                             gross_lbs=manifest["weights"]["payload_lbs"], net_lbs=manifest["totals"]["weight_lbs"],
                             tare_lbs=manifest["totals"].get("uld_tare_lbs", 0),
+                            market=cargo_markets.potential_market(origin, unload),
+                            potential_supplement_lbs=spot["supplemental_lbs"] if enabled else 0,
+                            gross_cube=manifest.get("usable_cube"), projected_finance=modeled,
+                            road_radius_nm=args.road_radius,
                             road_feeder_awbs=sum(bool(x.get("departure_road_feeder")) for x in selected)))
             print(records[-1], flush=True)
     args.output.write_text(json.dumps(records,indent=2)+"\n")

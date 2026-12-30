@@ -151,13 +151,20 @@ def road_feeder_alternative(con, mission, origin, unload, item, now, earlier):
     if (not mission or not mission.get("departure_road_feeder") or not data.get("unified_persistent_cargo")
             or (mission.get("soc_rotation") or {}).get("stop") == "technical"
             or not item["booking_key"].startswith("ORDER:") or origin != item["origin"]
-            or final in (origin, unload) or not (mainland_station(unload) and mainland_station(final))
             or any(data.get(key) for key in ("customer_ref", "connection", "organic_export_path",
-                                             "strategic_export_path", "truck_from", "non_commercial", "interline"))
-            or gateway_partner(unload, final) or not nearby(unload, final)):
+                                             "strategic_export_path", "truck_from", "non_commercial", "interline"))):
         return False
-    before, after, leg = station_distance(origin, final), station_distance(unload, final), station_distance(origin, unload)
-    if before is None or after is None or leg is None or after >= before or leg + after > MAX_DETOUR * before:
+    path = origin, unload, final
+    if path not in earlier:
+        feasible = False
+        if final not in (origin, unload) and mainland_station(unload) and mainland_station(final):
+            after = station_distance(unload, final)
+            if after is not None and after <= NEAR_NM:
+                before, leg = station_distance(origin, final), station_distance(origin, unload)
+                feasible = (before is not None and leg is not None and after < before and leg + after <= MAX_DETOUR * before
+                            and not gateway_partner(unload, final))
+        earlier[path] = feasible
+    if not earlier[path]:
         return False
     sector = mission.get("soc") or {}
     arrival = max(now, sector.get("dep") or now) + (mission.get("target_block_min") or 0) * 60

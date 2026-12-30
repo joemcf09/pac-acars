@@ -1,0 +1,1814 @@
+[
+  {
+    "route_id": "PAC1094",
+    "code": "B752F",
+    "origin": "KCVG",
+    "unload": "KSFO",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 87700,
+    "eligible_awbs": 1,
+    "existing_loaded_lbs": 2400.0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 2654,
+    "net_lbs": 2400,
+    "tare_lbs": 254,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 481.98,
+      "origin_zone": "211",
+      "destination_zone": "064",
+      "allocated_lbs_day": 120.4945205479452,
+      "annual_value_usd": 2199658,
+      "leading_sctg": [
+        "36",
+        "34",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 9.0,
+      "capacity_m3": 214.08,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 4748,
+      "costs": {
+        "fuel": 14274,
+        "crew": 5170,
+        "maintenance": 11985,
+        "ownership": 3572,
+        "landing_fees": 1275,
+        "navigation": 1832,
+        "handling": 131
+      },
+      "estimated_road_cost": 0,
+      "contribution": -33491
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1094",
+    "code": "B752F",
+    "origin": "KCVG",
+    "unload": "KSFO",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 87700,
+    "eligible_awbs": 1,
+    "existing_loaded_lbs": 2400.0,
+    "supplemental_awbs": 2,
+    "supplemental_destinations": [
+      "KSFO"
+    ],
+    "gross_lbs": 17580,
+    "net_lbs": 15802,
+    "tare_lbs": 1778,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 481.98,
+      "origin_zone": "211",
+      "destination_zone": "064",
+      "allocated_lbs_day": 120.4945205479452,
+      "annual_value_usd": 2199658,
+      "leading_sctg": [
+        "36",
+        "34",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 19560,
+    "gross_cube": {
+      "occupied_m3": 46.22,
+      "capacity_m3": 214.08,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 24626,
+      "costs": {
+        "fuel": 14274,
+        "crew": 5170,
+        "maintenance": 11985,
+        "ownership": 3572,
+        "landing_fees": 1275,
+        "navigation": 1832,
+        "handling": 860
+      },
+      "estimated_road_cost": 0,
+      "contribution": -14342
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1094",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KSFO",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 116000,
+    "eligible_awbs": 1,
+    "existing_loaded_lbs": 2400.0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 2654,
+    "net_lbs": 2400,
+    "tare_lbs": 254,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 481.98,
+      "origin_zone": "211",
+      "destination_zone": "064",
+      "allocated_lbs_day": 120.4945205479452,
+      "annual_value_usd": 2199658,
+      "leading_sctg": [
+        "36",
+        "34",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 9.0,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 4748,
+      "costs": {
+        "fuel": 21386,
+        "crew": 5875,
+        "maintenance": 11750,
+        "ownership": 6580,
+        "landing_fees": 2060,
+        "navigation": 2329,
+        "handling": 131
+      },
+      "estimated_road_cost": 0,
+      "contribution": -45363
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1094",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KSFO",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 116000,
+    "eligible_awbs": 1,
+    "existing_loaded_lbs": 2400.0,
+    "supplemental_awbs": 3,
+    "supplemental_destinations": [
+      "KSFO"
+    ],
+    "gross_lbs": 34349,
+    "net_lbs": 30285,
+    "tare_lbs": 4064,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 481.98,
+      "origin_zone": "211",
+      "destination_zone": "064",
+      "allocated_lbs_day": 120.4945205479452,
+      "annual_value_usd": 2199658,
+      "leading_sctg": [
+        "36",
+        "34",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 29300,
+    "gross_cube": {
+      "occupied_m3": 87.26,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 46358,
+      "costs": {
+        "fuel": 21386,
+        "crew": 5875,
+        "maintenance": 11750,
+        "ownership": 6580,
+        "landing_fees": 2060,
+        "navigation": 2329,
+        "handling": 1648
+      },
+      "estimated_road_cost": 0,
+      "contribution": -5270
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1001",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KLAX",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 563.17,
+      "origin_zone": "211",
+      "destination_zone": "061",
+      "allocated_lbs_day": 140.7931506849315,
+      "annual_value_usd": 7742208,
+      "leading_sctg": [
+        "35",
+        "34",
+        "33"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 20093,
+        "crew": 5542,
+        "maintenance": 11083,
+        "ownership": 6207,
+        "landing_fees": 2060,
+        "navigation": 2173
+      },
+      "estimated_road_cost": 0,
+      "contribution": -47158
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1001",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KLAX",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 6,
+    "supplemental_destinations": [
+      "KLAX"
+    ],
+    "gross_lbs": 52472,
+    "net_lbs": 44852,
+    "tare_lbs": 7620,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 563.17,
+      "origin_zone": "211",
+      "destination_zone": "061",
+      "allocated_lbs_day": 140.7931506849315,
+      "annual_value_usd": 7742208,
+      "leading_sctg": [
+        "35",
+        "34",
+        "33"
+      ]
+    },
+    "potential_supplement_lbs": 46271,
+    "gross_cube": {
+      "occupied_m3": 124.32,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 64379,
+      "costs": {
+        "fuel": 20093,
+        "crew": 5542,
+        "maintenance": 11083,
+        "ownership": 6207,
+        "landing_fees": 2060,
+        "navigation": 2173,
+        "handling": 2441
+      },
+      "estimated_road_cost": 0,
+      "contribution": 14780
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1002",
+    "code": "B752F",
+    "origin": "KCVG",
+    "unload": "KONT",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 87700,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 563.17,
+      "origin_zone": "211",
+      "destination_zone": "061",
+      "allocated_lbs_day": 140.7931506849315,
+      "annual_value_usd": 7742208,
+      "leading_sctg": [
+        "35",
+        "34",
+        "33"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 214.08,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 13116,
+        "crew": 4767,
+        "maintenance": 11050,
+        "ownership": 3293,
+        "landing_fees": 1275,
+        "navigation": 1668
+      },
+      "estimated_road_cost": 0,
+      "contribution": -35169
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1002",
+    "code": "B752F",
+    "origin": "KCVG",
+    "unload": "KONT",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 87700,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 5,
+    "supplemental_destinations": [
+      "KONT"
+    ],
+    "gross_lbs": 33138,
+    "net_lbs": 29328,
+    "tare_lbs": 3810,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 563.17,
+      "origin_zone": "211",
+      "destination_zone": "061",
+      "allocated_lbs_day": 140.7931506849315,
+      "annual_value_usd": 7742208,
+      "leading_sctg": [
+        "35",
+        "34",
+        "33"
+      ]
+    },
+    "potential_supplement_lbs": 30890,
+    "gross_cube": {
+      "occupied_m3": 85.19,
+      "capacity_m3": 214.08,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 43338,
+      "costs": {
+        "fuel": 13116,
+        "crew": 4767,
+        "maintenance": 11050,
+        "ownership": 3293,
+        "landing_fees": 1275,
+        "navigation": 1668,
+        "handling": 1596
+      },
+      "estimated_road_cost": 0,
+      "contribution": 6573
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1004",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KSEA",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 30.72,
+      "origin_zone": "211",
+      "destination_zone": "531",
+      "allocated_lbs_day": 15.35890410958904,
+      "annual_value_usd": 17363,
+      "leading_sctg": [
+        "38",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 20704,
+        "crew": 5688,
+        "maintenance": 11375,
+        "ownership": 6370,
+        "landing_fees": 2060,
+        "navigation": 2247
+      },
+      "estimated_road_cost": 0,
+      "contribution": -48444
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1004",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KSEA",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 1,
+    "supplemental_destinations": [
+      "KSEA"
+    ],
+    "gross_lbs": 10059,
+    "net_lbs": 8789,
+    "tare_lbs": 1270,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 30.72,
+      "origin_zone": "211",
+      "destination_zone": "531",
+      "allocated_lbs_day": 15.35890410958904,
+      "annual_value_usd": 17363,
+      "leading_sctg": [
+        "38",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 15282,
+    "gross_cube": {
+      "occupied_m3": 25.38,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 13173,
+      "costs": {
+        "fuel": 20704,
+        "crew": 5688,
+        "maintenance": 11375,
+        "ownership": 6370,
+        "landing_fees": 2060,
+        "navigation": 2247,
+        "handling": 478
+      },
+      "estimated_road_cost": 0,
+      "contribution": -35749
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1009",
+    "code": "B733F",
+    "origin": "KCVG",
+    "unload": "KDFW",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 36100,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 457.55,
+      "origin_zone": "211",
+      "destination_zone": "484",
+      "allocated_lbs_day": 114.38630136986302,
+      "annual_value_usd": 28170907,
+      "leading_sctg": [
+        "34",
+        "35",
+        "38"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 117.23,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 4757,
+        "crew": 2201,
+        "maintenance": 4402,
+        "ownership": 1042,
+        "landing_fees": 698,
+        "navigation": 541
+      },
+      "estimated_road_cost": 0,
+      "contribution": -13641
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1009",
+    "code": "B733F",
+    "origin": "KCVG",
+    "unload": "KDFW",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 36100,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 3,
+    "supplemental_destinations": [
+      "KDFW"
+    ],
+    "gross_lbs": 14702,
+    "net_lbs": 11702,
+    "tare_lbs": 3000,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 457.55,
+      "origin_zone": "211",
+      "destination_zone": "484",
+      "allocated_lbs_day": 114.38630136986302,
+      "annual_value_usd": 28170907,
+      "leading_sctg": [
+        "34",
+        "35",
+        "38"
+      ]
+    },
+    "potential_supplement_lbs": 12816,
+    "gross_cube": {
+      "occupied_m3": 34.25,
+      "capacity_m3": 117.23,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 13116,
+      "costs": {
+        "fuel": 4757,
+        "crew": 2201,
+        "maintenance": 4402,
+        "ownership": 1042,
+        "landing_fees": 698,
+        "navigation": 541,
+        "handling": 637
+      },
+      "estimated_road_cost": 0,
+      "contribution": -1162
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1017",
+    "code": "B738F",
+    "origin": "KCVG",
+    "unload": "KJFK",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 43900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 339.44,
+      "origin_zone": "211",
+      "destination_zone": "092",
+      "allocated_lbs_day": 84.85890410958905,
+      "annual_value_usd": 4708507,
+      "leading_sctg": [
+        "34",
+        "38",
+        "35"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 166.67,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 3790,
+        "crew": 1837,
+        "maintenance": 3093,
+        "ownership": 1624,
+        "landing_fees": 871,
+        "navigation": 438
+      },
+      "estimated_road_cost": 0,
+      "contribution": -11653
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1017",
+    "code": "B738F",
+    "origin": "KCVG",
+    "unload": "KJFK",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 43900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 4,
+    "supplemental_destinations": [
+      "KJFK"
+    ],
+    "gross_lbs": 16094,
+    "net_lbs": 12094,
+    "tare_lbs": 4000,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 339.44,
+      "origin_zone": "211",
+      "destination_zone": "092",
+      "allocated_lbs_day": 84.85890410958905,
+      "annual_value_usd": 4708507,
+      "leading_sctg": [
+        "34",
+        "38",
+        "35"
+      ]
+    },
+    "potential_supplement_lbs": 13533,
+    "gross_cube": {
+      "occupied_m3": 33.7,
+      "capacity_m3": 166.67,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 12210,
+      "costs": {
+        "fuel": 3790,
+        "crew": 1837,
+        "maintenance": 3093,
+        "ownership": 1624,
+        "landing_fees": 871,
+        "navigation": 438,
+        "handling": 658
+      },
+      "estimated_road_cost": 0,
+      "contribution": -101
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1024",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KMIA",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 1666.96,
+      "origin_zone": "211",
+      "destination_zone": "122",
+      "allocated_lbs_day": 833.4794520547945,
+      "annual_value_usd": 61602219,
+      "leading_sctg": [
+        "34",
+        "13",
+        "33"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 11075,
+        "crew": 3250,
+        "maintenance": 6500,
+        "ownership": 3640,
+        "landing_fees": 2060,
+        "navigation": 1090
+      },
+      "estimated_road_cost": 0,
+      "contribution": -27615
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1024",
+    "code": "B763F",
+    "origin": "KCVG",
+    "unload": "KMIA",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 5,
+    "supplemental_destinations": [
+      "KMIA"
+    ],
+    "gross_lbs": 55561,
+    "net_lbs": 48957,
+    "tare_lbs": 6604,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 1666.96,
+      "origin_zone": "211",
+      "destination_zone": "122",
+      "allocated_lbs_day": 833.4794520547945,
+      "annual_value_usd": 61602219,
+      "leading_sctg": [
+        "34",
+        "13",
+        "33"
+      ]
+    },
+    "potential_supplement_lbs": 50899,
+    "gross_cube": {
+      "occupied_m3": 133.62,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 53788,
+      "costs": {
+        "fuel": 11075,
+        "crew": 3250,
+        "maintenance": 6500,
+        "ownership": 3640,
+        "landing_fees": 2060,
+        "navigation": 1090,
+        "handling": 2665
+      },
+      "estimated_road_cost": 0,
+      "contribution": 23508
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1022",
+    "code": "B738F",
+    "origin": "KCVG",
+    "unload": "KCLT",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 43900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 304.1,
+      "origin_zone": "211",
+      "destination_zone": "371",
+      "allocated_lbs_day": 152.04931506849314,
+      "annual_value_usd": 2616194,
+      "leading_sctg": [
+        "34",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 166.67,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 2577,
+        "crew": 1362,
+        "maintenance": 2293,
+        "ownership": 1204,
+        "landing_fees": 871,
+        "navigation": 250
+      },
+      "estimated_road_cost": 0,
+      "contribution": -8557
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1022",
+    "code": "B738F",
+    "origin": "KCVG",
+    "unload": "KCLT",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 43900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 4,
+    "supplemental_destinations": [
+      "KCLT"
+    ],
+    "gross_lbs": 19850,
+    "net_lbs": 15850,
+    "tare_lbs": 4000,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 304.1,
+      "origin_zone": "211",
+      "destination_zone": "371",
+      "allocated_lbs_day": 152.04931506849314,
+      "annual_value_usd": 2616194,
+      "leading_sctg": [
+        "34",
+        "40"
+      ]
+    },
+    "potential_supplement_lbs": 18116,
+    "gross_cube": {
+      "occupied_m3": 44.85,
+      "capacity_m3": 166.67,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 14905,
+      "costs": {
+        "fuel": 2577,
+        "crew": 1362,
+        "maintenance": 2293,
+        "ownership": 1204,
+        "landing_fees": 871,
+        "navigation": 250,
+        "handling": 863
+      },
+      "estimated_road_cost": 0,
+      "contribution": 5485
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1058",
+    "code": "B732F",
+    "origin": "PANC",
+    "unload": "PABE",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 29700,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 83527.19,
+      "origin_zone": "020",
+      "destination_zone": "020",
+      "allocated_lbs_day": 580.0499238964992,
+      "annual_value_usd": 216600263,
+      "leading_sctg": [
+        "43",
+        "35",
+        "32"
+      ]
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 96.84,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 3184,
+        "crew": 1536,
+        "maintenance": 3557,
+        "ownership": 432,
+        "landing_fees": 598,
+        "navigation": 245
+      },
+      "estimated_road_cost": 0,
+      "contribution": -9552
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1058",
+    "code": "B732F",
+    "origin": "PANC",
+    "unload": "PABE",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 29700,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 6,
+    "supplemental_destinations": [
+      "PABE"
+    ],
+    "gross_lbs": 12642,
+    "net_lbs": 11118,
+    "tare_lbs": 1524,
+    "market": {
+      "source": "faf6.0-2022-dc06-1",
+      "coverage": "reported",
+      "regional_lbs_day": 83527.19,
+      "origin_zone": "020",
+      "destination_zone": "020",
+      "allocated_lbs_day": 580.0499238964992,
+      "annual_value_usd": 216600263,
+      "leading_sctg": [
+        "43",
+        "35",
+        "32"
+      ]
+    },
+    "potential_supplement_lbs": 12932,
+    "gross_cube": {
+      "occupied_m3": 32.54,
+      "capacity_m3": 96.84,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 8755,
+      "costs": {
+        "fuel": 3184,
+        "crew": 1536,
+        "maintenance": 3557,
+        "ownership": 432,
+        "landing_fees": 598,
+        "navigation": 245,
+        "handling": 605
+      },
+      "estimated_road_cost": 0,
+      "contribution": -1402
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7003",
+    "code": "B748F",
+    "origin": "RKSI",
+    "unload": "PANC",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 295000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 75015,
+        "crew": 11700,
+        "maintenance": 33540,
+        "ownership": 27300,
+        "landing_fees": 4935,
+        "navigation": 6723
+      },
+      "estimated_road_cost": 0,
+      "contribution": -159213
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7003",
+    "code": "B748F",
+    "origin": "RKSI",
+    "unload": "PANC",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 295000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 6,
+    "supplemental_destinations": [
+      "PANC"
+    ],
+    "gross_lbs": 53183,
+    "net_lbs": 48413,
+    "tare_lbs": 4770,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 50000,
+    "gross_cube": {
+      "occupied_m3": 111.11,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 110919,
+      "costs": {
+        "fuel": 75015,
+        "crew": 11700,
+        "maintenance": 33540,
+        "ownership": 27300,
+        "landing_fees": 4935,
+        "navigation": 6723,
+        "handling": 2635
+      },
+      "estimated_road_cost": 0,
+      "contribution": -50929
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7005",
+    "code": "B748F",
+    "origin": "ZSPD",
+    "unload": "PANC",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 295000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 84564,
+        "crew": 16844,
+        "maintenance": 37625,
+        "ownership": 30625,
+        "landing_fees": 4935,
+        "navigation": 7629
+      },
+      "estimated_road_cost": 0,
+      "contribution": -182222
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7005",
+    "code": "B748F",
+    "origin": "ZSPD",
+    "unload": "PANC",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 295000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 6,
+    "supplemental_destinations": [
+      "PANC"
+    ],
+    "gross_lbs": 50940,
+    "net_lbs": 48555,
+    "tare_lbs": 2385,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 50000,
+    "gross_cube": {
+      "occupied_m3": 153.39,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 101349,
+      "costs": {
+        "fuel": 84564,
+        "crew": 16844,
+        "maintenance": 37625,
+        "ownership": 30625,
+        "landing_fees": 4935,
+        "navigation": 7629,
+        "handling": 2643
+      },
+      "estimated_road_cost": 0,
+      "contribution": -83516
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC3023",
+    "code": "B77F",
+    "origin": "KCVG",
+    "unload": "EDDP",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 224900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 587.46,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 64721,
+        "crew": 17357,
+        "maintenance": 31558,
+        "ownership": 25544,
+        "landing_fees": 3834,
+        "navigation": 6944
+      },
+      "estimated_road_cost": 0,
+      "contribution": -149958
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC3023",
+    "code": "B77F",
+    "origin": "KCVG",
+    "unload": "EDDP",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 224900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 5,
+    "supplemental_destinations": [
+      "EDDP"
+    ],
+    "gross_lbs": 78767,
+    "net_lbs": 71612,
+    "tare_lbs": 7155,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 93248,
+    "gross_cube": {
+      "occupied_m3": 196.52,
+      "capacity_m3": 587.46,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 188188,
+      "costs": {
+        "fuel": 64721,
+        "crew": 17357,
+        "maintenance": 31558,
+        "ownership": 25544,
+        "landing_fees": 3834,
+        "navigation": 6944,
+        "handling": 3898
+      },
+      "estimated_road_cost": 0,
+      "contribution": 34332
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC3022",
+    "code": "B77F",
+    "origin": "EDDP",
+    "unload": "KCVG",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 224900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 587.46,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 64721,
+        "crew": 17357,
+        "maintenance": 31558,
+        "ownership": 25544,
+        "landing_fees": 3834,
+        "navigation": 6944
+      },
+      "estimated_road_cost": 0,
+      "contribution": -149958
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC3022",
+    "code": "B77F",
+    "origin": "EDDP",
+    "unload": "KCVG",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 224900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 1,
+    "supplemental_destinations": [
+      "KCVG"
+    ],
+    "gross_lbs": 9577,
+    "net_lbs": 9047,
+    "tare_lbs": 530,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 50000,
+    "gross_cube": {
+      "occupied_m3": 29.5,
+      "capacity_m3": 587.46,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 20279,
+      "costs": {
+        "fuel": 64721,
+        "crew": 17357,
+        "maintenance": 31558,
+        "ownership": 25544,
+        "landing_fees": 3834,
+        "navigation": 6944,
+        "handling": 492
+      },
+      "estimated_road_cost": 0,
+      "contribution": -130171
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC2016",
+    "code": "B763F",
+    "origin": "KMIA",
+    "unload": "SPJC",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 27017,
+        "crew": 7042,
+        "maintenance": 14083,
+        "ownership": 7887,
+        "landing_fees": 2060,
+        "navigation": 3005
+      },
+      "estimated_road_cost": 0,
+      "contribution": -61094
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC2016",
+    "code": "B763F",
+    "origin": "KMIA",
+    "unload": "SPJC",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 10,
+    "supplemental_destinations": [
+      "SPJC"
+    ],
+    "gross_lbs": 56205,
+    "net_lbs": 50617,
+    "tare_lbs": 5588,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 50899,
+    "gross_cube": {
+      "occupied_m3": 76.88,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 57367,
+      "costs": {
+        "fuel": 27017,
+        "crew": 7042,
+        "maintenance": 14083,
+        "ownership": 7887,
+        "landing_fees": 2060,
+        "navigation": 3005,
+        "handling": 2755
+      },
+      "estimated_road_cost": 0,
+      "contribution": -6482
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC2004",
+    "code": "B763F",
+    "origin": "SPJC",
+    "unload": "KMIA",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 0,
+      "costs": {
+        "fuel": 27017,
+        "crew": 7042,
+        "maintenance": 14083,
+        "ownership": 7887,
+        "landing_fees": 2060,
+        "navigation": 3005
+      },
+      "estimated_road_cost": 0,
+      "contribution": -61094
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC2004",
+    "code": "B763F",
+    "origin": "SPJC",
+    "unload": "KMIA",
+    "next_sector": null,
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 116000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 6,
+    "supplemental_destinations": [
+      "KMIA"
+    ],
+    "gross_lbs": 54419,
+    "net_lbs": 46799,
+    "tare_lbs": 7620,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 50000,
+    "gross_cube": {
+      "occupied_m3": 76.35,
+      "capacity_m3": 400.73,
+      "ok": true
+    },
+    "projected_finance": {
+      "revenue": 55330,
+      "costs": {
+        "fuel": 27017,
+        "crew": 7042,
+        "maintenance": 14083,
+        "ownership": 7887,
+        "landing_fees": 2060,
+        "navigation": 3005,
+        "handling": 2547
+      },
+      "estimated_road_cost": 0,
+      "contribution": -8311
+    },
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7001",
+    "code": "B748F",
+    "origin": "VHHH",
+    "unload": "KCVG",
+    "next_sector": "PAC7008",
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 292900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": null,
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7001",
+    "code": "B748F",
+    "origin": "VHHH",
+    "unload": "KCVG",
+    "next_sector": "PAC7008",
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 292900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 15,
+    "supplemental_destinations": [
+      "KCVG"
+    ],
+    "gross_lbs": 96202,
+    "net_lbs": 85337,
+    "tare_lbs": 10865,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 120000,
+    "gross_cube": {
+      "occupied_m3": 188.83,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": null,
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1469",
+    "code": "B748F",
+    "origin": "KCVG",
+    "unload": "VHHH",
+    "next_sector": "PAC7014",
+    "replay_only_equipment": false,
+    "target_pct": null,
+    "room_lbs": 295000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": null,
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC1469",
+    "code": "B748F",
+    "origin": "KCVG",
+    "unload": "VHHH",
+    "next_sector": "PAC7014",
+    "replay_only_equipment": false,
+    "target_pct": 45,
+    "room_lbs": 295000,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 13,
+    "supplemental_destinations": [
+      "VHHH"
+    ],
+    "gross_lbs": 128732,
+    "net_lbs": 121577,
+    "tare_lbs": 7155,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 127479,
+    "gross_cube": {
+      "occupied_m3": 305.86,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": null,
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7001",
+    "code": "B748F",
+    "origin": "VHHH",
+    "unload": "KLAX",
+    "next_sector": "PAC7009",
+    "replay_only_equipment": true,
+    "target_pct": null,
+    "room_lbs": 292900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 0,
+    "supplemental_destinations": [],
+    "gross_lbs": 0,
+    "net_lbs": 0,
+    "tare_lbs": 0,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 0,
+    "gross_cube": {
+      "occupied_m3": 0.0,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": null,
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  },
+  {
+    "route_id": "PAC7001",
+    "code": "B748F",
+    "origin": "VHHH",
+    "unload": "KLAX",
+    "next_sector": "PAC7009",
+    "replay_only_equipment": true,
+    "target_pct": 45,
+    "room_lbs": 292900,
+    "eligible_awbs": 0,
+    "existing_loaded_lbs": 0,
+    "supplemental_awbs": 11,
+    "supplemental_destinations": [
+      "KLAX"
+    ],
+    "gross_lbs": 113995,
+    "net_lbs": 102865,
+    "tare_lbs": 11130,
+    "market": {
+      "source": "directional_proxy",
+      "coverage": "outside_faf",
+      "regional_lbs_day": null,
+      "allocated_lbs_day": null
+    },
+    "potential_supplement_lbs": 120000,
+    "gross_cube": {
+      "occupied_m3": 235.09,
+      "capacity_m3": 769.45,
+      "ok": true
+    },
+    "projected_finance": null,
+    "road_radius_nm": 0,
+    "road_feeder_awbs": 0
+  }
+]
