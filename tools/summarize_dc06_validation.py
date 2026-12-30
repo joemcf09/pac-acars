@@ -10,7 +10,7 @@ import sqlite3
 from statistics import mean, median
 
 from audit_dc06_replay_db import SOURCE, Period, audit
-from replay_dc06_validation import CANDIDATE, DAY, FIXTURE, MIXED_FIXTURE, UPSTREAM, inventory_age
+from replay_dc06_validation import CURRENT_RUNTIME, DAY, FIXTURE, MIXED_FIXTURE, ORIGINAL_RUNTIME, inventory_age
 from summarize_dc06_replay import compact, fleet_sensitivity, flight_metrics, quantiles
 
 
@@ -171,7 +171,7 @@ def period_result(run, database, first, days):
                 recorded_sector_costs=costs(rows))
 
 
-def summarize(paths, *, days=90, dated_heavy=False):
+def summarize(paths, *, days=90, dated_heavy=False, original=False):
     cohorts = {}
     fleet = {}
     station_universe = defaultdict(set)
@@ -190,7 +190,8 @@ def summarize(paths, *, days=90, dated_heavy=False):
         context = {name: run["validation"][name] for name in ("starting_fleet", "starting_inventory", "omitted_pilot_duties", "fixture")}
         if run["warmup_days"] != 14 or run["measured_days"] != days or not run["validation"]["maintenance_enabled"]:
             raise ValueError(f"{path} has a mismatched measurement or maintenance configuration.")
-        expected_commit, expected_target = {"A": (UPSTREAM, None), "B": (CANDIDATE, 45)}[arm]
+        expected_commit = (ORIGINAL_RUNTIME if original else CURRENT_RUNTIME)[arm]
+        expected_target = 45 if arm == "B" else None
         expected_fixture = MIXED_FIXTURE if run["roster_scope"] == "catalogue" and not dated_heavy else FIXTURE
         if (run["runtime_commit"], run["departure_target"], run["control"], run["scenario"],
                 run["dc06_road_radius_nm"], context["fixture"]) != (expected_commit, expected_target, "D", "balanced", 0, expected_fixture):
@@ -235,8 +236,10 @@ def main():
     parser.add_argument("replay", type=Path, nargs="+")
     parser.add_argument("--days", type=int, default=90)
     parser.add_argument("--dated-heavy", action="store_true")
+    parser.add_argument("--original-comparison", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.replay, days=args.days, dated_heavy=args.dated_heavy), indent=2, allow_nan=False))
+    print(json.dumps(summarize(args.replay, days=args.days, dated_heavy=args.dated_heavy,
+                               original=args.original_comparison), indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

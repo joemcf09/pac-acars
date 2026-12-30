@@ -4,8 +4,8 @@
 
 | Item | Validation input |
 | --- | --- |
-| Upstream A | `35b7c43132968253a05f2667192aef1ad59b3480` |
-| Candidate B | `a9e9be2eb1d9a422b98acc610c114884320401a1` |
+| Upstream A | `a494a22bb4ad70fde1e4d939e24161356eb25b90` |
+| Candidate B | `366b832082e02cf38e2d5b04a6ece64b5e41bd3d` |
 | Validation fixture | `dc06-final-v1` for the Basic roster and `dc06-final-v2-mixed` for the mixed roster |
 | Measured network window | 10 November 2026 UTC through 7 February 2027 UTC, 14 warm-up days and 90 measured days |
 | Replications | Seeds 231, 947 and 1619, paired in the Basic and mixed rosters |
@@ -15,7 +15,9 @@
 | Starting stock | Fresh isolated database and empty commercial inventory, followed by matched warm-up and the runner's fixed weekly synthetic Bridge intake |
 | Aircraft | Tracked aircraft types on matched tail duties, deterministic initial maintenance counters, expanded enforcement and native facilities |
 
-GitHub `main` was checked against the A commit before launching. The application code comes from separate pinned worktrees. The same offline instrumentation records both arms. No owner-authorized operating snapshot was available, so the catalogue and synthetic schedules define the workload. FAF and T-100 remain offline. [Corrective screening](corrective-ablation.md)
+GitHub `main` advanced during the original runs from `35b7c43132968253a05f2667192aef1ad59b3480`. PR #268 reconciled the arrivals from [SB-01](https://github.com/joemcf09/pac-acars/pull/269) and [ADM-03](https://github.com/joemcf09/pac-acars/pull/262) at `366b832082e02cf38e2d5b04a6ece64b5e41bd3d`. The preliminary loadsheet retains the upstream reviewed-payload and fuel preview before the existing DC-06 warehouse steps. The merge keeps the resolved SimBrief behavior and the existing departure capture rules. The original frozen candidate `a9e9be2eb1d9a422b98acc610c114884320401a1` stays pinned for the earlier evidence.
+
+The application code comes from separate pinned worktrees. The same offline instrumentation records both arms. No owner-authorized operating snapshot was available, so the catalogue and synthetic schedules define the workload. FAF and T-100 remain offline. [Corrective screening](corrective-ablation.md)
 
 The two network rosters publish the tracked catalogue and fly the existing paired, regional, domestic trunk and international duties. The Basic roster publishes flexible services, including infrequently flown sectors. The mixed roster publishes dated departures alongside eight fixed flexible duty pairs covering feeders, domestic trunks and international routes. Both legs and the designated equipment are flexible for those pairs. The other sectors retain their original timetable modes. A seeded whole-duty pilot attendance sample removes a share of closed human outbound and backhaul duties symmetrically. The tail choices, clocks and remaining complete duty intentions are matched within each pair. Stocking retains PAC's actual clock-based demand streams. The seed changes the pilot attendance, operating assignments and initial maintenance histories. The replay drives application packing, reservation, movement, settlement and maintenance services directly. Separate acceptance fixtures exercise the HTTP pilot and Otto paths.
 
@@ -85,7 +87,7 @@ A separate two-day matched check used the tracked DC-04F moderate strategic expo
 
 ## Release verification
 
-The isolated migration suite passed 34 checks. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks after the isolated harness began polling the production health gate following a restart. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The same test's pilot-data query had succeeded. The correction changes only test readiness polling. The actual release scripts and service units are unchanged. The real-venv staging run reached its health gates and preserved the pilot-data sentinel through deployment and rollback. Its standalone `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. The static checks covering the actual systemd paths passed.
+The isolated migration suite passed 34 checks. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks after the isolated harness began polling the production health gate following a restart. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The same test's pilot-data query had succeeded. The correction changes only test readiness polling. The actual release scripts and service units are unchanged. The real-venv staging run reached its health gates and preserved the pilot-data sentinel through deployment and rollback. Its system-scope `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. Directive syntax passed using `systemd-analyze --user verify` on a path-substituted copy with an isolated runtime directory. Static checks covering the actual systemd paths also passed. System-scope verification remains a target-host staging check.
 
 ## Reproduce
 
@@ -100,7 +102,7 @@ python tools/summarize_dc06_validation.py /path/to/scratch/catalogue-*.json.gz
 
 Keep each isolated SQLite snapshot beside its replay archive when reproducing the audit. The published archive contains synthetic replay and audit records. Raw SQLite snapshots contain test sessions and are kept outside Git. Run `tools/replay_dc06_pacific.py` with the relevant arm and pinned checkout, with `--reserve` to add one modeled reserve tail in that scenario. The 90 measured daily duties are attributed by their scheduled launch and followed beyond the measured ledger cutoff for complete rotation settlement. The recorded ledger audit stays at the measured cutoff.
 
-The report's dated-heavy sensitivity uses `--roster catalogue --dated-heavy` on the replay and `--dated-heavy` on its independent audit. Routine mixed replays use `--roster catalogue` by itself.
+Add `--original-comparison` to replay or audit data from the original pins. The dated-heavy sensitivity also uses `--roster catalogue --dated-heavy` on the replay and `--dated-heavy` on its independent audit. Routine mixed replays use `--roster catalogue` by itself.
 
 Run the performance fixture in a quiet execution environment. Use `--operational-mix` to include concurrent planning, ACARS, booking, approved Otto activity and native stocking. Add `--fixed-load` for the four-AWB comparison and `--enabled` for the candidate. Run `--trace` separately to measure the first capture and SQLite statements. Use `--otto-first` to assign the first capture to Otto.
 

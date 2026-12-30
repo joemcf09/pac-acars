@@ -21,8 +21,11 @@ MIXED_FIXTURE = "dc06-final-v2-mixed"
 # duties flexible. Preserve their intended departure clocks and aircraft.
 MIXED_FLEXIBLE_OUTBOUND = frozenset(("PAC1022", "PAC1021", "PAC1469", "PAC3023", "PAC2016",
                                      "PAC1143", "PAC6002", "PAC1251"))
-UPSTREAM = "35b7c43132968253a05f2667192aef1ad59b3480"
-CANDIDATE = "a9e9be2eb1d9a422b98acc610c114884320401a1"
+UPSTREAM = "a494a22bb4ad70fde1e4d939e24161356eb25b90"
+CANDIDATE = "366b832082e02cf38e2d5b04a6ece64b5e41bd3d"
+ORIGINAL_RUNTIME = {"A": "35b7c43132968253a05f2667192aef1ad59b3480",
+                    "B": "a9e9be2eb1d9a422b98acc610c114884320401a1"}
+CURRENT_RUNTIME = {"A": UPSTREAM, "B": CANDIDATE}
 DAY = 86_400
 ACTOR = "PAC Validation Maintenance"
 
@@ -176,11 +179,12 @@ def main():
     parser.add_argument("--warmup", type=int, default=14)
     parser.add_argument("--days", type=int, default=90)
     parser.add_argument("--dated-heavy", action="store_true", help="Reproduce the original mostly dated sensitivity.")
+    parser.add_argument("--original-comparison", action="store_true", help="Use the original pre-integration runtime commits.")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     commit = subprocess.check_output(["git", "-C", str(args.checkout), "rev-parse", "HEAD"], text=True).strip()
-    if commit != (UPSTREAM if args.arm == "A" else CANDIDATE):
+    if commit != (ORIGINAL_RUNTIME if args.original_comparison else CURRENT_RUNTIME)[args.arm]:
         parser.error(f"Unexpected runtime commit {commit} for arm {args.arm}.")
     database = args.output.with_suffix("").with_suffix(".db")
     if args.output.exists() or database.exists():

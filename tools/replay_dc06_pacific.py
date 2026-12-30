@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from replay_dc06_validation import ACTOR, CANDIDATE, DAY, OperationalReplay, UPSTREAM
+from replay_dc06_validation import ACTOR, CURRENT_RUNTIME, DAY, ORIGINAL_RUNTIME, OperationalReplay
 
 
 PACIFIC = ("PAC7001", "PAC7008", "PAC1469", "PAC7014")
@@ -179,9 +179,10 @@ def main():
     parser.add_argument("--warmup", type=int, default=14)
     parser.add_argument("--days", type=int, default=90)
     parser.add_argument("--reserve", action="store_true")
+    parser.add_argument("--original-comparison", action="store_true", help="Use the original pre-integration runtime commits.")
     args = parser.parse_args()
     commit = subprocess.check_output(["git", "-C", str(args.checkout), "rev-parse", "HEAD"], text=True).strip()
-    if commit != (UPSTREAM if args.arm == "A" else CANDIDATE) or args.output.exists():
+    if commit != (ORIGINAL_RUNTIME if args.original_comparison else CURRENT_RUNTIME)[args.arm] or args.output.exists():
         parser.error("Use the frozen arm checkout and a fresh output path.")
     sys.path[:0] = [str(args.checkout.resolve()), str(args.checkout.resolve() / "tests")]
     with TemporaryDirectory(prefix="dc06-pacific-", dir=args.scratch) as data, redirect_stdout(sys.stderr):
