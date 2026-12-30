@@ -27,6 +27,16 @@ Commercial completions are economic arrival records in the period. Planned offer
 
 Recorded operating contribution is the finance report for the same UTC ledger window. Sector costs and fully allocated flight economics retain their own reconciliation basis. The fleet sensitivity shows modeled calendar ownership and dry-lease costs with embedded flight ownership removed. It also retains a separate road delivery cost estimate for existing road commitments. Each full period and each 30-day period gets its own treasury audit. The preceding 90-day combined-candidate and shorter corrective screening remain preserved as separate evidence.
 
+## Controlled operational verification
+
+The pilot fixture used the real loadsheet, booking, ACARS start and completion, PIREP, custody and settlement APIs. It exercised cold KSFO, stocked KLAX, thin KSEA, KMIA with an existing KFLL road commitment, a manual JFK selection, a CLT feeder, an EDDP international flight and a deliberate empty KSFO flight. The warehouse was seeded before the ordinary pilot opened planning. Freight remained bounded, eligible existing cargo loaded first, and manual and empty choices were honored. Every chosen AWB moved once, and re-filing was rejected. Filing uses net freight for the commercial calculation. Loaded gross payload includes equipment tare, as checked by the Chromium SimBrief handoff test. The isolated synthetic recorder triggered the normal position-jump review gate on six flights. Staff accepted those test PIREPs through the ordinary review API; provisional freight revenue became payable only after approval. This is separate from cargo generation and release preparation.
+
+The Otto restart fixture examined the schedule and automatic option browser with zero AWB awards. It then loaded a genuine KCVG–KSFO plan, and a human preliminary loadsheet read the same four existing AWBs. Repeating the dispatch commitment returned the original operation. The feature was disabled while the flight was committed, before a different route was opened. No new award was created. A fresh worker process then ran departure, arrival and settlement, posted four AWB movements and four commercial effects, and found zero transitions on the final repeated poll.
+
+## Release verification
+
+The isolated migration suite passed 34 checks. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks after the isolated harness began polling the production health gate following a restart. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The same test's pilot-data query had succeeded. The correction changes only test readiness polling. The actual release scripts and service units are unchanged. The real-venv staging run reached its health gates and preserved the pilot-data sentinel through deployment and rollback. Its standalone `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. The static checks covering the actual systemd paths passed.
+
 ## Reproduce
 
 Create detached worktrees at the two recorded commits. Use a separate output prefix and the repository's application dependency environment. The same runner selects A or B and either the Basic roster `catalogue-basic` or the mixed roster `catalogue`.
