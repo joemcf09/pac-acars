@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, ExitStack
 import json
 from math import ceil
 import os
@@ -68,15 +68,32 @@ def run(app, args):
 
     def request(client, method, path, *, body=None, headers=None):
         thread = threading.get_ident()
-        statements, writer = [], []
+        statements, writer, writer_phase, writer_entry = [], [], [], []
+        work = {"automatic_selection_ms": 0, "departure_capture_ms": 0}
         start = time.perf_counter()
         cpu = time.thread_time()
 
         def trace(sql):
-            if threading.get_ident() == thread:
-                statements.append(sql)
-                if sql == "BEGIN IMMEDIATE":
-                    writer.append(time.perf_counter())
+            if threading.get_ident() != thread:
+                return
+            previous = statements[-1] if statements else None
+            statements.append(sql)
+            if sql == "BEGIN IMMEDIATE":
+                writer.append(time.perf_counter())
+            elif previous == "BEGIN IMMEDIATE":
+                writer_entry.append((time.perf_counter() - writer[-1]) * 1000)
+            if sql in ("COMMIT", "ROLLBACK") and len(writer) > len(writer_phase):
+                writer_phase.append((time.perf_counter() - writer[-1]) * 1000)
+
+        def measured(function, name):
+            def measure(*args, **kwargs):
+                started = time.perf_counter()
+                try:
+                    return function(*args, **kwargs)
+                finally:
+                    work[name] += (time.perf_counter() - started) * 1000
+
+            return measure
 
         # Instrument one group at a time so concurrent samples measure latency
         # without swapping the process-wide DB opener under another request.
@@ -86,14 +103,21 @@ def run(app, args):
                 con.set_trace_callback(trace)
                 return con
 
-            with patch.object(sqlite3, "connect", connect):
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(sqlite3, "connect", connect))
+                stack.enter_context(patch.object(app, "automatic_cargo",
+                    measured(app.automatic_cargo, "automatic_selection_ms")))
+                if hasattr(app, "cargo_departures"):
+                    stack.enter_context(patch.object(app.cargo_departures, "capture",
+                        measured(app.cargo_departures.capture, "departure_capture_ms")))
                 response = client.open(path, method=method, json=body, headers=headers)
         else:
             response = client.open(path, method=method, json=body, headers=headers)
         elapsed = (time.perf_counter() - start) * 1000
         assert response.status_code == 200, response.get_json()
         row = dict(ms=elapsed, cpu_ms=(time.thread_time()-cpu)*1000, statements=len(statements),
-                   writer_transactions=len(writer))
+                   writer_transactions=len(writer), writer_phase_ms=sum(writer_phase),
+                   writer_entry_ms=sum(writer_entry), **work)
         return response.get_json(), row
 
     def human():

@@ -71,13 +71,21 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
         room = min(room, context["stock_payload_limit"](leg, frame["type"], con=con))
     origin, dest = sector["origin"], sector["destination"]
     routes = context["scheduled_connectivity"](con)
-    eligible = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission)
     through = mission["soc_rotation"]["technical_origin"]
-    if not through:
-        eligible = [item for item in eligible if cargo_network.automatic_progress(item, origin, sector["unload"])]
-    selected = eligible if through else context["automatic_cargo"](
-        con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT,
-        arrival_at=departure + flight[3] * 60)
+
+    def stock():
+        rows = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission)
+        if through:
+            return rows
+        return [item for item in rows if cargo_network.automatic_progress(item, origin, sector["unload"])]
+
+    def allocate(eligible):
+        return eligible if through else context["automatic_cargo"](
+            con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT,
+            arrival_at=departure + flight[3] * 60)
+
+    eligible = stock()
+    selected = allocate(eligible)
     if capture and not through and cargo_departures.enabled(rules) and departure <= now + cargo_departures.PLANNING_HORIZON:
         assessment = context["flight_zone"](mission, dict(nav or {}, route_points=(nav or {}).get("points")),
             at=departure, end_at=departure + flight[3] * 60, con=con)
@@ -88,6 +96,9 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
             current = rotations.instance(database, plan["id"])
             if (step == 0 and current) or (step and (not current or current["status"] != "active")):
                 return False
+            if step and not database.execute("""SELECT 1 FROM otto_rotation_dispatch
+                    WHERE instance=? AND sector=? AND status='ground' AND next_at<=?""", (plan["id"], step, now)).fetchone():
+                return False
             try:
                 tail = otto.aircraft(database, mission, registration, context, rules, now)
             except ValueError:
@@ -96,11 +107,11 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
 
         added = cargo_departures.capture(con, context, mission, frame["type"], room, selected, now,
                                         arrival_at=departure + flight[3] * 60, validate=validate)
-        if added:
-            selected.extend(added)
-            eligible.extend(added)
-        elif added is None:
-            return sector_inputs(con, context, plan, step, registration, options, actor, now, importing=importing)
+        if added or added is None:
+            # Use the same persisted ordering and evidence as OFP validation
+            # and dispatch, including older departure freight at this station.
+            eligible = stock()
+            selected = allocate(eligible)
     for item in selected:
         stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
         if through:
@@ -316,29 +327,7 @@ def due(con, now):
         ORDER BY next_at,instance LIMIT 1""", (now,)).fetchone()
 
 
-def stock_due_sector(con, job, context, now):
-    """Plan supplemental intake only for the next authorized, due commercial sector."""
-    policy = otto.policy(con)
-    if not policy["enabled"] or otto.commitment_count(con) >= policy["maximum"]:
-        return
-    current = rotations.instance(con, job["instance"])
-    if not current or current["status"] != "active":
-        return
-    plan = json.loads(current["plan"])
-    step = job["sector"]
-    if plan["sectors"][step]["technical_origin"]:
-        return
-    tail = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (current["asset"],)).fetchone()
-    if tail:
-        try:
-            sector_inputs(con, context, plan, step, tail["reg"], json.loads(job["options"]), job["actor"], now,
-                          capture=True)
-        except ValueError:
-            # The standard release records operational holds and review details.
-            return
-
-
-def ground_release(con, job, context, now):
+def ground_release(con, job, context, now, *, capture=False):
     try:
         policy = otto.policy(con)
         if not policy["enabled"]:
@@ -350,7 +339,8 @@ def ground_release(con, job, context, now):
         tail = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (current["asset"],)).fetchone()
         if not tail:
             raise ValueError("The assigned tail is missing. Reconcile the aircraft before continuing.")
-        detail = prepare(con, context, plan, job["sector"], tail["reg"], json.loads(job["options"]), job["actor"], now)
+        detail = prepare(con, context, plan, job["sector"], tail["reg"], json.loads(job["options"]), job["actor"], now,
+                         capture=capture)
         return plan, detail, None
     except (ValueError, RuntimeError, KeyError, TypeError) as error:
         return None, None, error

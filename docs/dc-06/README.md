@@ -1,6 +1,6 @@
 # DC-06 · Cargo demand and departure planning
 
-**Activation recommendation: NO-GO for production.** Keep Departure-backed cargo generation disabled until owner-approved staging and the full network verification are complete. Start staging at 45% if the owner authorizes activation.
+**NO-GO for production activation.** Keep Departure-backed cargo generation disabled until owner-approved staging and the full network verification are complete. Start staging at 45% if the owner authorizes activation.
 
 ## Architecture and root cause
 

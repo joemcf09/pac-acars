@@ -982,15 +982,15 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, context=None, metrics=N
                 tick = time.monotonic()
                 planned_ground = None
                 if ground and (not due or ground["next_at"] < due["next_at"]):
-                    if cargo_departures.enabled(context["settings"]()):
-                        phase = "departure_stock"
-                        otto_rotations.stock_due_sector(con, ground, context, now)
                     phase = "rotation_plan"
                     version = con.execute("PRAGMA data_version").fetchone()[0]
                     rules = context["settings"]()
-                    with con:
-                        con.execute("BEGIN")
-                        planned_ground = otto_rotations.ground_release(con, ground, context, now)
+                    if cargo_departures.enabled(rules):
+                        planned_ground = otto_rotations.ground_release(con, ground, context, now, capture=True)
+                    else:
+                        with con:
+                            con.execute("BEGIN")
+                            planned_ground = otto_rotations.ground_release(con, ground, context, now)
                 failure = None
                 acquiring = time.monotonic()
                 with con:

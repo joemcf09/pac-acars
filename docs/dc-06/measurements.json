@@ -267,32 +267,32 @@
     }
   },
   "benchmarks": {
-    "bench-candidate-concurrent": {
+    "bench-upstream-concurrent": {
       "active_awbs": 100000,
       "at_origin": 155,
       "samples": 10,
-      "enabled": true,
+      "enabled": false,
       "trace": false,
       "first_human": {
-        "ms": 1479.8564789998636,
-        "cpu_ms": 573.080031,
+        "ms": 335.12265099989236,
+        "cpu_ms": 256.8559290000003,
         "statements": 0,
         "writer_transactions": 0
       },
-      "first_net_lbs": 25346,
-      "first_gross_lbs": 28648,
-      "supplemental_awbs": 4,
-      "supplemental_lbs": 20546.0,
-      "process_peak_rss_kib": 194968,
+      "first_net_lbs": 2400,
+      "first_gross_lbs": 2654,
+      "supplemental_awbs": 0,
+      "supplemental_lbs": 0,
+      "process_peak_rss_kib": 196568,
       "timings": {
         "human_loadsheet": {
           "ms": {
-            "median": 964.81,
-            "p95": 1526.65
+            "median": 591.95,
+            "p95": 803.22
           },
           "cpu_ms": {
-            "median": 675.64,
-            "p95": 956.06
+            "median": 405.1,
+            "p95": 638.51
           },
           "statements": {
             "median": 0.0,
@@ -305,12 +305,12 @@
         },
         "otto_loadsheet": {
           "ms": {
-            "median": 327.06,
-            "p95": 590.17
+            "median": 103.91,
+            "p95": 200.43
           },
           "cpu_ms": {
-            "median": 230.96,
-            "p95": 467.17
+            "median": 93.92,
+            "p95": 165.72
           },
           "statements": {
             "median": 0.0,
@@ -323,12 +323,12 @@
         },
         "booking": {
           "ms": {
-            "median": 380.63,
-            "p95": 587.21
+            "median": 198.73,
+            "p95": 317.36
           },
           "cpu_ms": {
-            "median": 248.21,
-            "p95": 402.24
+            "median": 137.81,
+            "p95": 250.79
           },
           "statements": {
             "median": 0.0,
@@ -341,12 +341,12 @@
         },
         "concurrent_human": {
           "ms": {
-            "median": 1116.0,
-            "p95": 2336.76
+            "median": 823.32,
+            "p95": 1600.7
           },
           "cpu_ms": {
-            "median": 406.4,
-            "p95": 707.24
+            "median": 409.02,
+            "p95": 821.79
           },
           "statements": {
             "median": 0.0,
@@ -359,12 +359,12 @@
         },
         "concurrent_otto": {
           "ms": {
-            "median": 475.38,
-            "p95": 1494.36
+            "median": 401.97,
+            "p95": 1161.95
           },
           "cpu_ms": {
-            "median": 177.43,
-            "p95": 345.96
+            "median": 173.26,
+            "p95": 344.74
           },
           "statements": {
             "median": 0.0,
@@ -373,80 +373,6 @@
           "writer_transactions": {
             "median": 0.0,
             "p95": 0
-          }
-        }
-      }
-    },
-    "bench-candidate-trace": {
-      "active_awbs": 100000,
-      "at_origin": 155,
-      "samples": 10,
-      "enabled": true,
-      "trace": true,
-      "first_human": {
-        "ms": 804.5504190001793,
-        "cpu_ms": 639.698868,
-        "statements": 77,
-        "writer_transactions": 1
-      },
-      "first_net_lbs": 25346,
-      "first_gross_lbs": 28648,
-      "supplemental_awbs": 4,
-      "supplemental_lbs": 20546.0,
-      "process_peak_rss_kib": 195300,
-      "timings": {
-        "human_loadsheet": {
-          "ms": {
-            "median": 333.05,
-            "p95": 983.05
-          },
-          "cpu_ms": {
-            "median": 254.58,
-            "p95": 766.61
-          },
-          "statements": {
-            "median": 19.0,
-            "p95": 19
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        },
-        "otto_loadsheet": {
-          "ms": {
-            "median": 184.23,
-            "p95": 371.82
-          },
-          "cpu_ms": {
-            "median": 146.88,
-            "p95": 303.19
-          },
-          "statements": {
-            "median": 0.0,
-            "p95": 0
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        },
-        "booking": {
-          "ms": {
-            "median": 256.6,
-            "p95": 460.23
-          },
-          "cpu_ms": {
-            "median": 193.93,
-            "p95": 360.02
-          },
-          "statements": {
-            "median": 96.0,
-            "p95": 96
-          },
-          "writer_transactions": {
-            "median": 1.0,
-            "p95": 1
           }
         }
       }
@@ -561,36 +487,36 @@
         }
       }
     },
-    "bench-final-trace": {
+    "bench-upstream-statements": {
       "active_awbs": 100000,
       "at_origin": 155,
       "samples": 10,
-      "enabled": true,
+      "enabled": false,
       "trace": true,
       "first_human": {
-        "ms": 1349.0930169998592,
-        "cpu_ms": 631.2052000000001,
-        "statements": 127,
-        "writer_transactions": 1
+        "ms": 425.3165519999129,
+        "cpu_ms": 392.737919,
+        "statements": 40,
+        "writer_transactions": 0
       },
-      "first_net_lbs": 25346,
-      "first_gross_lbs": 28648,
-      "supplemental_awbs": 4,
-      "supplemental_lbs": 20546.0,
-      "process_peak_rss_kib": 194692,
+      "first_net_lbs": 2400,
+      "first_gross_lbs": 2654,
+      "supplemental_awbs": 0,
+      "supplemental_lbs": 0,
+      "process_peak_rss_kib": 195288,
       "timings": {
         "human_loadsheet": {
           "ms": {
-            "median": 606.49,
-            "p95": 1006.85
+            "median": 199.64,
+            "p95": 347.47
           },
           "cpu_ms": {
-            "median": 290.65,
-            "p95": 485.39
+            "median": 199.22,
+            "p95": 301.18
           },
           "statements": {
-            "median": 41.0,
-            "p95": 41
+            "median": 38.0,
+            "p95": 38
           },
           "writer_transactions": {
             "median": 0.0,
@@ -599,12 +525,12 @@
         },
         "otto_loadsheet": {
           "ms": {
-            "median": 211.31,
-            "p95": 357.93
+            "median": 59.48,
+            "p95": 84.42
           },
           "cpu_ms": {
-            "median": 99.64,
-            "p95": 223.47
+            "median": 59.27,
+            "p95": 84.42
           },
           "statements": {
             "median": 40.0,
@@ -617,12 +543,86 @@
         },
         "booking": {
           "ms": {
-            "median": 286.74,
-            "p95": 533.8
+            "median": 87.88,
+            "p95": 287.89
           },
           "cpu_ms": {
-            "median": 139.09,
-            "p95": 284.14
+            "median": 83.74,
+            "p95": 260.47
+          },
+          "statements": {
+            "median": 98.0,
+            "p95": 98
+          },
+          "writer_transactions": {
+            "median": 1.0,
+            "p95": 1
+          }
+        }
+      }
+    },
+    "bench-reuse-statements": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": true,
+      "trace": true,
+      "first_human": {
+        "ms": 370.07737299995824,
+        "cpu_ms": 358.4875689999993,
+        "statements": 124,
+        "writer_transactions": 1
+      },
+      "first_net_lbs": 25346,
+      "first_gross_lbs": 28648,
+      "supplemental_awbs": 4,
+      "supplemental_lbs": 20546.0,
+      "process_peak_rss_kib": 195164,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 231.33,
+            "p95": 420.48
+          },
+          "cpu_ms": {
+            "median": 219.14,
+            "p95": 387.25
+          },
+          "statements": {
+            "median": 38.0,
+            "p95": 38
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 102.41,
+            "p95": 197.77
+          },
+          "cpu_ms": {
+            "median": 102.2,
+            "p95": 196.82
+          },
+          "statements": {
+            "median": 40.0,
+            "p95": 41
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 139.89,
+            "p95": 310.46
+          },
+          "cpu_ms": {
+            "median": 122.23,
+            "p95": 281.88
           },
           "statements": {
             "median": 130.0,
@@ -635,186 +635,254 @@
         }
       }
     },
-    "bench-upstream-concurrent": {
-      "active_awbs": 100000,
-      "at_origin": 155,
-      "samples": 10,
-      "enabled": false,
-      "trace": false,
-      "first_human": {
-        "ms": 335.12265099989236,
-        "cpu_ms": 256.8559290000003,
-        "statements": 0,
-        "writer_transactions": 0
-      },
-      "first_net_lbs": 2400,
-      "first_gross_lbs": 2654,
-      "supplemental_awbs": 0,
-      "supplemental_lbs": 0,
-      "process_peak_rss_kib": 196568,
-      "timings": {
-        "human_loadsheet": {
-          "ms": {
-            "median": 591.95,
-            "p95": 803.22
-          },
-          "cpu_ms": {
-            "median": 405.1,
-            "p95": 638.51
-          },
-          "statements": {
-            "median": 0.0,
-            "p95": 0
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        },
-        "otto_loadsheet": {
-          "ms": {
-            "median": 103.91,
-            "p95": 200.43
-          },
-          "cpu_ms": {
-            "median": 93.92,
-            "p95": 165.72
-          },
-          "statements": {
-            "median": 0.0,
-            "p95": 0
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        },
-        "booking": {
-          "ms": {
-            "median": 198.73,
-            "p95": 317.36
-          },
-          "cpu_ms": {
-            "median": 137.81,
-            "p95": 250.79
-          },
-          "statements": {
-            "median": 0.0,
-            "p95": 0
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        },
-        "concurrent_human": {
-          "ms": {
-            "median": 823.32,
-            "p95": 1600.7
-          },
-          "cpu_ms": {
-            "median": 409.02,
-            "p95": 821.79
-          },
-          "statements": {
-            "median": 0.0,
-            "p95": 0
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        },
-        "concurrent_otto": {
-          "ms": {
-            "median": 401.97,
-            "p95": 1161.95
-          },
-          "cpu_ms": {
-            "median": 173.26,
-            "p95": 344.74
-          },
-          "statements": {
-            "median": 0.0,
-            "p95": 0
-          },
-          "writer_transactions": {
-            "median": 0.0,
-            "p95": 0
-          }
-        }
-      }
-    },
-    "bench-upstream-trace": {
+    "bench-instrumented-upstream": {
       "active_awbs": 100000,
       "at_origin": 155,
       "samples": 10,
       "enabled": false,
       "trace": true,
       "first_human": {
-        "ms": 704.4009079997977,
-        "cpu_ms": 562.0012889999995,
-        "statements": 17,
-        "writer_transactions": 0
+        "ms": 762.2556449996409,
+        "cpu_ms": 559.4236499999994,
+        "statements": 40,
+        "writer_transactions": 0,
+        "writer_phase_ms": 0,
+        "writer_entry_ms": 0,
+        "automatic_selection_ms": 120.26103299967872,
+        "departure_capture_ms": 0
       },
       "first_net_lbs": 2400,
       "first_gross_lbs": 2654,
       "supplemental_awbs": 0,
       "supplemental_lbs": 0,
-      "process_peak_rss_kib": 196096,
+      "process_peak_rss_kib": 194368,
       "timings": {
         "human_loadsheet": {
           "ms": {
-            "median": 581.82,
-            "p95": 816.31
+            "median": 511.4,
+            "p95": 837.96
           },
           "cpu_ms": {
-            "median": 472.75,
-            "p95": 609.47
+            "median": 446.49,
+            "p95": 674.64
           },
           "statements": {
-            "median": 15.0,
-            "p95": 15
+            "median": 38.0,
+            "p95": 38
           },
           "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_phase_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_entry_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "automatic_selection_ms": {
+            "median": 27.25,
+            "p95": 55.68
+          },
+          "departure_capture_ms": {
             "median": 0.0,
             "p95": 0
           }
         },
         "otto_loadsheet": {
           "ms": {
-            "median": 223.76,
-            "p95": 368.01
+            "median": 121.53,
+            "p95": 480.41
           },
           "cpu_ms": {
-            "median": 173.16,
-            "p95": 297.03
+            "median": 113.79,
+            "p95": 311.15
           },
           "statements": {
+            "median": 40.0,
+            "p95": 41
+          },
+          "writer_transactions": {
             "median": 0.0,
             "p95": 0
           },
-          "writer_transactions": {
+          "writer_phase_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_entry_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "automatic_selection_ms": {
+            "median": 3.55,
+            "p95": 80.89
+          },
+          "departure_capture_ms": {
             "median": 0.0,
             "p95": 0
           }
         },
         "booking": {
           "ms": {
-            "median": 285.4,
-            "p95": 494.68
+            "median": 247.42,
+            "p95": 496.75
           },
           "cpu_ms": {
-            "median": 204.34,
-            "p95": 367.33
+            "median": 176.3,
+            "p95": 400.41
           },
           "statements": {
-            "median": 65.0,
-            "p95": 65
+            "median": 98.0,
+            "p95": 98
           },
           "writer_transactions": {
             "median": 1.0,
             "p95": 1
+          },
+          "writer_phase_ms": {
+            "median": 15.26,
+            "p95": 77.23
+          },
+          "writer_entry_ms": {
+            "median": 5.7,
+            "p95": 46.46
+          },
+          "automatic_selection_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "departure_capture_ms": {
+            "median": 0.0,
+            "p95": 0
+          }
+        }
+      }
+    },
+    "bench-instrumented-candidate": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": true,
+      "trace": true,
+      "first_human": {
+        "ms": 550.9851540000454,
+        "cpu_ms": 391.0481359999993,
+        "statements": 124,
+        "writer_transactions": 1,
+        "writer_phase_ms": 26.688009000281454,
+        "writer_entry_ms": 0.1870310002232145,
+        "automatic_selection_ms": 54.242921999957616,
+        "departure_capture_ms": 213.95622200043363
+      },
+      "first_net_lbs": 25346,
+      "first_gross_lbs": 28648,
+      "supplemental_awbs": 4,
+      "supplemental_lbs": 20546.0,
+      "process_peak_rss_kib": 197100,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 295.23,
+            "p95": 470.87
+          },
+          "cpu_ms": {
+            "median": 224.82,
+            "p95": 398.59
+          },
+          "statements": {
+            "median": 38.0,
+            "p95": 38
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_phase_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_entry_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "automatic_selection_ms": {
+            "median": 4.38,
+            "p95": 29.36
+          },
+          "departure_capture_ms": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 124.65,
+            "p95": 231.44
+          },
+          "cpu_ms": {
+            "median": 97.8,
+            "p95": 161.67
+          },
+          "statements": {
+            "median": 40.0,
+            "p95": 41
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_phase_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_entry_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "automatic_selection_ms": {
+            "median": 6.26,
+            "p95": 51.32
+          },
+          "departure_capture_ms": {
+            "median": 2.46,
+            "p95": 12.55
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 171.89,
+            "p95": 299.82
+          },
+          "cpu_ms": {
+            "median": 139.78,
+            "p95": 237.28
+          },
+          "statements": {
+            "median": 130.0,
+            "p95": 130
+          },
+          "writer_transactions": {
+            "median": 1.0,
+            "p95": 1
+          },
+          "writer_phase_ms": {
+            "median": 14.14,
+            "p95": 46.32
+          },
+          "writer_entry_ms": {
+            "median": 4.02,
+            "p95": 8.46
+          },
+          "automatic_selection_ms": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "departure_capture_ms": {
+            "median": 0.0,
+            "p95": 0
           }
         }
       }
