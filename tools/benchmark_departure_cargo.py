@@ -246,9 +246,13 @@ def run(app, args):
                 lambda: depart_at + 86400, limit=1, context=vars(app), metrics=values))
             return result, time_usage | {k: values.get(k, 0) for k in ("writer_wait_ms", "commit_ms", "max_transition_ms")}
 
-        applied, failures, stocked = 0, 0, 0
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            for _ in range(args.samples):
+        applied, failures, stocked, stock_ticks = 0, 0, 0, 0
+        wall_time = time.time
+        clock_offset = 0
+        # Sample multiple real stocking windows while retaining the application's normal cadence.
+        with patch.object(time, "time", lambda: wall_time() + clock_offset), ThreadPoolExecutor(max_workers=6) as pool:
+            for index in range(args.samples):
+                clock_offset = (index // 10) * cargo_orders.TICK_S
                 barrier = threading.Barrier(6)
 
                 def together(operation):
@@ -256,10 +260,11 @@ def run(app, args):
                     return operation()
 
                 requests = (human, otto, lambda: telemetry("mixed_checkpoint"), booking_operation, automated_operation,
-                            lambda: timed(lambda: app.stock_cargo_orders(background=True, force=True)))
+                            lambda: timed(lambda: app.stock_cargo_orders(background=True)))
                 h, o, a, b, w, s = [pool.submit(together, operation) for operation in requests]
-                groups["mixed_human"].append(h.result()[1])
-                groups["mixed_otto"].append(o.result()[1])
+                human_time, otto_time = h.result()[1], o.result()[1]
+                groups["mixed_human"].append(human_time)
+                groups["mixed_otto"].append(otto_time)
                 live, checkpoint = a.result()
                 groups["mixed_live"].append(live)
                 groups["mixed_checkpoint"].append(checkpoint)
@@ -274,11 +279,17 @@ def run(app, args):
                 stock_result, stock_time = s.result()
                 groups["mixed_stock_worker"].append(stock_time)
                 stocked += stock_result is not None
+                if stock_result is not None and "stations_visited" in stock_result:
+                    stock_ticks += 1
+                    for name, result in (("human", human_time), ("otto", otto_time), ("live", live),
+                                         ("checkpoint", checkpoint), ("booking", booking_time), ("stock_worker", stock_time)):
+                        groups[f"mixed_active_stock_{name}"].append(result)
                 if booked:
                     # Reset this isolated pilot after the timed operations have finished.
                     request(booking_pilot, "DELETE", "/api/booking", body={"requested_at": booked["requested_at"]})
         workload = dict(approved_releases=len(releases), applied_otto_transitions=applied,
-                        otto_failures=failures, stock_completed=stocked, stock_attempts=args.samples)
+                        otto_failures=failures, stock_completed=stocked, stock_attempts=args.samples,
+                        active_stock_ticks=stock_ticks)
     with closing(app.db()) as con:
         supplemental = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0)
             FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()
