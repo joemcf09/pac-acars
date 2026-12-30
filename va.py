@@ -23,6 +23,7 @@ from otto_state import ACTIVE as OTTO_ACTIVE
 import datetime as dt
 import hashlib
 import json
+import pirep_telemetry
 import math
 import re
 import time
@@ -3677,7 +3678,7 @@ def staff_waive(pid):
         if passed_now.get("line") and row["mission_id"] == CHECKRIDE_ID and row["review_status"] == "Accepted" and not row["demo"]:
             mark_line_checkride_passed(con, row["pilot_id"])
         con.execute("UPDATE pireps SET score=?, grade=?, points=?, bonus_points=?, detail=? WHERE id=?",
-                    (score, grade, points, sum(x[1] for x in bonuses), json.dumps(d), pid))
+                    (score, grade, points, sum(x[1] for x in bonuses), pirep_telemetry.serialize_detail(d), pid))
         record_accepted_type_pass(con, pid)
         if b.get("release_airframe") and row["airframe"]:
             reconcile_maintenance_release(con, row["airframe"], time.time())
