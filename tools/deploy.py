@@ -45,7 +45,8 @@ SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "releases", "shared"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
 # acars_client/window-profile/ is the Edge profile the desktop client creates when it runs from source (900+ MB of
 # cache); flight_state.pkl, acars.log and the pid file are that client's local state. None of it belongs on the server.
-SKIP_REL = ("static/downloads/", "acars_client/config.json", "acars_client/build/", "acars_client/window-profile/",
+# Review evidence is maintained in Git and is not served by the website.
+SKIP_REL = ("docs/", "static/downloads/", "acars_client/config.json", "acars_client/build/", "acars_client/window-profile/",
             "acars_client/flight_state.pkl", "acars_client/acars.log", "acars_client/pac-acars.pid")
 # the only files under data/ that ship with the code (PAC's public reference data)
 DATA_REFERENCE = {"airports.json", "cargo_demand.json", "cargo_markets.json", "cargo_tariffs.json",

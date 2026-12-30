@@ -70,7 +70,7 @@ def test_recovery_views():
                 return panel
 
             panel = open_loadsheet()
-            expect(panel.get_by_text("1 AWB not eligible for this route", exact=False)).to_be_visible()
+            expect(panel.get_by_text("1 excluded AWB", exact=False)).to_be_visible()
             capture("loadsheet-before")
             feature(dc.SETTING)
             feature(dc.HUMAN)

@@ -1,6 +1,6 @@
 # DC-05 Verification and readiness
 
-Base revision is `fd3ec4ae159350643aacf9f997a29e953948c1b1` from upstream main. The isolated tests and examples use synthetic inventory. The reported MD-11 fixture contains 19 incompatible AWBs totaling 266,640 lb and one route-compatible waybill of 625 lb. The tests check opt-in visibility, whole-AWB payload refusal, automatic exclusion, acknowledgement binding, competing reservations, disablement of new releases, physical station custody, and Staff Otto cancellation.
+The original implementation used upstream `fd3ec4a`. The draft incorporates upstream `9444cda`, including UX-04. The separate upstream comparisons were repeated on `9444cda`. The isolated tests and examples use synthetic inventory. The reported MD-11 fixture contains 19 incompatible AWBs totaling 266,640 lb and one route-compatible waybill of 625 lb. The tests check opt-in visibility, whole-AWB payload refusal, automatic exclusion, acknowledgement binding, competing reservations, disablement of new releases, physical station custody, and Staff Otto cancellation.
 
 | Decision | Recommendation |
 | --- | --- |

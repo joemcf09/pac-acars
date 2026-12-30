@@ -50,12 +50,12 @@ def classifier(routes, origin, arrival):
     return classify
 
 
-def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None):
+def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None, exclusion=None):
     baseline = (classify or classifier(routes, origin, arrival))(final, allow_partner)
     if not data.get("unified_persistent_cargo"):
         return baseline
     compatible, truck = cargo_network.eligible_sector(routes, origin, arrival, final, data,
-                                                       dispatch_policy=dispatch_policy)
+                                                       dispatch_policy=dispatch_policy, exclusion=exclusion)
     if baseline.get("partner") and (not compatible or truck and data.get("truck_from") != arrival):
         return baseline
     kind = "direct" if final == arrival else "ground" if truck else "onward" if compatible else "consolidation"
@@ -69,18 +69,26 @@ def cargo_problem(con, item, held, mission, confirmed_custody):
     return cargo_network.allocation_problem(con, item, mission, confirmed_custody=confirmed_custody)
 
 
-def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None,
+def available_stock(con, origin, now, held):
+    return (cargo_network.waiting_transfers(con, origin, now, release_fields=True), held,
+            cargo_network.station_bridge_custody(con, origin))
+
+
+def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None, stock=None,
               discretionary_settings=None):
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
-    rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids, release_fields=True)
+    if stock is None:
+        rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids, release_fields=True)
+        controlled = discretionary_settings is not None and discretionary_settings.get("unified_persistent_cargo") is True
+        held = cargo_network.current_manifest_refs(con, include_otto=controlled) if rows else (set(), set())
+        confirmed_custody = cargo_network.station_bridge_custody(con, origin) if rows and shipment_ids is None else None
+    else:
+        rows, held, confirmed_custody = stock
     if not rows and shipment_ids is None:
         return []
     classify = classifier(routes, origin, arrival)
-    controlled = discretionary_settings is not None and discretionary_settings.get("unified_persistent_cargo") is True
-    held = cargo_network.current_manifest_refs(con, include_otto=controlled)
-    confirmed_custody = cargo_network.station_bridge_custody(con, origin) if shipment_ids is None else None
     mission = mission or {}
     available = {}
     dispatch_policy = cargo_network.revised_dispatch()
@@ -93,13 +101,25 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             if blocked is not None:
                 blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
             continue
+        exclusion = [] if blocked is not None else None
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data),
-                                 dispatch_policy=dispatch_policy)
+                                 dispatch_policy=dispatch_policy, exclusion=exclusion)
+        incompatible = not routing["route_compatible"]
+        route_exclusion = None
+        category = exclusion[0] if exclusion else "connection"
+        if incompatible and blocked is not None:
+            route_exclusion = cargo_network.transfer_exclusion(row, "route", cargo_network.EXCLUSION_REASONS[category], category)
+        if incompatible and cargo_scope == ROUTE_COMPATIBLE:
+            if route_exclusion:
+                blocked.append(route_exclusion)
+            continue
         problem = cargo_problem(con, item, held, mission, confirmed_custody)
         if problem:
             if shipment_ids is not None:
                 raise ValueError(problem)
+            if blocked is not None:
+                blocked.append(cargo_network.transfer_exclusion(row, "restriction", problem, cargo_network.exclusion_category(problem)))
             continue
         if cargo_discretionary.controlled_warehouse(discretionary_settings, data):
             allow = (cargo_scope == ALL_AVAILABLE and cargo_discretionary.eligible_mission(mission)
@@ -109,11 +129,11 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             evidence["staff_authorization_required"] = evidence["discretionary"]
             if not evidence["manual_allowed"]:
                 if blocked is not None:
-                    blocked.append(dict(cargo_network.transfer_exclusion(row, "route", evidence["reason"]), routing=evidence))
+                    blocked.append(dict(cargo_network.transfer_exclusion(row, "route", evidence["reason"], category), routing=evidence))
                 continue
             routing = {**routing, **evidence}
-        elif not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
-            continue
+        elif route_exclusion:
+            blocked.append(route_exclusion)
         receipt = item.pop("receipt")
         item.update(routing=routing, truck=routing["classification"] == "ground",
                     customer_deadline=cargo_network.retained_deadline(

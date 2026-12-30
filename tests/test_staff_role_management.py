@@ -255,6 +255,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     reviewed_extensions.add(("GET", "/api/staff/cargo-demand/recovery"))
     otto_reads = {("GET", "/api/staff/otto"), ("GET", "/api/staff/otto/<flight_id>"), ("GET", "/api/staff/otto/priorities"),
                   ("GET", "/api/staff/otto/rotations"), ("GET", "/api/staff/otto/routings"),
+                  ("GET", "/api/staff/otto/fleet-locations"),
                   ("GET", "/api/staff/otto/navigation")}
     otto_dispatch = {("GET", "/api/staff/otto/options"), ("GET", "/api/staff/otto/schedules"),
                      ("POST", "/api/staff/otto/dispatch"), ("POST", "/api/staff/otto/loadsheet"),
@@ -348,6 +349,11 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         assert observer_access.classification(method, rule) == classification
     staff_routes -= fleet_economics_routes.keys()
     reviewed_extensions.update(fleet_economics_routes)
+    site_updates = {(method, "/api/staff/site-updates") for method in ("GET", "POST")}
+    assert site_updates <= staff_routes
+    assert all(not observer_access.observer_read_allowed(path, method)
+               and company.capability_for(path, method) is None for method, path in site_updates)
+    staff_routes -= site_updates
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

@@ -431,7 +431,7 @@ def test_haab_filtered_station_counts_and_distinct_awbs(station):
     available = list_at("opportunities")
     assert available["total"] == 2 and available["total_weight_lbs"] == 73_780
     assert next(row for row in available["station_counts"] if row["icao"] == "HAAB")["shipments"] == 2
-    assert any(row["icao"] == "VHHH" and row["shipments"] == 0 for row in available["station_counts"])
+    assert all(row["shipments"] > 0 and row["icao"] != "VHHH" for row in available["station_counts"])
     assert available["can_manage_inventory"]
     assert list_at("opportunities", availability="all")["total"] == 4
     assert list_at("delivered")["total"] == 1
@@ -455,6 +455,38 @@ def test_haab_filtered_station_counts_and_distinct_awbs(station):
     access = json_ok(observer.get("/api/cargo/shipments?view=opportunities&station=HAAB&station_counts=1"))
     assert not access["can_manage_inventory"] and access["total"] == 3
     assert observer.get(BASE+"/airport/HAAB/inventory").status_code == 403
+
+
+def test_opportunity_stations_follow_full_filtered_inventory(station):
+    app, owner, _, _ = station
+    now = time.time()
+    stock(app, 27, now=now, origin="HAAB", destination="LIMC")
+    (_, reserved, _), = stock(app, 1, now=now, origin="KCVG", destination="LIMC")
+    (_, transfer, _), = stock(app, 1, now=now, origin="PANC", destination="LIMC")
+    (_, interline, awb), = stock(app, 1, now=now, origin="VHHH", destination="LIMC")
+    (_, delivered, _), = stock(app, 1, now=now, origin="KJFK", destination="LIMC")
+    (_, partner, _), = stock(app, 1, now=now, origin="KDFW", destination="LIMC")
+    with closing(app.db()) as con, con:
+        con.execute("UPDATE cargo_shipments SET reserved_booking_key='ux04-reservation' WHERE id=?", (reserved,))
+        con.execute("UPDATE cargo_shipments SET current_station='KLAX',status='HELD_AT_STATION' WHERE id=?", (transfer,))
+        con.execute("UPDATE cargo_shipments SET booking_key='INTERLINE:UX04' WHERE id=?", (interline,))
+        con.execute("INSERT INTO bridge_inbound(bridge_id,shipment_id,awb,status,taken_at) VALUES ('UX04-INTERLINE',?,?,'taken',?)",
+                    (interline, awb, now))
+        con.execute("UPDATE cargo_shipments SET status='DELIVERED' WHERE id=?", (delivered,))
+        con.execute("UPDATE cargo_shipments SET status='AWAITING_PARTNER' WHERE id=?", (partner,))
+
+    root = "/api/cargo/shipments?view=opportunities&station_counts=1&size=10"
+    first = json_ok(owner.client.get(root + "&page=1"))
+    second = json_ok(owner.client.get(root + "&page=2"))
+    all_stock = json_ok(owner.client.get(root + "&availability=all&page=3"))
+    assert first["total"] == second["total"] == 29 and all_stock["total"] == 30
+    assert len(first["shipments"]) == len(second["shipments"]) == 10
+    assert first["station_counts"] == second["station_counts"] == [
+        {"icao": "HAAB", "shipments": 27}, {"icao": "KLAX", "shipments": 1}, {"icao": "VHHH", "shipments": 1},
+    ]
+    assert all_stock["station_counts"] == [first["station_counts"][0], {"icao": "KCVG", "shipments": 1}, *first["station_counts"][1:]]
+    assert json_ok(owner.client.get(root + "&page=1&station=KCVG"))["total"] == 0
+    assert owner.inspect("KSEA")["physical_lbs"] == 0
 
 
 def test_custody_distinguishes_observed_airborne_from_aged_and_orphaned_reservations(station, monkeypatch):

@@ -611,9 +611,17 @@ async function loadCargo(route = location.hash.slice(1)) {
         <button class="btn ghost small">Apply filters</button>
         <button class="btn ghost small" type="reset">Clear filters</button>
       </form>
-      <div class="row cargo-inline"><p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
-        <div class="row cargo-inline" id="cgoInventoryActions" hidden></div></div>
-      <div id="cgoInventoryOperation" hidden></div><div id="cgoRecoverySummary" class="cargo-summary" hidden></div>
+      <p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
+      <div id="cgoInventory" hidden>
+        <form class="row cargo-inline" id="cgoInventoryStation">
+          <label>Inventory management station <input name="icao" maxlength="4" pattern="[A-Za-z0-9]{3,4}" placeholder="ICAO" required></label>
+          <button type="submit" class="btn ghost small">Select station</button>
+          <span class="muted" role="status"></span>
+        </form>
+        <div class="row cargo-inline" id="cgoInventoryActions"></div>
+        <div id="cgoInventoryOperation"></div>
+      </div>
+      <div id="cgoRecoverySummary" class="cargo-summary" hidden></div>
       <div class="cgo-table-wrap" tabindex="0" aria-label="Air waybill records"><table class="cgo-table ops-table"><thead><tr><th>Air waybill</th><th>Shipment journey</th><th>Commodity</th><th>Pieces · weight</th><th>Status</th><th>Customer deadline</th><th id="cargoSectorHeader">Eligible next sector</th></tr></thead>
         <tbody id="cargoList"></tbody></table></div>
       <div id="cargoPages"></div>
@@ -627,12 +635,13 @@ async function loadCargo(route = location.hash.slice(1)) {
   const active = () => current() && search.isConnected;
   let tab = "waiting", page = 1, size = 25, requestNo = 0;
   let refreshWarehouse;
-  let inventoryAccess = false, inventoryStation = null, inventorySnapshot, inventoryStations = new Set();
+  let inventoryAccess = false, inventoryStation = null, inventorySnapshot, managingStation = null;
+  const inventory = $("#cgoInventory"), inventoryForm = $("#cgoInventoryStation");
   const inventoryActions = $("#cgoInventoryActions"), inventoryOperation = $("#cgoInventoryOperation");
   function stationTools() {
-    const show = inventoryAccess && tab === "waiting";
-    inventoryActions.hidden = inventoryOperation.hidden = !show;
-    const code = show && inventoryStations.has(station.value) ? station.value : null;
+    inventory.hidden = !inventoryAccess || tab !== "waiting";
+    if (inventory.hidden) return;
+    const code = managingStation;
     if (inventoryStation === code && inventoryActions.childNodes.length) return;
     inventoryStation = code;
     cargoStationInventory(inventoryOperation, code, inventorySnapshot, {actions:inventoryActions, onComplete:() => {
@@ -640,6 +649,35 @@ async function loadCargo(route = location.hash.slice(1)) {
       refreshWarehouse?.();
       return refresh();
     }});
+  }
+  inventoryForm.onsubmit = async event => {
+    event.preventDefault();
+    if (!inventoryAccess || !active()) return;
+    const code = inventoryForm.elements.icao.value.trim().toUpperCase();
+    const button = event.submitter, status = inventoryForm.querySelector('[role="status"]');
+    button.disabled = true;
+    try {
+      const matches = await api("/api/airports/search?q=" + encodeURIComponent(code));
+      if (!active() || inventoryForm.elements.icao.value.trim().toUpperCase() !== code) return;
+      const airport = matches.find(item => item.icao === code);
+      if (!airport) { status.textContent = "Enter a known ICAO station code."; return; }
+      inventorySnapshot ||= await api(CARGO_STAFF + "/management");
+      if (!active() || !inventoryAccess || inventoryForm.elements.icao.value.trim().toUpperCase() !== code) return;
+      managingStation = code;
+      inventoryForm.elements.icao.value = code;
+      status.textContent = `Managing ${code} · ${airport.name}`;
+      stationTools();
+    } catch (error) {
+      if (active()) status.textContent = error.message;
+    } finally { button.disabled = false; }
+  };
+  function selectStation(code, empty = false) {
+    if (!Array.from(station.options).some(option => option.value === code)) {
+      const option = new Option(empty ? `${code} · no matching shipments` : code, code);
+      option.disabled = empty;
+      station.add(option);
+    }
+    station.value = code;
   }
   function cargoTab(value) {
     tab = value;
@@ -673,8 +711,7 @@ async function loadCargo(route = location.hash.slice(1)) {
     try { localStorage.setItem(seenKey, String(ov.activity_at)); } catch (e) { /* private window */ }
     const linked = link.get("station");
     if (linked && /^[A-Z0-9]{3,4}$/.test(linked)) {
-      station.add(new Option(linked, linked));
-      station.value = linked;
+      selectStation(linked);
     }
   } catch (e) { if (active()) $("#cargoResults").textContent = e.message; return; }
   search.value = link.get("q") || "";
@@ -717,7 +754,7 @@ async function loadCargo(route = location.hash.slice(1)) {
     }
     el.querySelectorAll("[data-acct-fly]").forEach(b => b.onclick = async () => {
       b.disabled = true;
-      station.value = b.dataset.acctFly;
+      selectStation(b.dataset.acctFly);
       search.value = b.dataset.acctShipper;
       cargoTab("waiting");
       await refresh();
@@ -742,7 +779,7 @@ async function loadCargo(route = location.hash.slice(1)) {
       <div class="kicker">From ${esc(new Date(x.starts + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric" }))}</div><h3>${esc(x.name)}</h3><p>${esc(x.blurb)}</p></article>`).join("")}</div>`);
   root.querySelectorAll("#cgoSeasons [data-cgo-fly]").forEach(b => b.onclick = () => {
     const [from, to] = b.dataset.cgoFly.split("|");
-    station.value = from;
+    selectStation(from);
     destination.value = to;
     page = 1;
     refresh();
@@ -761,18 +798,12 @@ async function loadCargo(route = location.hash.slice(1)) {
     try {
       const result = await api(`/api/cargo/shipments?${params}`);
       if (request !== requestNo || !active()) return;
-      const selected = station.value;
+      const selected = station.value || "ALL";
       const counts = result.station_counts || [];
       station.replaceChildren(new Option("All stations", "ALL"), ...counts.map(x => new Option(`${x.icao} · ${fmt(x.shipments)}`, x.icao)));
-      if (selected !== "ALL" && !counts.some(x => x.icao === selected)) station.add(new Option(`${selected} · 0`, selected));
-      station.value = selected;
-      inventoryAccess = !!result.can_manage_inventory;
-      inventoryStations = new Set(counts.map(x => x.icao));
-      if (inventoryAccess && !inventorySnapshot) {
-        try { inventorySnapshot = await api(CARGO_STAFF + "/management"); }
-        catch (_) { if (request === requestNo) inventoryAccess = false; }
-        if (request !== requestNo || !active()) return;
-      }
+      const unavailable = selected !== "ALL" && !counts.some(item => item.icao === selected);
+      selectStation(selected, unavailable);
+      if (tab === "waiting") inventoryAccess = !!result.can_manage_inventory;
       stationTools();
       const recovery = result.recovery_summary;
       $("#cgoRecoveryFilter").hidden = !recovery;
@@ -784,7 +815,8 @@ async function loadCargo(route = location.hash.slice(1)) {
         <div><span>Urgent recovery freight</span><strong>${cargoLb(recovery.urgent_lbs)}</strong></div>`;
       const shown = result.shipments || [];
       page = result.page;
-      $("#cargoResults").textContent = result.total ? `${fmt(result.total)} ${result.total === 1 ? "shipment" : "shipments"} · ${fmt(result.total_weight_lbs)} lb` : "No shipments match these filters.";
+      $("#cargoResults").textContent = result.total ? `${fmt(result.total)} ${result.total === 1 ? "shipment" : "shipments"} · ${fmt(result.total_weight_lbs)} lb`
+        : unavailable ? `No shipments at ${selected} match these filters. Choose another station or change the filters.` : "No shipments match these filters.";
       const pages = $("#cargoPages");
       pages.innerHTML = operationsPagination(page, result.pages, size);
       pages.querySelectorAll("[data-step]").forEach(button => button.onclick = () => { page += Number(button.dataset.step); refresh(); });

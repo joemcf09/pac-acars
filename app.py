@@ -57,6 +57,7 @@ import cargo_integrity_bulk
 import cargo_network
 import cargo_revenue
 import fleet_economics
+import fleet_locations
 import staff_roles
 import relief
 import acmi
@@ -2225,12 +2226,13 @@ def fleet_stats():
 def serialize_aircraft(ac):
     """Include usable hold volume in API responses without changing the fleet specification."""
     capacity = volume.effective_capacity_m3(ac)
-    return {**{k: v for k, v in ac.items() if k != "_legacy_costs"},
+    private_fields = {"_legacy_costs", "maint_per_bh", "ownership_per_bh", "crew_per_bh"}
+    return {**{k: v for k, v in ac.items() if k not in private_fields},
             "usable_cargo_m3": capacity if capacity and math.isfinite(capacity) else None}
 
 
 def serialize_fleet():
-    return {code: serialize_aircraft(ac) for code, ac in FLEET.items()}
+    return {code: serialize_aircraft(ac) for code, ac in programme_fleet().items()}
 
 
 def save_fleet_custom(code, edits):
@@ -2494,13 +2496,36 @@ def staff_fleet_type_delete(code):
     return jsonify({"ok": True})
 
 
+FLEET_ARTWORK = {p.stem: p.name for p in (Path(app.static_folder) / "fleet" / "profiles").glob("*.png")}
+
+
+@lru_cache(maxsize=32)
+def cargo_catalogue(code):
+    layout = uld_load.profile(code)
+    if not layout:
+        return None
+    widebody = any(row["compartment"] != "main_deck" and row["equipment"][0] != "BULK" for row in layout.values())
+    positions = [dict(position=position, compartment=uld_load.COMPARTMENT_LABELS[row["compartment"]],
+                      equipment=[dict(code=uld, limit=uld_load.group_limits(row, uld)[0]) for uld in row["equipment"]])
+                 for position, row in layout.items()]
+    return dict(body="widebody" if widebody else "narrowbody",
+                main=sum(row["compartment"] == "main_deck" for row in layout.values()),
+                lower=sum(row["compartment"] != "main_deck" for row in layout.values()), positions=positions)
+
+
 @app.get("/api/fleet")
 def get_fleet():
     import auth
     import liveries
-    return jsonify({"fleet": serialize_fleet(), "stats": fleet_stats(), "liveries": liveries.listing(bool(auth.current())),
-                    "discord_invite": (va.site().get("discord_invite") or "").strip(),
-                    "livery_max_mb": liveries.max_file_bytes() // (1024 * 1024)})
+    fleet = serialize_fleet()
+    with closing(db()) as con:
+        counts = fleet_locations.active_counts(con)
+    artwork = {code: name for code, name in FLEET_ARTWORK.items() if code in fleet}
+    cargo = {code: cargo_catalogue(code) for code in fleet}
+    return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, cargo=cargo, stats=fleet_stats(),
+                   liveries=liveries.listing(bool(auth.current())),
+                   discord_invite=(va.site().get("discord_invite") or "").strip(),
+                   livery_max_mb=liveries.max_file_bytes() // (1024 * 1024))
 
 
 @app.post("/api/fleet/<code>")
@@ -8959,8 +8984,7 @@ def cargo_shipments_api():
             total_lbs = sum(row["weight"] for row in scoped)
             admin = view == "opportunities" and auth.scheduling_administrator(con, auth.session_pilot(con))
             can_manage = bool(admin and cargo_orders.enabled(settings()))
-            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage and not request.args.get("category") else set()))
-            counts = dict(station_counts=[dict(icao=code, shipments=groups[code]["n"] if code in groups else 0) for code in stations],
+            counts = dict(station_counts=[dict(icao=code, shipments=groups[code]["n"]) for code in sorted(groups) if code],
                           can_manage_inventory=can_manage)
             if recovery:
                 counts["recovery_summary"] = {key: sum(row[key] for row in scoped)

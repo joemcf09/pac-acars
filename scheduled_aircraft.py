@@ -101,10 +101,11 @@ def commitment_problem(con, frame, now, *, rotation=None):
     return None
 
 
-def operating_problem(frame, mission, context, rules, estimate, *, fleet=None, con=None):
+def operating_problem(frame, mission, context, rules, estimate, *, fleet=None, con=None, maintenance_evidence=None, now=None):
     code = frame["type"]
     problem = type_problem(mission, code, context, estimate, fleet=fleet)
     if problem:
         return problem
     _, _, _, fuel = estimate(code, mission["origin"]["icao"], mission["destination"]["icao"])
-    return va.booking_airframe_problem(frame, dict(mission, target_block_min=fuel["est_block_min"]), code, frame["reg"], rules, con=con)
+    return va.booking_airframe_problem(frame, dict(mission, target_block_min=fuel["est_block_min"]), code, frame["reg"], rules,
+                                      con=con, maintenance_evidence=maintenance_evidence, now=now)

@@ -369,12 +369,22 @@ def register(app, context, access, clock):
                         ORDER BY (j.status IN ('completed','interrupted')),j.updated DESC LIMIT 100"""):
                         item = dict(row, plan=json.loads(row["plan"]),
                                     reconciliation=json.loads(row["reconciliation"] or "null"))
-                        if money and row["status"] in ("completed","interrupted"):
-                            totals = con.execute("""SELECT COUNT(*) sectors,SUM(f.revenue) revenue,SUM(f.cost) cost
-                                FROM soc_rotation_automated_execution e JOIN otto_flights f ON f.id=e.operation
-                                WHERE e.instance=?""", (row["instance"],)).fetchone()
-                            item["results"] = dict(totals)
                         jobs.append(item)
+                    jobs_by_id = {item["instance"]: item for item in jobs}
+                    for item in jobs:
+                        item["sector_flights"] = []
+                        if money and item["status"] in ("completed", "interrupted"):
+                            item["results"] = dict(sectors=0, revenue=0, cost=0)
+                    for sector in con.execute("""SELECT e.instance,e.sector,f.id,f.status,f.revenue,f.cost
+                        FROM json_each(?) j JOIN soc_rotation_automated_execution e ON e.instance=j.value
+                        JOIN otto_flights f ON f.id=e.operation ORDER BY e.instance,e.sector""",
+                        (otto.encode(list(jobs_by_id)),)):
+                        job = jobs_by_id[sector["instance"]]
+                        job["sector_flights"].append({key: sector[key] for key in ("sector", "id", "status")})
+                        if totals := job.get("results"):
+                            totals["sectors"] += 1
+                            totals["revenue"] += sector["revenue"] or 0
+                            totals["cost"] += sector["cost"] or 0
                     fleet = context["schedule_fleet"]()
                     day = rotations.store.today(now)
                     mode = schedule_operations.mode(con)["mode"]

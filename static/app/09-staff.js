@@ -278,7 +278,7 @@ async function staffPilotSupport() {
     const all = [["Main", ["Home", "Dashboard", "Missions", "My bids", "ACARS"]],
       ["Operations", ["Fleet", "Live map", "Stations", "Cargo inventory", "Cargo network", "Track a shipment"]],
       ["My career", ["Career", "Logbook", "My stats", "Shop", "Finance"]],
-      ["Crew room", ["Crew mail", "Pilots", "Roster & flight log", "Gallery", "What's new"]],
+      ["Crew room", ["Crew mail", "Pilots & Flight Log", "Gallery", "What's new"]],
       ["Learn", ["PAC Academy", "Handbook", "Cargo guide", "Downloads", "Report a problem"]]];
     const management = [["Livery library", "liveries"], ["Media", "creative"], ["Commercial", "commercial"],
       ["Fleet & maintenance", "fleet"], ["Ops desk", "operations"], ["Academy desk", "academy"]];
@@ -892,7 +892,83 @@ async function staffEvents(edit, host = $("#staffBody")) {
     await api("/api/staff/events/" + encodeURIComponent(b.dataset.evDel), { method: "DELETE" }); reload(); refreshCore();
   });
 }
+async function staffSiteUpdates(root) {
+  const path = "/api/staff/site-updates";
+  root.innerHTML = '<p role="status">Loading site updates…</p>';
+  try {
+    let {articles} = await api(path);
+    if (!root.isConnected || S.staffTab !== "site") return;
+    root.innerHTML = `<section class="staff-panel site-updates-admin"><div class="staff-page-bar"><h2>What’s New articles</h2>
+      ${S.me.staff ? '<a href="#staff/site">Site &amp; Rules</a>' : ""}</div>
+      <div class="site-update-layout"><div><div class="staff-filters">
+        <label>Search articles <input type="search" maxlength="120" data-update-search></label>
+        <label>Status <select data-publication-filter><option value="">All</option><option value="draft">Draft</option>
+          <option value="published">Published</option><option value="archived">Archived</option></select></label>
+        <button type="button" class="btn ghost small" data-new-article>New article</button></div>
+        <div data-article-list></div></div>
+        <form class="staff-form" data-update-editor></form></div></section>`;
+    const list = root.querySelector("[data-article-list]"), editor = root.querySelector("[data-update-editor]");
+    const query = root.querySelector("[data-update-search]"), publication = root.querySelector("[data-publication-filter]");
+    function edit(article) {
+      editor.innerHTML = `<h3>${article ? "Edit article" : "New article"}</h3>
+        <label class="field">Title <input name="title" maxlength="120" required value="${esc(article?.title)}"></label>
+        <label class="field">Article text <textarea name="body" rows="7" maxlength="3900" required>${esc(article?.body)}</textarea></label>
+        <label class="field">Category <select name="kind"><option value="feature">New feature</option>
+          <option value="improvement" ${article?.kind === "Improvement" ? "selected" : ""}>Improvement</option></select></label>
+        <label class="field">Publication state <select name="state">${[["draft","Draft"],["published","Published"],["archived","Archived"]]
+          .map(([key,label]) => `<option value="${key}" ${article?.state === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <details><summary>Preview article</summary><h4 data-update-title></h4><p class="site-update-copy" data-update-copy></p></details>
+        <button class="btn" type="submit">Save article</button><p role="status"></p>`;
+      const preview = () => {
+        editor.querySelector("[data-update-title]").textContent = editor.elements.title.value;
+        editor.querySelector("[data-update-copy]").textContent = editor.elements.body.value;
+      };
+      editor.oninput = preview;
+      preview();
+      editor.onsubmit = async event => {
+        event.preventDefault();
+        const button = event.submitter, status = editor.querySelector("[role=status]");
+        button.disabled = true;
+        try {
+          ({articles} = await api(path, {method:"POST", body:{...Object.fromEntries(new FormData(editor)), id:article?.id}}));
+          if (!editor.isConnected) return;
+          siteUpdatesRequest = null;
+          loadSiteUpdates().catch(() => {});
+          render();
+          status.textContent = "Article saved.";
+          if (!article) edit(articles[0]);
+          editor.querySelector("[role=status]").textContent = "Article saved.";
+        } catch (error) {
+          status.textContent = error.message;
+        } finally { button.disabled = false; }
+      };
+    }
+    function render() {
+      const q = query.value.trim().toLowerCase();
+      const found = articles.filter(article => (!publication.value || article.state === publication.value)
+        && article.title.toLowerCase().includes(q));
+      list.innerHTML = found.length ? `<div class="staff-table-scroll"><table class="staff-table"><thead><tr>
+        <th scope="col">Article</th><th scope="col">Status</th></tr></thead><tbody>${found.map(article =>
+          `<tr><td><button type="button" class="otto-flight-link" data-edit-update="${esc(article.id)}">${esc(article.title)}</button>
+            <small>${esc(article.date || "")}</small></td><td><span class="tag">${esc(article.state)}</span></td></tr>`).join("")}</tbody></table></div>` :
+        "<p>No articles match these filters.</p>";
+      list.querySelectorAll("[data-edit-update]").forEach(button => button.onclick = () => {
+        edit(articles.find(article => article.id === button.dataset.editUpdate));
+        editor.elements.title.focus();
+      });
+    }
+    query.oninput = publication.onchange = render;
+    root.querySelector("[data-new-article]").onclick = () => { edit(null); editor.elements.title.focus(); };
+    edit(null);
+    render();
+  } catch (error) {
+    if (root.isConnected && S.staffTab === "site") root.textContent = error.message;
+  }
+}
+
 function staffSite() {
+  const updates = new URLSearchParams(location.hash.split("?")[1]).get("section") === "updates";
+  if ((S.me?.staff || S.me?.staff_ceo) && (updates || !S.me.staff)) return staffSiteUpdates($("#staffBody"));
   const r = S.staff.rules, st = S.staff.site;
   const holidayOptions = (theme = "") => `<option value="">Choose a theme</option>
     ${Object.entries(S.settings?.holiday_theme_options || {}).map(([id, label]) =>
@@ -903,7 +979,8 @@ function staffSite() {
     <td><input name="end" aria-label="End date (optional)" type="date" value="${esc(end || "")}"></td>
     <td><button class="btn ghost small" type="button" data-holiday-remove>Remove</button></td>
   </tr>`;
-  $("#staffBody").innerHTML = `<section class="panel" style="padding:4px 20px 14px;margin-bottom:18px">
+  $("#staffBody").innerHTML = `${S.me?.staff ? '<div class="staff-page-bar"><h2>Site &amp; Rules</h2><a class="btn ghost small" href="#staff/site?section=updates">Manage What’s New articles</a></div>' : ""}
+    <section class="panel" style="padding:4px 20px 14px;margin-bottom:18px">
       <h2 id="holidayThemeHeading" style="padding:14px 0 0">Holiday themes</h2>
       <details class="holiday-logo-manager">
         <summary>Manage holiday logos</summary>

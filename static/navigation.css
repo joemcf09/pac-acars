@@ -60,6 +60,8 @@ html[data-theme="dark"] .pac-nav-v2 .nav-panel button{color:#fff}
   padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
 .airspace-workspace input::placeholder { font-weight: 400; }
 .airspace-editor textarea { min-height: 0; resize: vertical; }
+.airspace-editor fieldset { padding: .8rem 1rem 1rem; border-radius: 6px; }
+.airspace-editor [data-preview-geometry] { margin-top: .5rem; }
 .airspace-workspace ul { margin: 0; padding-inline-start: 1.2em; }
 .airspace-workspace :is(td, dd, li, p) { overflow-wrap: anywhere; }
 .airspace-sections { display: flex; flex-wrap: wrap; gap: 4px 8px; border-bottom: 1px solid var(--line); }
@@ -109,11 +111,12 @@ html[data-theme="dark"] .pac-nav-v2 .nav-panel button{color:#fff}
 .airspace-boundary-controls .staff-actions { align-items: end; }
 .airspace-grow { flex: 1 1 10rem; }
 .airspace-boundary-controls .airspace-disclosure { border-top: 1px solid var(--line); padding-top: 8px; }
-.airspace-boundary-controls .airspace-selection { padding: 0; list-style: none; max-height: 11rem; overflow: auto; }
+.airspace-boundary-controls .airspace-selection { padding: 0; list-style: none; }
 .airspace-selection li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 4px 0; }
 .airspace-selection small { display: block; color: var(--muted); }
 .airspace-selection .btn { flex: none; }
 .airspace-map { height: clamp(245px, 32vw, 345px); min-width: 0; border-radius: 6px; }
+.airspace-boundaries .airspace-map { height: clamp(245px, 41cqw, 425px); }
 .airspace-record-map { height: clamp(225px, 26vw, 295px); }
 .airspace-facts dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .airspace-facts dt { font-size: .85rem; color: var(--muted); }
@@ -139,7 +142,7 @@ html[data-theme="dark"] .pac-nav-v2 .nav-panel button{color:#fff}
 }
 @container staff-content (max-width: 460px) {
   .airspace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .airspace-editor > .airspace-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .airspace-editor > .airspace-fields, .airspace-editor fieldset .airspace-fields { grid-template-columns: minmax(0, 1fr); }
   .airspace-wide { grid-column: 1 / -1; }
   .airspace-boundaries .airspace-map { height: 245px; }
 }
