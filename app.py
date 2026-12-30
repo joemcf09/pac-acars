@@ -15,7 +15,7 @@ import tempfile
 import os
 import re
 import unicodedata
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from contextlib import closing, nullcontext
 from copy import deepcopy
 from datetime import date, datetime, timezone
@@ -186,6 +186,11 @@ for _r in ROUTES.values():
 _ap = json.loads((RESOURCE_DATA / "airports.json").read_text(encoding="utf-8"))
 AIRPORTS = {r[0]: dict(zip(_ap["fields"], r)) for r in _ap["rows"]}
 del _ap
+_ALTERNATE_AIRPORTS = AIRPORTS
+_ALTERNATES_BY_LATITUDE = defaultdict(list)
+for _icao, _airport in _ALTERNATE_AIRPORTS.items():
+    if _airport.get("size") in ("L", "M"):
+        _ALTERNATES_BY_LATITUDE[math.floor(_airport["lat"])].append((_icao, _airport))
 CARGO_TYPES = ["General cargo", "Express parcels", "E-commerce parcels", "Mail", "Perishables", "Fresh flowers",
                "Seafood", "Pharmaceuticals (temperature controlled)", "Medical supplies", "Humanitarian relief",
                "Livestock", "Dangerous goods", "Automotive parts", "Aircraft spares (AOG)", "Electronics",
@@ -6106,9 +6111,9 @@ def pick_runway(icao, min_ft, wx):
             "gust_kt": w.get("gust")}
 
 
-def suggest_alternate(dest, min_ft):
+def suggest_alternate(dest, min_ft, *, nearby=None):
     cands = []
-    for icao, a in AIRPORTS.items():
+    for icao, a in AIRPORTS.items() if nearby is None else nearby:
         if icao == dest["icao"] or (a.get("rwy_ft") or 0) < min_ft or a.get("size") not in ("L", "M"):
             continue
         if abs(a["lat"] - dest["lat"]) > 4.2:   # latitude alone already exceeds the 250 nm search radius
@@ -6124,7 +6129,13 @@ def suggest_alternate(dest, min_ft):
 
 @lru_cache(maxsize=8192)
 def scheduled_alternate_nm(icao, lat, lon, min_ft):
-    alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft)
+    nearby = None
+    if AIRPORTS is _ALTERNATE_AIRPORTS:
+        # Every airport within the 4.2-degree latitude check falls in these bins.
+        latitude = math.floor(lat)
+        nearby = (record for band in range(latitude - 5, latitude + 6)
+                  for record in _ALTERNATES_BY_LATITUDE.get(band, ()))
+    alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft, nearby=nearby)
     return alternate["distance_nm"] if alternate else 150
 
 

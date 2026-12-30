@@ -375,8 +375,8 @@ def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None)
     clause = "AND s.current_station!=s.origin" if intermediate_only else ""
     if shipment_ids is not None:
         clause += " AND s.id IN (SELECT value FROM json_each(:shipments))"
-    # Skip fresh orders using the narrow receipt. Legacy, malformed and ambiguous
-    # receipts still go through the existing Python deadline and custody checks.
+    # Skip fresh receipts and orders with no recorded deadline. Ambiguous deadlines
+    # still go through the existing Python deadline and custody checks.
     rows = con.execute("""WITH waiting AS (
         SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
             s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,s.status,
@@ -388,7 +388,9 @@ def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None)
         AND s.reserved_booking_key IS NULL """ + clause + """
         )
         SELECT * FROM waiting WHERE (
-            SELECT COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now)
+            SELECT CASE WHEN COUNT(*)=0 THEN CASE WHEN json_valid(waiting.data)
+                THEN json_type(waiting.data,'$.deadline') IS NULL ELSE 1 END
+                ELSE COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now) END
             FROM json_each(CASE WHEN json_valid(waiting.receipt) THEN waiting.receipt END)
             WHERE key='deadline'
         ) IS NOT TRUE""", {"limit": cargo_network.DEADLINE_LIMIT, "grace": ROLLOVER_GRACE_S, "now": now,
