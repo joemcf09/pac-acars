@@ -6,6 +6,10 @@ from math import ceil
 from pathlib import Path
 from statistics import median
 
+FLEET_REFERENCE = Path(__file__).resolve().parents[1] / "data" / "fleet_economics.json"
+OWNED_REFERENCE_HOURS_YEAR = 3_000
+LEASE_REFERENCE_HOURS_MONTH = 190
+
 
 def quantiles(values):
     ordered = sorted(values)
@@ -31,6 +35,33 @@ def flight_metrics(rows):
                 physical_contribution=contribution, contribution_per_block_hour=round(contribution / hours, 2) if hours else None)
 
 
+def fleet_sensitivity(report):
+    """Hold the exogenous roster's fleet on calendar cost across the measured window."""
+    rates = json.loads(FLEET_REFERENCE.read_text())["profiles"]
+    fleet = {}
+    for planned in sorted(report["timetable"], key=lambda row: row["time"]):
+        fleet.setdefault(planned["tail"], planned["code"])
+    missing = sorted(set(fleet.values()) - rates.keys())
+    recorded = report["totals"]
+    embedded_ownership = sum(row["costs"].get("ownership", 0) for row in report["flights"])
+    direct = recorded["total_cost"] - embedded_ownership
+    result = dict(tails=dict(sorted(fleet.items())), direct_operating_cost=round(direct, 2),
+                  direct_contribution=round(recorded["recorded_revenue"]-direct, 2),
+                  embedded_hourly_ownership_removed=round(embedded_ownership, 2),
+                  missing_rates=missing, operating_result_after_owned_calendar_capital=None,
+                  operating_result_after_dry_lease_calendar_rent=None)
+    if not missing and fleet:
+        days = report["measured_days"]
+        owned = sum(rates[code]["owned"] for code in fleet.values()) * OWNED_REFERENCE_HOURS_YEAR * days / 365
+        leased = sum(rates[code]["leased"] for code in fleet.values()) * LEASE_REFERENCE_HOURS_MONTH * days / (365/12)
+        result.update(modeled_owned_calendar_capital=round(owned, 2),
+                      modeled_dry_lease_calendar_rent=round(leased, 2),
+                      operating_result_after_owned_calendar_capital=round(recorded["recorded_revenue"]-direct-owned, 2),
+                      operating_result_after_dry_lease_calendar_rent=round(recorded["recorded_revenue"]-direct-leased, 2))
+    return result
+
+
+
 def compact(report):
     totals, stock = report["totals"], report["stock"]
     commercial = [row for row in report["flights"] if row["activity"] != "positioning"]
@@ -47,7 +78,7 @@ def compact(report):
         commercial=flight_metrics(commercial), domestic=flight_metrics(domestic),
         sectors_total=totals["flights"], recognized_freight_usd=totals["known_freight_usd"],
         recorded_revenue=totals["recorded_revenue"], expense=totals["total_cost"],
-        contribution=totals["known_contribution"], road_sensitivity=road,
+        contribution=totals["known_contribution"], road_sensitivity=road, fleet_sensitivity=fleet_sensitivity(report),
         contribution_after_modeled_road_cost=(totals["known_contribution"] - road["modeled_cost_usd"] if road else None),
         positioning_expense=totals["empty_positioning_cost"],
         maintenance_holds=sum("maint" in row["reason"].lower() for row in report["missed_departures"]),
