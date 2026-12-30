@@ -21,7 +21,6 @@ sys.path.insert(0, str(ROOT))
 
 import bridge
 import cargo_management
-import cargo_markets
 import cargo_network
 import cargo_orders
 import cargo_revenue
@@ -194,11 +193,9 @@ def plan_limits(app, route, code):
     return app.stock_payload_limit(route, code), app.plan_estimate(route, code)["fuel"]
 
 
-def options(con, app, route, code, room, now, routes, *, final=None, next_room=None, onward_exports=False, road_radius=None):
+def options(con, app, route, code, room, now, routes, *, final=None, next_room=None, onward_exports=False):
     dep, arr = market(route)
     mission = cargo_orders.empty_offer(route)
-    if road_radius and final is None:
-        mission["departure_road_feeder"] = True
     if route.get("customer_ref"):
         mission["soc_basic"] = {"customer_ref": route["customer_ref"]}
     eligible = cargo_network.transfer_options(con, dep, arr, routes, now=now,
@@ -668,6 +665,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
              experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None,
              soc_rotations=False, autonomy=None, departure_target=None, research_only=False, road_radius=None):
     from contextlib import ExitStack
+    if research_only or road_radius:
+        raise ValueError("Run the historical calibration or inferred road experiments from the ablation checkout.")
     mix, tariff = CONTROLS[control]
     full_catalogue = roster_scope in ("catalogue", "catalogue-basic")
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
@@ -704,10 +703,6 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         stack.enter_context(patch.object(app,"settings",return_value=settings))
         stack.enter_context(patch.dict(cargo_network._ctx,partner=None,handoff=None))
         settings = app.economic_rules(settings)
-        if research_only:
-            stack.enter_context(patch.object(cargo_markets, "research_enabled", return_value=True))
-        if road_radius == 0:
-            stack.enter_context(patch.object(cargo_network, "road_feeder_alternative", return_value=False))
         if export_trial:
             active_rotations = export_trial.rotations(app, con, active_rotations, begin)
         with con:
@@ -902,11 +897,11 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                                        onward_exports=bool(export_trial))
                         elif not binding and item.activity!="positioning" and not (
                                 export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
-                            selected,offered=options(con,app,route,item.code,room,now,fixed_routes, road_radius=road_radius)
+                            selected,offered=options(con,app,route,item.code,room,now,fixed_routes)
                         if departure_target and item.activity not in ("positioning", "technical_continue"):
-                            from cargo_departures import capture, routing
+                            from cargo_departures import capture
 
-                            mission = routing(cargo_orders.empty_offer(route), settings)
+                            mission = cargo_orders.empty_offer(route)
                             if future and not binding:
                                 mission["soc_rotation"] = dict(unload=market(next_route)[1], technical_origin=False,
                                                                id=item.rotation, load_sector=0, stop="technical")

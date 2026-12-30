@@ -211,7 +211,7 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
 
 def scheduled_cargo_offer(context, mission, rules):
     unified = "automatic_cargo" in context and cargo_orders.enabled(rules) and cargo_orders.scheduled(mission)
-    return (cargo_departures.routing(cargo_orders.empty_offer(mission), rules) if unified else mission), unified
+    return (cargo_orders.empty_offer(mission) if unified else mission), unified
 
 
 def selected_cargo(con, body, context, now, origin, destination, mode, *, mission=None):

@@ -54,21 +54,23 @@ def test_departure_planning_and_rollback():
     assert loads(values=plan | {"cargo_transfer_ids": []})["cargo_transfer_ids"] == []
     assert not batches()
 
-    # Existing direct and feeder freight are considered before any new tender.
+    # Existing direct and explicitly routed road freight have first access.
     now = time.time()
     _, existing, _ = stock(A, 1, now=now, origin=origin, destination=destination, aircraft="B752F", weight_lbs=2500)[0]
     _, feeder, _ = stock(A, 1, now=now, origin=origin, destination="KLAX", aircraft="B752F", weight_lbs=2500)[0]
     with closing(A.db()) as con, con:
         row = con.execute("SELECT data FROM cargo_shipments WHERE id=?", (feeder,)).fetchone()
         con.execute("UPDATE cargo_shipments SET data=? WHERE id=?", (
-            json.dumps(json.loads(row["data"]) | {cargo_orders.SETTING: True}), feeder))
+            json.dumps(json.loads(row["data"]) | {cargo_orders.SETTING: True, "truck_from": destination}), feeder))
     preview_api = "/api/staff/cargo-demand/preview"
-    preview = json_ok(staff.post(preview_api, json=dict(origin=origin, destination=destination,
-        date="2026-12-30", mission_id=route_id, aircraft="B752F")))
-    reference = preview["current"]["potential"]
-    assert reference["source"].startswith("faf6.0")
-    assert 0 < reference["allocated_lbs_day"] < reference["regional_lbs_day"]
-    assert preview["current"]["research_active"] is True
+    preview_request = dict(origin=origin, destination=destination, date="2026-12-30", mission_id=route_id, aircraft="B752F")
+    preview = json_ok(staff.post(preview_api, json=preview_request))
+    feature(D.SETTING, False)
+    disabled = json_ok(staff.post(preview_api, json=preview_request))
+    assert preview["current"]["tender_lbs_day"] == disabled["current"]["tender_lbs_day"]
+    assert preview["current"]["strategic_export"] == disabled["current"]["strategic_export"]
+    feature(D.SETTING, True)
+    assert preview["departure"]["eligible_awbs"] == 2
     assert preview["departure"]["saved"]["supplemental_lbs"] > 0
     assert not batches()
 

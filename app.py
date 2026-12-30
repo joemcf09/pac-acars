@@ -6234,7 +6234,6 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
 
 def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None):
     ids = body.get("cargo_transfer_ids")
-    mission = cargo_departures.routing(mission, settings())
     unified = mission.get(cargo_orders.SETTING) is True
     rotation = mission.get("soc_rotation")
     if rotation and rotation["technical_origin"] and not booking_key:
@@ -6411,7 +6410,6 @@ def human_departure_opportunity(body, mission, booking, rules, block):
 
 def preliminary_warehouse_load(con, mission, code, room, rules, departure, blocked):
     """Reuse the same warehouse read for automatic allocation and the cargo picker."""
-    mission = cargo_departures.routing(mission, rules)
     now, arrival, validate = departure or (time.time(), None, None)
     pid = va.current_pilot_id()
     origin, physical_arrival = mission["origin"]["icao"], mission["destination"]["icao"]
@@ -6506,7 +6504,7 @@ def plan_loadsheet():
         if transfer_options is None:
             transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"],
                 scheduled_connectivity(con), va.current_pilot_id(),
-                mission=cargo_departures.routing(m, rules) if m.get(cargo_orders.SETTING) else None, blocked=blocked)
+                mission=m if m.get(cargo_orders.SETTING) else None, blocked=blocked)
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
     try:
         d = build_dispatch_with_transfers(fake, transfer_rows, preliminary=True)

@@ -11,8 +11,6 @@ import cargo_demand
 import seasons
 import shipments
 
-CALIBRATION_PATH = Path(__file__).resolve().parent / "data" / "cargo_market_calibration.json"
-DEPARTURE_SETTING = "departure_backed_cargo"
 REFERENCE_PATH = Path(__file__).resolve().parent / "data" / "cargo_markets.json"
 SETTING = "cargo_market_participation"
 REGION_NAMES = {"NA": "North America", "EU": "Europe", "AS": "Asia", "SA": "South America",
@@ -114,34 +112,6 @@ class LaneDemand:
     weight: float
 
 
-@lru_cache(maxsize=1)
-def calibration():
-    return json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
-
-
-def research_enabled(settings):
-    return bool(settings and settings.get(DEPARTURE_SETTING) is True)
-
-
-@lru_cache(maxsize=4096)
-def potential_market(origin, destination):
-    """Directional FAF domestic air/truck-air in whole pounds per day."""
-    data = calibration()
-    zones = data["station_zones"]
-    a, b = zones.get(origin), zones.get(destination)
-    row = data["markets"].get(f"{a}-{b}")
-    if row is None:
-        return dict(source="directional_proxy", coverage="missing_faf_cell" if a and b else "outside_faf",
-                    regional_lbs_day=None, allocated_lbs_day=None)
-    pounds, annual_value, commodities = row
-    regional = pounds / data["period_days"]
-    # The same FAF flow can be allocated only once across catalogue station pairs.
-    return dict(source=data["version"], coverage="reported" if pounds else "reported_zero",
-                regional_lbs_day=round(regional, 2), origin_zone=a, destination_zone=b,
-                allocated_lbs_day=regional / (data["station_counts"][a] * data["station_counts"][b]),
-                annual_value_usd=annual_value, leading_sctg=commodities)
-
-
 def arrival_attempts(rng, expected, maximum):
     """Bounded Poisson count with a separate indication that work was deferred."""
     remaining = expected
@@ -155,11 +125,10 @@ def arrival_attempts(rng, expected, maximum):
 
 
 class DemandModel:
-    def __init__(self, values, day, *, data=None, season_factor=SEASON_FACTOR, research=False):
+    def __init__(self, values, day, *, data=None, season_factor=SEASON_FACTOR):
         self.values = participation(values)
         self.excluded = not any(self.values.values())
         self.day = day
-        self.research = research
         self.season_factor = season_factor
         self.data = reference() if data is None else data
         self.policy = cargo_demand.load_policy()

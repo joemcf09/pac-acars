@@ -37,12 +37,13 @@ def test_venv_folders_are_not_packaged():
 def test_program_files_and_reference_data_still_ship():
     for rel in ("app.py", "analysis.py", "static/app/01-core.js", "app_bundle.py", "acars_client/client.py", "acars_client/ui.html",
                 "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json",
-                "data/cargo_markets.json", "data/cargo_market_calibration.json"):
+                "data/cargo_markets.json"):
         assert _wanted(rel), rel
 
 
 def test_documentation_evidence_is_excluded_but_fleet_artwork_ships():
     assert not _wanted("docs/ux-04/screenshots/catalogue-desktop.jpg")
+    assert not _wanted("docs/dc-06/cargo-market-calibration.json")
     assert _wanted("static/fleet/profiles/manifest.json")
     assert _wanted("static/fleet/profiles/A306F.png")
 
@@ -60,7 +61,7 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
         [sys.executable, "-c", """
 import hashlib
 import app, cargo_markets, uld_load
-assert cargo_markets.potential_market("KCVG", "KSFO")["allocated_lbs_day"] > 0
+assert cargo_markets.reference()["airports"]
 assert app.PUBLIC_MODE and uld_load.profile('MD11F')
 client = app.app.test_client()
 prefix = '/static/fleet/profiles/'

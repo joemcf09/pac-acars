@@ -1,5 +1,7 @@
 # Revised DC-06 verification
 
+This report records the earlier combined candidate, including its original A/B/C/D labels. The [corrective ablation](corrective-ablation.md) examines each demand component independently and records the current draft's scope. For the historical runner, use checkout `3ac74db`.
+
 The starting revision is upstream main `35b7c43`. No owner snapshot or production controls were used. The public dataset estimates and all PAC workload observations below have different scopes.
 
 ## Empirical calibration checks

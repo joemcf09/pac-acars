@@ -637,8 +637,6 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
         shipment = deepcopy(item["data"])
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
-        if item.get("departure_road_feeder"):
-            shipment["departure_road_feeder"] = item["departure_road_feeder"]
         shipment["cargo_source_awb"] = item.get("source_awb") or shipment.get("cargo_source_awb") or item["awb"]
         shipment["awb"] = item["awb"]
         shipment.setdefault("destination", {"icao": item["destination"]})

@@ -22,7 +22,7 @@ import volume
 import warehouses
 
 
-SETTING = cargo_markets.DEPARTURE_SETTING
+SETTING = "departure_backed_cargo"
 DAY = 86400
 PLANNING_HORIZON = 18 * 3600
 MIN_SHORTFALL_LBS = 1000
@@ -32,12 +32,6 @@ STATION_DAILY_SHARE = .20
 
 def enabled(rules):
     return cargo_orders.enabled(rules) and rules.get(SETTING) is True
-
-
-def routing(mission, rules):
-    if enabled(rules) and mission.get(cargo_orders.SETTING):
-        return dict(mission, departure_road_feeder=True)
-    return mission
 
 
 def migrate(con):
@@ -113,13 +107,7 @@ def market_strength(config, origin, destination, route, day):
     demand = cargo_markets.DemandModel(config["participation"], day,
                                       season_factor=1 + fields["season_pct"] / 100).lane(origin, destination, route)
     scale = math.prod(cargo_management.market_adjustments(config, origin, destination, cargo_orders.HUBS).values())
-    allocated = cargo_markets.potential_market(origin, destination)["allocated_lbs_day"]
-    if allocated is None:
-        signal = demand.weight / .25
-    else:
-        signal = allocated / cargo_markets.calibration()["median_catalogue_lbs_day"]
-        signal *= demand.participation * demand.seasonal_factor
-    return min(1, math.sqrt(signal) * scale)
+    return min(1, math.sqrt(demand.weight / .25) * scale)
 
 
 def estimate(con, mission, code, fleet, room, selected, config, now, *, onward=()):
@@ -145,7 +133,7 @@ def estimate(con, mission, code, fleet, room, selected, config, now, *, onward=(
         final = route["destination"]["icao"]
         potentials[final] = target * market_strength(config, origin, final, route, day) * config["fields"]["connect_profile_pct"] / 100
     result["captured_reference_lbs"] = round(min(target, sum(potentials.values())))
-    used = warehouses.admission_inventory(con, origin).get(origin, (0, 0))[1]
+    used = warehouses.admission_inventory(con, origin)[origin][1]
     cap = warehouses.capacity(origin, config)
     admission = cap * warehouses.admission_fraction(origin, config)
     recent = con.execute("""SELECT COALESCE(SUM(pounds),0) station_lbs,

@@ -578,8 +578,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
 
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
-                                     season_factor=1 + fields["season_pct"] / 100,
-                                     research=cargo_markets.research_enabled(settings))
+                                     season_factor=1 + fields["season_pct"] / 100)
     result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
     if model.excluded or not fields["global_pct"]:
         return result
@@ -623,14 +622,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             frequencies = cargo_supply.shared_frequencies(choices)
         maximum = (strategic_tender_limit(choices, frequencies, budget, regional, visit_days, queue_load)
                    if organic else TENDERS_PER_ORIGIN)
-        expected = math.fsum(frequencies) * visit_days * pressure
-        if model.research:
-            attempts, deferred = cargo_markets.arrival_attempts(randomizer, expected, maximum)
-            if deferred:
-                result["deferred_origin_visits"] = result.get("deferred_origin_visits", 0) + 1
-        else:
-            expected = min(maximum, expected)
-            attempts = int(expected) + (randomizer.random() < expected % 1)
+        expected = min(maximum, math.fsum(frequencies) * visit_days * pressure)
+        attempts = int(expected) + (randomizer.random() < expected % 1)
         if not attempts:
             return budget
         for market, demand, target, _ in randomizer.choices(choices, weights=frequencies, k=attempts):
@@ -709,14 +702,6 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             AND json_extract(s.data,'$.organic_export_path') IS NULL END
             GROUP BY s.origin,s.destination""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
             standard_received[row["origin"]][row["destination"]] = row["pounds"]
-    departure_received = defaultdict(dict)
-    if not revised_credit and _table(con, "cargo_departure_opportunities"):
-        for row in con.execute("""SELECT s.origin,s.destination,SUM(s.gross_weight_lbs) pounds
-            FROM cargo_departure_opportunities o JOIN cargo_shipments s ON s.created_at=o.captured_at
-                AND s.origin=o.origin AND json_extract(s.data,'$.departure_cargo')=o.opportunity
-            WHERE o.origin IN (SELECT value FROM json_each(?)) AND o.captured_at>=? AND o.captured_at<?
-            GROUP BY s.origin,s.destination""", (json.dumps(list(sources)), day, day+cargo_supply.DAY)):
-            departure_received[row["origin"]][row["destination"]] = row["pounds"]
     waiting = cargo_supply.waiting_by_sector(con)
 
     result["organic_export_lbs"] = {}
@@ -736,7 +721,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 ordinary, rates, standard_received[origin], visit_days=visit_days, visit_limit=TENDERS_PER_ORIGIN,
                 shed=pressure, remaining=(day+cargo_supply.DAY-now)/cargo_supply.DAY, feasible=feasible)
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
-                                            target, ordinary, reference, feasible, captured=departure_received.get(origin), **credit, **queue_options)
+                                            target, ordinary, reference, feasible, **credit, **queue_options)
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]

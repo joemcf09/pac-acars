@@ -33,6 +33,11 @@ def conditions(arm):
     import cargo_network
 
     research, departure = ARMS[arm]
+    if not hasattr(cargo_markets, "research_enabled"):
+        if arm not in ("A", "B-proxy"):
+            raise ValueError("Run the FAF treatment arms from the historical ablation checkout.")
+        yield departure
+        return
     with ExitStack() as stack:
         stack.enter_context(patch.object(cargo_markets, "research_enabled", new=lambda settings: research))
         stack.enter_context(patch.object(cargo_network, "road_feeder_alternative", new=lambda *args: False))

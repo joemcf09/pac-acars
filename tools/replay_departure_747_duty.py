@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ring", action="store_true", help="Test a commercial global ring from the tracked sectors.")
     parser.add_argument("--ablation", action="store_true", help="Run the controlled DC-06 demand arms.")
+    parser.add_argument("--arm", choices=ARMS, action="append", help="Limit the ablation to these arms.")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file.")
@@ -59,11 +60,13 @@ def main():
         routes = RING if args.ring else PACIFIC
         home = A.ROUTES[routes[0]]["origin"]["icao"]
         duty_days = range(0, 14, 3 if args.ring else 1)
-        for arm in ARMS if args.ablation else (False, True):
-            active = ARMS[arm][1] if args.ablation else arm
+        ablation = args.ablation or bool(args.arm)
+        arms = (args.arm or ("A", "B-proxy")) if ablation else (False, True)
+        for arm in arms:
+            active = ARMS[arm][1] if ablation else arm
             db = Path(directory) / f"747-{arm}.db"
             with (patch.object(A, "DB_PATH", db), patch.object(A.time, "time", return_value=start) as clock,
-                  conditions(arm) if args.ablation else nullcontext(),
+                  conditions(arm) if ablation else nullcontext(),
                   programme(A, routes, args.ring), patch.object(A, "ROUTES", {key: A.ROUTES[key] for key in routes})):
                 staff, _, _, _, _ = setup(A)
                 headers = enable(A, staff)
@@ -155,7 +158,7 @@ def main():
                             AND NOT COALESCE(json_extract(m.details,'$.otto_routing.technical_stop'),0) THEN 1 END) transfers
                         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
                         WHERE NOT COALESCE(json_extract(s.data,'$.non_commercial'),0)""").fetchone())
-                results.append(dict(enabled=active, ablation_arm=arm if args.ablation else None,
+                results.append(dict(enabled=active, ablation_arm=arm if ablation else None,
                     days=14, route_ids=routes, intended_duties=len(duty_days), duty=planned, no_dispatch=misses, warehouse=warehouse,
                     departure_awbs=intake[0], departure_lbs=intake[1], delivered_departure_awbs=intake[2],
                     maintenance_enabled=True, available_tails=aircraft, minimum_turn_min=min(min_turns, default=None),

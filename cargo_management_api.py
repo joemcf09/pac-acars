@@ -103,9 +103,9 @@ def od_network_evidence(con, context, routes, fields, now, payload_limit, revise
 
 
 def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
-               payload_limit=None, revised_allocation=False, research=False, network_evidence=None):
+               payload_limit=None, revised_allocation=False, network_evidence=None):
     fields = config["fields"]
-    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100, research=research)
+    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
     history, published, graph, queue_load = network_evidence or od_network_evidence(
         con, context, routes, fields, now, payload_limit, revised_allocation)
     factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
@@ -191,10 +191,6 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
                 row["expected_supplemental_lbs_day"] for row in plan.report["distribution"].values())
     return dict(origin=origin, destination=destination, model=model.context(), factors=factors,
                 origin_inventory=origin_stock, strategic_export=strategic,
-                potential=cargo_markets.potential_market(origin, destination),
-                estimated_pac_capture_lbs_day=max((r["estimated_pac_capture_lbs_day"] for _, _, r in rows
-                                                   if r["in_worker_portfolio"]), default=0),
-                research_active=research,
                 schedule_independent=graph.schedule_independent, combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
                 origin_occupied_lbs=occupied.get(origin, (0, 0))[1], before_lbs_day=max(
                     (r["baseline_lbs_day"] + r["profiled_lbs_day"] for _, _, r in rows), default=0),
@@ -512,7 +508,7 @@ def register(app, context):
                     if (not cargo_orders.scheduled(mission) or aircraft not in mission["aircraft"]
                             or cargo_departures.endpoints(mission) != (origin, destination)):
                         raise ValueError("Choose a public scheduled departure and aircraft for these commercial endpoints.")
-                    offered = cargo_departures.routing(cargo_orders.empty_offer(mission), st)
+                    offered = cargo_orders.empty_offer(mission)
                     room = context["stock_payload_limit"](mission, aircraft, con=con)
                     for leg in mission.get("rotation_payload_sectors", ()):
                         room = min(room, context["stock_payload_limit"](leg, aircraft, con=con))
@@ -546,14 +542,13 @@ def register(app, context):
                     return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
                 revised_allocation = cargo_supply.allocation_enabled(st)
-                research = cargo_markets.research_enabled(st)
                 evidence = od_network_evidence(con, context, routes, config["fields"], now, payload_limit, revised_allocation)
                 saved = measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
                                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation,
-                                   research=research, network_evidence=evidence)
+                                   network_evidence=evidence)
                 proposed = saved if draft == config else measure_od(
                     con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
-                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation, research=research,
+                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation,
                     network_evidence=evidence if draft["fields"] == config["fields"] else None)
                 return jsonify(revision=revision, departure=departure, current=saved, proposed=proposed), 200, PRIVATE
         except (TypeError, ValueError) as error:
@@ -615,7 +610,6 @@ def register(app, context):
                 def measure(draft, origin, final):
                     return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,
                                       physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation,
-                                      research=cargo_markets.research_enabled(st),
                                       network_evidence=evidence if draft["fields"] == config["fields"] else None)
 
                 return jsonify(revision=revision,card=card,

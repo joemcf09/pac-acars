@@ -51,7 +51,6 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
     rules = context["settings"]()
     if not cargo_orders.enabled(rules):
         raise ValueError("Operational Otto rotations require Unified Persistent Cargo.")
-    mission = cargo_departures.routing(mission, rules)
     frame = otto.aircraft(con, mission, registration, context, rules, now)
     route_id = options["preferred_routes"].get(str(step))
     inputs = dict(planning_method="preferred" if route_id else options["planning_method"],
