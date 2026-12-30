@@ -1,0 +1,155 @@
+"""Measure human and Otto planning against a synthetic active-AWB inventory."""
+from argparse import ArgumentParser
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import json
+from math import ceil
+import os
+from pathlib import Path
+import resource
+import sqlite3
+from statistics import median
+import sys
+from tempfile import TemporaryDirectory
+import time
+import threading
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def metrics(samples):
+    def sample(values):
+        ordered = sorted(values)
+        return {"median": round(median(ordered), 2), "p95": round(ordered[ceil(.95 * len(ordered)) - 1], 2)}
+
+    return {key: sample([row[key] for row in samples]) for key in samples[0]}
+
+
+def warehouse(app, count):
+    now = time.time()
+    route = app.ROUTES["PAC1094"]
+    airports = sorted({r["origin"]["icao"] for r in app.ROUTES.values()} - {"KCVG"})
+    doc = dict(contents="Fixture freight", service="GENERAL", order=True, pieces=10, weight_lbs=2400, deadline=now + 86400 * 4,
+               shipper={"name": "Fixture shipper"}, consignee={"name": "Fixture consignee"},
+               unit_details=[dict(weight_lbs=2400, pieces=10, contents="Fixture freight", shc=["GEN"])],
+               awb_doc={"vol_m3": 6, "chg_kg": 1089}, shc=["GEN"], handling=["GEN"],
+               unified_persistent_cargo=True)
+    with closing(app.db()) as con, con:
+        rows = []
+        for i in range(count):
+            origin = "KCVG" if i < 155 else airports[i % len(airports)]
+            final = "KCLT" if i < 153 else "KSFO" if i == 153 else "KLAX"
+            sid, awb = f"{i:032x}", f"998-{i:08d}"
+            data = doc | dict(shipment_id=sid, awb=awb, origin={"icao": origin}, destination={"icao": final})
+            rows.append((sid, awb, f"ORDER:{sid}", awb, origin, final, origin, json.dumps(data), now, now))
+        con.executemany("""INSERT INTO cargo_shipments(id,awb,booking_key,source_awb,origin,destination,current_station,
+            data,created_at,updated_at,status,shipper,consignee,commodity,pieces,gross_weight_lbs,handling,security_status)
+            VALUES (?,?,?,?,?,?,?,?,?,?,'AT_STATION','Fixture shipper','Fixture consignee','Fixture freight',10,2400,'["GEN"]','SCO')""", rows)
+        frame = con.execute("SELECT reg FROM airframes WHERE type='B752F' LIMIT 1").fetchone()["reg"]
+        con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg=?", (frame,))
+    return route["id"], frame
+
+
+def run(app, args):
+    from test_soc_operations import setup
+    from otto_fixtures import policy
+
+    staff, pilot, _, _, _ = setup(app)
+    confirm = policy(staff, True, 10)
+    rules = app.settings() | dict(unified_persistent_cargo=True, departure_backed_cargo=args.enabled)
+    app.save_json(app.SETTINGS_PATH, rules)
+    route, frame = warehouse(app, args.active)
+    plan = dict(mission_id=route, aircraft="B752F", airframe=frame)
+    otto_plan = dict(network="legacy", source_id=route, registration=frame, cargo_ids=None)
+    groups = defaultdict(list)
+    opener = sqlite3.connect
+
+    def request(client, method, path, *, body=None, headers=None):
+        thread = threading.get_ident()
+        statements, writer = [], []
+        start = time.perf_counter()
+        cpu = time.thread_time()
+
+        def trace(sql):
+            if threading.get_ident() == thread:
+                statements.append(sql)
+                if sql == "BEGIN IMMEDIATE":
+                    writer.append(time.perf_counter())
+
+        # Instrument one group at a time so concurrent samples measure latency
+        # without swapping the process-wide DB opener under another request.
+        if args.trace:
+            def connect(*args, **kwargs):
+                con = opener(*args, **kwargs)
+                con.set_trace_callback(trace)
+                return con
+
+            with patch.object(sqlite3, "connect", connect):
+                response = client.open(path, method=method, json=body, headers=headers)
+        else:
+            response = client.open(path, method=method, json=body, headers=headers)
+        elapsed = (time.perf_counter() - start) * 1000
+        assert response.status_code == 200, response.get_json()
+        row = dict(ms=elapsed, cpu_ms=(time.thread_time()-cpu)*1000, statements=len(statements),
+                   writer_transactions=len(writer))
+        return response.get_json(), row
+
+    def human():
+        return request(pilot, "POST", "/api/plan/loadsheet", body=plan)
+
+    def otto():
+        return request(staff, "POST", "/api/staff/otto/loadsheet", body=otto_plan,
+                       headers={"X-Otto-Confirmation": confirm})
+
+    first, fresh = human()
+    for _ in range(args.samples):
+        sheet, stats = human()
+        groups["human_loadsheet"].append(stats)
+        _, stats = otto()
+        groups["otto_loadsheet"].append(stats)
+        body = plan | dict(cargo_transfer_ids=sheet["cargo_transfer_ids"], manifest_seed=sheet["seed"])
+        booking, stats = request(pilot, "POST", "/api/booking", body=body)
+        groups["booking"].append(stats)
+        request(pilot, "DELETE", "/api/booking", body={"requested_at": booking["requested_at"]})
+    if not args.trace:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for _ in range(args.samples):
+                h, o = pool.submit(human), pool.submit(otto)
+                groups["concurrent_human"].append(h.result()[1])
+                groups["concurrent_otto"].append(o.result()[1])
+    with closing(app.db()) as con:
+        supplemental = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0)
+            FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()
+    return dict(active_awbs=args.active, at_origin=min(args.active, 155), samples=args.samples,
+                enabled=args.enabled, trace=args.trace, first_human=fresh,
+                first_net_lbs=first["totals"]["weight_lbs"], first_gross_lbs=first["loadsheet"]["payload"],
+                supplemental_awbs=supplemental[0], supplemental_lbs=supplemental[1],
+                process_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                timings={name: metrics(samples) for name, samples in groups.items()})
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--active", type=int, default=100000)
+    parser.add_argument("--samples", type=int, default=12)
+    parser.add_argument("--enabled", action="store_true")
+    parser.add_argument("--trace", action="store_true")
+    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.samples < 1 or args.active < 0 or args.output.exists():
+        parser.error("Choose positive samples, nonnegative inventory and a new output path.")
+    sys.path[:0] = [str(args.repo), str(args.repo / "tests")]
+    with TemporaryDirectory(dir=args.scratch, prefix="dc06-benchmark-") as data:
+        os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
+        import app
+
+        results = run(app, args)
+    args.output.write_text(json.dumps(results, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

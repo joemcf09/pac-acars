@@ -1026,7 +1026,7 @@ async function staffOtto() {
       const picker = wireOttoCargo(cargo, choices, () => ({
         room:method() === "simbrief" ? committedPlan?.plan.room_lbs ?? plan?.max_payload_lbs : plan?.room_lbs,
         volume:plan?.volume_m3
-      }), () => changeRelease("cargo"));
+      }), () => { manualCargo = true; changeRelease("cargo"); });
       const times = () => {
         const depart = form.elements.departure_mode?.value === "later"
           ? Date.parse(form.elements.departure.value + "Z") / 1000 : now();
@@ -1078,7 +1078,7 @@ async function staffOtto() {
           arrival:times().arrival, review:quote, stale:staleQuote
         });
       }
-      let allocating = false;
+      let allocating = false, manualCargo = Boolean(proposal);
       const automatic = choices.unified_persistent_cargo ? document.createElement("button") : null;
       if (automatic) {
         automatic.type = "button";
@@ -1096,6 +1096,7 @@ async function staffOtto() {
         try {
           const result = await post(OTTO_API + "/loadsheet", {...input, cargo_ids:null});
           if (!form.isConnected || snapshot !== edit) return;
+          picker.add(result.cargo || []);
           picker.setSelection(result.cargo_ids);
           invalidate();
           clearTimeout(loadTimer);
@@ -1181,7 +1182,12 @@ async function staffOtto() {
           form.elements.confirm_empty.checked = false;
           if (empty) picker.clear();
         }
-        queueLoad({clear:field === "registration"});
+        if (field === "registration" && choices.departure_backed_cargo && automatic && !manualCargo &&
+            form.elements.registration.value && form.elements.loading_mode.value === "commercial") {
+          automatic.onclick();
+        } else {
+          queueLoad({clear:field === "registration"});
+        }
         selection();
       }
       sb.querySelector("[data-generate]").onclick = async () => {

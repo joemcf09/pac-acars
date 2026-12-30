@@ -37,7 +37,11 @@ class Field:
     group: str = "advanced"
 
 
+DEPARTURE_TARGET = "departure_target_pct"
+
 FIELDS = {
+    DEPARTURE_TARGET: Field("Target freight load factor", 45, 0, 100, "%",
+        "Share of estimated net lift considered when capturing freight for an eligible departure.", "general"),
     "global_pct": Field("Global demand", 100, 0, 250, "%", "Scales both native tender components. Zero pauses new native orders.", "general"),
     "hub_pct": Field("Hub demand", 100, 0, 1000, "%", "Scales tenders originating at PAC hubs. Standard is equivalent to the old hub setting of 6.", "general"),
     "station_pct": Field("Other-station demand", 100, 0, 1000, "%", "Scales tenders originating elsewhere. Standard is equivalent to the old station setting of 2.", "general"),
@@ -86,7 +90,8 @@ def current(con, settings, legacy):
         WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'
         ORDER BY audit_id DESC LIMIT 1""").fetchone()
     if row:
-        return json.loads(row["after_state"])["configuration"], str(row["audit_id"]), False
+        saved = json.loads(row["after_state"])["configuration"]
+        return dict(saved, fields=defaults() | saved["fields"]), str(row["audit_id"]), False
     state, invalid = inherited(settings, legacy)
     fingerprint = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
     return state, "inherited-" + fingerprint, invalid
@@ -228,7 +233,7 @@ def change(state, body, airports):
         raise ValueError("Review and confirm the preset or reset.")
     elif action == "preset":
         profile = body.get("preset")
-        result = dict(state, fields=preset_fields(profile), profile=profile)
+        result = dict(state, fields=preset_fields(profile) | {DEPARTURE_TARGET: state["fields"][DEPARTURE_TARGET]}, profile=profile)
     elif action == "reset_regions":
         result = dict(state, participation=cargo_markets.NEUTRAL.copy())
     elif action == "reset_overrides":

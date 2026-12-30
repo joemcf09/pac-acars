@@ -67,9 +67,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   const view = get("[data-cargo-view]"), filter = get("[data-cargo-filter]"), destination = get("[data-cargo-destination]");
   const source = get("[data-cargo-source]");
   const routing = get("[data-cargo-routing]"), sort = get("[data-cargo-sort]"), overdue = get("[data-cargo-overdue]");
-  const items = choices.cargo.map(item => ({
-    ...item, search:`${item.awb} ${item.commodity} ${item.destination}`.toUpperCase()
-  }));
+  const searchable = item => ({...item, search:`${item.awb} ${item.commodity} ${item.destination}`.toUpperCase()});
+  const items = choices.cargo.map(searchable);
   const byId = new Map(items.map(item => [item.id, item]));
   const picked = new Set();
   const pageSize = 40;
@@ -80,9 +79,10 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     cubic:items.reduce((total,item) => total + (Number(item.volume_m3) || 0), 0),
     knownVolume:items.every(item => item.volume_m3 != null)
   });
-  const stationStock = totals(items);
-  const compatible = items.filter(item => item.routing?.route_compatible);
-  const eligible = {count:compatible.length, ...totals(compatible)};
+  const eligible = () => {
+    const compatible = items.filter(item => item.routing?.route_compatible);
+    return {count:compatible.length, ...totals(compatible)};
+  };
   const limitMessage = (count, pounds, cubic, limits) => count > 100 ? "Select at most 100 AWBs." :
     limits.room != null && pounds > limits.room ? "Selected freight exceeds the payload limit." :
     limits.volume && cubic > limits.volume + .01 ? "Selected freight exceeds the volume limit." : "";
@@ -90,7 +90,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   function update() {
     const load = selected(), limits = getLimits();
     const {pounds, cubic} = totals(load);
-    get("[data-cargo-selection]").textContent = `${fmt(load.length)} selected AWBs · ${ottoPounds(pounds)} selected · ${fmt(items.length)} eligible at station · ${ottoPounds(stationStock.pounds)}`;
+    get("[data-cargo-selection]").textContent = `${fmt(load.length)} selected AWBs · ${ottoPounds(pounds)} selected · ${fmt(items.length)} eligible at station · ${ottoPounds(totals(items).pounds)}`;
     const matchingSelected = matches.reduce((sum, item) => sum + Number(picked.has(item.id)), 0);
     const hidden = load.length - matchingSelected;
     const hint = get("[data-cargo-hidden]");
@@ -179,7 +179,20 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   };
   filterRows();
   return {
-    selected, update, eligible,
+    selected, update, get eligible() { return eligible(); },
+    add(rows) {
+      for (const row of rows) {
+        if (byId.has(row.id)) continue;
+        const item = searchable(row);
+        byId.set(item.id, item);
+        items.push(item);
+        if (!destinations.includes(item.destination)) {
+          destinations.push(item.destination);
+          destination.add(new Option(item.destination, item.destination));
+        }
+      }
+      filterRows();
+    },
     setSelection(ids) {
       picked.clear();
       for (const id of ids) if (byId.has(id)) picked.add(id);

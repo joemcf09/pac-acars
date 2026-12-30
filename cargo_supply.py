@@ -123,8 +123,7 @@ class Network:
         self.road = defaultdict(list)
         # Limit new road tenders to short domestic corridors on the contiguous
         # US mainland. Existing explicit RFS consignments retain their routing.
-        mainland = [code for code in sorted(self.airports) if code.startswith("K")
-                    and code not in {"KACK", "KMVY", "KAVX", "KORS", "KFHR"}]
+        mainland = [code for code in sorted(self.airports) if cargo_network.mainland_station(code)]
         for i, a in enumerate(mainland):
             for b in mainland[i+1:]:
                 if self.distance(a, b) <= cargo_network.NEAR_NM:
@@ -463,11 +462,13 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     first_frequency = frequency
     influence = fields["reputation_pct"] / 100 if fields else 1
     evidence = [] if explain else None
+    on_demand_access = True
     dep = origin
     for destination in (market.path[:1] if market.truck else market.path):
         observed = reputations.get((dep, destination), {})
         lane = dep, destination, market.customer_ref
         planned = published.get(lane, 0)
+        on_demand_access = on_demand_access and lane in daily
         opportunity = service_frequency(observed, planned, now, fields)
         if dep == origin:
             first_frequency = opportunity
@@ -498,11 +499,14 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     baseline = baseline_rate * demand.weight * baseline_transport
     profiled = profile_scale * profile_weight(market, fleet) * frequency * commercial
     profiled *= profile_transport
+    # On-demand access supports a small ordinary tender floor. Established
+    # lift supersedes this allowance; it does not add another demand multiplier.
+    access = max(0, baseline - profiled) if on_demand_access and profile_scale else 0
     queue = queue_pressure(market.first, waiting, fleet, first_frequency, fields, queue_load=queue_load)
     local = local_factor(origin, market.final, fields["anchorage_pct"] / 100 if fields else ANCHORAGE_LOCAL_FACTOR)
-    rate = (baseline + profiled) * local * quality * handling * queue * scale
+    rate = (baseline + profiled + access) * local * quality * handling * queue * scale
     if explain:
-        return demand, rate, dict(baseline_lbs_day=baseline, profiled_lbs_day=profiled,
+        return demand, rate, dict(baseline_lbs_day=baseline, profiled_lbs_day=profiled, access_lbs_day=access,
                                   queue_factor=queue, queue_lbs=waiting, transfer_shed_factor=handling,
                                   intermediate=intermediate, intermediate_pressure_pct=pressure_pct,
                                   original_transfer_shed_factor=original_handling,
@@ -528,7 +532,7 @@ def tender_choices(graph, model, origin, reputations, occupied, now, fleet, publ
                 detail = result[2]
                 span = market.path[0], market.customer_ref
                 profile = detail["profiled_lbs_day"]
-                uplift = rate * profile / (detail["baseline_lbs_day"] + profile)
+                uplift = rate * profile / (detail["baseline_lbs_day"] + profile + detail["access_lbs_day"])
                 span_demand[span] += uplift
                 span_capacity[span] = queue_load(market.first) * min(1, detail["evidence"][0]["effective_per_day"])
             choices.append((market, demand, typical_weight(market, fleet), rate, span, uplift))
@@ -611,7 +615,7 @@ class StrategicPlan:
 
 
 def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible, *,
-                   ordinary_credit=None, queue_load=None):
+                   ordinary_credit=None, captured=None, queue_load=None):
     """Allocate gross-weight targets by commercial final region and market."""
     strategy = config["overrides"][origin]
     shares = strategy["organic_export_distribution"]
@@ -619,6 +623,8 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
     standard_rates, existing, standard = standard_export_rates(graph, ordinary, reference, strategy, feasible)
     if ordinary_credit is not None:
         existing = ordinary_credit
+    for final, weight in (captured or {}).items():
+        existing[final] += weight
     candidates = defaultdict(list)
     fields = config["fields"]
     active_regions = {region for region, pct in shares.items() if pct and model.values[region]}

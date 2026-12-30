@@ -173,7 +173,7 @@ def _truck_final(route, rng):
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
                distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None,
-               payload_limit=None, revised_allocation=False):
+               payload_limit=None, revised_allocation=False, prepared=None, departure=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
                   if (room := order_capacity(route, code, fleet, payload_limit))}
@@ -255,12 +255,11 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             if legacy_lbs+weight >= legacy_limit:
                 continue
             legacy_lbs += weight
-        awb = cargo_network._next_awb(con, set())
         sid = uuid.uuid4().hex
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
         promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
         deadline = now + max(promise_seconds, transit_minutes * 60)
-        data = dict(s, awb=awb, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
+        data = dict(s, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
                     destination=terminal,
                     **({SETTING: True, "origin": route["origin"],
@@ -271,9 +270,9 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"strategic_export_path": path} if manual_stock and manual_stock["strategic"] else {}),
                     **({"manual_stock": manual_stock} if manual_stock else {}),
                     **({"truck_from": dest} if final else {}),
+                    **({"departure_cargo": departure} if departure else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
-        cargo_network._rewrite_awbs(data, {s["awb"]: awb})
-        if problem := cargo_manifest.problem({"id": sid, "awb": awb, "data": data}):
+        if problem := cargo_manifest.problem({"id": sid, "awb": s["awb"], "data": data}):
             raise ValueError(problem)
         if admission:
             if revised_tariff and not data.get("commodity_id"):
@@ -281,31 +280,49 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                 if key and commodity_catalog.PROFILES[key]["valuation"] != "non_commercial":
                     data.update(commodity_id=key, commodity_group=commodity_catalog.PROFILES[key]["group"],
                                 commodity_version=commodity_catalog.VERSION)
-            cargo_tariffs.freeze(con, data, origin, terminal["icao"], revised=revised_tariff)
-        a = data.get("awb_doc") or {}
-        con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
-            shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
-            reserved_booking_key, reserved_previous_status, data, created_at, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (sid, awb, f"ORDER:{sid}", s["awb"], origin, terminal["icao"], origin, "AT_STATION", s["shipper"]["name"], s["consignee"]["name"],
-             s.get("contents") or "", int(s.get("pieces") or 0), float(s.get("weight_lbs") or 0), a.get("chg_kg"), s.get("service"),
-             json.dumps(s.get("handling") or []), (a.get("screen") or {}).get("status"), None, None,
-             json.dumps(data, separators=(",", ":"), ensure_ascii=False), now, now))
-        con.execute("""INSERT OR IGNORE INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
-            pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, manual_stock["actor"] if manual_stock else ORDER_PILOT, None, "AT_STATION",
-             json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
-                         "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
-                         **({"organic_export_lbs": s["weight_lbs"],
-                             "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
-                         **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
-                         **({"manual_stock": manual_stock} if manual_stock else {}),
-                         **({"truck_from": dest} if final else {}),
-                         **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
-        made.append(awb)
+        receipt = {"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
+                   "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
+                   **({"organic_export_lbs": s["weight_lbs"],
+                       "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
+                   **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
+                   **({"manual_stock": manual_stock} if manual_stock else {}),
+                   **({"departure_cargo": departure} if departure else {}),
+                   **({"truck_from": dest} if final else {}),
+                   **({"season": season["name"]} if season else {})}
+        if prepared is None:
+            made.append(receive_order(con, origin, data, receipt, now, revised_tariff=revised_tariff))
+        else:
+            prepared.append((data, receipt))
         if target_weight is not None:
             break
     return made
+
+
+def receive_order(con, origin, data, receipt, now, *, revised_tariff=False):
+    """Persist an accepted tender with its permanent AWB and intake event."""
+    awb = cargo_network._next_awb(con, set())
+    source = data["cargo_source_awb"]
+    sid = data["shipment_id"]
+    cargo_network._rewrite_awbs(data, {source: awb})
+    terminal = data["destination"]["icao"]
+    if data.get(SETTING):
+        cargo_tariffs.freeze(con, data, origin, terminal, revised=revised_tariff)
+    doc = data.get("awb_doc") or {}
+    con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
+        shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
+        reserved_booking_key, reserved_previous_status, data, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (sid, awb, f"ORDER:{sid}", source, origin, terminal, origin, "AT_STATION", data["shipper"]["name"],
+         data["consignee"]["name"], data.get("contents") or "", int(data.get("pieces") or 0),
+         float(data.get("weight_lbs") or 0), doc.get("chg_kg"), data.get("service"),
+         json.dumps(data.get("handling") or []), (doc.get("screen") or {}).get("status"), None, None,
+         json.dumps(data, separators=(",", ":"), ensure_ascii=False), now, now))
+    con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
+        pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin,
+         (receipt.get("manual_stock") or {}).get("actor", ORDER_PILOT), None, "AT_STATION",
+         json.dumps(receipt, separators=(",", ":"))))
+    return awb
 
 
 # Real freighter operators a forwarder might re-book onto. Named for immersion only; no affiliation or
@@ -685,6 +702,14 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             AND json_extract(s.data,'$.organic_export_path') IS NULL END
             GROUP BY s.origin,s.destination""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
             standard_received[row["origin"]][row["destination"]] = row["pounds"]
+    departure_received = defaultdict(dict)
+    if not revised_credit and _table(con, "cargo_departure_opportunities"):
+        for row in con.execute("""SELECT s.origin,s.destination,SUM(s.gross_weight_lbs) pounds
+            FROM cargo_departure_opportunities o JOIN cargo_shipments s ON s.created_at=o.captured_at
+                AND s.origin=o.origin AND json_extract(s.data,'$.departure_cargo')=o.opportunity
+            WHERE o.origin IN (SELECT value FROM json_each(?)) AND o.captured_at>=? AND o.captured_at<?
+            GROUP BY s.origin,s.destination""", (json.dumps(list(sources)), day, day+cargo_supply.DAY)):
+            departure_received[row["origin"]][row["destination"]] = row["pounds"]
     waiting = cargo_supply.waiting_by_sector(con)
 
     result["organic_export_lbs"] = {}
@@ -704,7 +729,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 ordinary, rates, standard_received[origin], visit_days=visit_days, visit_limit=TENDERS_PER_ORIGIN,
                 shed=pressure, remaining=(day+cargo_supply.DAY-now)/cargo_supply.DAY, feasible=feasible)
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
-                                            target, ordinary, reference, feasible, **credit, **queue_options)
+                                            target, ordinary, reference, feasible, captured=departure_received.get(origin), **credit, **queue_options)
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]

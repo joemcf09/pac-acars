@@ -290,12 +290,19 @@ async function ensureLoadsheet(m) {
   const key = lsKey(m);
   S.lsCache ||= {};
   if (S.lsCache[key]) return S.lsCache[key];
+  S.lsPending ||= {};
+  if (S.lsPending[key]) return S.lsPending[key];
   // same mission and type with another tail: keep the same units (the seed), just a new tail on the sheet
   const prior = Object.entries(S.lsCache).find(([k]) => k.startsWith(`${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|`))?.[1];
   const savedSeed = S.planningSeedByMission?.[m.id];
   const ofp = S.ofpErrors?.length ? undefined : S.ofp ?? undefined;
-  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id], offload_units: S.offloadUnits?.[m.id] || [], ofp_block_fuel_lbs: ofp?.block_fuel_lbs, ofp } });
-  return (S.lsCache[key] = ls);
+  const pending = api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id], offload_units: S.offloadUnits?.[m.id] || [], ofp_block_fuel_lbs: ofp?.block_fuel_lbs, ofp } });
+  S.lsPending[key] = pending;
+  try {
+    return (S.lsCache[key] = await pending);
+  } finally {
+    delete S.lsPending[key];
+  }
 }
 async function loadLoadsheet(m) {
   const el = $("#lsPanel"); if (!el) return;

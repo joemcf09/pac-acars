@@ -59,9 +59,28 @@ def embargoed(con, station, extra_lbs=0, *, config=None):
     return (lbs + extra_lbs) >= LEGACY_ADMISSION * capacity(station, config)
 
 
-def admission_inventory(con):
+def admission_inventory(con, station=None):
     """Count on-hand and committed cargo conservatively until carriage is observed."""
     otto = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='otto_flights'").fetchone()
+    if station is not None:
+        # Use the station index for stock and the reservation index for incoming
+        # Otto freight currently settling, matching the unscoped accounting.
+        if otto:
+            sql = f"""SELECT COUNT(*) AS n, COALESCE(SUM(lbs),0) AS lbs FROM (
+                SELECT s.gross_weight_lbs lbs FROM cargo_shipments s
+                LEFT JOIN otto_flights f ON f.id=substr(s.reserved_booking_key,6)
+                    AND s.reserved_booking_key LIKE 'OTTO:%'
+                WHERE s.current_station=? AND s.status IN ({PHYSICAL_STATES})
+                  AND COALESCE(f.status,'') NOT IN ('Enroute','Settling')
+                UNION ALL
+                SELECT s.gross_weight_lbs FROM otto_flights f
+                JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
+                WHERE f.arr=? AND f.status='Settling' AND s.status IN ({PHYSICAL_STATES}))"""
+            row = con.execute(sql, (station, station)).fetchone()
+        else:
+            row = con.execute(f"""SELECT COUNT(*) AS n, COALESCE(SUM(gross_weight_lbs),0) AS lbs
+                FROM cargo_shipments WHERE current_station=? AND status IN ({PHYSICAL_STATES})""", (station,)).fetchone()
+        return {station: (row["n"], row["lbs"])}
     flight = """LEFT JOIN otto_flights f ON f.id=substr(s.reserved_booking_key,6)
                 AND s.reserved_booking_key LIKE 'OTTO:%'""" if otto else ""
     destination = "CASE WHEN f.status='Settling' THEN f.arr ELSE s.current_station END" if otto else "s.current_station"

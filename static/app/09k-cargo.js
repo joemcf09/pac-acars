@@ -100,6 +100,7 @@ async function staffCargoStock() {
   const refreshChrome = () => {
     root.querySelector("[data-mode]").textContent = `
       ${snapshot.modes.unified ? "Unified Persistent Cargo" : snapshot.legacy.enabled ? "Legacy stocking" : "Legacy stocking paused"} · ${name(saved.profile)} saved
+      ${snapshot.modes.unified ? ` · Departure-backed generation ${snapshot.modes.departure ? "on" : "off"}` : ""}
       ${dirtyFields() ? " · Custom draft" : dirty() ? " · Unsaved changes" : ""}`;
     for (const button of root.querySelectorAll("[data-cargo-section]"))
       button.setAttribute("aria-pressed", String(button.dataset.cargoSection === section));
@@ -131,7 +132,7 @@ async function staffCargoStock() {
       snapshot.legacy = change.legacy;
       draft = structuredClone(saved);
       render();
-      status("Saved. New demand uses these values on the next eligible stocking cycle.");
+      status("Saved. New stocking cycles and departure plans use these values.");
     } catch (error) {
       status(error.message);
     } finally {
@@ -569,6 +570,8 @@ async function staffCargoStock() {
       <label>Origin ICAO <input required name="origin" maxlength="4" value="${esc(explorerMarket[0])}"></label>
       <label>Final destination ICAO <input required name="destination" maxlength="4" value="${esc(explorerMarket[1])}"></label>
       <label>Seasonal date UTC <input required name="date" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
+      <label>Scheduled departure ID <input name="mission_id" maxlength="128" placeholder="Optional"></label>
+      <label>Aircraft type <input name="aircraft" maxlength="12" placeholder="e.g. B763F"></label>
       <button class="btn small">Compare demand</button></form><div id="cargoDemandResult" aria-live="polite"></div>`;
     panel.querySelector("form").onsubmit = async event => {
       event.preventDefault();
@@ -576,6 +579,8 @@ async function staffCargoStock() {
       const target = panel.querySelector("#cargoDemandResult");
       target.textContent = "Calculating demand…";
       const query = Object.fromEntries(new FormData(form));
+      query.mission_id = query.mission_id.trim();
+      query.aircraft = query.aircraft.trim().toUpperCase();
       form.querySelector("button").disabled = true;
       try {
         const compared = snapshot.can_edit
@@ -601,7 +606,7 @@ async function staffCargoStock() {
               · Preferences ${esc(strategic.preferred_gateways.join(", ") || "Automatic")}</p>` : ""}</details>` : "";
           const stock = row => `${cargoLb(row.capacity_lbs)} capacity · ${cargoPct(row.occupancy_pct)} occupied (${cargoLb(row.physical_lbs)} on hand) · ${cargoLb(row.admission_used_lbs)} counted for admission · ${cargoPct(row.admission_pct)} native ceiling · ${cargoLb(row.admission_headroom_lbs)} headroom`;
           return `<h4>${heading} · ${esc(view.origin)} → ${esc(view.destination)}</h4>
-            <p>Expected ${cargoLb(Math.round(view.tender_lbs_day))} per day · ${cargoLb(Math.round(view.tender_lbs_week))} per week.
+            <p>Organic demand ${cargoLb(Math.round(view.tender_lbs_day))} per day · ${cargoLb(Math.round(view.tender_lbs_week))} per week.
             Origin shed factor ${cargoNumber(view.origin_shed_factor)}× · Worker visit factor ${cargoNumber(view.worker_limit_factor)}× · Native admission ${cargoPct(view.origin_admission_pct)}.</p>
             ${view.origin_inventory ? `<p class="muted">${esc(view.origin)} · ${stock(view.origin_inventory)}</p>` : ""}
             ${exportDetail}
@@ -611,10 +616,10 @@ async function staffCargoStock() {
               Local origin ${cargoNumber(view.factors.origin)}× · Final destination ${cargoNumber(view.factors.destination)}× ·
               Combined ${cargoNumber(view.combined_adjustment)}× · DC-02 regional participation ${cargoNumber(view.dc02.participation)}×.
               Seed rate before adjustments ${cargoLb(Math.round(view.before_lbs_day))} per day.</p>
-            ${cargoTable(["Routing / customer", "DC-02 / season", "Baseline / established lb/day", "Queue / transfer shed", "Shared lb/day"],
+            ${cargoTable(["Routing / customer", "DC-02 / season", "Baseline / on-demand access / established lb/day", "Queue / transfer shed", "Shared lb/day"],
               entries.map(r => [esc(`${r.path.join(" → ")} · ${r.commodity || "General"}${r.customer ? " · " + r.customer : ""}`),
                 esc(`${cargoNumber(r.demand.weight,3)} · Trade ${cargoNumber(r.demand.trade_factor)}× · Season ${cargoNumber(r.demand.seasonal_factor)}×`),
-                `${cargoNumber(r.baseline_lbs_day,0)} / ${cargoNumber(r.profiled_lbs_day,0)}`,
+                `${cargoNumber(r.baseline_lbs_day,0)} / ${cargoNumber(r.access_lbs_day,0)} / ${cargoNumber(r.profiled_lbs_day,0)}`,
                 `${cargoLb(r.queue_lbs)} queued · ${cargoNumber(r.queue_factor)}× / ${cargoNumber(r.transfer_shed_factor)}×`,
                 r.in_worker_portfolio ? (r.weight_ceiling_available ? cargoNumber(r.shared_lbs_day,0) : "No eligible payload room") : "Outside current tender portfolio"]))}
             ${entries.length ? "" : '<p>No compatible scheduled market is present in this network snapshot.</p>'}
@@ -625,7 +630,14 @@ async function staffCargoStock() {
               <p class="muted">${r.evidence.map(s => esc(`${s.origin}–${s.destination} · ${s.daily_available ? "Daily on-demand · " : ""}${cargoNumber(s.published_per_day)}/day dated · ${s.completed} completions ·
                 ${cargoNumber(s.effective_per_day)} established service factor · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p></details>`).join("")}`;
         };
-        target.innerHTML = describe("Saved", compared.current) +
+        const dep = compared.departure;
+        const departure = dep ? `<h4>Departure-backed demand · ${esc(dep.aircraft)}</h4>
+          <p>Feature ${dep.enabled ? "enabled" : "disabled"} · ${fmt(dep.eligible_awbs)} eligible warehouse AWBs · ${cargoLb(dep.eligible_lbs)}</p>
+          ${cargoTable(["Profile", "Estimated net lift", "Target net freight", "Existing loadable freight", "Potential supplement", "Already captured"],
+            [["Saved", dep.saved], ...(snapshot.can_edit ? [["Proposed", dep.proposed]] : [])].map(([label, row]) =>
+              [label, cargoLb(row.net_capacity_lbs), cargoLb(row.target_lbs), cargoLb(row.existing_loadable_lbs),
+                cargoLb(row.supplemental_lbs), `${fmt(row.generated_awbs)} AWBs · ${cargoLb(row.generated_lbs)}`]))}` : "";
+        target.innerHTML = departure + describe("Saved", compared.current) +
           (snapshot.can_edit ? describe("Proposed", compared.proposed) : "");
       } catch (error) { target.textContent = error.message; }
       finally { form.querySelector("button").disabled = false; }

@@ -87,7 +87,7 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         return []
     classify = classifier(routes, origin, arrival)
     mission = mission or {}
-    available = {}
+    available, earlier = {}, {}
     dispatch_policy = cargo_network.revised_dispatch()
     for row in rows:
         item = dict(row)
@@ -102,6 +102,9 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data),
                                  dispatch_policy=dispatch_policy, exclusion=exclusion)
+        if not routing["route_compatible"] and cargo_network.road_feeder_alternative(con, mission, origin, arrival, item, now, earlier):
+            routing.update(classification="ground", route_compatible=True)
+            item["departure_road_feeder"] = arrival
         incompatible = not routing["route_compatible"]
         route_exclusion = None
         if incompatible and blocked is not None:

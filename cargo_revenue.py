@@ -285,7 +285,7 @@ def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=N
             line["lower"] = _fraction(distance, routing.get("itinerary_origin", dep), terms)
             line["upper"] = SCALE if arr == terms["destination"] or (
                 (ground_delivery_ids is None or sid in ground_delivery_ids)
-                and (shipment.get("truck_from") == arr or
+                and (shipment.get("truck_from") == arr or shipment.get("departure_road_feeder") == arr or
                      road_delivery and road_delivery(arr, terms["destination"]))) else _fraction(distance, arr, terms)
             line["coverage"] = coverage[sid]
         lines.append(line)

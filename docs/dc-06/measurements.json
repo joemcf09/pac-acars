@@ -1,0 +1,823 @@
+{
+  "upstream": "35b7c43132968253a05f2667192aef1ad59b3480",
+  "inputs": "isolated tracked catalogue and representative fixtures",
+  "screen": {
+    "candidate-screen-35-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 35,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1047,
+          "available_positions": 1489,
+          "occupancy_pct": 70.31564808596373,
+          "awbs_per_uld": 1.1652340019102196,
+          "loaded_lbs": 3369898,
+          "tare_lbs": 286526,
+          "weight_pct": 34.718639213582605,
+          "cube_pct": 55.097904430005926
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 43,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 43,
+        "known_freight_usd": 4165637.69,
+        "recorded_revenue": 4165636,
+        "total_cost": 3959976,
+        "known_contribution": 205660,
+        "known_margin_pct": 4.937061231466216,
+        "chargeable_kg": 1524148.2375777778,
+        "recognized_interval_kg": 1263897.6625760472,
+        "usd_per_recognized_chargeable_kg": 3.295866282013445,
+        "freight_usd_per_tonne_km": 0.8180870524130864,
+        "physical_tonne_km": 5091924.725752285,
+        "commercial_tonne_km": 5091924.725752285,
+        "payload_lbs": 3083372,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 43.27721868990975,
+        "loaded_cube": 8384.642,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 40.56025220373799,
+        "break_even_revenue": 3959976,
+        "estimated_break_even_lbs": 49572.091299253014,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 18,
+        "zero_cargo_flights": 3,
+        "light_flights": 8,
+        "empty_positioning_cost": 359668,
+        "human_pay": 115827.05,
+        "human_profit_share": 64590.55
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 13,
+          "lbs": 64536.0,
+          "delivered": 13,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 397,
+          "lbs": 3558638.0,
+          "delivered": 119,
+          "expired": 1
+        }
+      },
+      "stock": {
+        "delivered": 303,
+        "expired": 2,
+        "average_daily_waiting_awbs": 284.3333333333333
+      }
+    },
+    "candidate-screen-45-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 45,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1083,
+          "available_positions": 1489,
+          "occupancy_pct": 72.73337810611149,
+          "awbs_per_uld": 1.16528162511542,
+          "loaded_lbs": 3414931,
+          "tare_lbs": 297475,
+          "weight_pct": 34.45136836588441,
+          "cube_pct": 54.13437449721905
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 41,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 41,
+        "known_freight_usd": 4246903.94,
+        "recorded_revenue": 4246905,
+        "total_cost": 3961829,
+        "known_contribution": 285076,
+        "known_margin_pct": 6.7125589105477985,
+        "chargeable_kg": 1536494.0617163747,
+        "recognized_interval_kg": 1306216.661282153,
+        "usd_per_recognized_chargeable_kg": 3.251301308491452,
+        "freight_usd_per_tonne_km": 0.8216422342787978,
+        "physical_tonne_km": 5168799.463829595,
+        "commercial_tonne_km": 5168799.463829595,
+        "payload_lbs": 3117456,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 43.755610762558426,
+        "loaded_cube": 8507.851,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 41.15626907765704,
+        "break_even_revenue": 3961829,
+        "estimated_break_even_lbs": 49143.830403359774,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 20,
+        "zero_cargo_flights": 2,
+        "light_flights": 8,
+        "empty_positioning_cost": 359668,
+        "human_pay": 119720.45,
+        "human_profit_share": 68483.95
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 32,
+          "lbs": 107822.0,
+          "delivered": 32,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 416,
+          "lbs": 3662401.0,
+          "delivered": 137,
+          "expired": 0
+        }
+      },
+      "stock": {
+        "delivered": 346,
+        "expired": 1,
+        "average_daily_waiting_awbs": 295.3333333333333
+      }
+    },
+    "candidate-screen-55-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 55,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1105,
+          "available_positions": 1489,
+          "occupancy_pct": 74.21087978509067,
+          "awbs_per_uld": 1.1565610859728508,
+          "loaded_lbs": 3468107,
+          "tare_lbs": 303305,
+          "weight_pct": 34.889797671407635,
+          "cube_pct": 53.77758519658059
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 41,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 41,
+        "known_freight_usd": 4327290.91,
+        "recorded_revenue": 4327291,
+        "total_cost": 3964407,
+        "known_contribution": 362884,
+        "known_margin_pct": 8.385939378701362,
+        "chargeable_kg": 1557090.8446946167,
+        "recognized_interval_kg": 1322492.982180045,
+        "usd_per_recognized_chargeable_kg": 3.2720709813270528,
+        "freight_usd_per_tonne_km": 0.8180078645503709,
+        "physical_tonne_km": 5290035.826707551,
+        "commercial_tonne_km": 5290035.826707551,
+        "payload_lbs": 3164802,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 44.42014400606341,
+        "loaded_cube": 8605.961,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 41.630870896519276,
+        "break_even_revenue": 3964407,
+        "estimated_break_even_lbs": 48955.9416536084,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 24,
+        "zero_cargo_flights": 2,
+        "light_flights": 7,
+        "empty_positioning_cost": 359668,
+        "human_pay": 121919.7,
+        "human_profit_share": 70683.2
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 34,
+          "lbs": 132254.0,
+          "delivered": 33,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 418,
+          "lbs": 3693449.0,
+          "delivered": 138,
+          "expired": 0
+        }
+      },
+      "stock": {
+        "delivered": 354,
+        "expired": 1,
+        "average_daily_waiting_awbs": 296.0
+      }
+    },
+    "upstream-screen-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": null,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1004,
+          "available_positions": 1489,
+          "occupancy_pct": 67.4278038952317,
+          "awbs_per_uld": 1.1842629482071714,
+          "loaded_lbs": 3250389,
+          "tare_lbs": 275352,
+          "weight_pct": 34.43074443080076,
+          "cube_pct": 56.347708938020965
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 40,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 40,
+        "known_freight_usd": 3901410.31,
+        "recorded_revenue": 3901409,
+        "total_cost": 3954080,
+        "known_contribution": -52671,
+        "known_margin_pct": -1.3500507124477337,
+        "chargeable_kg": 1477492.4913477516,
+        "recognized_interval_kg": 1216029.7259016766,
+        "usd_per_recognized_chargeable_kg": 3.2083182071121943,
+        "freight_usd_per_tonne_km": 0.8264633772488238,
+        "physical_tonne_km": 4720608.822362131,
+        "commercial_tonne_km": 4720608.822362131,
+        "payload_lbs": 2975037,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 41.75666343846056,
+        "loaded_cube": 8172.135,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 39.5322610843724,
+        "break_even_revenue": 3954080,
+        "estimated_break_even_lbs": 51134.5898451294,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 14,
+        "zero_cargo_flights": 4,
+        "light_flights": 10,
+        "empty_positioning_cost": 359668,
+        "human_pay": 108178.7,
+        "human_profit_share": 56942.2
+      },
+      "intake_by_source": null,
+      "stock": {
+        "delivered": 283,
+        "expired": 3,
+        "average_daily_waiting_awbs": 291.3333333333333
+      }
+    }
+  },
+  "benchmarks": {
+    "bench-candidate-concurrent": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": true,
+      "trace": false,
+      "first_human": {
+        "ms": 1479.8564789998636,
+        "cpu_ms": 573.080031,
+        "statements": 0,
+        "writer_transactions": 0
+      },
+      "first_net_lbs": 25346,
+      "first_gross_lbs": 28648,
+      "supplemental_awbs": 4,
+      "supplemental_lbs": 20546.0,
+      "process_peak_rss_kib": 194968,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 964.81,
+            "p95": 1526.65
+          },
+          "cpu_ms": {
+            "median": 675.64,
+            "p95": 956.06
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 327.06,
+            "p95": 590.17
+          },
+          "cpu_ms": {
+            "median": 230.96,
+            "p95": 467.17
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 380.63,
+            "p95": 587.21
+          },
+          "cpu_ms": {
+            "median": 248.21,
+            "p95": 402.24
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "concurrent_human": {
+          "ms": {
+            "median": 1116.0,
+            "p95": 2336.76
+          },
+          "cpu_ms": {
+            "median": 406.4,
+            "p95": 707.24
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "concurrent_otto": {
+          "ms": {
+            "median": 475.38,
+            "p95": 1494.36
+          },
+          "cpu_ms": {
+            "median": 177.43,
+            "p95": 345.96
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        }
+      }
+    },
+    "bench-candidate-trace": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": true,
+      "trace": true,
+      "first_human": {
+        "ms": 804.5504190001793,
+        "cpu_ms": 639.698868,
+        "statements": 77,
+        "writer_transactions": 1
+      },
+      "first_net_lbs": 25346,
+      "first_gross_lbs": 28648,
+      "supplemental_awbs": 4,
+      "supplemental_lbs": 20546.0,
+      "process_peak_rss_kib": 195300,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 333.05,
+            "p95": 983.05
+          },
+          "cpu_ms": {
+            "median": 254.58,
+            "p95": 766.61
+          },
+          "statements": {
+            "median": 19.0,
+            "p95": 19
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 184.23,
+            "p95": 371.82
+          },
+          "cpu_ms": {
+            "median": 146.88,
+            "p95": 303.19
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 256.6,
+            "p95": 460.23
+          },
+          "cpu_ms": {
+            "median": 193.93,
+            "p95": 360.02
+          },
+          "statements": {
+            "median": 96.0,
+            "p95": 96
+          },
+          "writer_transactions": {
+            "median": 1.0,
+            "p95": 1
+          }
+        }
+      }
+    },
+    "bench-final-concurrent": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": true,
+      "trace": false,
+      "first_human": {
+        "ms": 2020.8898750001936,
+        "cpu_ms": 823.8465970000011,
+        "statements": 0,
+        "writer_transactions": 0
+      },
+      "first_net_lbs": 25346,
+      "first_gross_lbs": 28648,
+      "supplemental_awbs": 4,
+      "supplemental_lbs": 20546.0,
+      "process_peak_rss_kib": 195888,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 792.09,
+            "p95": 1257.0
+          },
+          "cpu_ms": {
+            "median": 408.03,
+            "p95": 531.18
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 295.53,
+            "p95": 718.18
+          },
+          "cpu_ms": {
+            "median": 114.96,
+            "p95": 278.13
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 348.98,
+            "p95": 599.17
+          },
+          "cpu_ms": {
+            "median": 154.99,
+            "p95": 283.6
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "concurrent_human": {
+          "ms": {
+            "median": 525.91,
+            "p95": 1326.83
+          },
+          "cpu_ms": {
+            "median": 309.77,
+            "p95": 575.02
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "concurrent_otto": {
+          "ms": {
+            "median": 269.96,
+            "p95": 1008.06
+          },
+          "cpu_ms": {
+            "median": 113.27,
+            "p95": 255.68
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        }
+      }
+    },
+    "bench-final-trace": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": true,
+      "trace": true,
+      "first_human": {
+        "ms": 1349.0930169998592,
+        "cpu_ms": 631.2052000000001,
+        "statements": 127,
+        "writer_transactions": 1
+      },
+      "first_net_lbs": 25346,
+      "first_gross_lbs": 28648,
+      "supplemental_awbs": 4,
+      "supplemental_lbs": 20546.0,
+      "process_peak_rss_kib": 194692,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 606.49,
+            "p95": 1006.85
+          },
+          "cpu_ms": {
+            "median": 290.65,
+            "p95": 485.39
+          },
+          "statements": {
+            "median": 41.0,
+            "p95": 41
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 211.31,
+            "p95": 357.93
+          },
+          "cpu_ms": {
+            "median": 99.64,
+            "p95": 223.47
+          },
+          "statements": {
+            "median": 40.0,
+            "p95": 41
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 286.74,
+            "p95": 533.8
+          },
+          "cpu_ms": {
+            "median": 139.09,
+            "p95": 284.14
+          },
+          "statements": {
+            "median": 130.0,
+            "p95": 130
+          },
+          "writer_transactions": {
+            "median": 1.0,
+            "p95": 1
+          }
+        }
+      }
+    },
+    "bench-upstream-concurrent": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": false,
+      "trace": false,
+      "first_human": {
+        "ms": 335.12265099989236,
+        "cpu_ms": 256.8559290000003,
+        "statements": 0,
+        "writer_transactions": 0
+      },
+      "first_net_lbs": 2400,
+      "first_gross_lbs": 2654,
+      "supplemental_awbs": 0,
+      "supplemental_lbs": 0,
+      "process_peak_rss_kib": 196568,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 591.95,
+            "p95": 803.22
+          },
+          "cpu_ms": {
+            "median": 405.1,
+            "p95": 638.51
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 103.91,
+            "p95": 200.43
+          },
+          "cpu_ms": {
+            "median": 93.92,
+            "p95": 165.72
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 198.73,
+            "p95": 317.36
+          },
+          "cpu_ms": {
+            "median": 137.81,
+            "p95": 250.79
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "concurrent_human": {
+          "ms": {
+            "median": 823.32,
+            "p95": 1600.7
+          },
+          "cpu_ms": {
+            "median": 409.02,
+            "p95": 821.79
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "concurrent_otto": {
+          "ms": {
+            "median": 401.97,
+            "p95": 1161.95
+          },
+          "cpu_ms": {
+            "median": 173.26,
+            "p95": 344.74
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        }
+      }
+    },
+    "bench-upstream-trace": {
+      "active_awbs": 100000,
+      "at_origin": 155,
+      "samples": 10,
+      "enabled": false,
+      "trace": true,
+      "first_human": {
+        "ms": 704.4009079997977,
+        "cpu_ms": 562.0012889999995,
+        "statements": 17,
+        "writer_transactions": 0
+      },
+      "first_net_lbs": 2400,
+      "first_gross_lbs": 2654,
+      "supplemental_awbs": 0,
+      "supplemental_lbs": 0,
+      "process_peak_rss_kib": 196096,
+      "timings": {
+        "human_loadsheet": {
+          "ms": {
+            "median": 581.82,
+            "p95": 816.31
+          },
+          "cpu_ms": {
+            "median": 472.75,
+            "p95": 609.47
+          },
+          "statements": {
+            "median": 15.0,
+            "p95": 15
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "otto_loadsheet": {
+          "ms": {
+            "median": 223.76,
+            "p95": 368.01
+          },
+          "cpu_ms": {
+            "median": 173.16,
+            "p95": 297.03
+          },
+          "statements": {
+            "median": 0.0,
+            "p95": 0
+          },
+          "writer_transactions": {
+            "median": 0.0,
+            "p95": 0
+          }
+        },
+        "booking": {
+          "ms": {
+            "median": 285.4,
+            "p95": 494.68
+          },
+          "cpu_ms": {
+            "median": 204.34,
+            "p95": 367.33
+          },
+          "statements": {
+            "median": 65.0,
+            "p95": 65
+          },
+          "writer_transactions": {
+            "median": 1.0,
+            "p95": 1
+          }
+        }
+      }
+    }
+  }
+}

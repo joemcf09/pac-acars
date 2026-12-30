@@ -639,13 +639,14 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
 
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
              experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None,
-             soc_rotations=False, autonomy=None):
+             soc_rotations=False, autonomy=None, departure_target=None):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
     full_catalogue = roster_scope in ("catalogue", "catalogue-basic")
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
     begin, end = start-warmup*DAY, start+measure*DAY
     settings = dict(app.DEFAULT_SETTINGS, unified_persistent_cargo=True, volumetric_loading=True,
+                    departure_backed_cargo=bool(departure_target),
                     fuel_price_gal=inputs["fuel_usd_per_gallon"],
                     **{commodity_catalog.SETTING:mix,cargo_tariffs.SETTING:tariff,
                        cargo_supply.AVAILABILITY_SETTING:full_catalogue or autonomy is not None})
@@ -656,6 +657,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         edits = {"fields":edits["fields"] | {"admission_pct":72},
                  "overrides":edits["overrides"] | {"SCEL":{"capacity_lbs":55_000},
                    "NZAA":{"capacity_lbs":55_000},"EBLG":{"capacity_lbs":65_000}}}
+    if departure_target is not None:
+        edits["fields"] = edits["fields"] | {cargo_management.DEPARTURE_TARGET: departure_target}
     config = cargo_management.proposed(config,edits,app.AIRPORTS)
     now = begin
     active_rotations = (*calibration.ROTATIONS, ("PAC1387","PAC6015","B77F","03","06:30",960))
@@ -738,6 +741,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         queue, flights, daily, missed = [], [], [], []
         probes=[]
         timings=[]
+        planning_timings=[]
         accepted=Counter()
         stack.enter_context(patch.object(cargo_orders,"make_order",observe_admission(
             cargo_orders.make_order,accepted,lambda: now >= start, getattr(export_trial, "observe", None))))
@@ -848,6 +852,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                 con,item.tail,item.code,market(route)[0],mission=route):
                             missed.append(dict(**asdict(item), reason="Unavailable tail or no payload allowance"))
                             continue
+                        planning_started = time.perf_counter()
                         selected, offered, future = [],0,None
                         if binding and item.activity != "positioning" and not (
                                 export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
@@ -867,10 +872,37 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                         elif not binding and item.activity!="positioning" and not (
                                 export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
                             selected,offered=options(con,app,route,item.code,room,now,fixed_routes)
+                        if departure_target and item.activity not in ("positioning", "technical_continue"):
+                            from cargo_departures import capture, routing
+
+                            mission = routing(cargo_orders.empty_offer(route), settings)
+                            if future and not binding:
+                                mission["soc_rotation"] = dict(unload=market(next_route)[1], technical_origin=False,
+                                                               id=item.rotation, load_sector=0, stop="technical")
+                                room = min(room, next_room)
+                            departure = mission.get("soc")
+                            if departure and departure.get("dep") is None:
+                                mission["soc"] = dict(departure, dep=now)
+                            # The isolated replay already holds the modeled aircraft.
+                            # Candidate preparation uses the same short admission transaction as live planning.
+                            con.commit()
+                            added = capture(con, vars(app), mission, item.code, room, selected, now,
+                                            arrival_at=now + route["target_block_min"] * 60, config=config)
+                            selected.extend(added or ())
+                            offered += sum(row["gross_weight_lbs"] for row in added or ())
+                        if now >= start:
+                            planning_timings.append(time.perf_counter() - planning_started)
                         first_technical=(market(next_route)[1],True) if not binding and future and selected else None
                         owner=f"{item.tail}-{now}"
-                        detail=release(con,app,item,route,tail,room,burn,selected,settings,technical=first_technical,
-                                       export_trial=export_trial)
+                        try:
+                            detail=release(con,app,item,route,tail,room,burn,selected,settings,technical=first_technical,
+                                           export_trial=export_trial)
+                        except dispatch.PackingError as error:
+                            # A previous unrelated change can make a stored
+                            # legacy through load incompatible with this type.
+                            if not departure_target:
+                                raise
+                            raise ValueError(f"{item.route} {item.code} {item.activity} at {now}: {error}") from error
                         if first_technical:
                             following=release(con,app,future,next_route,tail,next_room,fuel(future.route,None,future.code),
                                               selected,settings,technical=(first_technical[0],False),previous=detail,
@@ -926,6 +958,19 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                               measured_ticks=len(timings),admitted=dict(accepted)),
                     **analysis(con,flights,inputs,start,end,daily,missed,
                                [asdict(d) for rows in schedule.values() for d in rows],rotation_count))
+        if departure_target is not None:
+            result["departure_target"] = departure_target
+            result["timing"]["planning_seconds"] = planning_timings
+            result["intake_by_source"] = {row["source"]: dict(
+                awbs=row["awbs"], lbs=row["lbs"], delivered=row["delivered"], expired=row["expired"])
+                for row in con.execute("""SELECT CASE
+                    WHEN json_extract(data,'$.departure_cargo') IS NOT NULL THEN 'departure'
+                    WHEN json_extract(data,'$.organic_export_path') IS NOT NULL THEN 'strategic'
+                    ELSE 'organic' END source, COUNT(*) awbs, SUM(gross_weight_lbs) lbs,
+                    SUM(status IN ('DELIVERED','DELIVERED_LATE')) delivered,
+                    SUM(status IN ('EXPIRED','WITHDRAWN','ROLLED_OVER')) expired
+                    FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=? AND created_at<?
+                    GROUP BY source""", (start, end))}
         if soc_rotations:
             shared = [row for row in con.execute("""SELECT i.id,i.asset,i.plan,e.report FROM soc_rotation_instance i
                 JOIN soc_rotation_execution e ON i.id=e.instance AND e.sector=0
@@ -962,8 +1007,9 @@ def main():
     parser.add_argument("--experiment",choices=("A","B","C","D","E"))
     parser.add_argument("--parameter",type=float,default=1)
     parser.add_argument("--environment",choices=("recurring","mixed","cold"),default="recurring")
-    parser.add_argument("--roster",choices=("broad","representative"),default="broad")
+    parser.add_argument("--roster",choices=("broad","representative","catalogue","catalogue-basic"),default="broad")
     parser.add_argument("--soc-rotations", action="store_true")
+    parser.add_argument("--departure-target", choices=(0, 35, 45, 55), type=int)
     parser.add_argument("--strategic-export", choices=cargo_export_study.BANDS)
     parser.add_argument("--export-distribution", choices=cargo_export_study.DISTRIBUTION, default="diversified")
     parser.add_argument("--export-frequency", type=int, choices=(1, 2), default=1)
@@ -999,7 +1045,8 @@ def main():
             import app
             result=simulate(app,inputs,args.demand,args.control,args.seed,warmup,measure,args.floor,
                             experiment=args.experiment,parameter=args.parameter,environment=args.environment,
-                            roster_scope=args.roster,export_trial=export_trial,soc_rotations=args.soc_rotations)
+                            roster_scope=args.roster,export_trial=export_trial,soc_rotations=args.soc_rotations,
+                            departure_target=args.departure_target)
     with TemporaryDirectory(prefix="cargo-result-",dir=args.output.resolve().parent) as staging:
         complete=Path(staging)/"result.json"
         with complete.open("w",encoding="utf-8") as file:

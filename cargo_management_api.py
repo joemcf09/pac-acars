@@ -12,9 +12,11 @@ import auth
 import bridge
 import cargo_advice
 import cargo_demand
+import cargo_departures
 import cargo_intelligence as intelligence
 import cargo_management as management
 import cargo_markets
+import cargo_network
 import cargo_orders
 import cargo_station_admin
 import cargo_supply
@@ -406,7 +408,7 @@ def register(app, context):
                 return jsonify(error="Sign in on the PAC website."), 403
             st, legacy, (config, revision, invalid) = read(con)
             can_edit = can_manage(con, pilot)
-            modes = dict(unified=cargo_orders.enabled(st), rollover=st.get("cargo_intermediate_rollover_enabled") is True)
+            modes = dict(unified=cargo_orders.enabled(st), departure=cargo_departures.enabled(st), rollover=st.get("cargo_intermediate_rollover_enabled") is True)
             airport_rows = airport_metadata(con, config, config["overrides"], modes["unified"]) if config["overrides"] else {}
             return jsonify(configuration=config, revision=revision, invalid_profile=invalid, can_edit=can_edit,
                            can_manage_features=auth.scheduling_administrator(con,pilot), can_edit_legacy=can_edit,
@@ -488,8 +490,30 @@ def register(app, context):
                 day = cargo_markets.scenario_date(data.get("date", ""))
                 draft = management.proposed(config, data.get("edits", {}), context["AIRPORTS"])
                 if request.method == "POST" and data.get("preset") is not None:
-                    draft["fields"] = management.preset_fields(data["preset"])
+                    draft["fields"] = management.preset_fields(data["preset"]) | {
+                        management.DEPARTURE_TARGET: draft["fields"][management.DEPARTURE_TARGET]}
                 now = time.time()
+                departure = None
+                if data.get("mission_id") or data.get("aircraft"):
+                    mission_id, aircraft = data.get("mission_id"), data.get("aircraft")
+                    if not isinstance(mission_id, str) or not mission_id or not isinstance(aircraft, str) or not aircraft:
+                        raise ValueError("Enter both a scheduled departure ID and an aircraft type.")
+                    mission = context["resolve_mission"]({"mission_id": mission_id})
+                    if (not cargo_orders.scheduled(mission) or aircraft not in mission["aircraft"]
+                            or cargo_departures.endpoints(mission) != (origin, destination)):
+                        raise ValueError("Choose a public scheduled departure and aircraft for these commercial endpoints.")
+                    offered = cargo_departures.routing(cargo_orders.empty_offer(mission), st)
+                    room = context["stock_payload_limit"](mission, aircraft, con=con)
+                    for leg in mission.get("rotation_payload_sectors", ()):
+                        room = min(room, context["stock_payload_limit"](leg, aircraft, con=con))
+                    stock = cargo_network.transfer_options(con, origin, mission["destination"]["icao"],
+                        context["scheduled_connectivity"](con), now=now, release_fields=True, mission=offered)
+                    selected = context["automatic_cargo"](con, offered, aircraft, room=room, now=now, eligible=stock,
+                                                           max_shipments=cargo_network.TRANSFER_LIMIT)
+                    departure = dict(enabled=cargo_departures.enabled(st), aircraft=aircraft, mission_id=mission_id,
+                        eligible_awbs=len(stock), eligible_lbs=round(sum(item["gross_weight_lbs"] for item in stock)),
+                        saved=cargo_departures.estimate(con, offered, aircraft, context["FLEET"], room, selected, config, now),
+                        proposed=cargo_departures.estimate(con, offered, aircraft, context["FLEET"], room, selected, draft, now))
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
@@ -507,7 +531,7 @@ def register(app, context):
                     return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
                 revised_allocation = cargo_supply.allocation_enabled(st)
-                return jsonify(revision=revision,
+                return jsonify(revision=revision, departure=departure,
                     current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
                                        physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation),
                     proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,

@@ -12,6 +12,7 @@ import acmi
 import acmi_settings
 import auth
 import cargo_demand
+import cargo_departures
 import cargo_network
 import cargo_orders
 import cargo_supply
@@ -41,6 +42,9 @@ FEATURES = (
             "Generates warehouse AWBs in the background and uses them to load new scheduled flights. "
             "Existing bookings and released flights retain their cargo.",
             cargo_orders.enabled, page="cargostock"),
+    Feature(cargo_departures.SETTING, "Departure-backed cargo generation", "Cargo & Commercial",
+            "Allows eligible human and Otto flight planning to capture additional persistent warehouse AWBs.",
+            cargo_departures.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
     Feature(commodity_catalog.SETTING, "Directional commodity assortment", "Cargo & Commercial",
             "Uses the versioned commodity catalogue for new native warehouse tenders.",
             commodity_catalog.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
