@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from decimal import Decimal
 import datetime as dt
+from functools import lru_cache
 import math
 import random
 import re
@@ -455,6 +456,51 @@ def generate(booking, fleet, pilot, now=None):
     shipments.add(d)
     import group  # freight for Pagani Remote Aviation on flights into its gateways (Anchorage, Athens, Port Moresby, Boise, Keflavík)
     return group.add_onward(d, booking)
+
+
+def warehouse_tender(mission, code, aircraft, weight, seed, now):
+    """Build a single warehouse consignment with the normal commodity and AWB inputs."""
+    import shipments
+
+    rng = random.Random(seed)
+    pool = pool_for(mission.get("cargo", ""), mission.get("category", ""), mission)
+    contents, codes, dg, *_ = pool[0] if rng.random() < .65 else rng.choice(pool)
+    if dg or set(codes) - uld_load.LOOSE_CODES:
+        density = (mission.get("cargo_density") or {}).get("kg_m3") or shipments._goods(contents)[3]
+        weight = min(weight, warehouse_dedicated_lbs(code, density))
+    header = awb(rng)
+    pieces = max(1, round(weight / rng.uniform(60, 420)))
+    # Stored package units are unassigned. Dispatch chooses their aircraft positions.
+    unit = dict(pos="W1", uld="BULK", unit="BULK", awb=header, contents=contents,
+                shc=list(codes), pieces=pieces, weight_lbs=weight, dg=None)
+    declarations = []
+    if dg:
+        spec = DG[dg]
+        quantity = rng.randint(*spec["qty"])
+        declarations.append(dict(un=spec["un"], name=spec["name"], cls=spec["cls"], sub=spec.get("sub", ""),
+            imp=spec["imp"], pieces=1 if spec["unit"] == "pc" else rng.randint(1, 12),
+            net=f"{quantity} {spec['unit']}", pos=unit["pos"], awb=header, cao=dg in ("rli0", "fw")))
+        unit["dg"] = spec["imp"]
+        if spec["imp"] not in unit["shc"]:
+            unit["shc"].append(spec["imp"])
+    std = dt.datetime.fromtimestamp(now + 45 * 60, dt.timezone.utc)
+    paperwork = dict(mission, positions=[unit], dg=declarations, shipment_seed=seed, flight=mission["id"],
+        date=std.strftime("%d %b %Y"), std=std.strftime("%H%MZ"), requested_at=now,
+        block_min=mission.get("target_block_min"), deck=deck_layout(code, aircraft["max_payload_lbs"]),
+        mission_title=mission.get("title"))
+    return shipments.add(paperwork, warehouse=True)
+
+
+@lru_cache(maxsize=128)
+def warehouse_dedicated_lbs(code, density):
+    """A dedicated source package must fit one calibrated ULD by net weight and cube."""
+    layout = uld_load.snapshot(code)
+    compartments = uld_load.compartment_limits(code, layout)
+    return max((int(min(equipment["gross_lbs"]-equipment["tare_lbs"],
+                        compartments[position["compartment"]]["gross_lbs"]-equipment["tare_lbs"],
+                        (equipment["cube_m3"] * density * uld_load.KG_TO_LB / 1.2
+                         if equipment["cube_m3"] is not None else math.inf)))
+                for position in layout.values() for equipment in position["equipment"].values()), default=4000)
 
 
 def buildup_balance_plan(d):

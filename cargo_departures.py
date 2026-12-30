@@ -1,6 +1,7 @@
 """Capture additional public freight once for a verified commercial departure."""
 from contextlib import nullcontext
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import math
 import random
@@ -80,21 +81,27 @@ def opportunity(mission, now):
     return f"{origin}:{destination}:{key}"
 
 
+@lru_cache(maxsize=32)
+def calibrated_net_room(code):
+    layout = uld_load.snapshot(code)
+    holds = uld_load.compartment_limits(code, layout)
+    gross = {}
+    for pos in layout.values():
+        item = max(pos["equipment"].values(), key=lambda item: item["gross_lbs"] - item["tare_lbs"])
+        weight, tare = gross.get(pos["compartment"], (0, 0))
+        gross[pos["compartment"]] = weight + item["gross_lbs"], tare + item["tare_lbs"]
+    net = sum(holds[key]["gross_lbs"] * (1 - tare / weight)
+              for key, (weight, tare) in gross.items() if weight)
+    gross_room = sum(rule["gross_lbs"] for rule in holds.values())
+    return net, net / gross_room if gross_room else 0
+
+
 def net_capacity(mission, code, fleet, room):
     """Estimate full-net lift with the configured positions, tare and modeled cube."""
     booking = dict(mission=cargo_orders.empty_offer(mission), aircraft=code)
     if dispatch.uses_buildup(booking):
-        layout = uld_load.snapshot(code)
-        holds = uld_load.compartment_limits(code, layout)
-        gross = {}
-        for pos in layout.values():
-            item = max(pos["equipment"].values(), key=lambda item: item["gross_lbs"] - item["tare_lbs"])
-            weight, tare = gross.get(pos["compartment"], (0, 0))
-            gross[pos["compartment"]] = weight + item["gross_lbs"], tare + item["tare_lbs"]
-        net = sum(holds[key]["gross_lbs"] * (1 - tare / weight)
-                  for key, (weight, tare) in gross.items() if weight)
-        gross_room = sum(rule["gross_lbs"] for rule in holds.values())
-        net = min(net, room * net / gross_room) if gross_room else 0
+        net_room, net_share = calibrated_net_room(code)
+        net = min(net_room, room * net_share)
     else:
         # Legacy manifests retain their existing modeled loaded-weight convention.
         net = room

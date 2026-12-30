@@ -8800,6 +8800,41 @@ def stock_payload_limit(route, code, *, con=None):
 
 _stock_attempt_lock = threading.Lock()
 _last_stock_attempt = {}
+_legacy_daily_projection = None
+_daily_export_graph = None
+
+
+def daily_stock_routes(con, now, rules, identity):
+    """Reuse legacy catalogue eligibility until the reviewed publications or fleet change."""
+    global _legacy_daily_projection
+    if dated.mode(con)["mode"] != "legacy" or conflict_zones.enabled(rules):
+        return commercial_connectivity(con, now, days=1)
+    day = schedules.today(now).isoformat()
+    stamp = (identity, day, id(ROUTES), id(FLEET), _fleet_file_stamp(), cargo_supply.availability_enabled(rules),
+             rules.get("technical_stop_policy"),
+             con.execute("SELECT MAX(id) FROM operational_programme_audit").fetchone()[0],
+             tuple(tuple(row) for row in con.execute("""SELECT id,asset,aircraft,status,updated
+                 FROM soc_rotation_instance WHERE service_day=? ORDER BY id""", (day,))))
+    cached = _legacy_daily_projection
+    if cached and cached[0] == stamp:
+        return cached[1]
+    routes = commercial_connectivity(con, now, days=1)
+    _legacy_daily_projection = stamp, routes
+    return routes
+
+
+def daily_export_graph(routes, rules, config):
+    global _daily_export_graph
+    if rules.get(cargo_daily.STRATEGIC, True) is not True or not any(
+            cargo_supply.export_target(config, origin, cargo_orders.HUBS) for origin in config["overrides"]):
+        return None
+    allocation = cargo_supply.allocation_enabled(rules)
+    cached = _daily_export_graph
+    if cached and cached[0] is routes and cached[1] == allocation:
+        return cached[2]
+    graph = cargo_supply.network(routes, recurring=frozenset(), revised_allocation=allocation)
+    _daily_export_graph = routes, allocation, graph
+    return graph
 
 
 def stock_attempt():
@@ -8845,11 +8880,25 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             daily_ordinary = rules.get(cargo_daily.ORDINARY, True)
             daily_routes = []
             markets = {}
+            daily_work = None
+            export_graph = None
+            publication = None
             if designed:
-                daily_routes = commercial_connectivity(con, planning_time, days=1)
+                publication = cargo_daily.publication_revision(con)
+                daily_routes = daily_stock_routes(con, planning_time, rules, identity)
+                @lru_cache(maxsize=None)
+                def station_payload(origin, destination, code):
+                    return stock_payload_limit(dict(origin=AIRPORTS[origin], destination=AIRPORTS[destination]), code, con=con)
+
+                def planned_payload(route, code):
+                    return rotations.path_payload(route, code, planned_payload) if route.get("rotation_path") else station_payload(
+                        route["origin"]["icao"], route["destination"]["icao"], code)
+
+                markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time, planned_payload)
+                export_graph = daily_export_graph(daily_routes, rules, planned_config)
                 if daily_ordinary:
-                    markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time,
-                                                lambda route, code: stock_payload_limit(route, code, con=con))
+                    pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
+                    daily_work = cargo_daily.plan_batch(con, markets, daily_routes, FLEET, pilot, rules, planned_config, planning_time)
             reputation = None
             if background and not designed:
                 try:
@@ -8881,7 +8930,8 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 now = planning_time
             if designed != cargo_daily.enabled(rules) or (designed and (
                     config != planned_config or daily_ordinary != rules.get(cargo_daily.ORDINARY, True)
-                    or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY))):
+                    or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY)
+                    or publication != cargo_daily.publication_revision(con))):
                 return {"created": 0, "withdrawn": 0}
             _report_stock_attempt(identity, attempt, "running")
             if unified:
@@ -8893,10 +8943,11 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
                 published = None
-            payload_limit = (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None
+            payload_limit = (planned_payload if designed else
+                             (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None)
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
                                        payload_limit=payload_limit, published=published, config=config, reputation=reputation,
-                                       daily_markets=markets)
+                                       daily_markets=markets, daily_work=daily_work, daily_network=export_graph)
             if unified and rules.get(cargo_retention.SETTING) is True:
                 result["retention"] = cargo_retention.advance(con, now)
         _report_stock_attempt(identity, attempt, "success")

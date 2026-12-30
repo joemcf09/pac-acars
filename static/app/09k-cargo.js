@@ -592,11 +592,20 @@ async function staffCargoStock() {
         if (!target.isConnected) return;
         if (compared.daily) {
           const view = compared.daily, roll = view.market;
+          const diagnostics = roll?.diagnostics || {};
+          const factors = Object.entries(diagnostics.factors || {}).map(([name, factor]) => `${esc(name)} ${cargoPct(factor * 100)}`);
           target.innerHTML = `<h4>${esc(view.origin)} → ${esc(view.destination)}</h4>
             <p>${cargoLb(view.available_lbs)} eligible stock · ${cargoLb(view.reserved_lbs)} reserved or held · ${cargoLb(view.admission_headroom_lbs)} warehouse headroom</p>
             ${roll ? `<p>${cargoLb(roll.reference_lbs)} reference lift · ${cargoPct(roll.roll)} roll · ${fmt(roll.directional)}× directional · ${fmt(roll.seasonal)}× seasonal</p>
               <p>${cargoLb(roll.target_lbs)} daily target · ${cargoLb(roll.generated_lbs)} admitted · ${cargoLb(roll.remaining_lbs)} remaining</p>
-              <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>` : "<p>The worker has not recorded a roll for this market today. Check the published service and stocking status.</p>"}
+              <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>
+              <p>${factors.join(" · ")}${view.proposed && view.proposed.target_lbs !== roll.target_lbs ? ` · Draft target ${cargoLb(view.proposed.target_lbs)}` : ""}</p>
+              <details><summary>Capacity and stocking evidence</summary>
+              <p>${fmt(diagnostics.attempts || 0)} AWB attempts · ${fmt(roll.generated_awbs || 0)} admitted · ${esc(roll.completion || "")}</p>
+              ${cargoTable(["Physical route", "Reference type", "Net capacity", "Selection"], (diagnostics.references || []).map(reference => [
+                esc(reference.path.map(leg => leg.join("–")).join(" / ")), esc(reference.aircraft || "None"), cargoLb(reference.net_lbs), esc(reference.rationale)]))}
+              ${cargoTable(["Tender rejections", "Total"], Object.entries(diagnostics.rejection_reasons || {}).map(([name, count]) => [esc(name.replaceAll("_", " ")), fmt(count)]))}</details>`
+              : "<p>No eligible published opportunity for this market today.</p>"}
             ${cargoTable(["Generation source","Received today"], Object.entries(view.intake).map(([name, lbs]) => [esc(name.replaceAll("_", " ")),cargoLb(lbs)]))}`;
           return;
         }

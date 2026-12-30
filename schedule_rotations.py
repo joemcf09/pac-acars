@@ -558,10 +558,14 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
             signature = tuple((leg["service"], leg["leg"], leg["rev"]) for leg in legs), tuple(candidate["aircraft"])
             if signature not in variants:
                 variants[signature] = physical_path(legs, candidate["aircraft"])
-        opportunities_data = [dict(id=p["id"], day=p["service_day"], mode=p["mode"], types=p["aircraft"],
-                                   path=[r["destination"] for r in rs], sectors=[r["id"] for r in rs],
-                                   departure=rs[0]["dep"], allocation_state=p["instance_status"], published=p["published"])
-                              for rs, p in choices]
+        opportunities_data = []
+        for legs, candidate in choices:
+            allocation = commitment(legs, candidate)
+            assigned = allocation["aircraft"] if allocation else candidate["aircraft"][0] if candidate["asset"] else None
+            opportunities_data.append(dict(id=candidate["id"], day=legs[0]["service_day"], mode=candidate["mode"],
+                types=candidate["aircraft"], assigned=assigned, asset=allocation["asset"] if allocation else candidate["asset"],
+                path=[r["destination"] for r in legs], sectors=[r["id"] for r in legs],
+                departure=legs[0]["dep"], allocation_state=candidate["instance_status"], published=candidate["published"]))
         commitments = {}
         for legs, candidate in choices:
             if allocation := commitment(legs, candidate):

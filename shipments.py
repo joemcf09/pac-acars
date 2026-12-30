@@ -139,7 +139,7 @@ def handler(icao, rng):
     return companies.handler(icao, (airports().get(icao) or {}).get("name"))
 
 
-def add(d):
+def add(d, *, warehouse=False):
     """Group the manifest into shipments and add the ground handling timeline. Changes d in place and returns it."""
     positions = d.get("positions") or []
     rng = random.Random(f"{d.get('shipment_seed', d.get('release_no', ''))}|shipments")
@@ -247,7 +247,8 @@ def add(d):
             g["awb"] = u["awb"]
     d["shipments"] = shipments
     d["international"] = bool(octry and dctry and octry != dctry)
-    d["handling"] = timeline(d, rng)
+    if not warehouse:
+        d["handling"] = timeline(d, rng)
     d["handlers"] = {"origin": handler(o, rng), "destination": handler(de, rng)}
     d["version"] = max(2, d.get("version", 1))
     return d

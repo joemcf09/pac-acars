@@ -1,6 +1,7 @@
 """Staff cargo configuration, read-only preview and bounded retained performance."""
 from contextlib import closing
 from dataclasses import asdict
+from datetime import datetime, timezone
 from math import ceil, fsum, prod
 import sqlite3
 from threading import BoundedSemaphore
@@ -509,20 +510,42 @@ def register(app, context):
                     draft["fields"] = management.preset_fields(data["preset"])
                 now = time.time()
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
-                routes = context["commercial_connectivity"](con, now)
                 if cargo_daily.enabled(st):
                     record = cargo_daily.market_state(con, origin, destination, now)
-                    ready, committed = cargo_daily.stock(con, origin, routes, now)
+                    routes = [route for route in context["daily_stock_routes"](con, now, st,
+                        context["database_identity"](context["DB_PATH"]))
+                        if (route["origin"]["icao"], route["destination"]["icao"]) == (origin, destination)]
+                    ready, committed = cargo_daily.stock(con, origin, routes, now, destinations={destination})
+                    period = int(now//cargo_daily.DAY)
+                    model = cargo_markets.DemandModel(draft["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
+                        season_factor=1 + draft["fields"]["season_pct"] / 100)
+                    proposed = None
+                    if routes:
+                        route = routes[0]
+                        if record is None:
+                            lane = cargo_daily.build(con, routes, context["FLEET"], config, now,
+                                lambda r, code: context["stock_payload_limit"](r, code, con=con)).get((origin, destination))
+                            if lane is not None:
+                                record = dict(reference_lbs=lane.reference, roll=lane.roll,
+                                    directional=lane.directional, seasonal=lane.seasonal, target_lbs=lane.target,
+                                    generated_lbs=0, remaining_lbs=max(0,lane.target-ready[destination]-committed[destination]),
+                                    schedules=lane.schedule, reason="Market not yet visited", completion="unvisited",
+                                    diagnostics=dict(factors=lane.factors, references=lane.references, attempts=0))
+                        if record:
+                            roll, direction, season, factors, target = cargo_daily.target_for(draft, period, route,
+                                model.lane(origin, destination, route), record["reference_lbs"])
+                            proposed = dict(roll=roll, directional=direction, seasonal=season, factors=factors, target_lbs=target)
                     occupied = warehouses.admission_inventory(con, origin)[origin][1]
                     intake = dict(con.execute("""SELECT COALESCE(json_extract(m.details,'$.generation_source'),
                             'historic_native') source, SUM(s.gross_weight_lbs) pounds
                         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
                         WHERE m.event_type='ORDER_RECEIVED' AND m.event_time>=? AND s.origin=? AND s.destination=?
                         GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
-                    return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record,
+                    return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record, proposed=proposed,
                         available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
                         admission_headroom_lbs=max(0, warehouses.capacity(origin, config) *
                             warehouses.admission_fraction(origin, config) - occupied))), 200, PRIVATE
+                routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
                 physical = warehouses.physical_inventory(con, conservative=occupied,
                     human_airborne=context["cargo_airborne_shipments"](con, now))

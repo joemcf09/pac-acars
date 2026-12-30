@@ -104,3 +104,41 @@ def test_retention_is_atomic_and_protects_references():
         assert con.execute("SELECT id FROM cargo_shipments").fetchone()[0] == "protected"
         assert tuple(con.execute("SELECT shipments,pounds,foregone_cents FROM cargo_unused_native_daily").fetchone()) == (1,1000,12300)
         assert cargo_network._next_awb(con,set()) != issued
+
+
+def test_reference_uses_assigned_aircraft_and_independent_through_departures():
+    import app as A
+    import cargo_daily
+
+    when = datetime(2026, 11, 10, tzinfo=timezone.utc).timestamp()
+    day = "2026-11-10"
+    trunk = dict(A.ROUTES["PAC7001"], aircraft=["B77F", "B748F"])
+    through = []
+    for index, (route, aircraft) in enumerate((("PAC7008", "B748F"), ("PAC7009", "B77F"))):
+        onward = dict(A.ROUTES[route], aircraft=[aircraft])
+        identity = f"fixture-{index}"
+        through.append(dict(trunk, id=identity, destination=onward["destination"],
+            rotation_path=[trunk, onward], rotation_opportunities=[dict(id=identity, day=day,
+                published=True, assigned=aircraft, departure=when+3600, types=[aircraft],
+                path=[trunk["destination"]["icao"], onward["destination"]["icao"]], sectors=["same-source", route])]))
+    ordinary = dict(trunk, cargo_legacy_available=True)
+    rules = {**A.settings(), cargo_daily.SETTING: True, A.cargo_orders.SETTING: True}
+    with closing(A.db()) as con:
+        config, _, _ = A.cargo_management.current(con, rules, A.cargo_orders.policy(rules))
+        config["fields"].update(global_pct=100, hub_pct=100, station_pct=100, daily_variation_pct=0,
+                                daily_directional=0, daily_seasonal=0)
+        routes = [ordinary, *through]
+        payload_limit = lambda route, code: 240_000 if code == "B748F" else 170_000
+        baseline = cargo_daily.build(con, routes, A.FLEET, config, when, payload_limit)
+        assert set(baseline) == {("VHHH", "PANC"), ("VHHH", "KCVG"), ("VHHH", "KLAX")}
+        for route, code in zip(through, ("B748F", "B77F")):
+            market = baseline["VHHH", route["destination"]["icao"]]
+            assert market.references[0]["aircraft"] == code
+            assert market.references[0]["rationale"] == "Assigned aircraft"
+            assert market.references[0]["net_lbs"] == market.reference
+        config["overrides"]["VHHH"] = {"origin_pct":175}
+        config["fields"]["global_pct"] = 80
+        changed = cargo_daily.build(con, routes, A.FLEET, config, when, payload_limit)
+    for key, market in changed.items():
+        assert market.factors["origin"] == 1.75
+        assert abs(market.target - baseline[key].target * 1.4) <= 2
