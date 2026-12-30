@@ -3544,6 +3544,8 @@ def import_ofp():
     except (ValueError, ET.ParseError, TypeError, AttributeError) as e:
         return jsonify({"error": str(e)}), 400
     ac_code = mission["aircraft"][0] if mission.get("charter") else body.get("aircraft")
+    if not isinstance(ac_code, str):
+        ac_code = None
     if not mission.get("charter") and not body.get("load_revision") and ofp.get("aircraft_icao"):
         cur = FLEET.get(ac_code)
         if not cur or ofp["aircraft_icao"] not in (cur["icao"], cur["simbrief_type"]):
@@ -3551,6 +3553,8 @@ def import_ofp():
             match = next((a for a in mission.get("aircraft") or [] if FLEET.get(a) and ofp["aircraft_icao"] in (FLEET[a]["icao"], FLEET[a]["simbrief_type"])), None)
             if match:
                 ac_code = match
+    if ac_code not in FLEET:
+        return jsonify(error="Choose the aircraft for this flight before importing its OFP."), 400
     rules = settings()
     wet_lease = volume.enabled(rules) and wet_lease_airframe(ac_code, body.get("airframe"))
     fitted = fit_mission(mission, ac_code, rules=rules, wet_lease=wet_lease)

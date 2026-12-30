@@ -72,6 +72,13 @@ def test_generate_and_fetch_share_the_reviewed_load():
                 assert generated_request == fetched_request and fetched_request["load_revision"], requests
                 assert results[0]["ofp"]["payload_comparison"]["matches"]
                 assert results[1]["ofp"]["payload_comparison"]["matches"]
+                with patch.object(app, "fetch_simbrief", return_value=document("KGS", "KMIA", 6304)):
+                    with page.expect_response(lambda response: response.url.endswith("/api/ofp/import")) as rejected:
+                        page.locator("#sbFetch").click()
+                    assert rejected.value.status == 409
+                    message = page.get_by_role("alert").filter(has_text="Net freight")
+                    expect(message).to_contain_text("required loaded payload 13,870.00 lb (6,291.33 kg)")
+                    expect(message).to_contain_text("OFP payload 13,897.94 lb (6,304.00 kg)")
     finally:
         server.shutdown()
         thread.join(timeout=5)

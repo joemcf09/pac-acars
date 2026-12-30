@@ -4,6 +4,8 @@
 
 The supplied screenshots show PAC2052 from TNCC to MPTO, X‑Plane with the LU 737NG Series, and an external SimBrief B737-800BCF plan for N739PC. TNCC–KMIA was separately reported and is covered with a controlled equivalent, including a reviewed offload. No raw OFP, desktop state export, or aircraft profile ID was available. The TNCC–MPTO fixture reconstructs visible fields and uses synthetic reserve and waypoint fuel. Its paired LBS fixture rounds the same physical values into whole pounds. Neither fixture uses a live account, booking, nor PIREP.
 
+The Fetch screenshot shows the original error from the loaded-payload check with the N739PC fuel order still on screen. The browser regression checks that the rejection remains visible alongside the request controls and shows the required and imported weights in both units.
+
 | Evidence | Calculation and source |
 | --- | --- |
 | Planned ZFW in desktop ACARS | 79,158 lb from the attached OFP card, which lists FL360, 2h29 and alternate SKCG. The preflight advisory used the same 79,158 lb, although its text called it the loadsheet weight. |

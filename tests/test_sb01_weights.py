@@ -145,6 +145,12 @@ def test_simulator_sources_and_screenshot_advisory(monkeypatch):
     assert sample.weight_lbs - sample.fuel_lbs == pytest.approx(99437)
     assert MSFSSource.VARS["weight"] == ("TOTAL WEIGHT", "pounds")
     assert MSFSSource.VARS["fuel"] == ("FUEL TOTAL QUANTITY WEIGHT", "pounds")
+    msfs = MSFSSource()
+    msfs._title_t = time.time()
+    msfs.req = {key: SimpleNamespace(value=0) for key in msfs.CORE}
+    msfs.req.update(weight=SimpleNamespace(value=105533), fuel=SimpleNamespace(value=6096))
+    msfs_sample = msfs.read()
+    assert msfs_sample.weight_lbs == 105533 and msfs_sample.fuel_lbs == 6096
 
     release = dict(mission=dict(origin=app.airport_obj("TNCC"), destination=app.airport_obj("MPTO")),
                    ofp=dict(zfw_lbs=79158, request_id="old"),
@@ -156,6 +162,7 @@ def test_simulator_sources_and_screenshot_advisory(monkeypatch):
         return rec.weight_alarm
     mismatch = alarm(release)
     assert mismatch["kind"] == "plan" and mismatch["over"] == 20279
+    assert alarm(release, msfs_sample) == mismatch
     assert "99,437 lb" in mismatch["text"] and "79,158 lb" in mismatch["text"]
     assert "loaded twice" not in mismatch["text"] and "Clear" not in mismatch["text"]
     release["ofp"] = app.parse_ofp(document())

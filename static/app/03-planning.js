@@ -249,7 +249,9 @@ function panePlan(m) {
   const ofpOk = S.ofp && !S.ofpErrors.length;
   const step = !S.planned && !S.ofp ? 1 : !ofpOk ? 2 : 3;
   const noun = m.category === "Ferry" ? "ferry" : m.charter ? "charter" : m.category === "Scheduled" ? "flight" : "mission";
-  const ls = (S.lsCache || {})[lsKey(m)];
+  const loadKey = lsKey(m);
+  const ls = S.lsCache?.[loadKey];
+  const importError = S.ofpImportError?.loadKey === loadKey ? S.ofpImportError.message : "";
   const ready = !(m.scheduled_demand || m.unified_persistent_cargo) || !!(ls?.ok || ls?.performance_problem);
   const sbLink = ready ? `href="${simbriefUrl(m, m.charter ? m.aircraft[0] : S.aircraft)}"` : 'aria-disabled="true"';
   return `<div class="dp-plan-grid">
@@ -279,6 +281,7 @@ function panePlan(m) {
           <textarea id="ofpRaw" placeholder="Paste the SimBrief OFP as JSON or XML"></textarea>
           <div class="row" style="margin-top:6px"><input type="file" id="ofpFile" accept=".json,.xml"><button class="btn ghost small" id="ofpParse">Import pasted OFP</button></div>
         </details>
+        ${importError ? `<div class="notice err" role="alert">${esc(importError)}</div>` : ""}
         ${ofpCard()}
         ${ofpOk ? vatsimFilingPanel(m, m.charter ? m.aircraft[0] : S.aircraft, S.ofp) : ""}
         <div id="planVsLoad"></div>
@@ -288,7 +291,7 @@ function panePlan(m) {
         <p class="muted" style="font-size:13px;margin:0 0 8px">Reserves this flight. Your release keeps the units and positions from the load sheet, with fuel and weights from your OFP. Then review and sign it before tracking in PAC ACARS.</p>
         <div class="row"><button class="btn" id="request" ${ofpOk ? "" : "disabled"}>Request ${noun}</button>
         <button class="btn ghost small" id="requestNoOfp" title="Fly without an OFP">Request without OFP</button></div>
-        ${!ofpOk ? `<p class="journey-reason" role="status">${S.ofp ? "Resolve the OFP issues listed above, then request the flight." : "Generate your flight in SimBrief, then use Fetch latest OFP to enable the main request button."} You can also use Request without OFP; booking checks still apply.</p>` : ""}
+        ${!ofpOk ? `<p class="journey-reason" role="status">${S.ofp || importError ? "Resolve the OFP issues shown above, then request the flight." : "Generate your flight in SimBrief, then use Fetch latest OFP to enable the main request button."} You can also use Request without OFP; booking checks still apply.</p>` : ""}
       </li>
     </ol></div>`;
 }
@@ -1056,14 +1059,16 @@ function startDossierWatch() {
       const r = await api("/api/ofp/import", { method: "POST", body: load });
       const gen = Number(r.ofp?.generated || 0);
       if (S.dWatch === w && S.selected === mission && lsKey(mission) === loadKey && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
+        S.ofpImportError = null;
         if (load.cargo_transfer_ids) S.cargoTransferIds[mission.id] = load.cargo_transfer_ids;
         const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
         toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `Your SimBrief plan arrived. Switched to the ${S.fleet[sw].name} to match it.` : "Your SimBrief plan arrived and was imported.");
         return;
       }
     } catch (e) {
-      if (S.dWatch === w && e.data?.payload_comparison) {
-        stopDossierWatch(); renderDossier(); toast(e.message, 12000); return;
+      if (S.dWatch === w && S.selected === mission && lsKey(mission) === loadKey && e.data?.payload_comparison) {
+        S.ofpImportError = { loadKey, message: e.message };
+        stopDossierWatch(); renderDossier(); return;
       }
     }
     if (S.dWatch === w) w.timer = setTimeout(tick, 15000);
@@ -1122,6 +1127,7 @@ async function importOfp(raw, ofpId, load, m = S.selected, loadKey = lsKey(m), t
     const r = await api("/api/ofp/import", { method: "POST", body: { ...planning, raw: raw || undefined, ofp_id: ofpId } });
     if (!current()) return;
     if (planning.cargo_transfer_ids) S.cargoTransferIds[m.id] = planning.cargo_transfer_ids;
+    S.ofpImportError = null;
     stopDossierWatch();
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
@@ -1130,7 +1136,7 @@ async function importOfp(raw, ofpId, load, m = S.selected, loadKey = lsKey(m), t
     if (ofpId && current() && tries < 3 && /hasn't finished/.test(e.message)) {
       setTimeout(() => importOfp(raw, ofpId, load, m, loadKey, tries + 1), 2500); return;
     }
-    if (current()) { renderDossier(); toast(e.message, 12000); }
+    if (current()) { S.ofpImportError = { loadKey, message: e.message }; renderDossier(); }
   }
 }
 async function requestMission(ofp, zoneAck = false, capAck = false) {
