@@ -1,6 +1,11 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.6.2 (December 2026)
+-----------------------
+- The company printer reports "Weight check passed" once ACARS confirms a
+  preflight weight warning has cleared.
+
 1.4.6.1 (December 2026)
 -----------------------
 - Preflight weight messages show the simulator and planned figures in pounds

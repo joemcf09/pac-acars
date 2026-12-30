@@ -600,7 +600,11 @@ class FlightRecorder:
         before = p in ("PREFLIGHT", "PUSHBACK", "TAXI_OUT")
         if not before:
             self.weight_alarm = None
+            self.pending_weight_warning = None
             return
+        previous_alarm = getattr(self, "weight_alarm", None) or {}
+        pending_warning = getattr(self, "pending_weight_warning", None) or previous_alarm.get("kind")
+        self.pending_weight_warning = pending_warning
         if not (s.weight_lbs and s.fuel_lbs is not None and 0 <= s.fuel_lbs < s.weight_lbs):
             self.weight_alarm = None
             self.db.check("weight_alarm", False, t, 30)
@@ -647,11 +651,19 @@ class FlightRecorder:
                                  f"fuel {both(s.fuel_lbs)}.{profile_note}{empty_note} Compare the aircraft profile, released cargo and ULD equipment "
                                  "with the simulator loading before pushback."}
         # the sim's loader adds weight over a minute or two: only alarm once the reading has held for 30 s
-        if not self.db.check("weight_alarm", bool(alarm), t, 30):
-            if not alarm:
-                self.weight_alarm = None
+        active = self.db.check("weight_alarm", alarm is not None, t, 30)
+        if alarm is None:
+            self.weight_alarm = None
+            if pending_warning and s.weights_available:
+                reference = {"mzfw": info.get("mzfw_lbs"), "mtow": info.get("mtow_lbs")}.get(pending_warning, plan_zfw)
+                if reference:
+                    self.pending_weight_warning = None
+                    self._ul(t, "PAC LOAD CONTROL  Weight check passed")
+            return
+        if not active:
             return
         self.weight_alarm = alarm
+        self.pending_weight_warning = alarm["kind"]
         if self._once("coach", f"weight_{alarm['kind']}"):
             a = alarm
             if a["kind"] == "mzfw":
