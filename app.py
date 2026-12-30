@@ -6232,7 +6232,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     return selected
 
 
-def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None, departure=None):
+def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None):
     ids = body.get("cargo_transfer_ids")
     mission = cargo_departures.routing(mission, settings())
     unified = mission.get(cargo_orders.SETTING) is True
@@ -6253,20 +6253,7 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
         room = transfer_room(mission, aircraft, ofp)
     with closing(db()) as con:
         if automatic:
-            pid = va.current_pilot_id()
-            if departure is None:
-                selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=pid)
-            else:
-                now, arrival, validate = departure
-                selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=pid, now=now,
-                                           max_shipments=cargo_network.TRANSFER_LIMIT, arrival_at=arrival)
-                added = cargo_departures.capture(con, globals(), mission, aircraft, room, selected, now,
-                                                  arrival_at=arrival, pilot_id=pid, validate=validate)
-                if added is None:
-                    selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=pid, now=now,
-                                               max_shipments=cargo_network.TRANSFER_LIMIT, arrival_at=arrival)
-                else:
-                    selected.extend(added)
+            selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=va.current_pilot_id())
         else:
             selected = cargo_network.selected_transfers(con, ids, origin, destination, scheduled_connectivity(con),
                 booking_key, va.current_pilot_id(), mission=mission if unified or rotation else None)
@@ -6422,6 +6409,37 @@ def human_departure_opportunity(body, mission, booking, rules, block):
     return now, departure + block * 60, validate
 
 
+def preliminary_warehouse_load(con, mission, code, room, rules, departure, blocked):
+    """Reuse the same warehouse read for automatic allocation and the cargo picker."""
+    mission = cargo_departures.routing(mission, rules)
+    now, arrival, validate = departure or (time.time(), None, None)
+    pid = va.current_pilot_id()
+    origin, physical_arrival = mission["origin"]["icao"], mission["destination"]["icao"]
+    routes = scheduled_connectivity(con)
+
+    def stock():
+        return cargo_network.transfer_options(con, origin, physical_arrival, routes, pid,
+            now=now, release_fields=True, mission=mission, blocked=blocked)
+
+    def allocate(options):
+        return automatic_cargo(con, mission, code, room=room, pilot_id=pid, now=now, eligible=options,
+            max_shipments=cargo_network.TRANSFER_LIMIT, arrival_at=arrival)
+
+    options = stock()
+    selected = allocate(options)
+    if departure:
+        added = cargo_departures.capture(con, globals(), mission, code, room, selected, now,
+                                         arrival_at=arrival, pilot_id=pid, validate=validate)
+        if added is None:
+            blocked.clear()
+            options = stock()
+            selected = allocate(options)
+        else:
+            options.extend(added)
+            selected.extend(added)
+    return selected, options
+
+
 @app.post("/api/plan/loadsheet")
 def plan_loadsheet():
     """The preliminary load sheet, before SimBrief: units and positions, weights against the limits, fuel, balance and DG.
@@ -6453,10 +6471,17 @@ def plan_loadsheet():
             reviewed = fake["performance_plan"]["fuel"]
             f = {**f, **dict(zip(("block", "trip", "taxi", "final_reserve"), (reviewed[key] for key in OFP_FUEL))),
                  "est_block_min": b["ofp"].get("est_block_min") or f["est_block_min"]}
+    blocked, transfer_options = [], None
     try:
-        departure = human_departure_opportunity(b, m, fake, rules, f["est_block_min"])
-        transfer_rows, transfer_weight = cargo_transfer_selection(b, m, ac_code, room=fake["cargo_room_lbs"],
-                                                                  departure=departure)
+        if (m.get(cargo_orders.SETTING) and b.get("cargo_transfer_ids") is None
+                and not (m.get("soc_rotation") or {}).get("technical_origin")):
+            departure = human_departure_opportunity(b, m, fake, rules, f["est_block_min"])
+            with closing(db()) as con:
+                transfer_rows, transfer_options = preliminary_warehouse_load(
+                    con, m, ac_code, fake["cargo_room_lbs"], rules, departure, blocked)
+            transfer_weight = cargo_manifest.total(item["gross_weight_lbs"] for item in transfer_rows)
+        else:
+            transfer_rows, transfer_weight = cargo_transfer_selection(b, m, ac_code, room=fake["cargo_room_lbs"])
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     if not m.get("soc_basic") and not cargo_orders.enabled(rules):
@@ -6477,10 +6502,11 @@ def plan_loadsheet():
                                           routes=scheduled_connectivity(con), config=config)
     except Exception as e:      # freight for this leg must never break the load sheet
         app.logger.exception("cargo orders (route): %s", e)
-    blocked = []
     with db() as con:
-        transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"], scheduled_connectivity(con), va.current_pilot_id(),
-            mission=cargo_departures.routing(m, rules) if m.get(cargo_orders.SETTING) else None, blocked=blocked)
+        if transfer_options is None:
+            transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"],
+                scheduled_connectivity(con), va.current_pilot_id(),
+                mission=cargo_departures.routing(m, rules) if m.get(cargo_orders.SETTING) else None, blocked=blocked)
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
     try:
         d = build_dispatch_with_transfers(fake, transfer_rows, preliminary=True)

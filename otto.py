@@ -704,7 +704,11 @@ def prepare_commit(con, context, prepare_release):
     for _ in range(2):
         version = con.execute("PRAGMA data_version").fetchone()[0]
         rules = context["settings"]()
-        result = prepare_release()
+        con.execute("BEGIN")
+        try:
+            result = prepare_release()
+        finally:
+            con.rollback()
         con.execute("BEGIN IMMEDIATE")
         if version == con.execute("PRAGMA data_version").fetchone()[0] and rules == context["settings"]():
             return result
@@ -984,7 +988,9 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, context=None, metrics=N
                     phase = "rotation_plan"
                     version = con.execute("PRAGMA data_version").fetchone()[0]
                     rules = context["settings"]()
-                    planned_ground = otto_rotations.ground_release(con, ground, context, now)
+                    with con:
+                        con.execute("BEGIN")
+                        planned_ground = otto_rotations.ground_release(con, ground, context, now)
                 failure = None
                 acquiring = time.monotonic()
                 with con:

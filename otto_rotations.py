@@ -280,7 +280,8 @@ def dispatch(con, context, body, actor, now):
             raise ValueError("The configured Otto commitment limit has been reached.")
         return None, review(con, context, body, actor, now)
 
-    existing, prepared = otto.prepare_commit(con, context, prepare_request)
+    existing, prepared = (prepare_request() if con.in_transaction else
+                          otto.prepare_commit(con, context, prepare_request))
     if existing:
         return existing
     plan, options, detail, token = prepared

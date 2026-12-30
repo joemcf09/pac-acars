@@ -120,13 +120,16 @@ def estimate(con, mission, code, fleet, room, selected, config, now):
     used = warehouses.admission_inventory(con, origin).get(origin, (0, 0))[1]
     cap = warehouses.capacity(origin, config)
     admission = cap * warehouses.admission_fraction(origin, config)
-    recent = con.execute("""SELECT COALESCE(SUM(pounds),0),
-        COALESCE(SUM(CASE WHEN destination=? THEN pounds END),0)
+    recent = con.execute("""SELECT COALESCE(SUM(pounds),0) station_lbs,
+        COALESCE(SUM(CASE WHEN destination=? THEN pounds END),0) market_lbs,
+        MAX(CASE WHEN destination=? AND opportunity LIKE '%:open:%' THEN captured_at END) open_at
         FROM cargo_departure_opportunities WHERE origin=? AND captured_at>?""",
-        (destination, origin, now - DAY)).fetchone()
+        (destination, destination, origin, now - DAY)).fetchone()
+    if ":open:" in key and recent["open_at"] is not None:
+        return result
     pounds = max(0, math.floor(min(result["shortage_lbs"], opportunity_lbs * cargo_supply.pressure(origin, used, config),
-                                  admission - used, cap * STATION_DAILY_SHARE - recent[0],
-                                  opportunity_lbs * 1.5 - recent[1])))
+                                  admission - used, cap * STATION_DAILY_SHARE - recent["station_lbs"],
+                                  opportunity_lbs * 1.5 - recent["market_lbs"])))
     return dict(result, supplemental_lbs=pounds if pounds >= MIN_SHORTFALL_LBS else 0)
 
 
@@ -137,7 +140,8 @@ def candidate_row(data, now):
                 current_station=origin, status="AT_STATION", booking_key=f"ORDER:{sid}", data=data,
                 gross_weight_lbs=data["weight_lbs"], pieces=data["pieces"], customer_deadline=data["deadline"],
                 claimed_by_me=False, updated_at=now, handling=json.dumps(data.get("handling") or []),
-                truck=False, commodity=data.get("contents") or "")
+                truck=False, commodity=data.get("contents") or "", shipper=data["shipper"]["name"],
+                consignee=data["consignee"]["name"])
 
 
 def onward_services(con, context, mission, arrival_at):
