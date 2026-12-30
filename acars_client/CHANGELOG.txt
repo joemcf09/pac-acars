@@ -6,8 +6,8 @@ PAC ACARS - CHANGELOG
 - Preflight weight messages show the simulator and planned figures in pounds
   and kilograms. ACARS flags release discrepancies and retains structural
   weight and ULD equipment checks.
-- The flight plan shows its weight units. Refresh the booking if its release
-  changes before OFP import or start of tracking.
+- The flight plan shows the SimBrief aircraft profile and its weight units.
+  Refresh the booking if its release changes before OFP import or tracking.
 
 1.4.6 (December 2026)
 ---------------------

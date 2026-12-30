@@ -622,7 +622,13 @@ class FlightRecorder:
             comparison = f"Simulator ZFW {both(zfw)}, {source} ZFW {both(plan_zfw)}."
             tare = totals.get("uld_tare_lbs") or 0
             ofp_id, release_ofp_id = ofp.get("request_id"), manifest.get("ofp_id")
-            if (ofp_zfw and release_zfw and abs(ofp_zfw - release_zfw) > 2
+            ofp_type, booked_type = ofp.get("aircraft_icao"), info.get("icao")
+            profile = ofp.get("aircraft_name") or ofp_type
+            if ofp_type and booked_type and ofp_type not in (booked_type, info.get("simbrief_type")):
+                alarm = {"kind": "profile", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw),
+                         "text": f"The OFP aircraft profile {profile} ({ofp_type}) differs from the booked type {booked_type}. "
+                                 f"{comparison} Generate an OFP for the booked aircraft and review the release."}
+            elif (ofp_zfw and release_zfw and abs(ofp_zfw - release_zfw) > 2
                     or ofp_id and release_ofp_id and str(ofp_id) != str(release_ofp_id)):
                 ofp_label = both(ofp_zfw) if ofp_zfw else "unavailable"
                 alarm = {"kind": "release", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw),
@@ -634,9 +640,11 @@ class FlightRecorder:
                          "text": f"{comparison} The difference is consistent with {both(tare)} of ULD equipment. "
                                  f"Verify the loader includes it in the {both(loaded)} released payload."}
             elif abs(difference) > max(2500, plan_zfw * 0.025):
+                profile_note = f" OFP profile {profile}." if profile else ""
+                empty_note = f" OFP empty weight {both(ofp['oew_lbs'])}." if ofp.get("oew_lbs") else ""
                 alarm = {"kind": "plan", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw), "over": round(difference),
                          "text": f"Weight discrepancy. {comparison} Simulator gross weight {both(s.weight_lbs)}, "
-                                 f"fuel {both(s.fuel_lbs)}. Compare the aircraft profile, released cargo and ULD equipment "
+                                 f"fuel {both(s.fuel_lbs)}.{profile_note}{empty_note} Compare the aircraft profile, released cargo and ULD equipment "
                                  "with the simulator loading before pushback."}
         # the sim's loader adds weight over a minute or two: only alarm once the reading has held for 30 s
         if not self.db.check("weight_alarm", bool(alarm), t, 30):

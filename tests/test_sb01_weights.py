@@ -153,7 +153,8 @@ def test_simulator_sources_and_screenshot_advisory(monkeypatch):
     assert msfs_sample.weight_lbs == 105533 and msfs_sample.fuel_lbs == 6096
 
     release = dict(mission=dict(origin=app.airport_obj("TNCC"), destination=app.airport_obj("MPTO")),
-                   ofp=dict(zfw_lbs=79158, request_id="old"),
+                   aircraft_info=dict(icao="B732", simbrief_type="B732"),
+                   ofp=dict(zfw_lbs=79158, request_id="old", aircraft_icao="B732", aircraft_name="PAC B737-200F XP", oew_lbs=65288),
                    dispatch=dict(ofp_id="old", weights=dict(zfw_lbs=79158)))
     def alarm(booking, telemetry=sample):
         rec = FlightRecorder(booking)
@@ -164,7 +165,10 @@ def test_simulator_sources_and_screenshot_advisory(monkeypatch):
     assert mismatch["kind"] == "plan" and mismatch["over"] == 20279
     assert alarm(release, msfs_sample) == mismatch
     assert "99,437 lb" in mismatch["text"] and "79,158 lb" in mismatch["text"]
+    assert "PAC B737-200F XP" in mismatch["text"] and "65,288 lb" in mismatch["text"]
     assert "loaded twice" not in mismatch["text"] and "Clear" not in mismatch["text"]
+    release["aircraft_info"] = dict(icao="B738", simbrief_type="B738")
+    assert alarm(release)["kind"] == "profile"
     release["ofp"] = app.parse_ofp(document())
     assert alarm(release)["kind"] == "release"
     release["dispatch"] = dict(ofp_id="SB01", weights=dict(zfw_lbs=99398),
