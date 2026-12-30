@@ -27,6 +27,7 @@ import cargo_markets
 import cargo_management
 import cargo_manifest
 import cargo_network
+import cargo_road
 import cargo_supply
 import cargo_tariffs
 import commodity_catalog
@@ -147,7 +148,7 @@ def order_transit_minutes(route, code, fleet, onward, distribution, road, payloa
             # Reuse the existing transfer allowance for each change of aircraft.
             minutes += 12 * 60 + min((elapsed(connection, aircraft) for aircraft in connection["aircraft"]
                                       if order_capacity(connection, aircraft, fleet, payload_limit)), default=0)
-    return minutes + (12 * 60 if road else 0)
+    return minutes + (cargo_road.TRANSFER_MINUTES if road else 0)
 
 
 _net = {"airports": [], "routes": []}
@@ -156,19 +157,21 @@ TRUCK_SHARE = 0.3
 
 def learn(routes):
     routes = list(routes)
-    _net.update(routes=routes, airports=sorted(({(r.get("destination") or {}).get("icao") for r in routes} |
-                                               {(r.get("origin") or {}).get("icao") for r in routes}) - {None}))
+    _net.update(routes=routes, airports={airport["icao"]: airport for route in routes
+                                         for airport in (route.get("origin"), route.get("destination"))
+                                         if airport and airport.get("icao")})
 
 
-def _truck_final(route, rng):
-    """Sometimes a forwarder books freight for a town near the route's destination: PAC flies it in and the last
-    leg (up to 300 nm) goes by truck. Only airports PAC can't fly on to from the destination."""
-    dest = route["destination"]["icao"]
-    if rng.random() >= TRUCK_SHARE:
+def _truck_final(route, rng, config):
+    """Draw a nearby mainland destination for a legacy road tender."""
+    if rng.random() >= TRUCK_SHARE or not cargo_road.limit(config):
         return None
-    near = [a for a in _net["airports"] if a not in (dest, route["origin"]["icao"]) and cargo_network.nearby(dest, a)
-            and not cargo_network.has_route(_net["routes"], dest, a)]
-    return rng.choice(sorted(near)) if near else None
+    origin, via = route["origin"]["icao"], route["destination"]["icao"]
+    policy = cargo_road.Policy(cargo_road.limit(config), cargo_network.station_distance, _net["airports"])
+    near = [final for final in sorted(_net["airports"])
+            if policy.progress(origin, via, final, cargo_network.MAX_DETOUR)
+            and not cargo_network.has_route(_net["routes"], via, final)]
+    return rng.choice(near) if near else None
 
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
@@ -208,9 +211,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         return []
     if not admission:
         shipments.enrich(d)
-    final = truck_final if admission else None if season else _truck_final(route, rng)
+    planned_final = truck_final if admission else None if season else _truck_final(route, rng, config)
     last = distribution or onward
-    terminal = last["destination"] if last else {"icao": final, "city": None} if final else route["destination"]
     legacy_lbs = None
     if not admission and config and config["overrides"].get(origin, {}).get("capacity_lbs") is not None:
         legacy_lbs = warehouses.legacy_shelf_inventory(con, origin).get(origin, (0, 0))[1]
@@ -226,13 +228,19 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         pool = pool[:3]
     else:
         pool = pool[:rng.choice((1, 1, 2))]
-    transit_minutes = (order_transit_minutes(route, code, fleet, onward, distribution, final, payload_limit)
+    transit_minutes = (order_transit_minutes(route, code, fleet, onward, distribution, planned_final, payload_limit)
                        if revised_allocation and pool and admission else 0)
     for s in pool:
         units = [{**p, "dg_entry": next((g for g in d.get("dg") or [] if g.get("pos") == p.get("pos") and g.get("awb") == s["awb"]), None)}
                  for p in d.get("positions") or [] if p.get("awb") == s["awb"]]
         if not units:
             continue
+        final = planned_final
+        if final and not cargo_road.handling_allowed(dict(s, unit_details=units)):
+            if admission:
+                continue
+            final = None
+        terminal = last["destination"] if last else {"icao":final, "city":None} if final else route["destination"]
         if customer:
             s["shipper"] = {**s["shipper"], "name": customer["name"]}
         if admission:
@@ -566,6 +574,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if model.excluded or not fields["global_pct"]:
         return result
     network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields),
+                                   road_max_nm=cargo_road.limit(config),
                                    **({"revised_allocation": True} if cargo_supply.allocation_enabled(settings) else {}))
     route_limits = {}
 

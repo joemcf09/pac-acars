@@ -125,10 +125,18 @@ check("flying the old booking later still files", fr.status_code == 200 and own 
 check("and the released freight stays behind for someone else", f3["status"] == "AT_STATION" and f3["current_station"] == o2, dict(f3))
 
 print("Freight for a town near the destination (last leg by truck)")
+import random
 O.TRUCK_SHARE = 1.0
 with A.db() as con:
     con.execute("UPDATE cargo_shipments SET status='WITHDRAWN' WHERE booking_key LIKE 'ORDER:%' AND status='AT_STATION'")
     O.tick(con, A.ROUTES.values(), A.FLEET, A.dispatch_pilot(), A.settings(), force=True)
+    # A random network stock pass need not visit a commercially valid road corridor.
+    tender_rng = random.Random(41)
+    road_routes = [route for route in O._net["routes"] if route["category"] == "Scheduled"
+                   and O._truck_final(route, tender_rng, None)]
+    for route in road_routes[:12]:
+        O.make_order(con, dict(route, cargo="General freight", payload_lbs=6000),
+                     A.FLEET, A.dispatch_pilot(), tender_rng, time.time())
     tr = [r for r in con.execute("SELECT * FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND status='AT_STATION'")
           if '"truck_from"' in r["data"]]
 O.TRUCK_SHARE = 0.3

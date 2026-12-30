@@ -27,6 +27,10 @@ def test_consolidation_and_unscheduled_cargo():
     from finance_reporting import transaction_ledger
 
     staff, pilot, *_ = setup(A, enforce_airframes=True, volumetric_loading=True, directional_cargo_demand=False)
+    # Keep this custody test's three air sectors distinct. The road feeder test covers final delivery from KCVG.
+    demand = json_ok(staff.get("/api/staff/cargo-demand/management"))
+    json_ok(staff.post("/api/staff/cargo-demand/management", headers={"X-Cargo-Confirmation":demand["confirmation"]},
+                      json=dict(action="save", revision=demand["revision"], edits={"fields":{"road_max_nm":0}})))
     accounts = otto_accounts(A, PASSWORD)
     nonce = policy(staff, True, 20)
     auth = {"X-Otto-Confirmation": nonce}

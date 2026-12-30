@@ -8,6 +8,7 @@ import math
 import cargo_demand
 import cargo_management
 import cargo_network
+import cargo_road
 import schedule_operations
 from sim_sources import gc_distance_nm
 import shipments
@@ -83,7 +84,7 @@ def public_export_route(route):
 
 class Network:
     """One commercial edge per sector and customer, with feasible equipment alternatives."""
-    def __init__(self, routes, recurring, revised_allocation=False):
+    def __init__(self, routes, recurring, revised_allocation=False, road_max_nm=cargo_road.DEFAULT_NM):
         lookup = cargo_demand.load_policy()
         self.edges = defaultdict(dict)
         self.alternatives = defaultdict(list)
@@ -123,11 +124,12 @@ class Network:
         self.road = defaultdict(list)
         # Limit new road tenders to short domestic corridors on the contiguous
         # US mainland. Existing explicit RFS consignments retain their routing.
-        mainland = [code for code in sorted(self.airports) if code.startswith("K")
-                    and code not in {"KACK", "KMVY", "KAVX", "KORS", "KFHR"}]
+        policy = cargo_road.Policy(road_max_nm, self.distance, self.airports)
+        mainland = sorted(code for code, airport in self.airports.items()
+                          if road_max_nm and cargo_road.mainland(code, airport))
         for i, a in enumerate(mainland):
             for b in mainland[i+1:]:
-                if self.distance(a, b) <= cargo_network.NEAR_NM:
+                if policy.corridor(a, b):
                     self.road[a].append(b)
                     self.road[b].append(a)
         self._markets = {}
@@ -197,8 +199,10 @@ class Network:
             via = first["destination"]["icao"]
             cost = first["distance_nm"]
             if final != via:
-                cost += onward["distance_nm"] if onward else self.distance(via, final)
-                if cost > self.distance(origin, final) * MAX_DETOUR:
+                remaining = onward["distance_nm"] if onward else self.distance(via, final)
+                cost += remaining
+                direct = self.distance(origin, final)
+                if cost > direct * MAX_DETOUR or truck and remaining >= direct:
                     return
             supported = (origin, via, ref) in self.recurring and (not onward or (via, final, None) in self.recurring)
             order = (not supported, final != via, truck, cost, via, first["id"])
@@ -270,14 +274,14 @@ class Network:
 
 
 @lru_cache(maxsize=6)
-def _network(fingerprint, reference_revision, recurring, revised_allocation):
-    return Network(json.loads(fingerprint), recurring, revised_allocation)
+def _network(fingerprint, reference_revision, recurring, revised_allocation, road_max_nm):
+    return Network(json.loads(fingerprint), recurring, revised_allocation, road_max_nm)
 
 
-def network(routes, *, recurring=frozenset(), revised_allocation=False):
+def network(routes, *, recurring=frozenset(), revised_allocation=False, road_max_nm=cargo_road.DEFAULT_NM):
     policy = cargo_demand.load_policy()
     return _network(json.dumps(routes, sort_keys=True, separators=(",", ":")), policy.revision if policy else None,
-                    recurring, revised_allocation)
+                    recurring, revised_allocation, road_max_nm)
 
 
 def score(model, market):

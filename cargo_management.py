@@ -6,6 +6,7 @@ import json
 import math
 
 import cargo_markets
+import cargo_road
 import staff_roles
 from warehouses import CAPACITY_MAX_LBS, CAPACITY_MIN_LBS
 
@@ -47,6 +48,8 @@ FIELDS = {
     "connect_baseline_pct": Field("Connecting baseline", 25, 0, 100, "%", "Share of the thin-market baseline used for an air connection."),
     "connect_profile_pct": Field("Established connections", 60, 0, 100, "%", "Share of the established component used for an air connection. The weaker sector limits service."),
     "road_pct": Field("Road-feeder demand", 12, 0, 50, "%", "Scales tenders for eligible domestic mainland-US road feeders."),
+    cargo_road.FIELD: Field("Maximum road feeder distance", cargo_road.DEFAULT_NM, 0, cargo_road.MAX_NM, "nm",
+        "Eligibility radius from the unloading airport to the final airport. Zero stops new road feeder opportunities. Road-feeder demand controls the number of new tenders."),
     "anchorage_pct": Field("Anchorage local endpoint", 35, 0, 100, "%", "Applies to Anchorage orders with an endpoint outside Alaska. Through freight keeps its original market."),
     "history_days": Field("Completed service window", 14, 7, 28, "days", "Lookback for completed human and commercial Otto flights. Published departures use the same forward window."),
     "grace_days": Field("Service inactivity grace", 2, 0, 7, "days", "Time since the last completion before the observed frequency starts to decline."),
@@ -86,10 +89,19 @@ def current(con, settings, legacy):
         WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'
         ORDER BY audit_id DESC LIMIT 1""").fetchone()
     if row:
-        return json.loads(row["after_state"])["configuration"], str(row["audit_id"]), False
+        state = json.loads(row["after_state"])["configuration"]
+        return dict(state, fields=defaults() | state["fields"]), str(row["audit_id"]), False
     state, invalid = inherited(settings, legacy)
     fingerprint = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
     return state, "inherited-" + fingerprint, invalid
+
+
+def road_distance(con):
+    row = con.execute("""SELECT json_extract(after_state,'$.configuration.fields.road_max_nm')
+        FROM staff_role_audit WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'
+        ORDER BY audit_id DESC LIMIT 1""").fetchone()
+    value = row[0] if row else None
+    return value if type(value) in (int, float) and 0 <= value <= cargo_road.MAX_NM else cargo_road.DEFAULT_NM
 
 
 def inherited(settings, legacy):

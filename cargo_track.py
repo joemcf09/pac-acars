@@ -66,8 +66,14 @@ def events(shipment, movements, block_min=None):
             if frm:
                 out.append(_ev("DEP", t - mins * 60 if mins else t, frm, fl, f"To {to}" if to else ""))
             if details.get("trucked_from"):
-                out.append(_ev("ARR", t, details["trucked_from"], fl, "Arrived nearby"))
-                out.append(_ev("RCF", t, details["trucked_from"], None, f"Trucked to {final}"))
+                road = details.get("road_feeder") or {}
+                nm, minutes = road.get("distance_nm"), road.get("transit_min")
+                out.append(_ev("ARR", t, details["trucked_from"], fl, "Arrived at the road feeder airport"))
+                event = _ev("RCF", t, details["trucked_from"], None,
+                            f"Simulated road feeder to {final}" + (f" · {nm} nm eligibility distance" if nm else ""))
+                if minutes:
+                    event.update(ground_allowance_min=minutes, estimated_delivery_at=road.get("estimated_delivery_at"))
+                out.append(event)
                 to = final
             elif to:
                 out.append(_ev("ARR", t, to, fl))

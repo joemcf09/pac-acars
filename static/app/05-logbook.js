@@ -839,7 +839,7 @@ async function loadCargo(route = location.hash.slice(1)) {
             <br>${esc(recovery.reason || "")}</small>` : ""}</td>
           <td class="cgo-when">${x.deadline ? `<span class="${x.deadline * 1000 < Date.now() && tab === "waiting" ? "cgo-late" : ""}">${cargoInventoryDate(x.deadline)}</span>` : "—"}
           ${x.last_flight ? `<small>${esc(x.last_flight)}</small>` : ""}</td>
-          ${tab === "waiting" ? `<td>${sectors.length ? `<button type="button" class="linkish" data-cgo-plan="${esc(x.current_station)}|${esc(x.destination)}|${esc(sectors.map(([code]) => code).join(","))}">${esc(sectors[0][0])} · ${esc(sectors[0][1])}</button>
+          ${tab === "waiting" ? `<td>${sectors.length ? `<button type="button" class="linkish" data-cgo-plan="${esc(x.current_station)}|${esc(x.destination)}|${esc(sectors.map(([code]) => code).join(","))}">${esc(roadFeederLabel(x.road_feeders?.[sectors[0][0]]) || `${sectors[0][0]} · ${sectors[0][1]}`)}</button>
             ${sectors.length > 1 ? `<small>${sectors.length} eligible options</small>` : ""}` : recovery?.charter ?
             `<button type="button" class="linkish" data-cgo-charter="${esc(x.id)}">Plan recovery charter</button>` :
             recovery?.onward === "ground" ? "Ground feeder recorded" : "—"}</td>` : ""}</tr>`;

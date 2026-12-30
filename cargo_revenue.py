@@ -287,9 +287,10 @@ def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=N
             line["deferred"] = "retained_aboard"
         if terms and terms["model"] in ("tariff", "agreed"):
             line["lower"] = _fraction(distance, routing.get("itinerary_origin", dep), terms)
+            feeder = (booking.get("cargo_road_feeders") or {}).get(sid) or {}
             line["upper"] = SCALE if arr == terms["destination"] or (
                 (ground_delivery_ids is None or sid in ground_delivery_ids)
-                and (shipment.get("truck_from") == arr or
+                and (feeder.get("via") == arr or shipment.get("truck_from") == arr or
                      road_delivery and road_delivery(arr, terms["destination"]))) else _fraction(distance, arr, terms)
             line["coverage"] = coverage[sid]
         lines.append(line)

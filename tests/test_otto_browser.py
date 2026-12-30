@@ -24,6 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 expect.set_options(timeout=15000)
 PASSWORD = "Synthetic-Otto-Workspace-2026"
 DISPATCH = "/api/staff/otto/dispatch"
+PACIFIC_ROUTE = (
+    "  DCT  DUMEP A461 FISHA DCT 33N142E 4250N16400E 48N179E 54N165W/N0470F390 DCT\n"
+    "KATCH R220 NODLE NATES NULUK WANET KALIG NOGAK NERKA NULUK PALAY HURAM DCT "
+    "KIPNU J502 KELDO RUMPS GONDO POLAR DCT BESAT MOTLY RUSTS WITTI NOEND GARRS HOBBS DCT  "
+)
 if len(sys.argv) == 1:
     with tempfile.TemporaryDirectory(prefix="pac-otto-browser-") as temp:
         shutil.copy2(ROOT / "data/runways.json", Path(temp) / "runways.json")
@@ -42,6 +47,43 @@ def sign_in(page, pilot):
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({pilot_id, password})
     })).ok""", [pilot, PASSWORD])
+
+
+def open_record(page, flight_id, frame):
+    with page.expect_response(lambda response: response.url.endswith(f"/api/staff/otto/{flight_id}")) as opened:
+        page.get_by_role("row").filter(has_text=frame).get_by_role("button", name="Details").click()
+    assert opened.value.ok
+    modal = page.locator(".otto-flight-modal")
+    expect(modal).to_be_visible()
+    return modal, opened.value.json()["release"]
+
+
+def check_filed_route(modal, filed, *, wraps=False):
+    modal.get_by_role("tab", name="Routing", exact=True).click()
+    routing = modal.get_by_role("tabpanel", name="Routing")
+    route = routing.locator("[data-filed-route]")
+    expect(route).to_be_visible()
+    assert route.text_content() == filed
+    assert route.evaluate("""(element, wraps) => {
+      const panel = element.closest('[role=tabpanel]');
+      const waypoints = [...element.children];
+      const range = document.createRange();
+      const wholeTokens = waypoints.every(waypoint => {
+        range.selectNodeContents(waypoint);
+        return range.getClientRects().length === 1;
+      });
+      const lines = new Set(waypoints.map(waypoint => Math.round(waypoint.getBoundingClientRect().top)));
+      return wholeTokens && element.clientWidth > panel.clientWidth * .9 &&
+        element.scrollWidth === element.clientWidth && element.scrollHeight === element.clientHeight &&
+        (wraps ? lines.size > 2 : lines.size === 1);
+    }""", wraps)
+    expect(routing.get_by_text("SimBrief OFP identifier", exact=True)).to_be_visible()
+    expect(routing.get_by_text("Generated", exact=True)).to_be_visible()
+    expect(routing.get_by_text("Source", exact=True)).to_be_visible()
+    expect(routing.get_by_text("Modeled airborne", exact=True)).to_be_visible()
+    assert routing.locator("dt").all_text_contents() == [
+        "Planning method", "Schedule network", "Modeled airborne", "SimBrief OFP identifier", "Generated", "Source"]
+    return routing
 
 
 def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
@@ -100,7 +142,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         assert ("Scheduled type" in selected.text_content()) is not secure
         expect(page.get_by_text("Maximum allowable payload")).to_be_visible()
         if not secure:
-            expect(page.get_by_text("overdue", exact=False).first).to_be_visible()
+            expect(page.locator(".otto-cargo-table").get_by_text("overdue", exact=False).first).to_be_visible()
         expect(page.get_by_text("Due in", exact=False).first).to_be_visible()
         for _, _, awb in freight:
             page.get_by_role("checkbox", name=awb, exact=False).check()
@@ -195,7 +237,25 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
                                 ("OTTO:" + flight["id"],)).fetchall()
             assert {row[0] for row in cargo} == {row[1] for row in freight}
         if secure:
+            context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+            modal, released = open_record(page, flight["id"], frame)
+            routing = check_filed_route(modal, "DCT FIX0")
+            routing.get_by_role("button", name="Copy Route", exact=True).click()
+            expect(routing.get_by_role("status")).to_have_text("Route copied.")
+            assert page.evaluate("navigator.clipboard.readText()") == released["plan"]["route"] == "DCT FIX0"
+            modal.get_by_role("button", name="Save as Preferred Routing").click()
+            editor = page.get_by_role("dialog", name="Add preferred routing")
+            expect(editor.get_by_text("Use authorized SimBrief OFP data", exact=True)).to_be_visible()
+            editor.get_by_role("button", name="Close", exact=True).click()
+            modal.get_by_role("button", name="Close", exact=True).click()
             verify_map_and_expedite(page, frame)
+        else:
+            modal, release = open_record(page, flight["id"], frame)
+            assert not (release["plan"] or {}).get("route")
+            modal.get_by_role("tab", name="Routing", exact=True).click()
+            expect(modal.get_by_text("No filed route was saved for this flight.")).to_be_visible()
+            expect(modal.get_by_role("button", name="Copy Route", exact=True)).to_have_count(0)
+            modal.get_by_role("button", name="Close", exact=True).click()
         return key
     finally:
         context.close()
@@ -239,14 +299,20 @@ def verify_role_visibility(browser, origin, accounts, frame):
 
 def verify_map_and_expedite(page, frame):
     nonce = staff.get("/api/staff/otto").json["confirmation"]
-    for reserve in stock(A, 18, now=time.time()):
+    pacific = stock(A, 1, aircraft="MD11F", now=time.time()) + stock(A, 17, now=time.time())
+    for index, reserve in enumerate(pacific):
         body = dispatch_body("PAC7001", reserve)
-        doc = simbrief_document(A, "PAC7001", reserve[0], "B77F", 4000, int(time.time()),
+        doc = simbrief_document(A, "PAC7001", reserve[0], "B77F" if index else "MD11F", 4000, int(time.time()),
                                 points=[[33,142],[42.5,164],[48,179],[54,-165]])
+        if index == 0:
+            doc["general"]["route"] = PACIFIC_ROUTE
         accepted = staff.post("/api/staff/otto/plan", headers={"X-Otto-Confirmation":nonce},
                               json=dict(body, action="import", raw=json.dumps(doc)))
         assert accepted.status_code == 200, accepted.get_json()
-        submit(staff, nonce, dict(body, planning_method="simbrief", plan_token=accepted.json["plan_token"]))
+        flight_id, _, reviewed = submit(staff, nonce, dict(body, planning_method="simbrief", plan_token=accepted.json["plan_token"]))
+        if index == 0:
+            assert reviewed["plan"]["route"] == PACIFIC_ROUTE
+            pacific_id = flight_id
     assert otto.advance(A.db, A.app.logger) == (19, 0)
     page.set_viewport_size({"width": 1280, "height": 960})
     page.goto("/#live")
@@ -296,6 +362,42 @@ def verify_map_and_expedite(page, frame):
     page.get_by_role("button", name="Flat map", exact=True).click()
 
     page.goto("/#staff/otto")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    modal, release = open_record(page, pacific_id, pacific[0][0])
+    assert release["plan"]["route"] == PACIFIC_ROUTE and release["range_advisory"]
+    routing = check_filed_route(modal, PACIFIC_ROUTE, wraps=True)
+    expect(routing.get_by_text("Validated SimBrief OFP in use", exact=False)).to_be_visible()
+    clock_lines = modal.locator(".otto-flight-heading .otto-time-facts dd")
+    expect(clock_lines).to_have_count(4)
+    expect(clock_lines.nth(0)).to_have_text(re.compile(r"\d{4}Z$"))
+    expect(clock_lines.nth(1)).to_have_text(re.compile(r"^\d\d:\d\d "))
+    with closing(A.db()) as con:
+        stored = con.execute("SELECT detail, status FROM otto_flights WHERE id=?", (pacific_id,)).fetchone()
+    page.set_viewport_size({"width": 390, "height": 480})
+    check_filed_route(modal, PACIFIC_ROUTE, wraps=True)
+    assert modal.locator("[data-detail-content]").evaluate("el => {el.scrollTop = el.scrollHeight; return el.scrollTop > 0;}")
+    progress = modal.get_by_role("progressbar", name="Modeled flight progress")
+    expect(progress).to_be_in_viewport()
+    expect(modal.get_by_role("button", name="Close", exact=True)).to_be_in_viewport()
+    copy = routing.get_by_role("button", name="Copy Route", exact=True)
+    copy.click()
+    expect(routing.get_by_role("status")).to_have_text("Route copied.")
+    assert page.evaluate("navigator.clipboard.readText()") == PACIFIC_ROUTE
+    # Exercise the existing non-secure browser workflow with the legacy Clipboard event.
+    page.evaluate("navigator.clipboard.writeText('before fallback copy')")
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true})")
+    copy.click()
+    page.evaluate("delete navigator.clipboard")
+    expect(routing.get_by_role("status")).to_have_text("Route copied.")
+    assert page.evaluate("navigator.clipboard.readText()") == PACIFIC_ROUTE
+    for tab in ("Overview", "Load & Fuel", "Finance", "History"):
+        modal.get_by_role("tab", name=tab, exact=True).click()
+        expect(modal.get_by_role("tabpanel", name=tab)).to_be_visible()
+        expect(progress).to_be_in_viewport()
+    modal.get_by_role("button", name="Close", exact=True).click()
+    with closing(A.db()) as con:
+        assert con.execute("SELECT detail, status FROM otto_flights WHERE id=?", (pacific_id,)).fetchone() == stored
+    page.set_viewport_size({"width": 1280, "height": 960})
     page.get_by_role("row").filter(has_text=frame).get_by_role("button", name="Details").click()
     page.get_by_role("button", name="Expedite Arrival", exact=True).click()
     page.get_by_label("Audit reason").fill("Synthetic browser arrival")
@@ -403,7 +505,19 @@ def verify_positioning_workspace(browser, origin, pilot):
         expect(row).to_be_visible()
         row.get_by_role("button", name="Details").click()
         page.get_by_role("tab", name="Routing", exact=True).click()
-        expect(page.get_by_text("Sector 1 of 2", exact=True)).to_be_visible()
+        routing = page.get_by_role("tabpanel", name="Routing")
+        expect(routing.get_by_text("Itinerary sector", exact=True).locator("..")).to_contain_text("1 of 2")
+        expect(routing.get_by_text("Technical stops", exact=False)).to_be_visible()
+        expect(routing.locator(".otto-record-sectors li .otto-time-facts")).to_have_count(2)
+        expect(routing.locator(".otto-record-sectors .otto-time-local")).to_have_count(4)
+        page.get_by_role("tab", name="Overview", exact=True).click()
+        expect(page.get_by_role("tabpanel", name="Overview").get_by_text("No commercial freight is loaded", exact=False)).to_be_visible()
+        page.get_by_role("tab", name="Finance", exact=True).click()
+        finance = page.get_by_role("tabpanel", name="Finance")
+        expect(finance.get_by_text("Empty positioning incurs operating expenses", exact=False)).to_be_visible()
+        expect(finance.locator(".otto-finance-primary").get_by_text("$0", exact=True)).to_be_visible()
+        expect(finance.get_by_text("Estimated expenses exceed revenue", exact=False)).to_have_count(0)
+        expect(finance.get_by_text("Break-even payload", exact=True).locator("..")).to_contain_text("Not applicable")
         page.get_by_role("button", name="Close", exact=True).click()
         page.get_by_role("button", name="Flight History").click()
         page.get_by_text("Advanced filters", exact=True).click()

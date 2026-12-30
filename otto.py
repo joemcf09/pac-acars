@@ -23,6 +23,7 @@ import cargo_management
 import cargo_network
 import cargo_orders
 import cargo_revenue
+import cargo_road
 import company
 import dispatch
 import economics
@@ -215,7 +216,7 @@ def scheduled_cargo_offer(context, mission, rules):
     return (cargo_orders.empty_offer(mission) if unified else mission), unified
 
 
-def selected_cargo(con, body, context, now, origin, destination, mode, *, mission=None, rules=None):
+def selected_cargo(con, body, context, now, origin, destination, mode, *, mission=None, rules=None, arrival_at=None):
     cargo_scope = otto_cargo.scope(body) if context.get("otto_cargo_consolidation") else otto_cargo.ROUTE_COMPATIBLE
     ids = body.get("cargo_ids", [])
     if mode == "positioning":
@@ -229,6 +230,7 @@ def selected_cargo(con, body, context, now, origin, destination, mode, *, missio
         raise ValueError("Select at least one shipment or explicitly choose empty positioning.")
     selected = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con), now,
                                     cargo_scope, shipment_ids=ids, mission=mission,
+                                    arrival_at=arrival_at,
                                     discretionary_settings=context["settings"]() if rules is None else rules)
     payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if not math.isfinite(payload):
@@ -239,11 +241,13 @@ def selected_cargo(con, body, context, now, origin, destination, mode, *, missio
 def allocate_cargo(con, context, mission, code, room, rules, now, *, arrival_at):
     origin, destination = mission["origin"]["icao"], mission["destination"]["icao"]
     routes = context["scheduled_connectivity"](con)
+    road = cargo_network.road_policy(con, origin, now)
     available = {item["id"]: item for item in otto_cargo.shipments(
-        con, origin, destination, routes, now, otto_cargo.ROUTE_COMPATIBLE, mission=mission)}
+        con, origin, destination, routes, now, otto_cargo.ROUTE_COMPATIBLE, mission=mission, road=road, arrival_at=arrival_at)}
     candidates = [dict(available[item["id"]], claimed_by_me=item["claimed_by_me"])
                   for item in cargo_network.transfer_options(
-                      con, origin, destination, routes, now=now, mission=mission, release_fields=True)
+                      con, origin, destination, routes, now=now, mission=mission, release_fields=True, road=road,
+                      arrival_at=arrival_at)
                   if item["id"] in available]
     usable = volume.effective_capacity_m3(context["FLEET"][code])
     suggested = context["automatic_cargo"](con, mission, code, room=room, now=now, eligible=candidates,
@@ -275,12 +279,14 @@ def release_inputs(con, body, context, now, *, measure=True):
                                             arrival_at=departure + block * 60)
         payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     else:
+        arrives = scheduled_in or (max(now, planned or now) + (mission.get("target_block_min") or 60) * 60)
         selected, payload = selected_cargo(con, body, context, now, origin, destination, mode,
-                                           mission=rules_mission, rules=rules)
+                                           mission=rules_mission, rules=rules, arrival_at=arrives)
         if measure and mode == "commercial":
             scope = otto_cargo.scope(body) if context.get("otto_cargo_consolidation") else otto_cargo.ROUTE_COMPATIBLE
             eligible = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con),
-                                           now, scope, mission=rules_mission, discretionary_settings=rules)
+                                           now, scope, mission=rules_mission, discretionary_settings=rules,
+                                           arrival_at=arrives)
     schedule = dict(network=network, id=source_id, out=planned, in_at=scheduled_in)
     return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected, auto=auto,
                            eligible_lbs=cargo_manifest.total(item["gross_weight_lbs"] for item in eligible),
@@ -374,6 +380,21 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     if ofp and mode == "commercial" and abs(ofp["payload_lbs"] - packed_payload) > 2:
         raise ValueError("The SimBrief payload must match the loaded payload including ULD equipment.")
     booking["dispatch"] = manifest
+    booking["cargo_road_feeders"] = cargo_road.frozen(selected)
+    advised = [item for item in selected if item.get("road_feeder") and not item["road_feeder"]["authorized"]
+               and not item.get("routing", {}).get("technical_stop")
+               and not (mission.get("soc_rotation") or {}).get("technical_origin")]
+    if advised:
+        road = cargo_network.road_policy(con, (advised[0].get("routing") or {}).get("itinerary_origin") or
+                                        mission["origin"]["icao"], now)
+        for item in advised:
+            feeder = item["road_feeder"]
+            origin = item.get("routing", {}).get("itinerary_origin") or mission["origin"]["icao"]
+            if not road or feeder != road.plan(origin, feeder["via"], item["destination"], item["data"],
+                    deadline=item["customer_deadline"], arrival=cargo_network.unload_arrival(mission, arrival),
+                    weight=item["gross_weight_lbs"],
+                    handling=item.get("handling"), detour=cargo_network.MAX_DETOUR):
+                raise ValueError(f"Road feeder timing or eligibility changed for AWB {item['awb']}. Review the cargo selection.")
     if mode == "commercial":
         booking["otto_cargo_routing"] = {item["id"]: item["routing"] for item in selected}
     if getattr(release, "itinerary", None):
@@ -481,7 +502,8 @@ def positioning_release(context, route, frame, profile, rules, index, mode, sele
 def itinerary_cargo(con, body, context, now, route):
     mode = body.get("loading_mode", "positioning")
     rules = context["settings"]()
-    selected, _ = selected_cargo(con, body, context, now, route["origin"], route["destination"], mode, rules=rules)
+    selected, _ = selected_cargo(con, body, context, now, route["origin"], route["destination"], mode, rules=rules,
+                                 arrival_at=route["sectors"][-1]["planned_in"])
     if (route.get("loading_mode", "positioning") != mode
             or route.get("cargo_versions", []) != otto_cargo.versions(selected)):
         raise ValueError("The itinerary's loading mode or selected cargo changed. Plan the route again.")
@@ -492,16 +514,21 @@ def itinerary_cargo(con, body, context, now, route):
     if any(type(index) is not int or not 0 <= index < final_sector for index in unloading.values()):
         raise ValueError("Choose a listed intermediate stop for unloading.")
     routes = context["scheduled_connectivity"](con) if unloading else ()
+    road = cargo_network.road_policy(con, route["origin"], now) if unloading else None
     classifiers = {}
     for item in selected:
         index = unloading.get(item["id"], final_sector)
         station = route["sectors"][index]["destination"]
         if index != final_sector:
             if station not in classifiers:
-                classifiers[station] = otto_cargo.classifier(routes, route["origin"], station)
+                classifiers[station] = otto_cargo.classifier(routes, route["origin"], station, road=road)
+            feeder = road.plan(route["origin"], station, item["destination"], item["data"],
+                    external=cargo_network.external_custody(item["booking_key"], item["data"]), handling=item.get("handling"),
+                    deadline=item["customer_deadline"], arrival=route["sectors"][index]["planned_in"],
+                    weight=item["gross_weight_lbs"]) if road else None
             routing = otto_cargo.classification(routes, route["origin"], station, item["destination"],
                                                 item["data"], classify=classifiers[station],
-                                                allow_partner=not bool(item["data"].get("interline")))
+                                                allow_partner=not bool(item["data"].get("interline")), road=road, feeder=feeder)
             if cargo_discretionary.controlled_warehouse(rules, item["data"]):
                 evidence = cargo_network.commercial_routing(routes, route["origin"], station, item,
                     routing["route_compatible"], routing["classification"] == "ground", routing.get("partner"),
@@ -512,6 +539,9 @@ def itinerary_cargo(con, body, context, now, route):
                 routing = {**routing, **evidence}
             elif not routing["route_compatible"] and otto_cargo.scope(body) == otto_cargo.ROUTE_COMPATIBLE:
                 raise ValueError("Choose all available cargo for this intermediate unloading plan.")
+            item["road_feeder"] = feeder if routing["classification"] == "ground" else None
+            if item["road_feeder"]:
+                routing["road_feeder"] = feeder
         else:
             routing = item["routing"]
         item.update(unload_sector=index, truck=routing["classification"] == "ground",
@@ -1231,6 +1261,7 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     routes = context["scheduled_connectivity"](con)
     reach = {}
     station_stock = {}
+    road_by_station = {}
     rules = context["settings"]()
     for row in rows:
         eligible = [frame["type"] for frame in frames.get(row["dep"], ()) if
@@ -1241,12 +1272,14 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
         row["eligible_types"] = sorted(set(eligible))
         mission, unified = scheduled_cargo_offer(context, row["mission"], rules)
         if unified:
-            key = (row["dep"], row["arr"], cargo_network.service_customer(row["mission"]))
+            key = (row["dep"], row["arr"], cargo_network.service_customer(row["mission"]), row.get("scheduled_in"))
             if key not in reach:
                 if row["dep"] not in station_stock:
                     station_stock[row["dep"]] = otto_cargo.available_stock(con, row["dep"], now, (held_ids, held_awbs))
+                    road_by_station[row["dep"]] = cargo_network.road_policy(con, row["dep"], now)
                 items = otto_cargo.shipments(con, row["dep"], row["arr"], routes, now,
-                                             otto_cargo.ALL_AVAILABLE, mission=mission, stock=station_stock[row["dep"]])
+                                             otto_cargo.ALL_AVAILABLE, mission=mission, stock=station_stock[row["dep"]],
+                                             road=road_by_station[row["dep"]], arrival_at=row.get("scheduled_in"))
                 reach[key] = (sum(item["gross_weight_lbs"] for item in items),
                               sum(item["gross_weight_lbs"] for item in items if item["routing"]["route_compatible"]))
             row["station_freight_lbs"], row["freight_lbs"] = reach[key]
@@ -1256,7 +1289,7 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
         for final, pounds, external in freight.get(row["dep"], ()):
             key = (row["arr"], final, external)
             if key not in reach:
-                reach[key] = (cargo_network.reachable(routes, *key[:2])[0]
+                reach[key] = ((key[0] == key[1] or cargo_network.has_route(routes, *key[:2]))
                               or (not external and cargo_network.gateway_partner(*key[:2]) is not None))
             if reach[key]:
                 weight += pounds
@@ -1514,6 +1547,7 @@ def register(app, context, clock=None):
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
             detail = json.loads(row["detail"])
+            rotation = detail["booking"].get("mission", {}).get("soc_rotation") or {}
             manifest_ids = [item["shipment_id"] for item in detail["booking"]["dispatch"].get("shipments", ())
                             if item.get("shipment_id")]
             movements = [dict(r) for r in con.execute("""SELECT s.awb,m.from_station,m.to_station,m.event_time,m.status
@@ -1541,6 +1575,8 @@ def register(app, context, clock=None):
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=settlement)
+            if isinstance(rotation.get("index"), int):
+                record["rotation_sector"] = {"number": rotation["index"] + 1, "count": rotation.get("count")}
             if not money and settlement:
                 record["settlement"] = {key: settlement.get(key) for key in ("fuel_settlement", "modeled_arrival_fuel_lbs")}
             return jsonify(record if money else {**operational_record(record), "can_view_finance": False})
@@ -1607,10 +1643,11 @@ def register(app, context, clock=None):
                         if origin["icao"] == destination["icao"]:
                             raise ValueError("The aircraft is already at the destination.")
                         blocked = []
+                        distance = positioning.route_distance(context, origin, destination)
+                        eta = cargo_network.arrival_estimate({"distance_nm":distance}, now)
                         freight = otto_cargo.shipments(con, origin["icao"], destination["icao"],
                             context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args), blocked=blocked,
-                            discretionary_settings=context["settings"]())
-                        distance = positioning.route_distance(context, origin, destination)
+                            discretionary_settings=context["settings"](), arrival_at=eta)
                         return jsonify(cargo=otto_cargo.cargo_rows(con, freight, origin["icao"], destination["icao"]), now=now,
                                        positioning=True, discretionary_enabled=cargo_discretionary.enabled(
                                            context["settings"](), cargo_discretionary.STAFF),
@@ -1693,7 +1730,7 @@ def register(app, context, clock=None):
                 blocked = []
                 freight = otto_cargo.shipments(con, origin, mission["destination"]["icao"],
                     context["scheduled_connectivity"](con), now, cargo_scope, mission=mission if unified else None,
-                    blocked=blocked, discretionary_settings=rules)
+                    blocked=blocked, discretionary_settings=rules, arrival_at=arrive)
                 eligible = otto_cargo.cargo_rows(con, freight, origin, mission["destination"]["icao"])
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409

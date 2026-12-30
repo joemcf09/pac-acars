@@ -21,6 +21,7 @@ import cargo_management
 import cargo_markets
 import cargo_legacy
 import cargo_network
+import cargo_road
 import cargo_orders
 import cargo_reconciliation
 import cargo_supply
@@ -309,7 +310,8 @@ def plan_stock(con, context, config, inv, request_data, now):
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields),
-                                   revised_allocation=cargo_supply.allocation_enabled(context["settings"]()))
+                                   revised_allocation=cargo_supply.allocation_enabled(context["settings"]()),
+                                   road_max_nm=cargo_road.limit(config))
     waiting = cargo_supply.waiting_by_sector(con)
     caps = {}
 

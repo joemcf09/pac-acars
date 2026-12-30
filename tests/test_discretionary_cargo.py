@@ -72,7 +72,7 @@ def test_reported_md11_and_human_custody(scenario):
         sheet = json_ok(pilot.post("/api/plan/loadsheet", json=base))
         discretionary = [item for item in sheet["transfer_options"] if item["routing"]["discretionary"]]
         assert len(discretionary) == 19 and sum(item["gross_weight_lbs"] for item in discretionary) == 266_640
-        assert sheet["cargo_transfer_ids"] == []
+        assert sheet["cargo_transfer_ids"] == [normal[1]]
     hidden = json_ok(pilot.post("/api/plan/loadsheet", json=dict(base, show_discretionary=False)))
     assert len(hidden["transfer_options"]) == 1
     assert pilot.post("/api/plan/loadsheet", json=dict(base, cargo_transfer_ids=[r[1] for r in records])).status_code == 409

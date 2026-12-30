@@ -22,7 +22,7 @@ def scope(inputs):
     return value
 
 
-def classifier(routes, origin, arrival):
+def classifier(routes, origin, arrival, *, road=None):
     onward = {(r.get("destination") or {}).get("icao") for r in routes
               if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == arrival}
 
@@ -35,7 +35,7 @@ def classifier(routes, origin, arrival):
             kind = "onward"
         elif partner:
             kind = "partner"
-        elif cargo_network.nearby(arrival, final):
+        elif road is None and cargo_network.nearby(arrival, final):
             kind = "ground"
         else:
             kind = "consolidation"
@@ -50,12 +50,14 @@ def classifier(routes, origin, arrival):
     return classify
 
 
-def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None, exclusion=None):
-    baseline = (classify or classifier(routes, origin, arrival))(final, allow_partner)
-    if not data.get("unified_persistent_cargo"):
+def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None,
+                   exclusion=None, road=None, feeder=None):
+    baseline = (classify or classifier(routes, origin, arrival, road=road))(final, allow_partner)
+    if not data.get("unified_persistent_cargo") and road is None:
         return baseline
     compatible, truck = cargo_network.eligible_sector(routes, origin, arrival, final, data,
-                                                       dispatch_policy=dispatch_policy, exclusion=exclusion)
+                                                       dispatch_policy=dispatch_policy, exclusion=exclusion,
+                                                       road=road, feeder=feeder)
     if baseline.get("partner") and (not compatible or truck and data.get("truck_from") != arrival):
         return baseline
     kind = "direct" if final == arrival else "ground" if truck else "onward" if compatible else "consolidation"
@@ -75,7 +77,7 @@ def available_stock(con, origin, now, held):
 
 
 def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None, stock=None,
-              discretionary_settings=None):
+              discretionary_settings=None, road=None, arrival_at=None):
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
@@ -88,7 +90,9 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         rows, held, confirmed_custody = stock
     if not rows and shipment_ids is None:
         return []
-    classify = classifier(routes, origin, arrival)
+    road = cargo_network.road_policy(con, origin, now) if road is None else road
+    arrival_at = arrival_at or cargo_network.arrival_estimate(mission, now)
+    classify = classifier(routes, origin, arrival, road=road)
     mission = mission or {}
     available = {}
     dispatch_policy = cargo_network.revised_dispatch()
@@ -102,9 +106,14 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
                 blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
             continue
         exclusion = [] if blocked is not None else None
+        external = cargo_network.external_custody(row["booking_key"], data)
+        due = cargo_network.retained_deadline(item.pop("receipt"), data)
+        feeder = (road.plan(origin, arrival, row["destination"], data, external=external, handling=row["handling"],
+                            deadline=due, arrival=arrival_at, weight=row["gross_weight_lbs"], detour=cargo_network.MAX_DETOUR)
+                  if road is not None else None)
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
-                                 allow_partner=not cargo_network.external_custody(row["booking_key"], data),
-                                 dispatch_policy=dispatch_policy, exclusion=exclusion)
+                                 allow_partner=not external, dispatch_policy=dispatch_policy, exclusion=exclusion,
+                                 road=road, feeder=feeder)
         incompatible = not routing["route_compatible"]
         route_exclusion = None
         category = exclusion[0] if exclusion else "connection"
@@ -134,10 +143,11 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             routing = {**routing, **evidence}
         elif route_exclusion:
             blocked.append(route_exclusion)
-        receipt = item.pop("receipt")
-        item.update(routing=routing, truck=routing["classification"] == "ground",
-                    customer_deadline=cargo_network.retained_deadline(
-                        receipt if item["booking_key"].startswith("ORDER:") else None, data))
+        truck = routing["classification"] == "ground"
+        item.update(routing=routing, truck=truck, customer_deadline=due)
+        if truck and feeder:
+            item["road_feeder"] = feeder
+            item["routing"]["road_feeder"] = feeder
         available[item["id"]] = item
     if shipment_ids is None:
         return list(available.values())
@@ -146,11 +156,18 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     return [available[sid] for sid in shipment_ids]
 
 
+def handling_document(data):
+    """Only the operational handling fields from the retained AWB."""
+    doc = data.get("awb_doc") or {}
+    return {name: doc[name] for name in ("temp", "handling_info") if isinstance(doc.get(name), str) and doc[name]}
+
+
 def cargo_rows(con, items, dep, arr):
     commercial = cargo_revenue.interline_estimates(con, items, dep, arr, cargo_network.station_distance)
     return [{**{key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
                                           "truck", "pieces", "customer_deadline", "routing", "current_station")},
-             "volume_m3": shipment_volume(item["data"]), "shc": uld_load.handling_codes(item),
+             "road_feeder": item.get("road_feeder"), "volume_m3": shipment_volume(item["data"]), "shc": uld_load.handling_codes(item),
+             "handling_document": handling_document(item["data"]),
              "consolidation": uld_load.consolidation_status(item), "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
                                                                if isinstance(item["data"].get("interline"), dict) else None),
              "commercial": commercial.get(item["id"])} for item in items]

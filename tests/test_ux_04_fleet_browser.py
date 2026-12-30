@@ -46,10 +46,12 @@ def browser_fixture():
     accounts = fixtures(A)
     A.save_fleet_custom("A332F", {"retired": False})
     A.save_fleet_custom("B742F", {"retired": True})
+    with A.db() as con:
+        con.execute("UPDATE airframes SET status='Retired' WHERE type='B742F'")
     import liveries
-    liveries.save([dict(id="ux04-livery", type="A332F", sim="MSFS", model="Test Add-on",
-        title="PAC House Colours", painter="Fixture Painter", kind="link",
-        url="https://example.com/pac-test-livery", file="", preview="")])
+    liveries.save([dict(id=id_, type=code, sim=sim, model="Test Add-on", title="PAC House Colours",
+        painter="Fixture Painter", kind="link", url="https://example.com/pac-test-livery", file="", preview="")
+        for id_, code, sim in [("ux04-livery", "A332F", "MSFS"), ("ux04-heritage", "B742F", "X-Plane")]])
     return accounts
 
 
@@ -60,6 +62,18 @@ def open_context(browser, base, width, height, theme):
     return context
 
 
+ACTIVE_CODES = ["B733F", "B738F", "B752F", "A306F", "B763F", "A332F", "MD11F", "B77F", "B748F"]
+NARROWBODY_CODES = ACTIVE_CODES[:3]
+WIDEBODY_CODES = ACTIVE_CODES[3:]
+HERITAGE_CODES = ["B732F", "B722F", "B742F"]
+
+
+def expect_catalogue(page, codes):
+    cards = page.locator("[data-fleet-code]")
+    expect(cards).to_have_count(len(codes))
+    assert cards.evaluate_all("cards => cards.map(card => card.dataset.fleetCode)") == codes
+
+
 def check_pilot(page, accounts, size):
     login(page, accounts["pilot"])
     page.goto("/#fleet")
@@ -68,17 +82,26 @@ def check_pilot(page, accounts, size):
         capture(page, "before-catalogue-" + size)
         return
     expect(page.get_by_role("heading", name="PAC Fleet")).to_be_visible()
-    expect(page.locator(".fleet-type")).to_have_count(13)
+    expect_catalogue(page, ACTIVE_CODES)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     capture(page, "catalogue-" + size)
-    page.get_by_role("button", name="Historical / retired").click()
-    expect(page.locator('[data-fleet-code="B742F"]')).to_be_visible()
-    expect(page.locator('[data-fleet-code="B742F"]').get_by_text("Retired", exact=True)).to_be_visible()
-    expect(page.locator('[data-fleet-code="A332F"]')).to_have_count(0)
+    page.get_by_role("button", name="Heritage", exact=True).click()
+    expect_catalogue(page, HERITAGE_CODES)
+    classic = page.locator('[data-fleet-code="B742F"]')
+    expect(classic.get_by_text("Retired", exact=True)).to_be_visible()
+    expect(classic.locator(".fleet-type-info dd").first).to_have_text("0")
+    heritage_art = classic.get_by_role("img", name="Illustration of the Boeing 747-200F in PAC livery")
+    heritage_art.scroll_into_view_if_needed()
+    assert heritage_art.evaluate("img => img.decode().then(() => img.naturalWidth > 0)")
+    classic.get_by_text("Aircraft Details", exact=False).click()
+    expect(classic.get_by_text("Max takeoff weight")).to_be_visible()
+    expect(classic.get_by_role("link", name="Get it on", exact=False)).to_have_attribute(
+        "href", "/api/fleet/liveries/ux04-heritage/download")
+    expect(page.locator('[data-fleet-code="B722F"]').get_by_text("Heritage", exact=True)).to_be_visible()
     page.get_by_role("button", name="Narrowbody").click()
-    expect(page.locator('[data-fleet-code="B738F"]')).to_be_visible()
-    expect(page.locator('[data-fleet-code="A332F"]')).to_have_count(0)
+    expect_catalogue(page, NARROWBODY_CODES)
     page.get_by_role("button", name="Widebody").click()
+    expect_catalogue(page, WIDEBODY_CODES)
     a330 = page.locator('[data-fleet-code="A332F"]')
     expect(a330).to_contain_text("A332F / A333")
     art = a330.get_by_role("img", name="Illustration of the Airbus A330-300P2F in PAC livery")
@@ -131,6 +154,71 @@ def check_pilot(page, accounts, size):
         b738 = page.locator('[data-fleet-code="B738F"]')
         expect(b738.get_by_text("Profile artwork unavailable")).to_be_visible()
         expect(b738.get_by_role("button", name="Fleet Locations", exact=False)).to_be_visible()
+
+
+def check_inventory_changes(page):
+    page.goto("/#fleet")
+    expect_catalogue(page, ACTIVE_CODES)
+
+    # B744F has no seeded tail. Exercise actual inventory changes on a type with existing artwork.
+    b744 = page.locator('[data-fleet-code="B744F"]')
+    with A.db() as con:
+        con.execute("INSERT INTO airframes(reg,type,location,status) VALUES ('UX-744','B744F','KCVG','Available')")
+    page.reload()
+    expect_catalogue(page, ACTIVE_CODES[:-1] + ["B744F", "B748F"])
+    page.get_by_role("button", name="Widebody").click()
+    expect(b744).to_be_visible()
+    with A.db() as con:
+        con.execute("UPDATE airframes SET status='Retired' WHERE reg='UX-744'")
+    page.reload()
+    expect_catalogue(page, ACTIVE_CODES)
+    page.get_by_role("button", name="Widebody").click()
+    expect_catalogue(page, WIDEBODY_CODES)
+    page.get_by_role("button", name="Heritage", exact=True).click()
+    expect_catalogue(page, HERITAGE_CODES)
+    with A.db() as con:
+        con.execute("INSERT INTO airframes(reg,type,location,status) VALUES ('UX-744B','B744F','KCVG','Available')")
+    page.reload()
+    expect(b744).to_be_visible()
+    with A.db() as con:
+        con.execute("DELETE FROM airframes WHERE reg='UX-744B'")
+    page.reload()
+    expect_catalogue(page, ACTIVE_CODES)
+    A.save_fleet_custom("B744F", {"retired": True})
+    with A.db() as con:
+        con.execute("UPDATE airframes SET status='Available' WHERE reg='UX-744'")
+    page.reload()
+    expect_catalogue(page, ACTIVE_CODES)
+    page.get_by_role("button", name="Heritage", exact=True).click()
+    expect_catalogue(page, HERITAGE_CODES + ["B744F"])
+    expect(b744.locator(".fleet-type-info dd").first).to_have_text("1")
+
+    # Keep only one active A332F at a time. Existing bookings and ACARS observations
+    # classify UX-RES as reserved and UX-AIR as in flight in Fleet Locations.
+    a330 = page.locator('[data-fleet-code="A332F"]')
+    for reg, status in [("UX-MX", "Maintenance"), ("UX-RES", "Available"), ("UX-AIR", "Booked")]:
+        with A.db() as con:
+            con.execute("UPDATE airframes SET status='Retired' WHERE type='A332F'")
+            con.execute("UPDATE airframes SET status=? WHERE reg=?", (status, reg))
+        page.reload()
+        expect(a330.locator(".fleet-type-info dd").first).to_have_text("1")
+        page.get_by_role("button", name="Widebody").click()
+        expect_catalogue(page, WIDEBODY_CODES)
+
+    # Tied weights use model name, even when it differs from code order. Unknown weights come last.
+    A.save_fleet_custom("B738F", {"mtow_lbs": A.FLEET["B733F"]["mtow_lbs"], "name": "Boeing 737-100 Test"})
+    A.save_fleet_custom("A332F", {"mtow_lbs": None})
+    A.save_fleet_custom("B742F", {"mtow_lbs": 0})
+    page.reload()
+    narrow = ["B738F", "B733F", "B752F"]
+    wide = [code for code in WIDEBODY_CODES if code != "A332F"] + ["A332F"]
+    expect_catalogue(page, narrow + wide)
+    page.get_by_role("button", name="Narrowbody").click()
+    expect_catalogue(page, narrow)
+    page.get_by_role("button", name="Widebody").click()
+    expect_catalogue(page, wide)
+    page.get_by_role("button", name="Heritage", exact=True).click()
+    expect_catalogue(page, ["B732F", "B722F", "B744F", "B742F"])
 
 
 def check_staff(page, accounts, size):
@@ -195,6 +283,9 @@ def run():
                     with open_context(browser, f"http://127.0.0.1:{server.server_port}", width, height, theme) as context:
                         page = context.new_page()
                         exercise(page, accounts, size)
+            if not BASELINE:
+                with open_context(browser, f"http://127.0.0.1:{server.server_port}", 1440, 1000, "light") as context:
+                    check_inventory_changes(context.new_page())
             browser.close()
     finally:
         server.shutdown()

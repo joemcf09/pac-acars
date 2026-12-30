@@ -548,7 +548,7 @@ function loadsheetHTML(ls, m) {
     ${ls.unified_persistent_cargo ? `<button type="button" class="btn ghost small" data-auto-cargo>Allocate automatically</button>
       <p class="ls-transfer-breakdown">${fmt(transferWeight)} lb selected · ${fmt(ls.cargo_room_lbs || 0)} lb planned aircraft payload limit.</p>`
     : `<p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight goes on top of the flight's own cargo, up to ${fmt(ls.cargo_room_lbs || 0)} lb in all (the most this aircraft lifts on this leg with the fuel planned); past that the own cargo is trimmed. ${S.ofp ? "<b>You already have an OFP: generate it again so SimBrief plans the extra weight.</b>" : ""}</p>`}
-    <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>
+    <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.road_feeder ? roadFeederBadge(x.road_feeder) : x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>
       ${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
   ${ls.weight_cap ? `<div class="notice">Loaded to its limit: the ${esc(ls.aircraft_name)} weighs about ${fmt(ls.weight_cap.dow_lbs)} lb empty (from ${ls.weight_cap.mine ? `your last ${fmt(ls.weight_cap.flights)} SimBrief plans on this type` : `${fmt(ls.weight_cap.flights)} PAC SimBrief plans`})${ls.weight_cap.riders_lbs ? ` plus ${fmt(ls.weight_cap.riders_lbs)} lb of people flying with the cargo` : ""}, so ${fmt(ls.weight_cap.lbs)} lb of cargo reaches its ${fmt(ls.weight_cap.mzfw_lbs)} lb max zero fuel weight. You'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.weight_cap.from_lbs)} lb consignment; the rest waits at the station for another flight.</div>`
     : partial && !ls.performance_problem ? `<div class="notice">With the planned fuel and available cargo space, this load sheet carries ${fmt(plannedLbs)} lb of the ${fmt(ls.payload_requested)} lb consignment.</div>` : ""}
@@ -1134,8 +1134,20 @@ async function importOfp(raw, ofpId) {
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
   } catch (e) { toast(e.message); }
 }
-async function requestMission(ofp, zoneAck = false, capAck = false) {
-  if (!capAck && ofp?.airframe_check?.status === "capped") return confirmCap(ofp.airframe_check, () => requestMission(ofp, zoneAck, true));
+function roadFeederLabel(feeder) {
+  if (!feeder) return "";
+  const distance = feeder.distance_nm == null ? "" : `, ${fmt(feeder.distance_nm)} nm`;
+  return `${feeder.destination} via ${feeder.via} — Road feeder${distance}`;
+}
+
+function roadFeederBadge(feeder) {
+  if (!feeder) return "";
+  const estimate = feeder.transit_min ? `Estimated ground allowance ${fmt(feeder.transit_min / 60)} hr` : "Authorized ground connection";
+  return ` <span class="tag grey" title="${esc(estimate)}">${esc(roadFeederLabel(feeder))}</span>`;
+}
+
+async function requestMission(ofp, zoneAck = false, capAck = false, emptyAck = false) {
+  if (!capAck && ofp?.airframe_check?.status === "capped") return confirmCap(ofp.airframe_check, () => requestMission(ofp, zoneAck, true, emptyAck));
   try {
     const mission = S.selected;
     if (mission.unified_persistent_cargo && planningCargoIds(mission) === undefined) {
@@ -1151,10 +1163,16 @@ async function requestMission(ofp, zoneAck = false, capAck = false) {
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
       const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, rotation_version: S.selected.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_discretionary_review: load?.discretionary_review, cargo_discretionary_ack: !!load?.discretionary_review && load.discretionary_review === S.discretionaryReview, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, rotation_version: S.selected.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, confirm_empty: emptyAck, cargo_discretionary_review: load?.discretionary_review, cargo_discretionary_ack: !!load?.discretionary_review && load.discretionary_review === S.discretionaryReview, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
-      if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));
+      if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true, emptyAck));
+      if (e.data?.needs_empty_cargo_confirmation) {
+        if (window.confirm("Eligible freight is available. Request this flight without that freight?")) {
+          return requestMission(ofp, zoneAck, true, true);
+        }
+        return;
+      }
       throw e;
     }
     paintBid();

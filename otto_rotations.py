@@ -69,13 +69,15 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
         room = min(room, context["stock_payload_limit"](leg, frame["type"], con=con))
     origin, dest = sector["origin"], sector["destination"]
     routes = context["scheduled_connectivity"](con)
-    eligible = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission)
+    arrival = cargo_network.unload_arrival(mission, departure + flight[3] * 60)
+    eligible = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission,
+                                              arrival_at=arrival)
     through = mission["soc_rotation"]["technical_origin"]
     if not through:
         eligible = [item for item in eligible if cargo_network.automatic_progress(item, origin, sector["unload"])]
     selected = eligible if through else context["automatic_cargo"](
         con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT,
-        arrival_at=departure + flight[3] * 60)
+        arrival_at=arrival)
     for item in selected:
         stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
         if through:
@@ -85,6 +87,8 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
                 allow_partner=not cargo_network.external_custody(item["booking_key"], item["data"]))
         else:
             routing = dict(classification="partner" if item.get("onward_partner") else "ground" if item.get("truck") else "air")
+        if item.get("road_feeder"):
+            routing.update(classification="ground", road_feeder=item["road_feeder"])
         item.update(dict(stored), routing=routing)
     payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if payload > room:

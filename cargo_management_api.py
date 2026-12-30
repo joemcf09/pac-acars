@@ -17,6 +17,7 @@ import cargo_management as management
 import cargo_markets
 import cargo_orders
 import cargo_recovery
+import cargo_road
 import cargo_station_admin
 import cargo_supply
 import company
@@ -100,7 +101,7 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields),
-                                 revised_allocation=revised_allocation)
+                                 revised_allocation=revised_allocation, road_max_nm=cargo_road.limit(config))
     queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
     factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
     scale = prod(factors.values())

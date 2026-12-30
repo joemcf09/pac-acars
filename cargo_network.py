@@ -11,6 +11,7 @@ import uuid
 
 import cargo_discretionary as discretionary
 import cargo_manifest
+import cargo_road
 import uld_load
 
 
@@ -101,15 +102,33 @@ def has_route(routes, origin, destination):
                and r.get("category") == "Scheduled" for r in routes)
 
 
-NEAR_NM = 300
+NEAR_NM = cargo_road.DEFAULT_NM
 MAX_DETOUR = 1.45
 DISPATCH_SETTING = "cargo_revised_dispatch_enabled"
-_ctx = {"near": None, "routes": None, "partner": None, "handoff": None, "dispatch_policy": None}
+_ctx = {"near": None, "routes": None, "partner": None, "handoff": None, "dispatch_policy": None, "road_policy": None}
 
 
-def set_context(near=None, routes=None, *, partner=None, handoff=None, dispatch_policy=None):
+def set_context(near=None, routes=None, *, partner=None, handoff=None, dispatch_policy=None, road_policy=None):
     """near(a, b) -> nautical miles between two airports (or None); routes() -> PAC's routes. Set once by the app."""
-    _ctx.update(near=near, routes=routes, partner=partner, handoff=handoff, dispatch_policy=dispatch_policy)
+    _ctx.update(near=near, routes=routes, partner=partner, handoff=handoff, dispatch_policy=dispatch_policy, road_policy=road_policy)
+
+
+def road_policy(con, origin=None, now=None):
+    policy = _ctx["road_policy"]
+    return policy(con, origin, now) if policy else None
+
+
+def arrival_estimate(mission, now):
+    mission = mission or {}
+    schedule = mission.get("soc") or {}
+    departure = max(now, schedule.get("dep") or now)
+    block = mission.get("target_block_min") or ((mission.get("distance_nm") or 0) / 400 * 60 + 45)
+    return unload_arrival(mission, departure + block * 60)
+
+
+def unload_arrival(mission, arrival):
+    return arrival + 60 * sum((leg.get("target_block_min") or 0) + (leg.get("ground_before_min") or 0)
+                              for leg in mission.get("rotation_payload_sectors", ()))
 
 
 def dispatch_enabled(settings):
@@ -174,14 +193,17 @@ def allocation_problem(con, item, mission, *, confirmed_custody=None):
     return None
 
 
-def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy=None, exclusion=None):
+def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy=None, exclusion=None,
+                    road=None, feeder=None):
     def unavailable(category, truck=False):
         if exclusion is not None:
             exclusion.append(category)
         return False, truck
 
+    if feeder:
+        return True, not feeder.get("onward")
     if data.get("unified_persistent_cargo"):
-        if data.get("truck_from") == destination and nearby(destination, final):
+        if road is None and data.get("truck_from") == destination and nearby(destination, final):
             return True, True
         if destination == origin or destination == (data.get("origin") or {}).get("icao"):
             return unavailable("route")
@@ -214,7 +236,8 @@ def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy
                 return (True, False) if destination == via else unavailable("route")
             if has_route(routes, origin, final):
                 return unavailable("route")
-        compatible, truck = reachable(routes, destination, final)
+        compatible, truck = (reachable(routes, destination, final) if road is None else
+                             (has_route(routes, destination, final), False))
         if not compatible:
             return unavailable("connection", truck)
         if not dispatch_policy:
@@ -228,7 +251,8 @@ def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy
             if after >= before or incoming + after > MAX_DETOUR * before:
                 return unavailable("detour")
         return True, truck
-    compatible, truck = reachable(routes, destination, final)
+    compatible, truck = (reachable(routes, destination, final) if road is None else
+                         (final == destination or has_route(routes, destination, final), False))
     return (compatible, truck) if compatible else unavailable("connection", truck)
 
 
@@ -278,8 +302,13 @@ def commercial_routing(routes, origin, unload, item, compatible, truck, partner,
     return result
 
 
-def release_priority(item, unload, arrival_at):
+def release_priority(item, unload, arrival_at, *, feeder_priority=False):
     due = item["customer_deadline"]
+    if feeder_priority:
+        kind = 0 if item["destination"] == unload else 2 if item.get("truck") else 1
+        final_at = cargo_road.delivered_at(item.get("road_feeder", {}), arrival_at) if arrival_at else None
+        return (not item["claimed_by_me"], bool(due and final_at and due < final_at), kind,
+                due or float("inf"), item["awb"])
     if arrival_at is None:
         return (not item["claimed_by_me"], due or float("inf"), item["destination"] != unload, item["awb"])
     # Already unachievable promises remain loadable. First protect consignments
@@ -333,7 +362,8 @@ def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, rel
 
 
 def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None,
-                     blocked=None, selected_ids=None, discretionary_review=False, include_discretionary=False):
+                     blocked=None, selected_ids=None, discretionary_review=False, include_discretionary=False,
+                     road=None, arrival_at=None):
     """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
@@ -346,19 +376,23 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
                 WHERE last.shipment_id=s.id AND last.event_type='FLIGHT_ARRIVAL')
             WHERE s.reserved_booking_key=? ORDER BY m.id,s.awb""", (key,)).fetchall()
         ids = [row["id"] for row in rows]
-        evidence = {row["id"]: shipment_data(row["details"]).get("uld_buildup") for row in rows}
+        evidence = {row["id"]: shipment_data(row["details"]) for row in rows}
         if selected_ids is not None and set(selected_ids) != set(ids):
             raise ValueError("Only the complete through manifest can continue from this technical stop.")
-        return [dict(item, claimed_by_me=True, uld_buildup=evidence[item["id"]],
+        return [dict(item, claimed_by_me=True, uld_buildup=evidence[item["id"]].get("uld_buildup"),
+                     road_feeder=evidence[item["id"]].get("road_feeder_authorization"),
                      customer_deadline=customer_deadline(con, item["id"], item["booking_key"].startswith("ORDER:"), item["data"]))
                 for item in selected_transfers(con, ids, origin, destination, routes, key, pilot_id, mission=mission)]
     if rotation:
         destination = rotation["unload"]
-    rows = waiting_transfers(con, origin, now, pilot_id, release_fields=release_fields, shipment_ids=selected_ids)
+    road = road_policy(con, origin, now) if road is None else road
+    arrival_at = arrival_at or arrival_estimate(mission, now)
+    rows = waiting_transfers(con, origin, now, pilot_id, release_fields=release_fields or bool(road and road.maximum),
+                             shipment_ids=selected_ids)
     available, itinerary = [], {}
     routes = list(routes)
     dispatch_policy = revised_dispatch()
-    held = current_manifest_refs(con, include_otto=True) if include_discretionary and rows else (set(), set())
+    held = None
     for row in rows:
         if rotation and row["destination"] in rotation.get("technical_stops", ()):
             if blocked is not None:
@@ -384,7 +418,12 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         # Route compatibility is market-level. Custody and ownership still validate each AWB.
         path = data.get("organic_export_path") or data.get("strategic_export_path")
         routing = tuple(path) if isinstance(path, list) and all(isinstance(code, str) for code in path) else ()
+        due = retained_deadline(item.pop("receipt", None), data)
+        feeder = (road.plan(origin, destination, row["destination"], data, external=external, handling=row["handling"],
+                            deadline=due, arrival=arrival_at, weight=row["gross_weight_lbs"], detour=MAX_DETOUR)
+                  if road is not None else None)
         key = (row["destination"], external, bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
+               bool(feeder), bool((feeder or {}).get("onward")),
                (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"), routing)
         if key not in itinerary:
             exclusion = [] if blocked is not None else None
@@ -394,15 +433,22 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
                 ok, truck = True, False
             else:
                 ok, truck = eligible_sector(routes, origin, destination, row["destination"], data,
-                                            dispatch_policy=dispatch_policy, exclusion=exclusion)
+                                            dispatch_policy=dispatch_policy, exclusion=exclusion, road=road, feeder=feeder)
             partner = (gateway_partner(destination, row["destination"])
                        if not external and (not ok or truck and data.get("truck_from") != destination) else None)
             itinerary[key] = (ok or bool(partner), truck and not partner, partner, exclusion[0] if exclusion else "route")
         ok, truck, partner, category = itinerary[key]
+        if truck and feeder:
+            item["road_feeder"] = feeder
+        if include_discretionary or item.get("road_feeder"):
+            if held is None:
+                held = current_manifest_refs(con, include_otto=True)
+            if item["id"] in held[0] or item["awb"] in held[1]:
+                if blocked is not None:
+                    blocked.append(transfer_exclusion(row, "restriction", "AWB already appears on an active manifest.", "custody"))
+                continue
         if discretionary_review:
             restriction = allocation_problem(con, item, mission or {}) if ok or include_discretionary else None
-            if include_discretionary and (item["id"] in held[0] or item["awb"] in held[1]):
-                restriction = f"AWB {item['awb']} already appears on an active manifest."
             item["routing"] = commercial_routing(routes, origin, destination, item, ok, truck, partner,
                                                  restriction=restriction, allow=include_discretionary)
             if not item["routing"]["manual_allowed"]:
@@ -412,8 +458,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
                         exclusion_category(restriction) if restriction else category),
                         routing=item["routing"]))
                 continue
-            receipt = item.pop("receipt", None)
-            item["customer_deadline"] = retained_deadline(receipt, data)
+            item["customer_deadline"] = due
             item["truck"] = truck
             if partner:
                 item["onward_partner"] = partner
@@ -431,7 +476,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         if partner:
             item["onward_partner"] = partner
         if release_fields:
-            item["customer_deadline"] = retained_deadline(item.pop("receipt"), data)
+            item["customer_deadline"] = due
         else:
             item.pop("booking_key")
             item.pop("security_status")
@@ -447,7 +492,11 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
     now = now or time.time()
     dests = list(dict.fromkeys(str(d or "").upper() for d in destinations or [] if d))[:200]
     routes = list(routes)
-    rows = con.execute("""SELECT id, awb, destination, commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until
+    road = road_policy(con, station, now)
+    estimates = {r["destination"]["icao"]: arrival_estimate(r, now) for r in routes
+                 if (r.get("origin") or {}).get("icao") == station and r.get("destination")}
+    rows = con.execute("""SELECT id, awb, destination, commodity, pieces, gross_weight_lbs, data, claimed_by,
+        claimed_until, booking_key, handling
         FROM cargo_shipments WHERE shipper=? AND current_station=? AND status IN ('AT_STATION','HELD_AT_STATION')
           AND reserved_booking_key IS NULL ORDER BY updated_at, awb""", (shipper, station)).fetchall()
     out, held = [], 0
@@ -457,13 +506,19 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
         if row["claimed_by"] and (row["claimed_until"] or 0) >= now and not mine:
             held += 1
             continue
-        try:
-            data = json.loads(row["data"] or "{}")
-        except (TypeError, ValueError):
-            data = {}
+        data = shipment_data(row["data"])
         carry, truck = [], []
+        external = external_custody(row["booking_key"], data)
+        due = None
         for d in dests:
-            ok, by_truck = eligible_sector(routes, station, d, row["destination"], data, dispatch_policy=dispatch_policy)
+            feeder = None
+            if road and (data.get("truck_from") == d or road.progress(station, d, row["destination"], MAX_DETOUR)):
+                if due is None:
+                    due = customer_deadline(con, row["id"], row["booking_key"].startswith("ORDER:"), data) or 0
+                feeder = road.plan(station, d, row["destination"], data, external=external, handling=row["handling"],
+                                   deadline=due, arrival=estimates.get(d), weight=row["gross_weight_lbs"])
+            ok, by_truck = eligible_sector(routes, station, d, row["destination"], data, dispatch_policy=dispatch_policy,
+                                          road=road, feeder=feeder)
             if ok:
                 carry.append(d)
                 if by_truck:
@@ -488,7 +543,7 @@ def validate_transfer_ids(shipment_ids):
 
 
 def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None, *, mission=None,
-                       include_discretionary=False):
+                       include_discretionary=False, arrival_at=None):
     validate_transfer_ids(shipment_ids)
     if booking_key:
         allowed = {}
@@ -517,7 +572,8 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
         # Keep warehouse provenance for the shared packer's compatibility check.
         allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id,
                    release_fields=True, mission=mission, selected_ids=shipment_ids,
-                   discretionary_review=include_discretionary, include_discretionary=include_discretionary)}
+                   discretionary_review=include_discretionary, include_discretionary=include_discretionary,
+                   arrival_at=arrival_at)}
     selected = []
     for shipment_id in shipment_ids:
         item = allowed.get(shipment_id)
@@ -950,6 +1006,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
     otto_id = otto_id or (key.removeprefix("OTTO:") if key.startswith("OTTO:") else None)
     flight_status = str(pirep.get("status") or "")
     otto_routing = rotation_routing(booking) or {}
+    feeders = booking.get("cargo_road_feeders")
     rotation = (booking.get("mission") or {}).get("soc_rotation")
     routes = None
     care_by_awb = {c.get("awb"): {"label": c.get("label"), "status": c.get("status"), "log": c.get("log")}
@@ -965,11 +1022,14 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         previous_station = row["current_station"]
         routing = otto_routing.get(shipment_id)
         data = shipment_data(row["data"])
+        feeder = (feeders or {}).get(shipment_id)
+        verified_feeder = bool(feeder and feeder["via"] == actual_station == planned_station
+                               and feeder["destination"] == row["destination"] and not pirep.get("demo"))
         reviewed_transfer = con.execute("""SELECT id FROM cargo_discretionary_movements
             WHERE shipment_id=? AND state='released' AND (booking_key=? OR continuation=?)""",
             (shipment_id, key, discretionary.continuation(booking))).fetchone()
         partner = None
-        if (not reviewed_transfer and _ctx["handoff"] and shipment.get("transfer") and (pirep_id or otto_id) and not pirep.get("demo") and actual_station == planned_station
+        if (not reviewed_transfer and not verified_feeder and _ctx["handoff"] and shipment.get("transfer") and (pirep_id or otto_id) and not pirep.get("demo") and actual_station == planned_station
                 and actual_station != row["destination"] and not external_custody(row["booking_key"], data)
                 and not (rotation and rotation["stop"] == "technical")
                 and (not otto_id or (routing and routing.get("classification") == "partner" and not routing.get("technical_stop")))):
@@ -990,10 +1050,12 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                 status = "DELIVERED_LATE" if late else "DELIVERED"
             elif partner:
                 status = AWAITING_HANDOFF
-            elif (not reviewed_transfer and (not routing or routing["classification"] == "ground")
+            elif verified_feeder or (not reviewed_transfer and (not routing or routing["classification"] == "ground")
                   and (data.get("truck_from") == actual_station
-                       or (nearby(actual_station, row["destination"]) and not
+                       or (feeders is None and nearby(actual_station, row["destination"]) and not
                            (_ctx["routes"] and has_route(list(_ctx["routes"]()), actual_station, row["destination"]))))):
+                if verified_feeder and deadline:
+                    late = cargo_road.delivered_at(feeder, now if service_at is None else service_at) > deadline
                 status = "DELIVERED_LATE" if late else "DELIVERED"
                 trucked = True           # the last leg goes by road from the arrival airport
             else:
@@ -1024,6 +1086,10 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                                  if rotation and shipment_id in (booking.get("rotation_aboard") or {})
                                  and actual_station == planned_station and flight_status in ("Delivered", "Delivered late") else {}),
                               **({"trucked_from": actual_station} if trucked else {}),
+                              **({"road_feeder_authorization": feeder} if feeder else {}),
+                              **({"road_feeder": dict(feeder, estimated_delivery_at=cargo_road.delivered_at(
+                                  feeder, now if service_at is None else service_at))}
+                                 if trucked and verified_feeder else {}),
                               **({"onward_partner": partner} if status == AWAITING_HANDOFF else {}),
                               **({"native_intermediate_arrival": True} if new_native_arrival else {}),
                               **({"otto_id": otto_id} if otto_id else {}),
@@ -1309,7 +1375,7 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
     moved = 0
     handoff_state = "h.state" if _ctx["handoff"] else "NULL"
     handoff_join = "LEFT JOIN bridge_handoffs h ON h.shipment_id=s.id" if _ctx["handoff"] else ""
-    arrivals = con.execute(f"""SELECT m.id AS movement_id,m.shipment_id, m.from_station, m.to_station, m.status, m.flight_number, m.pilot_id,
+    arrivals = con.execute(f"""SELECT m.id AS movement_id,m.shipment_id, m.from_station, m.to_station, m.status, m.flight_number, m.pilot_id,m.details,
         s.destination, s.status AS current_status, s.booking_key, s.reserved_booking_key,
         {handoff_state} AS handoff_state
         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
@@ -1358,6 +1424,8 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
                         (a["shipment_id"], pirep_id, *outcomes)).fetchone()[0]
         if want == "FLIGHT_REINSTATED":
             station, status, frm = a["to_station"], a["status"], a["from_station"]
+            if status in ("DELIVERED", "DELIVERED_LATE") and shipment_data(a["details"]).get("trucked_from"):
+                station = a["destination"]
             reason = "PIREP accepted by staff"
         elif want == "FLIGHT_REJECTED":
             station, status, frm = a["from_station"], "AT_STATION", a["to_station"]
@@ -1365,6 +1433,8 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
         else:
             station, frm = a["to_station"], a["to_station"]
             status = a["status"]
+            if status in ("DELIVERED", "DELIVERED_LATE") and shipment_data(a["details"]).get("trucked_from"):
+                station = a["destination"]
             if status in ("EXCEPTION", "HELD_AT_STATION", "BOOKED", "AWAITING_PARTNER"):
                 status = "DELIVERED" if station == a["destination"] else "AT_STATION"
             reason = "Flight not credited to the pilot; the cargo was offloaded and inspected where the aircraft landed"

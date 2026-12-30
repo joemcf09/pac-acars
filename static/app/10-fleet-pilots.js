@@ -54,24 +54,29 @@ const fleetStatusChoices = () => '<option value="">Any status</option>' + Object
 const fleetAirportName = (airport, code, city = false) => airport ?
   `${code} — ${(city && airport.city) || airport.name || airport.city}` : code;
 const fleetMeasure = (number, unit) => number == null ? "—" : `${fmt(number)} ${unit}`;
+const fleetIsHeritage = a => a.retired || a.heritage || a.division === "PAC Heritage";
+const fleetSortWeight = a => Number.isFinite(a.mtow_lbs) && a.mtow_lbs > 0 ? a.mtow_lbs : Infinity;
 
 function renderFleet() {
-  const root = $("#fleetRoot"), all = fleetCodes(true), current = S.fleetFilter || "all";
+  const root = $("#fleetRoot"), current = S.fleetFilter || "all";
+  const {fleet, active_counts: counts, cargo} = S.fleetCatalogue;
+  const all = Object.keys(fleet).sort((a, b) => fleetSortWeight(fleet[a]) - fleetSortWeight(fleet[b]) ||
+    (fleet[a].name || a).localeCompare(fleet[b].name || b) || a.localeCompare(b));
   const open = new Set([...root.querySelectorAll("details[data-fleet-detail][open]")].map(node => node.dataset.fleetDetail));
-  const active = all.filter(code => !S.fleet[code].retired);
-  const filters = {all, widebody:active.filter(code => S.fleetCatalogue.cargo[code]?.body === "widebody"),
-    narrowbody:active.filter(code => S.fleetCatalogue.cargo[code]?.body === "narrowbody"),
-    historical:all.filter(code => S.fleet[code].retired || S.fleet[code].heritage)};
+  const active = all.filter(code => counts[code] > 0 && !fleetIsHeritage(fleet[code]));
+  const filters = {all:active, widebody:active.filter(code => cargo[code]?.body === "widebody"),
+    narrowbody:active.filter(code => cargo[code]?.body === "narrowbody"),
+    heritage:all.filter(code => fleetIsHeritage(fleet[code]))};
   const codes = filters[current].filter(k => (!S.fleetDiv || divOf(k) === S.fleetDiv) &&
     (S.fleetSim === "All" || (S.fleet[k].sim || "MSFS").includes(S.fleetSim)));
-  const fleetSize = active.reduce((total, code) => total + (S.fleetCatalogue.active_counts[code] || 0), 0);
+  const fleetSize = active.reduce((total, code) => total + counts[code], 0);
   root.innerHTML = `<header class="fleet-catalogue-header">
     <div><h1>PAC Fleet</h1><p class="muted">The Pagani Air Cargo freighter catalogue</p></div>
     <dl class="fleet-metrics"><div><dt>Active aircraft</dt><dd>${fmt(fleetSize)}</dd></div>
       <div><dt>Active types</dt><dd>${fmt(active.length)}</dd></div></dl>
     </header>
     <div class="fleet-catalogue-tools"><div class="filters" role="group" aria-label="Fleet categories">
-      ${Object.entries({all:"All",widebody:"Widebody",narrowbody:"Narrowbody",historical:"Historical / retired"})
+      ${Object.entries({all:"All",widebody:"Widebody",narrowbody:"Narrowbody",heritage:"Heritage"})
         .map(([key, label]) => `<button class="chip" data-fleet-filter="${key}" aria-pressed="${current === key}">${label}</button>`).join("")}</div>
       <div class="fleet-catalogue-selects">
         <label>Division <select aria-label="Division" data-fleet-div><option value="">All</option>${divisions().map(division =>
@@ -131,7 +136,9 @@ function showFleetRoutes(code, origin = "") {
 function fleetSheet(k, open) {
   const a = S.fleet[k], st = S.fleetStats?.[k] || {}, editing = S.editingAc === k;
   const art = S.fleetCatalogue.artwork[k], folder = "/static/fleet/profiles/";
-  const count = a.retired ? 0 : S.fleetCatalogue.active_counts[k] || 0;
+  const count = S.fleetCatalogue.active_counts[k] || 0;
+  const classification = a.retired ? (a.heritage_for?.length ? "Retired · Heritage" : "Retired") :
+    (fleetIsHeritage(a) ? "Heritage" : "");
   const specs = [
     ["Max takeoff weight", fleetMeasure(a.mtow_lbs, "lb")], ["Cruise", fleetMeasure(a.cruise_ktas, "kt TAS")],
     ["Minimum runway", fleetMeasure(a.min_rwy_ft, "ft")], ["Usable cargo volume", fleetMeasure(a.usable_cargo_m3, "m³")],
@@ -150,7 +157,7 @@ function fleetSheet(k, open) {
       </div>
       <div class="fleet-type-info">
         <div class="fleet-type-id">${esc(k)}${a.icao && a.icao !== k ? " / " + esc(a.icao) : ""}
-          ${a.retired ? `<span class="tag grey">${a.heritage_for?.length ? "Retired · Heritage" : "Retired"}</span>` : ""}</div>
+          ${classification ? `<span class="tag grey">${classification}</span>` : ""}</div>
         <h2>${esc(a.name)}</h2>
         ${a.role ? `<p class="muted">${esc(a.role)}</p>` : ""}
         <dl class="fleet-metrics">

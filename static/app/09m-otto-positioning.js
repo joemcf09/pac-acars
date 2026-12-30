@@ -146,17 +146,20 @@ async function ottoGenerateSimBrief(post, input, active) {
   } catch (error) { win.close(); throw error; }
 }
 
-function ottoItinerary(summary, zones = null, showFinance = true) {
+function ottoItinerary(summary, zones = null, {compact = false, showFinance = true} = {}) {
   if (!summary) return "";
   const cargo = summary.loading_mode === "commercial";
   return `<h4>${cargo ? "Unscheduled Cargo" : "Positioning"} itinerary · ${esc(summary.origin)} → ${esc(summary.destination)}</h4>
-    <ol>${summary.sectors.map(s => `<li>${esc(s.flight_number)} · ${esc(s.origin)} → ${esc(s.destination)} ·
-      ${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} · ${aviation.block(s.block_min)}
+    <ol${compact ? ' class="otto-record-sectors"' : ""}>${summary.sectors.map(s => `<li>${esc(s.flight_number)} · ${esc(s.origin)} → ${esc(s.destination)} ·
+      ${compact ? "" : `${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} · `}${aviation.block(s.block_min)}
        ${s.block_fuel_lbs == null ? "" : " · " + ottoPounds(s.block_fuel_lbs) + " block fuel"}
       ${s.fuel_used_lbs == null ? "" : " · " + ottoPounds(s.fuel_used_lbs) + " burn"}
       ${!showFinance ? "" : s.finance ? `<details><summary>Sector economics · ${ottoMoney(s.finance.fully_allocated_expenses ?? s.finance.recorded_cost)} expenses</summary>
         ${ottoDefinition(ottoFinancialRows(s.finance))}</details>` : s.cost == null ? "" : ` · ${ottoMoney(s.cost)} recorded expenses`}
-      ${zones ? `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
+      ${compact ? `<dl class="otto-facts otto-time-facts">
+        ${ottoTimeFact(`${s.origin} · Departure`, s.planned_out, zones?.[s.origin])}
+        ${ottoTimeFact(`${s.destination} · Arrival`, s.planned_in, zones?.[s.destination])}</dl>` : zones ?
+        `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
         <br>${esc(s.destination)} · ${esc(ottoLocalTime(s.planned_in, zones[s.destination],
           aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
       ${ottoRangeAdvisory(s.range_advisory, s.ofp_validated)}
@@ -279,7 +282,8 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection
     const route = frame && fields.destination.value ? frame.location + " → " + fields.destination.value : "";
     ottoReleaseSummary(summary, {route: first ? first.flight_number + " · " + route : route,
       aircraft:frame ? frame.reg + " · " + frame.type : "",
-      count:selected?.count, pounds:selected?.pounds, cubic:quote?.volume_m3 ?? selected?.cubic,
+      eligible:picker?.eligible, count:commercial() ? selected?.count : 0, pounds:commercial() ? selected?.pounds : 0,
+      cubic:quote?.volume_m3 ?? (selected?.knownVolume ? selected.cubic : null),
       room:quote?.room_lbs ?? first?.room_lbs ?? (picker ? cargoLimits?.room : null),
       volume:quote?.available_volume_m3 ?? (picker ? cargoLimits?.volume : null),
       fuel:quote?.fuel?.block ?? first?.block_fuel_lbs, fob:quote?.onboard_fuel_lbs, uplift:quote?.uplift_lbs,

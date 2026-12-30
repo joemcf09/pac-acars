@@ -28,7 +28,9 @@ def test_fleet_locations_and_positioning_integrity():
     assert observer.get(options_url).status_code == 403
     assert observer.get(staff_url).json["can_plan"] is False
     assert dispatcher.get(staff_url).json["can_plan"] is True
-    catalogue = visitor.get("/api/fleet").json
+    response = visitor.get("/api/fleet")
+    assert response.headers["Cache-Control"] == "private, no-store"
+    catalogue = response.json
     assert set(catalogue["fleet"]) == set(json.loads((A.BASE / "data/fleet.json").read_text()))
     assert catalogue["active_counts"]["A332F"] == 5
     assert catalogue["fleet"]["A332F"]["icao"] == "A333"

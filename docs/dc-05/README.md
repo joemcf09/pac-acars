@@ -1,6 +1,6 @@
 # DC-05 Discretionary Cargo Routing and Recovery
 
-DC-05 adds an explicit release decision for moving warehouse freight to a commercial unloading point where the current commercial routing policy would exclude it. The independently controlled human, Staff Otto and recovery recommendation workflows use the existing booking, shared loadsheet, release and settlement services. Automatic allocation continues to use the existing routing and priority rules.
+DC-05 adds an explicit release decision for moving warehouse freight to a commercial unloading point where the current commercial routing policy would exclude it. The independently controlled human, Staff Otto and recovery recommendation workflows use the existing booking, shared loadsheet, release and settlement services. Automatic allocation includes commercially eligible road feeders under the shared cargo routing and priority rules.
 
 ## Routing eligibility
 
@@ -9,7 +9,7 @@ DC-05 adds an explicit release decision for moving warehouse freight to a commer
 | Direct | Commercial unloading airport is the AWB destination | Eligible subject to ordinary load and priority checks | Ordinary |
 | Scheduled onward | Published PAC onward route for the applicable customer | Eligible when established progress rules pass | Ordinary |
 | Inferred onward | Existing commercial routing or recorded export path | Eligible when established progress rules pass | Ordinary |
-| Ground | Eligible road feeder under the existing cargo routing rules | Eligible when established progress rules pass | Ordinary |
+| Ground | Authorized road itinerary or a qualifying mainland feeder | Eligible subject to deadline, distance, progress and physical loading | Ordinary |
 | Partner | Eligible Interline gateway for freight PAC may hand off | Eligible when established progress rules pass | Ordinary |
 | Discretionary transfer | Missing onward service or the proposed unloading point differs from the shipment's commercial routing | Excluded | Explicit selection and acknowledgement, with Staff dispatch permission for Otto |
 | Discretionary detour | Proposed connection exceeds the existing detour or progress rule | Excluded | Explicit selection and acknowledgement, with Staff dispatch permission for Otto |
@@ -60,3 +60,5 @@ The observed and published network remains the routing authority. A published la
 The draft reconciles UX-04 as merged on upstream `9444cda`. It keeps the shared routing exclusion panel, paginated reason display, station inventory selector and Otto aircraft-origin workflow. DC-05 adds the actionable selection, acknowledgement, recovery views and recommendation handoff within those existing interfaces.
 
 See [verification](verification.md) for measured evidence and readiness.
+
+See the [automatic road feeder addendum](road-feeder.md) for distance configuration, release and settlement behavior, matched replays, and its staging and rollout settings.
