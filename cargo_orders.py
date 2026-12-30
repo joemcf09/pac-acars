@@ -505,21 +505,21 @@ def withdraw_order(con, row, now, actor, event, event_key, details):
     return bool(moved)
 
 
-def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, templates=None):
+def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, templates=None, stored_item=None):
     weight = shipment["weight_lbs"]
-    cube = shipment["awb_doc"]["vol_m3"]
+    cube = (shipment.get("awb_doc") or {}).get("vol_m3")
     fake = {"mission": empty_offer(route), "ofp": None, "flight_number": route["id"],
             "requested_at": now, "manifest_seed": "stock-capacity"}
-    item = {"data": dict(shipment, unit_details=units), "id": "stock", "awb": shipment["awb"],
-            "destination": shipment["destination"]["icao"]}
-    if templates is not None:
+    item = dict(stored_item or {"id": "stock", "awb": shipment["awb"], "destination": shipment["destination"]["icao"]},
+                data=dict(shipment, unit_details=units))
+    if templates is not None and stored_item is None:
         item["data"].setdefault("packaging_state", "repackable")
     for code in route["aircraft"]:
         ceiling = order_capacity(route, code, fleet, payload_limit)
         if not ceiling or weight > ceiling:
             continue
         capacity = volume.effective_capacity_m3(fleet[code])
-        if capacity and cube > capacity:
+        if capacity and isinstance(cube, (int, float)) and cube > capacity:
             continue
         booking = dict(fake, aircraft=code, cargo_room_lbs=ceiling)
         try:

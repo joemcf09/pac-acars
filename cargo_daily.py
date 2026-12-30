@@ -304,11 +304,8 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
                     net, gross, _ = lane.capacities[code]
                     if data["weight_lbs"] <= net and data.get("daily_feasible_gross_lbs", gross+1) <= gross:
                         return True
-                cube = (data.get("awb_doc") or {}).get("vol_m3")
-                if not isinstance(cube, (int, float)) or not (cube > 0):
-                    return False
                 return any(cargo_orders.can_load_order(dict(source, aircraft=[code]), fleet, pilot, now, data,
-                    data["unit_details"], lambda *_: gross, templates=templates)
+                    data["unit_details"], lambda *_: gross, templates=templates, stored_item=item)
                     for code, (net, gross, source) in lane.capacities.items() if data["weight_lbs"] <= net)
 
             inventory[origin] = stock(con, origin, routes, now, destinations=remaining_by_origin[origin], accept=usable)

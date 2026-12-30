@@ -18,6 +18,7 @@ def switch(staff, key, enabled):
 
 def test_daily_without_history_and_one_click_fill():
     import app as A
+    import bridge
     import cargo_daily
     import cargo_orders
 
@@ -26,6 +27,9 @@ def test_daily_without_history_and_one_click_fill():
         staff, pilot, *_ = setup(A, volumetric_loading=True)
         switch(staff, cargo_orders.SETTING, True)
         switch(staff, cargo_daily.SETTING, True)
+        with closing(A.db()) as con, con:
+            bridge._record_intake(con, dict(id="DC07A-BRIDGE-TEST", gateway="MPTO", dest="KMIA", lb=1000, pcs=10,
+                from_va="FIXTURE", description="Synthetic electronic accessories"), clock)
         sources = {
             "PAC1146": "B752F", "PAC2046": "B752F", "PAC2051": "B752F", "PAC2048": "B752F",
             "PAC1094": "B738F", "PAC1093": "B763F", "PAC7020": "B763F",
@@ -44,6 +48,7 @@ def test_daily_without_history_and_one_click_fill():
                     ORDER BY origin,destination""")))
                 shipment_count = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
                 assert shipment_count > 0
+                assert cargo_daily.market_state(con, "MPTO", "KMIA", clock)["diagnostics"]["initial_ready_lbs"] >= 1000
             for mission, aircraft in sources.items():
                 preview = json_ok(pilot.post("/api/plan/loadsheet", json={"mission_id": mission, "aircraft": aircraft}))
                 assert preview["cargo_transfer_ids"], (mission, aircraft)

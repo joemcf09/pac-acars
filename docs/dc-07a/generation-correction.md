@@ -23,6 +23,22 @@ Run `tools/validate_daily_generation.py` with a private output directory. Select
 
 The cold fixture provides extra warehouse room only to isolate worker throughput. The configured, partial, pressure and reserved fixtures use isolated capacities and initial freight. Verify the actual stock and declared hold credits, then compare results to the 95% aggregate and 90% individual generation criteria. Freight usability is assessed through existing Human and Otto loadsheet paths. The stress fixture uses 100,000 active and 50,000 terminal AWBs. Track time preparing freight separately from time holding the SQLite writer.
 
+## Measured generation checkpoints
+
+Each of these completed cold-start cases evaluated 1,076 directed markets at 336 origins over 48 stocking windows. The corrected seed 1619 run exercised the corrected production algorithm with an unchanged, reused legacy publication plan. The later cache and rollover work improves the runtime path. Report full worker timing separately.
+
+| Arm and seed | Target | Generated | Fulfillment | Markets below 90% with at least 100 lb unfulfilled |
+| --- | ---: | ---: | ---: | ---: |
+| Original 231 | 45,884,534 lb | 31,892,151 lb | 69.505% | 690 |
+| Original 947 | 45,297,196 lb | 31,358,463 lb | 69.228% | 677 |
+| Corrected 1619 | 51,491,160 lb | 51,490,229 lb | 99.998% | 0 |
+
+The corrected seed 1619 left 931 lb across 21 markets after complete tenders. These were recorded as whole-AWB rounding. [Original 231](evidence/generation-A-legacy-231.json.gz) · [Original 947](evidence/generation-A-legacy-947.json.gz) · [Corrected 1619](evidence/generation-B-legacy-1619.json.gz)
+
+The targeted restart check consumed part of the first day's fixture, retried on the same UTC day in a new process, and replenished the consumed lane on the next UTC day. Other eligible inventory continued to credit the new allowance. [Restart and rollover data](evidence/generation-rollover-restart.json)
+
+A separate four-lane CPU probe made 100 attempts per pathway. The full-manifest approach used 3.72 CPU seconds and yielded no whole tender within that particular fixed trial's size constraints. Individual generation used 0.74 CPU seconds and admitted 94 tenders totaling 470,000 lb after the same feasibility checks. Treat this as evidence for the size-limited tender path. Whole-network generation and concurrency use separate workloads. [Tender computation samples](evidence/generation-tender-computation.json)
+
 Full network flight replay requires a separate owner decision. Keep PR #271 in draft with ordinary, strategic and departure-backed switches independent. Apply the existing rollback through Feature Management on the owner-approved environment. Use the PR evidence to judge each generation and performance gate separately.
 
 **Proposed PAC Roadmap entry** — DC-07A draft #271 is correcting daily capacity reference, queue throughput, strategic export allowance and stocking diagnostics. Record the isolated 24-hour findings and the outstanding validation gates before any approval for the matched network flight replay. Retain DC-06 departure-backed generation as a separately disabled option and preserve the DC-07 disablement NO-GO.
