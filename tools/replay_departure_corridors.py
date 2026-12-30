@@ -1,6 +1,7 @@
 """Plan matched cold-market departures with the tracked catalogue and DC-06 capture."""
 from argparse import ArgumentParser
-from contextlib import closing
+from contextlib import closing, nullcontext
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest.mock import patch
 root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(root), str(root / "tests")]
 from otto_fixtures import stock
+from replay_dc06_ablation import ARMS, conditions
 
 cases = [
     ("PAC1094", "B752F"), ("PAC1094", "B763F"), ("PAC1001", "B763F"), ("PAC1002", "B752F"),
@@ -18,6 +20,7 @@ cases = [
     ("PAC1022", "B738F"), ("PAC1058", "B732F"), ("PAC7003", "B748F"), ("PAC7005", "B748F"), ("PAC3023", "B77F"),
     ("PAC3022", "B77F"), ("PAC2016", "B763F"), ("PAC2004", "B763F"),
     ("PAC7001", "B748F", "PAC7008"), ("PAC1469", "B748F", "PAC7014"), ("PAC7001", "B748F", "PAC7009"),
+    ("PAC7008", "B748F"), ("PAC1469", "B748F"), ("PAC1045", "B763F"), ("PAC1093", "B763F"),
 ]
 now = 1798588800
 
@@ -27,6 +30,7 @@ def main():
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--road-radius", type=int, choices=(0, 300), default=300)
+    parser.add_argument("--ablation", action="store_true", help="Compare the existing spot signal and its directional fallback with road inference off.")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file.")
@@ -50,11 +54,15 @@ def main():
             onward = A.ROUTES[following[0]] if following else None
             unload = onward["destination"]["icao"] if onward else arrival
             lacking = bool(onward and code not in onward["aircraft"])
-            for enabled in (False, True):
+            market_reference = cargo_markets.potential_market(origin, unload)
+            road_radius = args.road_radius if not args.ablation else 0
+            for arm in ("A", "B", "B-proxy") if args.ablation else (False, True):
+                enabled = ARMS[arm][1] if args.ablation else arm
                 rules = A.settings() | {O.SETTING: True, D.SETTING: enabled,
                                          commodity_catalog.SETTING: True, cargo_tariffs.SETTING: True}
-                db = Path(data) / f"case-{index}-{enabled}.db"
-                with patch.object(A, "DB_PATH", db), patch.object(A, "settings", return_value=rules):
+                db = Path(data) / f"case-{index}-{arm}.db"
+                with (patch.object(A, "DB_PATH", db), patch.object(A, "settings", return_value=rules),
+                      conditions(arm) if args.ablation else nullcontext()):
                     mission = O.empty_offer(route)
                     room = A.stock_payload_limit(route, code)
                     if onward:
@@ -73,7 +81,7 @@ def main():
                             con.execute("UPDATE cargo_shipments SET data=? WHERE id=?", (
                                 json.dumps(json.loads(row["data"]) | {O.SETTING: True}), truck))
                     with closing(A.db()) as con:
-                        routed = D.routing(mission, rules) if args.road_radius else mission
+                        routed = D.routing(mission, rules) if road_radius else mission
                         available = N.transfer_options(con, origin, arrival, A.scheduled_connectivity(con),
                                                       now=now, release_fields=True, mission=routed)
                         selected = A.automatic_cargo(con, routed, code, room=room, now=now, eligible=available)
@@ -106,10 +114,13 @@ def main():
                             supplemental_awbs=len(new or []), supplemental_destinations=sorted({x["destination"] for x in new or []}),
                             gross_lbs=manifest["weights"]["payload_lbs"], net_lbs=manifest["totals"]["weight_lbs"],
                             tare_lbs=manifest["totals"].get("uld_tare_lbs", 0),
-                            market=cargo_markets.potential_market(origin, unload),
+                            market=market_reference, ablation_arm=arm if args.ablation else None,
+                            market_strength=D.market_strength(config, origin, unload, mission,
+                                                              datetime.fromtimestamp(now, timezone.utc).date()),
+                            target_net_lbs=spot["target_lbs"], market_budget_lbs=spot["market_budgets"].get(unload, 0),
                             potential_supplement_lbs=spot["supplemental_lbs"] if enabled else 0,
                             gross_cube=manifest.get("usable_cube"), projected_finance=modeled,
-                            road_radius_nm=args.road_radius,
+                            road_radius_nm=road_radius,
                             road_feeder_awbs=sum(bool(x.get("departure_road_feeder")) for x in selected)))
             print(records[-1], flush=True)
     args.output.write_text(json.dumps(records,indent=2)+"\n")

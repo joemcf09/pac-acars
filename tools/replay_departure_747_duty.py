@@ -14,6 +14,7 @@ sys.path[:0] = [str(root), str(root / "tests")]
 from test_legacy_otto_rotations import enable, review_body, PROGRAMMES, ROTATIONS
 from test_soc_operations import setup
 from test_staff_schedules import json_ok
+from replay_dc06_ablation import ARMS, conditions
 
 HOUR = 3600
 DAY = 24 * HOUR
@@ -42,6 +43,7 @@ def main():
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ring", action="store_true", help="Test a commercial global ring from the tracked sectors.")
+    parser.add_argument("--ablation", action="store_true", help="Run the controlled DC-06 demand arms.")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file.")
@@ -57,9 +59,11 @@ def main():
         routes = RING if args.ring else PACIFIC
         home = A.ROUTES[routes[0]]["origin"]["icao"]
         duty_days = range(0, 14, 3 if args.ring else 1)
-        for active in (False, True):
-            db = Path(directory) / f"747-{active}.db"
+        for arm in ARMS if args.ablation else (False, True):
+            active = ARMS[arm][1] if args.ablation else arm
+            db = Path(directory) / f"747-{arm}.db"
             with (patch.object(A, "DB_PATH", db), patch.object(A.time, "time", return_value=start) as clock,
+                  conditions(arm) if args.ablation else nullcontext(),
                   programme(A, routes, args.ring), patch.object(A, "ROUTES", {key: A.ROUTES[key] for key in routes})):
                 staff, _, _, _, _ = setup(A)
                 headers = enable(A, staff)
@@ -134,18 +138,29 @@ def main():
                             FROM soc_rotation_automated_execution e JOIN otto_flights f ON f.id=e.operation
                             WHERE e.instance=? ORDER BY e.sector""", (p["duty"],)))
                         p["legs"] = [dict({key: row[key] for key in row.keys() if key not in ("detail", "settlement")},
-                            gross_lbs=json.loads(row["detail"])["booking"]["dispatch"]["weights"]["payload_lbs"],
+                        gross_lbs=json.loads(row["detail"])["booking"]["dispatch"]["weights"]["payload_lbs"],
+                        allowance_lbs=json.loads(row["detail"])["room_lbs"],
                             expense_basis=(json.loads(row["settlement"] or "{}").get("costs") or {}))
                             for row in movements]
                         assert all(leg["registration"] == p["tail"] for leg in p["legs"])
                         min_turns.extend((b["out_at"]-a["in_at"])/60 for a,b in zip(p["legs"],p["legs"][1:]))
                     intake = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0),SUM(status LIKE 'DELIVERED%')
                         FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()
-                results.append(dict(enabled=active, days=14, route_ids=routes, intended_duties=len(duty_days), duty=planned, no_dispatch=misses,
+                    warehouse = dict(con.execute("""SELECT
+                        COUNT(DISTINCT CASE WHEN m.event_type='FLIGHT_ARRIVAL' AND m.status LIKE 'DELIVERED%'
+                            THEN m.shipment_id END) delivered,
+                        COUNT(DISTINCT CASE WHEN m.event_type='ORDER_WITHDRAWN' THEN m.shipment_id END) expired,
+                        COUNT(CASE WHEN m.event_type='FLIGHT_ARRIVAL' AND m.status='AT_STATION'
+                            AND NOT COALESCE(json_extract(m.details,'$.retained_aboard'),0)
+                            AND NOT COALESCE(json_extract(m.details,'$.otto_routing.technical_stop'),0) THEN 1 END) transfers
+                        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+                        WHERE NOT COALESCE(json_extract(s.data,'$.non_commercial'),0)""").fetchone())
+                results.append(dict(enabled=active, ablation_arm=arm if args.ablation else None,
+                    days=14, route_ids=routes, intended_duties=len(duty_days), duty=planned, no_dispatch=misses, warehouse=warehouse,
                     departure_awbs=intake[0], departure_lbs=intake[1], delivered_departure_awbs=intake[2],
                     maintenance_enabled=True, available_tails=aircraft, minimum_turn_min=min(min_turns, default=None),
                     unused_tail_allocation_included=False, worker_cycles=worker_cycles))
-                print(active, len(planned), len(misses), min(min_turns, default=None), flush=True)
+                print(arm, len(planned), len(misses), min(min_turns, default=None), flush=True)
     args.output.write_text(json.dumps(results, indent=2)+"\n")
 
 

@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, ExitStack
+from contextlib import closing, ExitStack, nullcontext
 import json
 from math import ceil
 import os
@@ -16,6 +16,8 @@ import time
 import threading
 from unittest.mock import patch
 
+from replay_dc06_ablation import ARMS, conditions
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -27,7 +29,7 @@ def metrics(samples):
     return {key: sample([row[key] for row in samples]) for key in samples[0]}
 
 
-def warehouse(app, count):
+def warehouse(app, count, aircraft):
     now = time.time()
     route = app.ROUTES["PAC1094"]
     airports = sorted({r["origin"]["icao"] for r in app.ROUTES.values()} - {"KCVG"})
@@ -47,7 +49,7 @@ def warehouse(app, count):
         con.executemany("""INSERT INTO cargo_shipments(id,awb,booking_key,source_awb,origin,destination,current_station,
             data,created_at,updated_at,status,shipper,consignee,commodity,pieces,gross_weight_lbs,handling,security_status)
             VALUES (?,?,?,?,?,?,?,?,?,?,'AT_STATION','Fixture shipper','Fixture consignee','Fixture freight',10,2400,'["GEN"]','SCO')""", rows)
-        frame = con.execute("SELECT reg FROM airframes WHERE type='B752F' LIMIT 1").fetchone()["reg"]
+        frame = con.execute("SELECT reg FROM airframes WHERE type=? ORDER BY reg LIMIT 1", (aircraft,)).fetchone()["reg"]
         con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg=?", (frame,))
     return route["id"], frame
 
@@ -56,13 +58,15 @@ def run(app, args):
     from test_soc_operations import setup
     from test_staff_schedules import PASSWORD
     from otto_fixtures import policy
+    import cargo_network
+    import cargo_orders
 
     staff, pilot, telemetry_pilot, _, frames = setup(app)
     confirm = policy(staff, True, 10)
     rules = app.settings() | dict(unified_persistent_cargo=True, departure_backed_cargo=args.enabled)
     app.save_json(app.SETTINGS_PATH, rules)
-    route, frame = warehouse(app, args.active)
-    plan = dict(mission_id=route, aircraft="B752F", airframe=frame)
+    route, frame = warehouse(app, args.active, args.aircraft)
+    plan = dict(mission_id=route, aircraft=args.aircraft, airframe=frame)
     otto_plan = dict(network="legacy", source_id=route, registration=frame, cargo_ids=None)
     groups = defaultdict(list)
     opener = sqlite3.connect
@@ -128,7 +132,20 @@ def run(app, args):
         return request(staff, "POST", "/api/staff/otto/loadsheet", body=otto_plan,
                        headers={"X-Otto-Confirmation": confirm})
 
+    def eligible():
+        with closing(app.db()) as con:
+            offer = cargo_orders.empty_offer(app.ROUTES[route])
+            freight = cargo_network.transfer_options(con, "KCVG", "KSFO", app.scheduled_connectivity(con),
+                                                      now=time.time(), release_fields=True, mission=offer)
+            return dict(awbs=len(freight), lbs=sum(item["gross_weight_lbs"] for item in freight))
+
+    before = eligible()
+    if args.otto_first:
+        otto_sheet, first_otto = otto()
     first, fresh = human()
+    if not args.otto_first:
+        otto_sheet, first_otto = otto()
+    after = eligible()
     for _ in range(args.samples):
         sheet, stats = human()
         groups["human_loadsheet"].append(stats)
@@ -182,8 +199,12 @@ def run(app, args):
         supplemental = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0)
             FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()
     return dict(active_awbs=args.active, at_origin=min(args.active, 155), samples=args.samples,
-                enabled=args.enabled, trace=args.trace, first_human=fresh,
+                enabled=args.enabled, ablation_arm=args.ablation_arm, aircraft=args.aircraft,
+                capture_first="otto" if args.otto_first else "human", trace=args.trace, first_human=fresh,
                 first_net_lbs=first["totals"]["weight_lbs"], first_gross_lbs=first["loadsheet"]["payload"],
+                eligible_before=before, eligible_after=after, first_otto=first_otto,
+                otto_net_lbs=otto_sheet["loadsheet"]["totals"]["weight_lbs"],
+                otto_gross_lbs=otto_sheet["loadsheet"]["figures"]["payload"],
                 supplemental_awbs=supplemental[0], supplemental_lbs=supplemental[1],
                 process_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 timings={name: metrics(samples) for name, samples in groups.items()})
@@ -195,6 +216,9 @@ def main():
     parser.add_argument("--active", type=int, default=100000)
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--enabled", action="store_true")
+    parser.add_argument("--ablation-arm", choices=ARMS)
+    parser.add_argument("--aircraft", choices=("B752F", "B763F"), default="B752F")
+    parser.add_argument("--otto-first", action="store_true")
     parser.add_argument("--trace", action="store_true")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -206,7 +230,10 @@ def main():
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
         import app
 
-        results = run(app, args)
+        mode = conditions(args.ablation_arm) if args.ablation_arm else nullcontext(args.enabled)
+        with mode as enabled:
+            args.enabled = enabled
+            results = run(app, args)
     args.output.write_text(json.dumps(results, indent=2) + "\n")
 
 
