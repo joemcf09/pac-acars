@@ -1151,6 +1151,15 @@ def printer_seen():
     return _PRINTER_CACHE["seen"]
 
 
+def unread_company_uplinks():
+    """Staff Communications Center TELEX lives in the booking's printer feed."""
+    if not E["features"].get("printer"):
+        return set()
+    booking = (state.get("hello") or {}).get("booking") or {}
+    ids = {str(u["id"]) for u in booking.get("uplinks", ()) if u.get("kind") == "company" and u.get("id")}
+    return ids - printer_seen() if ids else ids
+
+
 def printer_items():
     """Newest first, at most 40."""
     items = []
@@ -1191,7 +1200,8 @@ def printer_summary():
         return None
     items = printer_items()
     return {"key": "|".join(f"{u['id']}{'r' if u['read'] else ''}" for u in items),
-            "unread": sum(1 for u in items if not u["read"]), "xplane_banner": XP_BANNER_DIR.is_dir()}
+            "unread": sum(1 for u in items if not u["read"]), "company_unread": len(unread_company_uplinks()),
+            "xplane_banner": XP_BANNER_DIR.is_dir()}
 
 
 # the X-Plane banner files the installer keeps with the app, for installing by hand
@@ -1623,12 +1633,16 @@ def play_chime(force=False):
 def chime_watch():
     """New messages to the flight deck (PAC Operations, weather) chime once each batch."""
     last = None
+    alerted_company = set()
     while True:
         time.sleep(1)
         try:
             n = uplinks() if state.get("rec") else None
-            if n is not None and last is not None and n > last and (AUDIO_PLAYER if LINUX else state.get("native")):
+            company = unread_company_uplinks()
+            new_recorder = n is not None and last is not None and n > last
+            if (new_recorder or company - alerted_company) and (AUDIO_PLAYER if LINUX else state.get("native")):
                 play_chime()
+            alerted_company.update(company)
             last = n
         except Exception as e:
             print("Chime watch:", e)
@@ -1900,12 +1914,12 @@ def tray_status():
     flight = bk["flight_number"] if bk else "no flight"
     if state.get("result"):
         return None, f"{E['app']} · {state['result'].get('flight_number', '')} filed"
-    if not rec:
-        return None, f"{E['app']} · {flight}"
     if th and th.error:
         return (230, 60, 60), f"{E['app']} · {flight} · {th.error[:60]}"
-    if unread():
+    if unread() or unread_company_uplinks():
         return (255, 200, 69), f"{E['app']} · {flight} · new message"
+    if not rec:
+        return None, f"{E['app']} · {flight}"
     if rec.complete or state.get("handed_over"):
         return (80, 160, 255), f"{E['app']} · {flight} · on block"
     if th and th.is_alive():

@@ -17,6 +17,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
@@ -53,9 +54,10 @@ def sign_in_and_key():
     cfg.write_text(json.dumps(c))
 
 
-def call(port, method, path, body=None, timeout=10):
+def call(port, method, path, body=None, timeout=10, *, headers=None):
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
-                                 data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json"})
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Content-Type": "application/json", **(headers or {})})
     t = time.time()
     try:
         with (OPENER.open(req, timeout=timeout) if port == 5050 else urllib.request.urlopen(req, timeout=timeout)) as r:
@@ -217,6 +219,37 @@ async def ui_test():
         check("every action answered within 1.5 s", not slow, [(c[0].split('/api/')[-1], round(c[2])) for c in slow])
         gaps = [b_ - a for a, b_ in zip(polls, polls[1:])]
         check("the window kept updating (longest gap under 2.5 s)", gaps and max(gaps) < 2500, f"longest gap {max(gaps) if gaps else None} ms")
+
+        await pg.evaluate("ack()")
+        await pg.evaluate("""() => {
+            // Count chime requests for this delivery without concurrent recorder uplinks.
+            window.__telexChimes = 0;
+            chime = () => window.__telexChimes++;
+            const paint = render;
+            render = () => { seenUplinks = null; paint(); };
+        }""")
+        _, stations, _ = call(5050, "GET", "/api/staff/hoppie/stations")
+        headers = {"X-Hoppie-CSRF": stations["csrf_token"]}
+        draft = {"pilot_id": "PAC0001", "booking_at": await pg.evaluate("S.hello.booking.requested_at"),
+                 "transport": "native", "message": "Ops telex: Ramp crew is on the way."}
+        code, preview, _ = call(5050, "POST", "/api/staff/hoppie/preview", draft, headers=headers)
+        assert code == 200, preview
+        send = {**draft, "route": preview["route"], "request_id": uuid4().hex, "confirmed": True}
+        code, sent, _ = call(5050, "POST", "/api/staff/hoppie/send", send, headers=headers)
+        assert code == 200 and sent["status"] == "available", sent
+        await pg.wait_for_function("S.printer?.company_unread === 1 && window.__telexChimes === 1")
+        check("Staff TELEX lights MSG in full and compact modes",
+              await pg.evaluate("['#msgLight', '#sMsg'].every(id => document.querySelector(id).classList.contains('on'))"))
+        await pg.evaluate("loadPrinter()")
+        check("refetching the same Staff TELEX does not chime again", await pg.evaluate("window.__telexChimes") == 1)
+        await pg.click("#msgLight")
+        telex = pg.locator(f'#prList [data-id="{sent["id"]}"]')
+        check("MSG opens the company printer to the new TELEX", await telex.is_visible()
+              and await telex.locator(".pr-text").text_content() == draft["message"].upper())
+        await telex.click()
+        await pg.wait_for_function("S.printer?.company_unread === 0")
+        check("reading the TELEX clears its MSG alert", await pg.evaluate(
+            "document.querySelector('#msgLight').classList.contains('on') === Boolean(S.unread)"))
 
         message = {"id": "FlightPrint-Ab12", "z": "1958Z", "from": "Pac Load Control", "title": "Weight check",
                    "text": "Weight check passed\nCargo <A12> & ULD tare", "kind": "ul", "read": True}

@@ -510,7 +510,11 @@ function chime(force = false) {
 const UP = ["ul", "wx"];
 let seenUplinks = null;
 async function ack() { try { await api("/api/ack", {}); } catch (e) { } S.unread = 0; paintLight(); }
-function paintLight() { ["#msgLight", "#sMsg"].forEach(id => $(id).classList.toggle("on", (S.unread || 0) > 0)); $("#msgLight").title = S.unread ? `${S.unread} new ${S.unread === 1 ? "message" : "messages"} from PAC Operations` : "No new messages"; }
+function paintLight() {
+  const unread = (S.unread || 0) + (S.printer?.company_unread || 0);
+  const title = unread ? `${unread} new ${unread === 1 ? "message" : "messages"} from PAC Operations` : "No new messages";
+  ["#msgLight", "#sMsg"].forEach(id => { $(id).classList.toggle("on", unread > 0); $(id).title = title; });
+}
 
 /* ---------------- flight plan ---------------- */
 function ofpCard(bk) {
@@ -550,12 +554,14 @@ function loadCardHtml(bk, url) {
 
 /* ---------------- 1.4.2: company ACARS printer ---------------- */
 // Loadsheet editions and OFF/IN reports from the PAC website plus the company and weather messages of this flight.
-let prKey = "", prItems = [], prOpen = new Set(), prSeen = null;
+let prKey = "", prItems = [], prOpen = new Set(), prLoaded = false;
+const prSeen = new Set();
 async function loadPrinter() {
   try { const r = await api("/api/printer"); prItems = r.items || []; } catch (e) { return; }
-  const fresh = prItems.filter(u => !u.read && !u.id.startsWith("m"));   // in-flight messages chime on their own already
-  if (prSeen !== null && fresh.some(u => !prSeen.has(u.id))) chime();
-  prSeen = new Set(prItems.map(u => u.id));
+  // Recorder messages already chime through the ACARS log. Staff TELEX also alerts on the first printer load.
+  if (prItems.some(u => !u.read && !prSeen.has(u.id) && (u.kind === "company" || (prLoaded && u.kind !== "ops" && u.kind !== "wx")))) chime();
+  prItems.forEach(u => prSeen.add(u.id));
+  prLoaded = true;
   paintPrinter();
 }
 function paintPrinter() {
@@ -1167,8 +1173,21 @@ $("#startBtn").onclick = () => start(false);
 $("#mapFollow").onclick = () => { MAP.follow = !MAP.follow; $("#mapFollow").setAttribute("aria-pressed", String(MAP.follow)); if (MAP.follow && MAP.plane) MAP.map.panTo(MAP.plane.getLatLng()); };
 $("#mapRoute").onclick = () => { MAP.follow = false; $("#mapFollow").setAttribute("aria-pressed", "false"); mapFitRoute(); };
 $("#source").onchange = () => { pickedSource = true; };
-$("#msgLight").onclick = () => { ack(); const l = $("#log"); if (l) { l.scrollTop = l.scrollHeight; $("#logCard").scrollIntoView({ behavior: "smooth", block: "nearest" }); } };
-$("#sMsg").onclick = ack;
+function showMessages() {
+  if (S.printer?.company_unread) {
+    if (document.body.classList.contains("compact")) setCompact(false);
+    const printer = $("#printerCard");
+    printer.open = true;
+    printer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+  ack();
+  if (!document.body.classList.contains("compact")) {
+    const log = $("#log"); log.scrollTop = log.scrollHeight;
+    $("#logCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+$("#msgLight").onclick = $("#sMsg").onclick = showMessages;
 $("#compactBtn").onclick = () => setCompact(true);
 $("#sExpand").onclick = () => setCompact(false);  // (the engine's tray menu can switch it too)
 $("#testChime").onclick = () => chime(true);

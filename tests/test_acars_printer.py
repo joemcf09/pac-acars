@@ -21,6 +21,7 @@ def check(name, cond, detail=""):
 
 PROBE = r'''
 import sys, json, time
+from unittest.mock import patch
 sys.argv = ['client.py']; sys.path.insert(0, CLIENT)
 import client
 from pathlib import Path
@@ -54,6 +55,29 @@ out['state2'] = client.printer_summary()
 c.post('/api/printer/read', json={})
 out['after_all'] = c.get('/api/printer').get_json()
 out['cfg'] = json.loads(Path(CFG).read_text())
+
+client.state.update(rec=None, native=True)
+book = client.state['hello']['booking']
+first = dict(id='telex-first', at=1764800300.0, kind='company', text='Call operations', **{'from': 'PAC OCC'})
+second = {**first, 'id': 'telex-second', 'at': 1764800400.0}
+read_telex = {**first, 'id': 'telex-read'}
+book['uplinks'].append(read_telex)
+client.printer_mark_read([read_telex['id']])
+original = book['uplinks'][:]
+history = iter(([], [first], [first], [first, second], [first, second]))
+def deliver(_):
+    book['uplinks'] = original + next(history)
+with patch.object(client.time, 'sleep', side_effect=deliver), patch.object(client, 'play_chime') as play:
+    try:
+        client.chime_watch()
+    except StopIteration:
+        out['company_chimes'] = play.call_count
+out['company_unread'] = c.get('/api/state').json['printer']['company_unread']
+out['company_tray'] = client.tray_status()[1]
+c.post('/api/printer/read', json={'ids': [first['id']]})
+out['company_one_left'] = c.get('/api/state').json['printer']['company_unread']
+c.post('/api/printer/read', json={'ids': [second['id']]})
+out['company_cleared'] = c.get('/api/state').json['printer']['company_unread']
 print(json.dumps(out))
 '''
 
@@ -94,6 +118,11 @@ check("reading one (the banner's click) marks only that one",
       [i["read"] for i in o["after_one"]["items"]] == [False, False, True])
 check("Mark all read clears the rest", o["after_all"]["unread"] == 0)
 check("read marks are kept in settings, so a restart doesn't ring them again", len(o["cfg"].get("printer_seen") or []) == 3)
+
+print("Staff TELEX alerts")
+check("native audio chimes once for each new unread TELEX, even before tracking", o["company_chimes"] == 2, o["company_chimes"])
+check("both TELEX alerts count in state and light the tray", o["company_unread"] == 2 and "new message" in o["company_tray"])
+check("opening one message clears only its alert", o["company_one_left"] == 1 and o["company_cleared"] == 0)
 
 print("X-Plane banner script")
 lua = (CLIENT / "xplane" / "PAC_ACARS_Banner.lua").read_text(encoding="utf-8")

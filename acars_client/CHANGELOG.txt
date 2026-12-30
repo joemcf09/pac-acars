@@ -6,6 +6,8 @@ PAC ACARS - CHANGELOG
 - The company printer reports "WEIGHT CHECK PASSED" once ACARS confirms a
   preflight weight warning has cleared.
 - The company printer and ACARS message views display messages in uppercase.
+- Staff Communications Center TELEX sounds the ACARS chime and lights MSG.
+  Press MSG to open the company printer and read the message.
 
 1.4.6.1 (December 2026)
 -----------------------
