@@ -25,17 +25,20 @@ def test_daily_market_explorer():
     with closing(A.db()) as con, con:
         settings = A.settings()
         config = cargo_management.current(con, settings, cargo_orders.policy(settings))[0]
-        config["overrides"]["MPTO"] = {"organic_export_enabled": True, "organic_export_lbs_day": 30000,
+        export_source = {"organic_export_enabled": True, "organic_export_lbs_day": 30000,
+            "organic_export_justification": "Isolated strategic status display",
             "organic_export_distribution": dict.fromkeys(("EU","ME","SA","AS","AF","OC"), 0) | {"NA": 100}}
-        cargo_management.persist(con, "PAC0001", config, config, "save", "Isolated strategic status display")
-    with patch.object(A, "ROUTES", {"PAC1146": A.ROUTES["PAC1146"]}):
+        updated = cargo_management.proposed(config, {"overrides":{"MPTO": export_source}}, A.AIRPORTS)
+        cargo_management.persist(con, "PAC0001", config, updated, "save", "Isolated strategic status display")
+    routes = {"PAC1146": A.ROUTES["PAC1146"]}
+    with patch.object(A, "ROUTES", routes):
         result = A.stock_cargo_orders(background=True)
     assert result and result["created"] > 0
     server = make_server("127.0.0.1", 0, A.app, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+        with patch.object(A, "ROUTES", routes), sync_playwright() as playwright, playwright.chromium.launch() as browser:
             url = f"http://127.0.0.1:{server.server_port}"
             page = browser.new_page(base_url=url, viewport={"width":1366,"height":900})
             page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
