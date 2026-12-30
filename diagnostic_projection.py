@@ -77,7 +77,8 @@ DETAIL = obj("room_lbs", dispatch=DISPATCH, booking=BOOKING, cargo_manifest_excl
              remaining=[obj("", booking=BOOKING, report=obj("dep:airport arr:airport"))])
 MOVEMENT = obj(
     "deadline weight_lbs pieces booking_key:owner remaining_lbs original_pieces action:enum bridge_id:key "
-    "otto_id:key retained_aboard registration:key previous_status:enum actor:pilot operation:key batch:key",
+    "otto_id:key retained_aboard registration:key previous_status:enum actor:pilot operation:key batch:key "
+    "discretionary_release recovery_class:enum customer_deadline",
     source_awbs=["awb"], otto_routing=ROUTING, soc_rotation=ROTATION)
 PLAN = obj("id:key", sectors=[obj("number dep arr origin:airport destination:airport unload:airport technical_origin")])
 RECOGNITION = obj("revenue_cents weight_lbs",
@@ -135,6 +136,9 @@ CARGO = {
                               "reserved_booking_key:owner reserved_previous_status:enum created_at updated_at claimed_by:pilot claimed_until")
                       | {"data": ("json", MANIFEST_LINE), "handling": ("json", ["enum"])},
     "cargo_movements": MOVES | {"details": ("json", MOVEMENT)},
+    "cargo_discretionary_movements": fields("id shipment_id:key booking_key:owner flight_number:flight actor:pilot "
+        "channel:enum origin:airport unloading:airport destination:airport classification:enum reason:redact "
+        "acknowledged_at deadline policy_version state:enum continuation:ref arrival_id completed_at"),
     "bookings": fields("pilot_id:pilot requested_at") | {"data": ("json", BOOKING)},
     "acars_checkpoints": fields("pilot_id:pilot booking_at") | {"data": ("json", obj("requested_at saved_at phase:enum"))},
     "manual_pirep_booking_snapshots": fields("pilot_id:pilot booking_key:clock flight:flight dep:airport arr:airport "
@@ -249,6 +253,8 @@ class Projection:
         if prefix in ("booking", "transfer-booking"):
             pilot, _, remainder = rest.partition(":")
             clock, _, sid = remainder.partition(":")
+            if pilot == "OTTO" and clock and sid:
+                return prefix + ":OTTO:" + self.identifier(clock) + ":" + self.identifier(sid)
             if pilot.startswith("PAC") and self.scalar("clock", clock):
                 return prefix + ":" + self.scalar("pilot", pilot) + ":" + clock + ":" + self.identifier(sid)
         if prefix.startswith("PAC") and self.scalar("clock", rest):

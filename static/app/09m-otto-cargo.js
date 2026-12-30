@@ -1,11 +1,12 @@
 const ottoCargoLabels = {direct:"Direct delivery", onward:"Onward air transfer", ground:"Ground transfer",
-  consolidation:"Consolidation", partner:"Partner handoff"};
+  consolidation:"Consolidation", partner:"Partner handoff", scheduled:"Published onward route",
+  inferred:"Inferred connection", discretionary_transfer:"Discretionary transfer", discretionary_detour:"Commercial detour"};
 
 function ottoCargoRouting(routing) {
   if (!routing) return "—";
   const warning = [
     routing.partner ? `Onward with ${routing.partner}` : "",
-    !routing.route_compatible ? "Onward connection unconfirmed" : "",
+    routing.discretionary ? routing.reason : !routing.route_compatible ? "Onward connection unconfirmed" : "",
     routing.farther_from_destination ? "Indirect routing · moves farther from destination" : "",
     routing.technical_stop ? "Continues aboard" : routing.unload_station ? `Unload at ${routing.unload_station}` : ""
   ].filter(Boolean).join(" · ");
@@ -18,7 +19,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   const destinations = [...new Set(choices.cargo.map(item => item.destination))].sort();
   host.innerHTML = `<div class="staff-page-bar"><h4>Cargo Transfer</h4>
     <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
-      <option value="all">All available cargo</option></select></label></div>
+      <option value="all">${choices.discretionary_enabled ? "Show freight without confirmed onward routing" : "All available cargo"}</option></select></label></div>
     <p class="muted" data-cargo-selection></p>
     ${cargoExclusionDetails(choices.cargo_manifest_exclusions)}
     <div class="staff-filters ops-filters">
@@ -43,6 +44,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
       <button type="button" class="btn ghost small" data-cargo-page="1">Next cargo page</button>
     </div>
     <p class="muted" data-cargo-hidden hidden></p>
+    <label data-otto-cargo-ack hidden><input type="checkbox">
+      I understand that this freight may require an unscheduled onward flight. Moving it does not extend the customer delivery deadline.</label>
     <p role="status" data-bulk-status></p>`;
   const get = selector => host.querySelector(selector);
   const body = get("tbody"), bulk = get("[data-bulk]");
@@ -58,6 +61,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   const pageSize = 40;
   let matches = [], count = 0, page = 1;
   const selected = () => [...picked].map(id => byId.get(id));
+  const acknowledgement = get("[data-otto-cargo-ack]");
+  const consent = acknowledgement.querySelector("input");
   const totals = items => ({
     pounds:items.reduce((total,item) => total + item.gross_weight_lbs, 0),
     cubic:items.reduce((total,item) => total + (Number(item.volume_m3) || 0), 0),
@@ -71,6 +76,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   function update() {
     const load = selected(), limits = getLimits();
     const {pounds, cubic} = totals(load);
+    acknowledgement.hidden = !selected().some(item => item.routing.discretionary)
+      && !(choices.discretionary_enabled && choices.positioning && picked.size);
     get("[data-cargo-selection]").textContent = `${fmt(load.length)} selected AWBs · ${ottoPounds(pounds)} selected · ${fmt(items.length)} eligible at station · ${ottoPounds(stationStock.pounds)}`;
     const matchingSelected = matches.reduce((sum, item) => sum + Number(picked.has(item.id)), 0);
     const hidden = load.length - matchingSelected;
@@ -134,6 +141,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     event.stopPropagation();
     const target = event.target, status = get("[data-bulk-status]");
     status.textContent = "";
+    if (target === consent) { onSelection(update()); return; }
     if (target === bulk) {
       const adding = bulk.checked, limits = getLimits();
       const {pounds, cubic} = totals(selected());
@@ -153,6 +161,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
       if (target.checked) picked.add(target.value);
       else picked.delete(target.value);
     } else { filterRows(); return; }
+    consent.checked = false;
     onSelection(update());
   };
   filterRows();
@@ -160,22 +169,24 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     selected, update,
     setSelection(ids) {
       picked.clear();
+      consent.checked = false;
       for (const id of ids) if (byId.has(id)) picked.add(id);
       syncChecks();
       update();
     },
     remove(id) {
       if (!picked.delete(id)) return;
+      consent.checked = false;
       syncChecks();
       onSelection(update());
     },
     measure:() => ({count:selected().length, ...totals(selected())}),
     input:() => {
       const items = selected();
-      return {cargo_ids:items.map(item => item.id),
+      return {cargo_ids:items.map(item => item.id), cargo_discretionary_ack:consent.checked,
         cargo_scope:items.some(item => !item.routing.route_compatible) ? "all_available" : "route_compatible"};
     },
-    clear:() => { picked.clear(); syncChecks(); update(); }
+    clear:() => { picked.clear(); consent.checked = false; syncChecks(); update(); }
   };
 }
 

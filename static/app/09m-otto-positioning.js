@@ -168,7 +168,7 @@ function ottoItinerary(summary, zones = null) {
       summary.cost == null ? "" : `<p>Retained itinerary expenses · ${ottoMoney(summary.cost)}</p>`}`;
 }
 
-function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
+function wireOttoPositioning(form, fleet, lookup, post, finished, now, recoveryProposal = null) {
   const {aircraft, airport_zones} = fleet, zones = {...airport_zones};
   const fields = form.elements, result = form.querySelector("[data-positioning-plan]");
   const feedback = form.querySelector("[data-positioning-status]");
@@ -241,6 +241,8 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
         warehouse.innerHTML = ottoWarehouseSpace(choices.warehouses);
         cargoLimits = {room:choices.max_payload_lbs, volume:choices.volume_m3, range_advisory:choices.range_advisory};
         picker = wireOttoCargo(table, choices, () => cargoLimits, invalidate);
+        if (recoveryProposal?.registration === fields.registration.value && recoveryProposal.destination === fields.destination.value)
+          picker.setSelection(recoveryProposal.cargo_ids);
         button.closest("div").hidden = true;
         invalidate();
       } catch (error) {
@@ -305,6 +307,14 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     } finally { button.disabled = false; }
   };
   updateSummary();
+  if (recoveryProposal && fleet.aircraft.some(frame => frame.reg === recoveryProposal.registration)) {
+    fields.registration.value = recoveryProposal.registration;
+    fields.destination.value = recoveryProposal.destination;
+    fields.loading_mode.value = "commercial";
+    fields.registration.onchange();
+    fields.loading_mode.dispatchEvent(new Event("change", {bubbles:true}));
+    cargo.querySelector("button")?.click();
+  }
   return updateTimes;
 }
 

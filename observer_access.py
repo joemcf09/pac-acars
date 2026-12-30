@@ -80,6 +80,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id> /api/staff/cargo-demand/airport/<code>/inventory
+/api/staff/cargo-demand/recovery
 /api/staff/acmi/settings
 /api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
@@ -265,6 +266,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/cargo-stock/restock'),
     ('POST', '/api/staff/cargo-demand'),
     ('POST', '/api/staff/cargo-demand/management'),
+    ('POST', '/api/staff/cargo-demand/recovery/thresholds'),
     ('POST', '/api/staff/cargo-demand/integrity/scan'),
     ('POST', '/api/staff/cargo-demand/integrity/repair'),
     ('GET', '/api/staff/cargo-demand/integrity/history'),

@@ -49,7 +49,9 @@ import dispatch
 import uld_load
 import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
+import cargo_discretionary
 import cargo_manifest
+import cargo_recovery
 import cargo_reconciliation
 import cargo_integrity_bulk
 import cargo_network
@@ -275,6 +277,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
                     commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
                     cargo_supply.ALLOCATION_SETTING: False, cargo_network.DISPATCH_SETTING: False,
+                    **cargo_discretionary.DEFAULTS,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -2121,7 +2124,13 @@ def build_charter(spec):
         raise ValueError("Choose an aircraft from the fleet.")
     payload = int(num(spec.get("payload_lbs")))
     ferry = str(spec.get("cargo") or "").startswith("Ferry")
-    if ferry:
+    recovery = spec.get("warehouse_recovery") is True and not ferry and not spec.get("customer_id")
+    if recovery:
+        with closing(db()) as con:
+            if not cargo_recovery.available(con, settings()):
+                raise ValueError("Warehouse recovery planning is unavailable.")
+        payload = 0
+    elif ferry:
         payload = 0
     elif payload <= 0:
         raise ValueError("Enter the cargo weight in pounds, or choose a ferry flight.")
@@ -2163,6 +2172,10 @@ def build_charter(spec):
         mission["direct_cargo"] = True
     import charter_customers
     charter_customers.apply(mission, spec)
+    if recovery:
+        spec_out["warehouse_recovery"] = True
+        mission = cargo_orders.empty_offer(mission)
+        mission["briefing"] = "Warehouse recovery charter. Select the existing AWBs to carry on the load sheet."
     return mission, warnings
 
 
@@ -3293,7 +3306,7 @@ def save_settings():
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
-                 cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING}:
+                 cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING, *cargo_discretionary.DEFAULTS}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
@@ -3439,24 +3452,29 @@ def import_ofp():
     wet_lease = volume.enabled(rules) and wet_lease_airframe(ac_code, body.get("airframe"))
     fitted = fit_mission(mission, ac_code, rules=rules, wet_lease=wet_lease)
     transfer_lbs = 0
+    discretionary_load = False
     if fitted.get(cargo_orders.SETTING) or body.get("cargo_transfer_ids"):
         try:
             selected, transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, ofp)
-            if fitted.get(cargo_orders.SETTING):
+            discretionary_load = bool(cargo_discretionary.reviewed(selected))
+            if fitted.get(cargo_orders.SETTING) or discretionary_load:
                 now = time.time()
                 preview = dict(mission=fitted, aircraft=ac_code, airframe=body.get("airframe"),
                                flight_number=fitted["id"], requested_at=now, ofp=None,
+                               offload_units=offload_ids(body),
                                manifest_seed=flight_manifest_seed(fitted, ac_code, body.get("manifest_seed")))
                 packed = build_dispatch_with_transfers(preview, selected, preliminary=True,
                                                        room_lbs=transfer_room(fitted, ac_code, ofp))
                 transfer_lbs = packed["weights"]["payload_lbs"]
         except ValueError as exc:
-            if fitted.get(cargo_orders.SETTING):
+            if fitted.get(cargo_orders.SETTING) or body.get("show_discretionary") is True:
                 return jsonify(error=str(exc)), 409
             transfer_lbs = 0
-    if fitted.get(cargo_orders.SETTING) and abs((ofp.get("payload_lbs") or 0) - transfer_lbs) > 2:
+    if (fitted.get(cargo_orders.SETTING) or discretionary_load) and abs((ofp.get("payload_lbs") or 0) - transfer_lbs) > 2:
         return jsonify(error="The SimBrief payload must match the loaded payload including ULD equipment."), 409
-    if transfer_lbs:
+    if discretionary_load:
+        fitted = dict(fitted, payload_lbs=transfer_lbs)
+    elif transfer_lbs:
         fitted = dict(fitted, payload_lbs=int(fitted.get("payload_lbs") or 0) + transfer_lbs)
     errors, warnings = validate_ofp(ofp, fitted, ac_code)
     # compare the plan with the load sheet the pilot actually has (its total includes ticked transfer freight and
@@ -3659,6 +3677,12 @@ def create_booking():
                 if abs((ofp.get("payload_lbs") or 0) - expected) > max(500, expected * .02):
                     raise ValueError("The OFP cargo differs from the current scheduled load. Reopen the route to review its cargo and generate a matching OFP.")
         booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
+        if booking.get("discretionary_cargo"):
+            if body.get("cargo_discretionary_ack") is not True:
+                raise ValueError(cargo_discretionary.ACKNOWLEDGEMENT)
+            cargo_discretionary.signed_review(app.secret_key, booking, va.current_pilot_id(),
+                                              body.get("cargo_discretionary_review"), verify=True)
+            booking["discretionary_ack"] = dict(channel="human", actor=va.current_pilot_id(), at=time.time())
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     # PAC stands at PAC's hubs: where to start, and where to expect to park on arrival
@@ -4950,6 +4974,14 @@ def commit_booking(booking, frame, rules, offer=None):
             if problem:
                 raise ValueError(problem)
         va.programmes.require_current_offer(con, mission)
+        if booking.get("discretionary_cargo"):
+            if not human_discretionary(mission, booking.get("airframe"), rules=settings(), frame=frame):
+                raise ValueError("Discretionary cargo selection has been disabled for this flight.")
+            selected = cargo_network.selected_transfers(con, booking["cargo_transfer_ids"], mission["origin"]["icao"],
+                mission["destination"]["icao"], scheduled_connectivity(con), pilot_id=pid, mission=current_mission,
+                include_discretionary=True)
+            if cargo_discretionary.reviewed(selected) != booking["discretionary_cargo"]:
+                raise ValueError("Cargo or onward routing changed. Review the load and acknowledge its freight again.")
         if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
             raise ValueError("You already hold a mission. Cancel it or fly it first.")
         if rules.get("enforce_pilot_location", True) and va.pilot_location(pid, con) != mission["origin"]["icao"]:
@@ -4997,6 +5029,8 @@ def commit_booking(booking, frame, rules, offer=None):
             if table != "urgent" or not relief.event_key(current_offer):
                 con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
                             (pid, data, mission["id"]))
+        if booking.get("cargo_transfer_ids") and cargo_recovery.available(con, rules):
+            cargo_recovery.tag_release(con, booking, scheduled_connectivity(con), rules, now, pilot=pid)
         if rotation:
             plan = rotations.read_opportunity(con, rotation["id"], fleet, rotation_equipment(fleet))
             rotations.reserve(con, plan, rotation["index"], booking.get("asset_id"), equipment, pid,
@@ -6184,6 +6218,16 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     return selected
 
 
+def human_discretionary(mission, registration, *, aircraft=None, rules=None, frame=None):
+    if not cargo_discretionary.enabled(settings() if rules is None else rules, cargo_discretionary.HUMAN):
+        return False
+    if not va.current_pilot_id() or not cargo_discretionary.eligible_mission(mission):
+        return False
+    if frame is not None:
+        return frame.get("ownership") != "wet_lease"
+    return not wet_lease_airframe(aircraft, registration)
+
+
 def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None):
     ids = body.get("cargo_transfer_ids")
     unified = mission.get(cargo_orders.SETTING) is True
@@ -6193,7 +6237,7 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
             selected = cargo_network.transfer_options(con, mission["origin"]["icao"], mission["destination"]["icao"],
                                                        (), va.current_pilot_id(), mission=mission)
         return selected, cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
-    automatic = unified and ids is None and not booking_key
+    automatic = unified and ids is None and not booking_key and not (mission.get("charter") or {}).get("warehouse_recovery")
     if not ids and not automatic:
         return [], 0
     if mission.get("training") or mission.get("category") in ("Ferry", "Checkride"):
@@ -6206,8 +6250,10 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
         if automatic:
             selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=va.current_pilot_id())
         else:
+            review = not booking_key and human_discretionary(mission, body.get("airframe"), aircraft=aircraft)
             selected = cargo_network.selected_transfers(con, ids, origin, destination, scheduled_connectivity(con),
-                booking_key, va.current_pilot_id(), mission=mission if unified or rotation else None)
+                booking_key, va.current_pilot_id(), mission=mission if unified or rotation or review else None,
+                include_discretionary=review)
     weight = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if weight > room:
         raise ValueError(f"Selected transfer cargo weighs {round(weight):,} lb, more than this aircraft can lift on this leg "
@@ -6223,6 +6269,8 @@ def offload_ids(body):
 
 def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
+    if reviewed := cargo_discretionary.reviewed(selected):
+        booking["discretionary_cargo"] = reviewed
     for item in selected:
         if problem := cargo_manifest.problem(item):
             raise ValueError(problem)
@@ -6262,15 +6310,15 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
         dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
-    if unified:
+    if unified or booking.get("discretionary_cargo"):
         loaded = {s["shipment_id"]: s for s in manifest["shipments"] if s.get("transfer")}
         for item in selected:
             packed = loaded.get(item["id"])
             if (not packed or packed["awb"] != item["awb"] or packed["pieces"] != item.get("pieces", item["data"]["pieces"])
                     or packed["weight_lbs"] != item["gross_weight_lbs"]):
                 raise ValueError(f"AWB {item['awb']} is missing from the generated load sheet.")
-        if (len(loaded) != len(manifest["shipments"]) or len(loaded) != len(selected)
-                or manifest["totals"]["weight_lbs"] != booking["cargo_transfer_weight_lbs"]):
+        if len(loaded) != len(selected) or (unified and (len(loaded) != len(manifest["shipments"])
+                or manifest["totals"]["weight_lbs"] != booking["cargo_transfer_weight_lbs"])):
             raise ValueError("The generated load sheet contains unexpected cargo or payload.")
         loaded_payload = manifest["weights"]["payload_lbs"]
         if loaded_payload > booking["cargo_room_lbs"]:
@@ -6278,7 +6326,7 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         ofp = booking.get("ofp")
         if ofp and abs((ofp.get("payload_lbs") or 0) - loaded_payload) > 2:
             raise ValueError("The SimBrief payload must match the loaded payload including ULD equipment. Generate a new OFP from this load sheet.")
-    if unified or booking["mission"].get("scheduled_demand"):
+    if unified or booking.get("discretionary_cargo") or booking["mission"].get("scheduled_demand"):
         usable = volume.effective_capacity_m3(FLEET[booking["aircraft"]])
         if usable:
             shipments.enrich(manifest)
@@ -6361,9 +6409,17 @@ def plan_loadsheet():
     except Exception as e:      # freight for this leg must never break the load sheet
         app.logger.exception("cargo orders (route): %s", e)
     blocked = []
+    allow_discretionary = human_discretionary(m, airframe, aircraft=ac_code, rules=rules) and not (
+        (m.get("soc_rotation") or {}).get("technical_origin"))
+    show_discretionary = allow_discretionary and b.get("show_discretionary") is True
+    selected_discretionary = {item["id"] for item in transfer_rows if item.get("routing", {}).get("discretionary")}
     with db() as con:
         transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"], scheduled_connectivity(con), va.current_pilot_id(),
-            mission=m if m.get(cargo_orders.SETTING) else None, blocked=blocked)
+            mission=m if m.get(cargo_orders.SETTING) or allow_discretionary else None, blocked=blocked,
+            release_fields=allow_discretionary, discretionary_review=allow_discretionary,
+            include_discretionary=show_discretionary or bool(selected_discretionary))
+        transfer_options = [item for item in transfer_options if show_discretionary or item["id"] in selected_discretionary
+                            or not item.get("routing", {}).get("discretionary")]
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
     try:
         d = build_dispatch_with_transfers(fake, transfer_rows, preliminary=True)
@@ -6403,6 +6459,9 @@ def plan_loadsheet():
                                       "shipper": item["shipper"], "consignee": item["consignee"],
                                       "commodity": item["commodity"], "pieces": item["pieces"],
                                       "gross_weight_lbs": item["gross_weight_lbs"],
+                                      "current_station": item["current_station"], "routing": item.get("routing"),
+                                      "customer_deadline": item.get("customer_deadline"),
+                                      "volume_m3": (item.get("data", {}).get("awb_doc") or {}).get("vol_m3"),
                                       "recovery_for": (item.get("data") or {}).get("recovery_for"),
                                       "recovery_prepaid_lbs": (item.get("data") or {}).get("recovery_prepaid_lbs"),
                                       "truck_nm": round(_airport_nm(m["destination"]["icao"], item["destination"]) or 0) if item.get("truck") else None,
@@ -6411,6 +6470,10 @@ def plan_loadsheet():
                                                 for n in transfer_notes.get(item["id"], [])][-2:]}
                                      for item in transfer_options],
                 "cargo_manifest_exclusions": blocked,
+                "discretionary_enabled": allow_discretionary,
+                "discretionary_review": cargo_discretionary.signed_review(app.secret_key, fake, va.current_pilot_id())
+                    if fake.get("discretionary_cargo") else None,
+                "discretionary_acknowledgement": cargo_discretionary.ACKNOWLEDGEMENT if allow_discretionary else None,
                 "cargo_transfer_ids": [item["id"] for item in transfer_rows],
                 "cargo_transfer_weight_lbs": transfer_weight, "cargo_room_lbs": fake["cargo_room_lbs"],
                 "range_advisory": fake["performance_plan"]["range_advisory"],
@@ -8669,6 +8732,56 @@ _CARGO_EXTERNAL_DISPOSITION = """s.status='WITHDRAWN' AND (
     OR s.id IN (SELECT b.shipment_id FROM bridge_inbound b WHERE b.status='released'))"""
 
 
+def recovery_charters(con, rows, offered_sectors, rules, pilot, now):
+    if not pilot:
+        return {}
+    candidates = [r for r in rows if r["recovery_selectable"] and r["recovery_class"] not in ("standard", "recovered")
+                  and not r["road"] and not offered_sectors.get(r["id"])]
+    if not candidates:
+        return {}
+    origin_filter = va.pilot_location(pilot, con) if rules.get("enforce_pilot_location", True) else None
+    stations = {r["current_station"] for r in candidates if not origin_filter or r["current_station"] == origin_filter}
+    frames = {}
+    for frame in con.execute("""SELECT * FROM airframes WHERE status='Available' AND ownership<>'wet_lease'
+        AND location IN (SELECT value FROM json_each(?)) ORDER BY reg""", (json.dumps(sorted(stations)),)):
+        frames.setdefault(frame["location"], []).append(dict(frame))
+    result = {}
+    budget = 8
+    for row in candidates:
+        dep, arr = row["current_station"], row["destination"]
+        data = cargo_network.shipment_data(row["routing_data"])
+        if cargo_network.external_custody(row["custody_key"], data):
+            continue
+        for frame in frames.get(dep, ())[:4]:
+            if budget <= 0:
+                return result
+            budget -= 1
+            code = frame["type"]
+            if code not in FLEET or FLEET[code].get("retired"):
+                continue
+            try:
+                o, d = (otto.positioning.airport(globals(), station, FLEET[code]) for station in (dep, arr))
+                mission, _ = build_charter(dict(origin=dep, destination=arr, aircraft=code, warehouse_recovery=True,
+                                                flight_number="PAC8999"))
+                zone = flight_zone(mission, stop_at_restriction=True, at=now, con=con)
+                if zone and zone["level"] == "restricted":
+                    continue
+                problem, _ = va.check_booking(mission, code, frame["reg"], rules)
+                if problem or va.blocking_airframe_writeup(con, frame["asset_id"], now):
+                    continue
+                room = transfer_room(mission, code, pilot_id=pilot, con=con)
+                item = {"id": row["id"], "awb": row["awb"], "data": data, "pieces": row["pieces"],
+                        "gross_weight_lbs": row["gross_weight_lbs"]}
+                prelim = dict(mission=mission, aircraft=code, airframe=frame["reg"], flight_number="PAC8999",
+                              requested_at=now, manifest_seed="recovery-quote", ofp=None)
+                build_dispatch_with_transfers(prelim, [item], room_lbs=room, captain=dispatch_pilot())
+            except ValueError:
+                continue
+            result[row["id"]] = dict(origin=o["icao"], destination=d["icao"], aircraft=code)
+            break
+    return result
+
+
 @app.get("/api/cargo/overview")
 def cargo_overview():
     """The cargo operation at a glance: what's waiting where (and for which onward flight), what's in the air,
@@ -8806,30 +8919,62 @@ def cargo_shipments_api():
     page = max(1, request.args.get("page", 1, type=int))
     sort = {"deadline": "deadline IS NULL, deadline ASC", "weight": "s.gross_weight_lbs DESC",
             "station": "s.current_station ASC", "recent": "s.updated_at DESC"}
-    order = sort.get(request.args.get("sort"), sort["deadline" if view == "opportunities" else "recent"])
-    filter_clause = " WHERE " + " AND ".join(where) if where else ""
     selected = station and station != "ALL"
-    clause = filter_clause + ((" AND " if where else " WHERE ") + "s.current_station=?" if selected else "")
-    scoped_params = [*params, station] if selected else params
     counts = {}
     with db() as con:
         con.execute("BEGIN")
+        prefix, recovery_params = "", []
+        source = " FROM cargo_shipments s "
+        recovery_select = ""
+        rules = settings() if view == "opportunities" else {}
+        recovery = view == "opportunities" and cargo_recovery.available(con, rules)
+        lanes = scheduled_connectivity(con) if view == "opportunities" else []
+        if recovery:
+            category = request.args.get("category", "")
+            if category not in cargo_recovery.CATEGORIES:
+                return jsonify(error="Choose a freight category."), 400
+            prefix, recovery_params = cargo_recovery.cte(con, lanes, rules, now, pilot=pilot_id)
+            source += " JOIN recovery_rows r ON s.id=r.id "
+            if request.args.get("availability") != "all" or category:
+                where.append("r.selectable")
+            where.append(cargo_recovery.CATEGORIES[category])
+            recovery_select = ",r.recovery_class,r.since,r.urgency,r.direct,r.via,r.road,r.selectable AS recovery_selectable"
+            sort.update(urgency="r.urgency DESC,r.deadline IS NULL,r.deadline", dwell="r.since ASC",
+                        destination="s.destination ASC", onward="r.direct DESC,r.via IS NOT NULL DESC,r.road DESC")
+        order = sort.get(request.args.get("sort"), sort["deadline" if view == "opportunities" else "recent"])
+        filter_clause = " WHERE " + " AND ".join(where) if where else ""
+        clause = filter_clause + ((" AND " if where else " WHERE ") + "s.current_station=?" if selected else "")
+        scoped_params = [*params, station] if selected else params
+        summary_fields = """, COUNT(*) FILTER (WHERE r.selectable AND r.recovery_class<>'standard') AS awbs,
+            COALESCE(SUM(r.gross_weight_lbs) FILTER (WHERE r.selectable AND r.recovery_class<>'standard'),0) AS lbs,
+            COUNT(*) FILTER (WHERE r.selectable AND r.urgency>=2) AS urgent_awbs,
+            COALESCE(SUM(r.gross_weight_lbs) FILTER (WHERE r.selectable AND r.urgency>=2),0) AS urgent_lbs""" if recovery else ""
         if request.args.get("station_counts") == "1":
-            groups = {row[0]: (row[1], row[2]) for row in con.execute(
-                "SELECT s.current_station,COUNT(*),COALESCE(SUM(s.gross_weight_lbs),0) FROM cargo_shipments s" +
-                filter_clause + " GROUP BY s.current_station", params)}
-            total, total_lbs = groups.get(station, (0, 0)) if selected else (
-                sum(n for n, _ in groups.values()), sum(lbs for _, lbs in groups.values()))
+            groups = {row[0]: row for row in con.execute(
+                prefix + "SELECT s.current_station,COUNT(*) AS n,COALESCE(SUM(s.gross_weight_lbs),0) AS weight" + summary_fields + source +
+                filter_clause + " GROUP BY s.current_station", (*recovery_params, *params))}
+            scoped = [groups[station]] if selected and station in groups else [] if selected else list(groups.values())
+            total = sum(row["n"] for row in scoped)
+            total_lbs = sum(row["weight"] for row in scoped)
             admin = view == "opportunities" and auth.scheduling_administrator(con, auth.session_pilot(con))
             can_manage = bool(admin and cargo_orders.enabled(settings()))
-            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage else set()))
-            counts = dict(station_counts=[dict(icao=code, shipments=groups.get(code, (0, 0))[0]) for code in stations],
+            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage and not request.args.get("category") else set()))
+            counts = dict(station_counts=[dict(icao=code, shipments=groups[code]["n"] if code in groups else 0) for code in stations],
                           can_manage_inventory=can_manage)
+            if recovery:
+                counts["recovery_summary"] = {key: sum(row[key] for row in scoped)
+                                               for key in ("awbs", "lbs", "urgent_awbs", "urgent_lbs")}
         else:
-            total, total_lbs = con.execute(
-                "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, scoped_params).fetchone()
+            aggregate = con.execute(
+                prefix + "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0)" + summary_fields + source + clause,
+                (*recovery_params, *scoped_params)).fetchone()
+            total, total_lbs = aggregate[:2]
+            if recovery:
+                counts["recovery_summary"] = {key: aggregate[key] for key in ("awbs", "lbs", "urgent_awbs", "urgent_lbs")}
+        if recovery and selected and request.args.get("station_counts") == "1":
+            prefix, recovery_params = cargo_recovery.cte(con, lanes, rules, now, pilot=pilot_id, station=station)
         page = min(page, max(1, (total+size-1)//size))
-        rows = con.execute("""SELECT s.id, s.awb, s.origin, s.destination, s.current_station, s.status,
+        rows = con.execute(prefix + """SELECT s.id, s.awb, s.origin, s.destination, s.current_station, s.status,
             s.shipper, s.consignee, s.commodity, s.pieces, s.gross_weight_lbs, s.chargeable_weight_kg,
             s.priority, s.handling, s.security_status, s.created_at, s.updated_at,
             s.data AS routing_data, s.booking_key AS custody_key,
@@ -8852,16 +8997,15 @@ def cargo_shipments_api():
             (s.booking_key LIKE 'ORDER:%') AS is_order,
             CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.season_name') END AS season_name,
             CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.recovery_for') END AS recovery_for
-            FROM cargo_shipments s
+            """ + recovery_select + source + """
             LEFT JOIN otto_flights f ON f.id=substr(s.reserved_booking_key,6)
                 AND s.reserved_booking_key LIKE 'OTTO:%'
             LEFT JOIN cargo_movements m ON m.id=(
                 SELECT m2.id FROM cargo_movements m2 WHERE m2.shipment_id=s.id ORDER BY m2.event_time DESC,m2.id DESC LIMIT 1
             )""" + clause + f" ORDER BY {order},s.awb,s.id LIMIT ? OFFSET ?",
-            (now, pilot_id, now, pilot_id, *scoped_params, size, (page-1)*size)).fetchall()
+            (*recovery_params, now, pilot_id, now, pilot_id, *scoped_params, size, (page-1)*size)).fetchall()
         observed = cargo_airborne_shipments(con, now) if view != "opportunities" else set()
         retained = warehouses.onboard_cargo(con) if any(row["otto_status"] in ("Committed","Settling") for row in rows) else {}
-        lanes = scheduled_connectivity(con) if view == "opportunities" and rows else []
         routes_by_origin = {}
         for route in lanes:
             if route.get("category") == "Scheduled":
@@ -8869,7 +9013,7 @@ def cargo_shipments_api():
         routing = {}
         dispatch_policy = cargo_network.revised_dispatch() if lanes else False
         for row in rows if view == "opportunities" else ():
-            if row["reserved"] or row["held"]:
+            if row["reserved"] or row["held"] or recovery and not row["recovery_selectable"]:
                 continue
             item = dict(row)
             try:
@@ -8890,9 +9034,17 @@ def cargo_shipments_api():
                 if eligible:
                     sectors[target] = "Direct" if target == item["destination"] else "Road feeder" if truck else "Onward"
             routing[item["id"]] = sectors
+        charter_options = recovery_charters(con, rows, routing, rules, pilot_id, now) if recovery else {}
     out = []
     for row in rows:
         x = dict(row)
+        if recovery:
+            x["recovery"] = cargo_recovery.public(row, now) if row["recovery_selectable"] else None
+            if x["recovery"]:
+                x["recovery"]["charter"] = charter_options.get(x["id"])
+            x.pop("last_pilot", None)
+            for field in ("recovery_class", "since", "urgency", "direct", "via", "road", "recovery_selectable"):
+                x.pop(field)
         x.pop("routing_data")
         x.pop("custody_key")
         otto_status, otto_arrival = x.pop("otto_status"), x.pop("otto_arrival")

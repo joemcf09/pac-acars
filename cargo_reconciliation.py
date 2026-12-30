@@ -264,6 +264,27 @@ def describe(con, row, tables, held, now, *, effect_index=None, review_index=Non
     manifest_findings = bool(findings)
     sid = row["id"]
     history = movements(con, sid)
+    if "cargo_discretionary_movements" in tables:
+        audit = con.execute("""SELECT id,booking_key,channel,actor,acknowledged_at,policy_version,
+            unloading,state,arrival_id FROM cargo_discretionary_movements WHERE shipment_id=?""", (sid,)).fetchall()
+        events = {event["id"]: event for event in history}
+        audit_ids = {entry["id"] for entry in audit}
+        if any(safe_object(event["details"]).get("discretionary_release") not in audit_ids
+               for event in history if "discretionary_release" in safe_object(event["details"])):
+            findings["missing_discretionary_release"] = True
+        for entry in audit:
+            if (not entry["actor"] or not entry["acknowledged_at"] or not entry["policy_version"]
+                    or (entry["channel"] == "staff_otto") != entry["booking_key"].startswith("OTTO:")
+                    or not any(event["event_key"] == f"transfer-booking:{entry['booking_key']}:{sid}" for event in history)):
+                findings["discretionary_authorization"] = True
+            arrival = events.get(entry["arrival_id"])
+            if entry["state"] in ("completed", "diverted", "rejected", "pending_review") and (
+                    not arrival or arrival["event_type"] != "FLIGHT_ARRIVAL"
+                    or safe_object(arrival["details"]).get("discretionary_release") != entry["id"]):
+                findings["discretionary_arrival_evidence"] = True
+            elif entry["state"] == "completed" and (arrival["to_station"] != entry["unloading"]
+                    or safe_object(arrival["details"]).get("retained_aboard")):
+                findings["discretionary_unloading_location"] = True
     bridge = bridge_evidence(con, sid, tables, row["awb"])
     source = source_of(row, data, bridge, history)
     terms = review = None

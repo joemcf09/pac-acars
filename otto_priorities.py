@@ -5,13 +5,17 @@ import math
 import time
 
 import cargo_intelligence
+import cargo_discretionary
 import cargo_management
 import cargo_network
 import cargo_orders
+import cargo_recovery
 import cargo_supply
 import company
 import finance_reporting
 import otto
+import otto_cargo
+import otto_positioning
 import schedule_operations
 import scheduled_aircraft
 from staff_capabilities import FINANCE_OBSERVER, finance_grant
@@ -46,6 +50,92 @@ def station_stock(con, now, origin):
         AND (claimed_by IS NULL OR claimed_until < ?) AND COALESCE(security_status,'') IN ('','SPX','SCO','SHR')
         AND (?='' OR current_station=?) GROUP BY current_station ORDER BY lbs DESC,current_station LIMIT ?""",
         (now, origin, origin, STATION_LIMIT + 1)).fetchall())
+
+
+def recovery_details(con, context, evaluated, frames, args, now, actor, rules, *, money):
+    """One bounded, read-only shortlist. Existing release review is still authoritative."""
+    if rules.get(cargo_discretionary.RECOVERY) is not True or not cargo_recovery.available(con, rules):
+        return None
+    routes = context["scheduled_connectivity"](con)
+    prefix, params = cargo_recovery.cte(con, routes, rules, now, station=args.get("dep", "").strip().upper() or None)
+    rows = list(con.execute(prefix + """SELECT id,current_station,destination,recovery_class,urgency,road,
+        gross_weight_lbs FROM recovery_rows WHERE selectable AND recovery_class NOT IN ('standard','recovered')
+        AND (?='' OR destination=?) ORDER BY urgency DESC,deadline IS NULL,deadline,since,id LIMIT 40""",
+        (*params, *[args.get("arr", "").strip().upper()] * 2)))
+    ids = {row["id"] for row in rows}
+    served = set()
+    for quote in evaluated:
+        matches = ids.intersection(quote["cargo_ids"])
+        quote["recovery_awbs"] = len(matches)
+        if quote["onward_awbs"] == quote["onward_covered_awbs"]:
+            served.update(matches)
+    missing = defaultdict(set)
+    for row in rows:
+        if row["id"] not in served and not row["road"]:
+            missing[row["current_station"], row["destination"]].add(row["id"])
+    result = []
+    expires = time.monotonic() + 2
+    attempts = 0
+    for (dep, arr), wanted in list(missing.items())[:5]:
+        choice = dict(kind="unavailable", origin=dep, destination=arr, recovery_awbs=len(wanted))
+        for available in frames.get(dep, ())[:MAX_TAILS]:
+            if time.monotonic() >= expires or attempts >= 6:
+                break
+            attempts += 1
+            try:
+                frame, profile, _ = otto_positioning.frame_for(con, available["reg"], context, now)
+                origin, final = (otto_positioning.airport(context, code, profile) for code in (dep, arr))
+                code = frame["type"]
+                mission = cargo_orders.empty_offer(otto_positioning.mission(origin, final, code, "OTTO", commercial=True))
+                eligible = [dict(item, claimed_by_me=False) for item in otto_cargo.shipments(
+                    con, dep, arr, routes, now, otto_cargo.ROUTE_COMPATIBLE, mission=mission)
+                    if item["destination"] == arr]
+                if not wanted.intersection(item["id"] for item in eligible):
+                    continue
+                # Screen the lightest target first to find the technical stops, then
+                # allocate from all direct freight under the ordinary deadline rules.
+                room = min(item["gross_weight_lbs"] for item in eligible if item["id"] in wanted)
+                route_inputs = dict(registration=frame["reg"], destination=arr, planning_method="preferred")
+                legs = otto_positioning.plan_route(con, route_inputs, context, now, actor, None,
+                    loading_mode="commercial", payload=room, preview_only=True)
+                room = min(leg["room_lbs"] for leg in legs)
+                selected = context["automatic_cargo"](con, mission, code, room=room, now=now, eligible=eligible,
+                    max_shipments=cargo_network.TRANSFER_LIMIT,
+                    arrival_at=now + sum(leg["estimate"]["block_min"] * 60 for leg in legs) +
+                    (len(legs)-1)*otto_positioning.TURN_SECONDS)
+                count = len(wanted.intersection(item["id"] for item in selected))
+                if not count:
+                    continue
+                sectors = [dict(origin=leg["origin"],destination=leg["destination"],flight_number="OTTO",
+                                filing_number="OTTO",planned_out=now) for leg in legs]
+                route = dict(id="recovery-preview", origin=dep, destination=arr, sectors=sectors, departure=None)
+                active = [dict(item, unload_sector=len(legs)-1) for item in selected]
+                projected, quotes, out, current = None, [], now, frame
+                for index, sector in enumerate(sectors):
+                    release = otto.positioning_release(context, route, current, profile, rules, index, "commercial", active)
+                    preferred = otto_positioning.preferred_choices(con, context, sector["origin"], sector["destination"],
+                                                                  code, at=out)
+                    nav = next((x for x in preferred if x["default"] and (x["assessment"] or {}).get("level") != "restricted"), None)
+                    body = (dict(planning_method="preferred", preferred_route=nav["id"]) if nav else
+                            dict(planning_method="estimated"))
+                    quote = otto.prepare_release(con, body, context, now, actor, release, projected, quotes, departure=out)
+                    quotes.append(quote)
+                    projected = quote["fuel"]["block"] - quote["report"]["fuel_used_lbs"]
+                    out = otto.planned_arrival(quote, out)
+                    current = otto_positioning.project_airframe(con, current, sector["destination"],
+                                                               quote["report"]["flight_min"], out, context)
+                    out += otto_positioning.TURN_SECONDS
+                finance = dict(cost=sum(q["estimates"]["total_cost"] for q in quotes),
+                               contribution=sum(q["estimates"]["profit"] for q in quotes)) if money else {}
+                choice = dict(kind="direct" if len(legs) == 1 else "multi_sector", origin=dep, destination=arr,
+                              registration=frame["reg"], aircraft=code, recovery_awbs=count,
+                              stops=[sector["destination"] for sector in sectors[:-1]],
+                              cargo_ids=[item["id"] for item in selected], **finance)
+                break
+            except (ValueError, TypeError):
+                continue
+        result.append(choice)
+    return dict(unscheduled=result, reviewed_awbs=len(ids), scheduled_awbs=len(served), attempts=attempts)
 
 
 def shed_pressure(code, inventory, config, *, unified):
@@ -252,6 +342,7 @@ def search(con, context, args, now, actor, *, money=True):
                 item["alternatives"] = [{"registration": f["reg"], "aircraft": f["type"]} for f in matching if f["reg"] != frame["reg"]][:5]
                 evaluated.append(item)
     coverage["quoted"] = quotes
+    recovery = recovery_details(con, context, evaluated, frames, args, now, actor, rules, money=money)
     cargo_counts = Counter(key for item in evaluated for key in item["cargo_ids"])
     tail_counts = Counter(item["registration"] for item in evaluated)
     for item in evaluated:
@@ -291,6 +382,6 @@ def search(con, context, args, now, actor, *, money=True):
         total = len(candidates)
         page = min(page, max(1, math.ceil(total/size)))
         result = dict(rows=candidates[(page-1)*size:page*size])
-    return dict(**result, blocked=blocked[:12] if args.get("ready")!="1" else [], network=network,
+    return dict(**result, blocked=blocked[:12] if args.get("ready")!="1" else [], network=network, recovery=recovery,
                 horizon_hours=int(horizon), as_of=now, coverage=coverage, money=money,
                 page=page, size=size, total=total, dispatch_enabled=bool(otto.policy(con)["enabled"]))

@@ -15,7 +15,9 @@ from flask import jsonify, request, session
 import aircraft_fuel
 import aircraft_performance
 import auth
+import cargo_discretionary
 import cargo_manifest
+import cargo_recovery
 import cargo_management
 import cargo_network
 import cargo_orders
@@ -211,7 +213,7 @@ def scheduled_cargo_offer(context, mission, rules):
     return (cargo_orders.empty_offer(mission) if unified else mission), unified
 
 
-def selected_cargo(con, body, context, now, origin, destination, mode, *, mission=None):
+def selected_cargo(con, body, context, now, origin, destination, mode, *, mission=None, rules=None):
     cargo_scope = otto_cargo.scope(body) if context.get("otto_cargo_consolidation") else otto_cargo.ROUTE_COMPATIBLE
     ids = body.get("cargo_ids", [])
     if mode == "positioning":
@@ -224,7 +226,8 @@ def selected_cargo(con, body, context, now, origin, destination, mode, *, missio
     if not ids and mission is None:
         raise ValueError("Select at least one shipment or explicitly choose empty positioning.")
     selected = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con), now,
-                                    cargo_scope, shipment_ids=ids, mission=mission)
+                                    cargo_scope, shipment_ids=ids, mission=mission,
+                                    discretionary_settings=context["settings"]() if rules is None else rules)
     payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if not math.isfinite(payload):
         raise ValueError("The selected cargo has an invalid payload.")
@@ -270,11 +273,12 @@ def release_inputs(con, body, context, now, *, measure=True):
                                             arrival_at=departure + block * 60)
         payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     else:
-        selected, payload = selected_cargo(con, body, context, now, origin, destination, mode, mission=rules_mission)
+        selected, payload = selected_cargo(con, body, context, now, origin, destination, mode,
+                                           mission=rules_mission, rules=rules)
         if measure and mode == "commercial":
             scope = otto_cargo.scope(body) if context.get("otto_cargo_consolidation") else otto_cargo.ROUTE_COMPATIBLE
             eligible = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con),
-                                           now, scope, mission=rules_mission)
+                                           now, scope, mission=rules_mission, discretionary_settings=rules)
     schedule = dict(network=network, id=source_id, out=planned, in_at=scheduled_in)
     return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected, auto=auto,
                            eligible_lbs=cargo_manifest.total(item["gross_weight_lbs"] for item in eligible),
@@ -370,6 +374,16 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     booking["dispatch"] = manifest
     if mode == "commercial":
         booking["otto_cargo_routing"] = {item["id"]: item["routing"] for item in selected}
+    if getattr(release, "itinerary", None):
+        booking["discretionary_itinerary"] = release.itinerary
+    if (review := cargo_discretionary.reviewed(selected)) and not load_only:
+        if ownership == "wet_lease":
+            raise ValueError("Discretionary freight requires a PAC-operated aircraft.")
+        if body.get("cargo_discretionary_ack") is not True or not actor:
+            raise ValueError(cargo_discretionary.ACKNOWLEDGEMENT)
+        if not release.schedule.get("sector"):
+            booking["discretionary_cargo"] = review
+            booking["discretionary_ack"] = dict(channel="staff_otto", actor=actor)
     dry_weight = None if ofp else (context["learned_dow"](code, "", con=con) or {}).get("dow")
     if load_only:
         return dict(booking=booking, room_lbs=room, volume_m3=occupied, available_volume_m3=usable,
@@ -458,12 +472,14 @@ def positioning_release(context, route, frame, profile, rules, index, mode, sele
     return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=active,
                            versions=otto_cargo.versions(active), payload=cargo_manifest.total(item["gross_weight_lbs"] for item in active),
                            mode="commercial" if cargo else "positioning", schedule=schedule,
-                           number=number, filing_number=sector["filing_number"])
+                           number=number, filing_number=sector["filing_number"],
+                           itinerary=positioning.PREFIX + route["id"] if cargo_discretionary.reviewed(selected) else None)
 
 
 def itinerary_cargo(con, body, context, now, route):
     mode = body.get("loading_mode", "positioning")
-    selected, _ = selected_cargo(con, body, context, now, route["origin"], route["destination"], mode)
+    rules = context["settings"]()
+    selected, _ = selected_cargo(con, body, context, now, route["origin"], route["destination"], mode, rules=rules)
     if (route.get("loading_mode", "positioning") != mode
             or route.get("cargo_versions", []) != otto_cargo.versions(selected)):
         raise ValueError("The itinerary's loading mode or selected cargo changed. Plan the route again.")
@@ -484,7 +500,15 @@ def itinerary_cargo(con, body, context, now, route):
             routing = otto_cargo.classification(routes, route["origin"], station, item["destination"],
                                                 item["data"], classify=classifiers[station],
                                                 allow_partner=not bool(item["data"].get("interline")))
-            if not routing["route_compatible"] and otto_cargo.scope(body) == otto_cargo.ROUTE_COMPATIBLE:
+            if cargo_discretionary.controlled_warehouse(rules, item["data"]):
+                evidence = cargo_network.commercial_routing(routes, route["origin"], station, item,
+                    routing["route_compatible"], routing["classification"] == "ground", routing.get("partner"),
+                    allow=cargo_discretionary.enabled(rules, cargo_discretionary.STAFF)
+                    and otto_cargo.scope(body) == otto_cargo.ALL_AVAILABLE)
+                if not evidence["manual_allowed"]:
+                    raise ValueError(evidence["reason"])
+                routing = {**routing, **evidence}
+            elif not routing["route_compatible"] and otto_cargo.scope(body) == otto_cargo.ROUTE_COMPATIBLE:
                 raise ValueError("Choose all available cargo for this intermediate unloading plan.")
         else:
             routing = item["routing"]
@@ -520,6 +544,7 @@ def prepare_positioning(con, body, context, now, actor, *, load_only=False):
         token = plans.get(str(index))
         estimate_ofp_fuel = load_only and selected_method == "simbrief" and not token and not requires_ofp
         inputs = dict(planning_method="estimated" if estimate_ofp_fuel else selected_method,
+                      cargo_discretionary_ack=body.get("cargo_discretionary_ack"),
                       preferred_route=routings.get(str(index)), plan_token=token, zone_ack=acks.get(str(index)))
         try:
             detail = prepare_release(con, inputs, context, now, actor, release, residual,
@@ -735,6 +760,9 @@ def save_sector(con, detail, flight_id, request_key, actor, now, earliest=None, 
     booking["requested_at"] = out if earliest is not None else now
     if booking["mission"].get("soc_rotation"):
         cargo_network.claim_rotation_cargo(con, booking, None, owner_key="OTTO:" + flight_id)
+    rules = va.C["settings"]()
+    if booking.get("cargo_transfer_ids") and not schedule.get("sector") and cargo_recovery.available(con, rules):
+        cargo_recovery.tag_release(con, booking, va.C["scheduled_connectivity"](con), rules, now)
     cargo_network.register_booking(con, booking, None, owner_key="OTTO:" + flight_id, now=now)
     # Keep old databases compatible. Unscheduled sources use a reserved prefix and
     # an explicit positioning release, with no legacy route or SOC sector to claim.
@@ -866,33 +894,46 @@ def transition(con, row, now):
         import otto_rotations
         otto_rotations.completed(con, row, arrival, booking)
     if remaining:
-        next_detail, *later = remaining
-        next_detail["remaining"] = later
-        next_id = uuid4().hex
-        next_issue = None
-        out = max(next_detail["schedule"]["out"] or now, arrival + positioning.TURN_SECONDS)
-        try:
-            check_released_airspace(con, va.C, next_detail, out, planned_arrival(next_detail, out))
-        except ValueError as exc:
-            # Settle the completed sector normally and retain the unlaunched
-            # itinerary for Staff. Do not reserve a new flight in restricted airspace.
-            detail["remaining"] = remaining
-            con.execute("UPDATE otto_flights SET detail=?,issue=? WHERE id=?",
-                        (encode(detail), str(exc), flight_id))
-            audit(con, flight_id, None, "positioning_sector_held_for_airspace", arrival, now,
-                  {"sector": next_detail["schedule"].get("sector"), "issue": str(exc)})
-            return
-        if not va.claim_airframe(con, row["registration"], row["aircraft"], row["arr"]):
-            next_issue = "The aircraft needs reconciliation before the next positioning sector."
-        # Transferring the hold and settling this sector succeed or roll back together.
-        # Keep the reviewed UTC schedule after an expedited sector, and allow a
-        # normal turnaround after the recorded arrival if recovery changed it.
-        save_sector(con, next_detail, next_id, uuid4().hex, row["actor"], now,
-                    earliest=arrival + positioning.TURN_SECONDS, issue=next_issue)
-        con.execute("UPDATE otto_flights SET detail=? WHERE id=?", (encode(detail), flight_id))
-        audit(con, next_id, None, "positioning_sector_committed", arrival, now, {"previous_sector": flight_id})
-        if next_detail["zone_ack"]:
-            audit(con, next_id, row["actor"], "airspace_acknowledged", arrival, now, next_detail["zone_ack"])
+        start_continuation(con, row, detail, remaining, now, arrival)
+
+
+def start_continuation(con, row, detail, remaining, now, arrival, *, retry_actor=None):
+    flight_id, booking = row["id"], detail["booking"]
+    next_detail, *later = remaining
+    if booking.get("cargo_recovery"):
+        next_detail["booking"]["cargo_recovery"] = {sid: reason for sid, reason in booking["cargo_recovery"].items()
+            if sid in next_detail["booking"]["cargo_transfer_ids"]}
+    next_detail["remaining"] = later
+    next_id = uuid4().hex
+    next_issue = None
+    out = max(next_detail["schedule"]["out"] or now, now if retry_actor else arrival + positioning.TURN_SECONDS)
+    try:
+        check_released_airspace(con, va.C, next_detail, out, planned_arrival(next_detail, out))
+    except ValueError as exc:
+        if retry_actor:
+            raise
+        detail["remaining"] = remaining
+        con.execute("UPDATE otto_flights SET detail=?,issue=? WHERE id=?", (encode(detail), str(exc), flight_id))
+        audit(con, flight_id, None, "positioning_sector_held_for_airspace", arrival, now,
+              {"sector": next_detail["schedule"].get("sector"), "issue": str(exc)})
+        return
+    if retry_actor:
+        frame, _, _ = positioning.frame_for(con, row["registration"], va.C, now)
+        if frame["asset_id"] != row["asset_id"] or frame["location"] != row["arr"]:
+            raise ValueError("The reviewed aircraft is no longer at the technical stop.")
+    if not va.claim_airframe(con, row["registration"], row["aircraft"], row["arr"]):
+        if retry_actor:
+            raise ValueError("The aircraft needs reconciliation before resuming.")
+        next_issue = "The aircraft needs reconciliation before the next positioning sector."
+    con.execute("""UPDATE cargo_shipments SET reserved_booking_key=? WHERE reserved_booking_key=?
+        AND current_station=? AND status='BOOKED' AND id IN (SELECT value FROM json_each(?))""",
+        ("OTTO:" + next_id, "OTTO:" + flight_id, row["arr"], encode(next_detail["booking"]["cargo_transfer_ids"])))
+    save_sector(con, next_detail, next_id, uuid4().hex, row["actor"], now, earliest=out, issue=next_issue)
+    detail.pop("remaining", None)
+    con.execute("UPDATE otto_flights SET detail=?,issue=NULL WHERE id=?", (encode(detail), flight_id))
+    audit(con, next_id, retry_actor, "positioning_sector_committed", arrival, now, {"previous_sector": flight_id})
+    if next_detail["zone_ack"]:
+        audit(con, next_id, row["actor"], "airspace_acknowledged", arrival, now, next_detail["zone_ack"])
 
 
 def busy_error(exc):
@@ -1017,6 +1058,12 @@ def recover(con, row, actor, body, now):
     unscheduled = row["source_id"].startswith(positioning.PREFIX)
     detail = json.loads(row["detail"])
     rotation = detail["booking"]["mission"].get("soc_rotation")
+    if body.get("action") == "retry" and unscheduled and row["status"] == "Completed" and row["issue"] and detail.get("remaining"):
+        if not policy(con)["enabled"]:
+            raise ValueError("Otto is disabled in Feature Management.")
+        start_continuation(con, row, detail, detail["remaining"], now, row["arrived_at"] or row["in_at"], retry_actor=actor)
+        audit(con, row["id"], actor, "itinerary_resumed", now, now, {"reason": reason})
+        return
     if body.get("action") != "cancel" or row["status"] != "Committed" or (
         now >= row["out_at"] and not ((unscheduled or rotation) and row["issue"])
     ):
@@ -1488,9 +1535,12 @@ def register(app, context, clock=None):
                             raise ValueError("The aircraft is already at the destination.")
                         blocked = []
                         freight = otto_cargo.shipments(con, origin["icao"], destination["icao"],
-                            context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args), blocked=blocked)
+                            context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args), blocked=blocked,
+                            discretionary_settings=context["settings"]())
                         distance = positioning.route_distance(context, origin, destination)
                         return jsonify(cargo=otto_cargo.cargo_rows(con, freight, origin["icao"], destination["icao"]), now=now,
+                                       positioning=True, discretionary_enabled=cargo_discretionary.enabled(
+                                           context["settings"](), cargo_discretionary.STAFF),
                                        cargo_manifest_exclusions=blocked,
                                        warehouses=warehouse_planning(con, context["settings"](), origin["icao"], destination["icao"]),
                                        range_advisory=aircraft_performance.range_advisory(profile, distance),
@@ -1572,13 +1622,15 @@ def register(app, context, clock=None):
                                else otto_cargo.ROUTE_COMPATIBLE)
                 blocked = []
                 freight = otto_cargo.shipments(con, origin, mission["destination"]["icao"],
-                    context["scheduled_connectivity"](con), now, cargo_scope, mission=mission if unified else None, blocked=blocked)
+                    context["scheduled_connectivity"](con), now, cargo_scope, mission=mission if unified else None,
+                    blocked=blocked, discretionary_settings=rules)
                 eligible = otto_cargo.cargo_rows(con, freight, origin, mission["destination"]["icao"])
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
             return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames,
                            aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now,
                            cargo_manifest_exclusions=blocked,
+                           discretionary_enabled=cargo_discretionary.enabled(rules, cargo_discretionary.STAFF),
                            unified_persistent_cargo=unified, **option_details)
 
     def zone_error(exc, actor):

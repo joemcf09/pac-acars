@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 
+import cargo_discretionary as discretionary
 import cargo_manifest
 import uld_load
 
@@ -70,6 +71,9 @@ def migrate(con):
     con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_delivery_report_period
                   ON cargo_movements(event_time,shipment_id,pirep_id)
                   WHERE event_type='FLIGHT_ARRIVAL' AND status IN ('DELIVERED','DELIVERED_LATE')""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_recovery_arrival ON cargo_movements(event_time,shipment_id)
+        WHERE event_type='FLIGHT_ARRIVAL' AND CASE WHEN json_valid(details) THEN
+        json_type(details,'$.recovery_class')='text' ELSE 0 END""")
     columns = {row["name"] for row in con.execute("PRAGMA table_info(cargo_shipments)")}
     if "reserved_booking_key" not in columns:
         con.execute("ALTER TABLE cargo_shipments ADD COLUMN reserved_booking_key TEXT")
@@ -84,6 +88,7 @@ def migrate(con):
     con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_booked_origin ON cargo_shipments(booking_key)
         WHERE status='BOOKED' AND reserved_booking_key IS NULL""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_status_updated ON cargo_shipments(status, updated_at)")
+    discretionary.migrate(con)
     # HUM is the IATA code for human remains. PAC once used it for humanitarian aid: take it off stored relief freight.
     for row in con.execute("SELECT id, handling FROM cargo_shipments WHERE handling LIKE '%\"HUM\"%'").fetchall():
         codes = [c for c in json.loads(row["handling"] or "[]") if c != "HUM"] or ["GEN"]
@@ -225,6 +230,30 @@ def transfer_exclusion(row, kind, reason):
                 gross_weight_lbs=float(weight) if weight is not None else None, kind=kind, reason=reason)
 
 
+def commercial_routing(routes, origin, unload, item, compatible, truck, partner, *, restriction=None, allow=False):
+    data, final = item["data"], item["destination"]
+    if not compatible:
+        if external_custody(item["booking_key"], data):
+            restriction = restriction or "Interline freight must follow its authorized routing."
+        elif not station_code(unload) or unload in (origin, item["origin"]) or final == origin:
+            restriction = restriction or "This movement would return the freight or has no commercial unloading point."
+    services = (not compatible or (unload != final and not (truck or partner))) and any(
+        (r.get("origin") or {}).get("icao") == unload and (r.get("destination") or {}).get("icao") == final
+        and r.get("category") == "Scheduled" and not (r.get("contract") or r.get("contract_id"))
+        and r.get("customer_ref") in (None, data.get("customer_ref")) for r in routes)
+    detour = False
+    if not compatible and (services or nearby(unload, final)):
+        before, after, incoming = (station_distance(a, b) for a, b in
+                                   ((origin, final), (unload, final), (origin, unload)))
+        detour = None not in (before, after, incoming) and (after >= before or incoming + after > MAX_DETOUR * before)
+    result = discretionary.classification(origin=origin, unload=unload, final=final, compatible=compatible,
+        truck=truck, partner=partner, services=services, data=data, detour=detour, restriction=restriction,
+        discretionary=allow)
+    if result["automatic_allowed"]:
+        result["automatic_allowed"] = automatic_progress({**item, "truck": truck}, origin, unload)
+    return result
+
+
 def release_priority(item, unload, arrival_at):
     due = item["customer_deadline"]
     if arrival_at is None:
@@ -279,7 +308,8 @@ def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, rel
         ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", args).fetchall()
 
 
-def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None, blocked=None, selected_ids=None):
+def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None,
+                     blocked=None, selected_ids=None, discretionary_review=False, include_discretionary=False):
     """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
@@ -304,13 +334,15 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     available, itinerary = [], {}
     routes = list(routes)
     dispatch_policy = revised_dispatch()
+    held = current_manifest_refs(con, include_otto=True) if include_discretionary and rows else (set(), set())
     for row in rows:
         if rotation and row["destination"] in rotation.get("technical_stops", ()):
             if blocked is not None:
                 blocked.append(transfer_exclusion(row, "route", "Final destination is a technical stop on this rotation."))
             continue
         item = dict(row)
-        item.pop("updated_at")
+        if not discretionary_review:
+            item.pop("updated_at")
         if not release_fields:
             item.pop("handling")
         by, until = item.pop("claimed_by", None), item.pop("claimed_until", None) or 0
@@ -342,6 +374,25 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
                        if not external and (not ok or truck and data.get("truck_from") != destination) else None)
             itinerary[key] = (ok or bool(partner), truck and not partner, partner)
         ok, truck, partner = itinerary[key]
+        if discretionary_review:
+            restriction = allocation_problem(con, item, mission or {}) if ok or include_discretionary else None
+            if include_discretionary and (item["id"] in held[0] or item["awb"] in held[1]):
+                restriction = f"AWB {item['awb']} already appears on an active manifest."
+            item["routing"] = commercial_routing(routes, origin, destination, item, ok, truck, partner,
+                                                 restriction=restriction, allow=include_discretionary)
+            if not item["routing"]["manual_allowed"]:
+                if blocked is not None:
+                    blocked.append(dict(transfer_exclusion(row, "restriction" if restriction or
+                        item["routing"]["classification"] == "prohibited" else "route", item["routing"]["reason"]),
+                        routing=item["routing"]))
+                continue
+            receipt = item.pop("receipt", None)
+            item["customer_deadline"] = retained_deadline(receipt, data)
+            item["truck"] = truck
+            if partner:
+                item["onward_partner"] = partner
+            available.append(item)
+            continue
         problem = (allocation_problem(con, item, mission) if mission is not None and ok else
                    "The commercial unloading point cannot serve this destination under the current route and cargo rules."
                    if not ok else None)
@@ -409,7 +460,8 @@ def validate_transfer_ids(shipment_ids):
         raise ValueError("A transfer shipment was selected more than once.")
 
 
-def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None, *, mission=None):
+def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None, *, mission=None,
+                       include_discretionary=False):
     validate_transfer_ids(shipment_ids)
     if booking_key:
         allowed = {}
@@ -437,7 +489,8 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
     else:
         # Keep warehouse provenance for the shared packer's compatibility check.
         allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id,
-                   release_fields=True, mission=mission, selected_ids=shipment_ids)}
+                   release_fields=True, mission=mission, selected_ids=shipment_ids,
+                   discretionary_review=include_discretionary, include_discretionary=include_discretionary)}
     selected = []
     for shipment_id in shipment_ids:
         item = allowed.get(shipment_id)
@@ -507,15 +560,19 @@ def held_booking_lines(booking):
                 yield item
 
 
-def current_manifest_refs(con, *, other_than=None):
+def current_manifest_refs(con, *, other_than=None, include_otto=False):
     """IDs and AWBs in currently held manifests, including older AWB-only manifests."""
     ids, awbs = set(), set()
-    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bookings'").fetchone():
-        return ids, awbs
-    for pid, raw in con.execute("SELECT pilot_id,data FROM bookings"):
-        if pid == other_than:
-            continue
-        for item in held_booking_lines(shipment_data(raw)):
+    tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('bookings','otto_flights')")}
+    manifests = []
+    if "bookings" in tables:
+        manifests.extend(shipment_data(raw) for pid, raw in con.execute("SELECT pilot_id,data FROM bookings")
+                         if other_than is None or pid != other_than)
+    if include_otto and "otto_flights" in tables:
+        manifests.extend(shipment_data(raw).get("booking") or {} for (raw,) in con.execute(
+            "SELECT detail FROM otto_flights WHERE status IN ('Committed','Enroute','Settling')"))
+    for manifest in manifests:
+        for item in held_booking_lines(manifest):
             sid, awb = item.get("shipment_id"), item.get("awb")
             if isinstance(sid, str):
                 ids.add(sid)
@@ -777,6 +834,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                 VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (shipment_id, f"transfer-booking:{booking_key}:{shipment_id}", "TRANSFER_BOOKED", now, origin, destination,
                  pilot_id, dispatch.get("flight"), "BOOKED", transfer_details))
+            discretionary.commit(con, booking, booking_key, shipment_id, now)
 
     return [shipment_id for _, shipment_id, _, _, _, _ in registered]
 
@@ -880,8 +938,11 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         previous_station = row["current_station"]
         routing = otto_routing.get(shipment_id)
         data = shipment_data(row["data"])
+        reviewed_transfer = con.execute("""SELECT id FROM cargo_discretionary_movements
+            WHERE shipment_id=? AND state='released' AND (booking_key=? OR continuation=?)""",
+            (shipment_id, key, discretionary.continuation(booking))).fetchone()
         partner = None
-        if (_ctx["handoff"] and shipment.get("transfer") and (pirep_id or otto_id) and not pirep.get("demo") and actual_station == planned_station
+        if (not reviewed_transfer and _ctx["handoff"] and shipment.get("transfer") and (pirep_id or otto_id) and not pirep.get("demo") and actual_station == planned_station
                 and actual_station != row["destination"] and not external_custody(row["booking_key"], data)
                 and not (rotation and rotation["stop"] == "technical")
                 and (not otto_id or (routing and routing.get("classification") == "partner" and not routing.get("technical_stop")))):
@@ -902,7 +963,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                 status = "DELIVERED_LATE" if late else "DELIVERED"
             elif partner:
                 status = AWAITING_HANDOFF
-            elif ((not routing or routing["classification"] == "ground")
+            elif (not reviewed_transfer and (not routing or routing["classification"] == "ground")
                   and (data.get("truck_from") == actual_station
                        or (nearby(actual_station, row["destination"]) and not
                            (_ctx["routes"] and has_route(list(_ctx["routes"]()), actual_station, row["destination"]))))):
@@ -918,7 +979,11 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         retained = bool(rotation and routing and routing.get("technical_stop") and actual_station == planned_station
                         and flight_status in ("Delivered", "Delivered late") and not pirep.get("demo")
                         and pirep.get("review_status") != "Rejected")
-        new_native_arrival = (not retained and status == "AT_STATION" and station_code(actual_station)
+        otto_retained = bool(reviewed_transfer and not rotation and otto_id and routing and routing.get("technical_stop")
+                             and booking.get("discretionary_itinerary") and actual_station == planned_station
+                             and flight_status in ("Delivered", "Delivered late"))
+        retention_owner = "ROT:" + rotation["id"] if retained else key if otto_retained else None
+        new_native_arrival = (not retention_owner and status == "AT_STATION" and station_code(actual_station)
                               and actual_station not in (previous_station, row["origin"])
                               and row["booking_key"].startswith("ORDER:") and not pirep.get("demo"))
         details = json.dumps({"flight_status": flight_status, "planned_destination": dispatch.get("destination", {}).get("icao"),
@@ -926,6 +991,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                               **({"otto_routing": routing, "aircraft": booking["aircraft"], "registration": booking["airframe"]}
                                  if routing else {}),
                               **({"soc_rotation": rotation["id"], "retained_aboard": retained} if rotation else {}),
+                              **({"retained_aboard": True} if otto_retained else {}),
                               **(uld_load.retained_units(dispatch, shipment["awb"]) if retained else {}),
                               **({"continued_rotation_from": rotation["itinerary_origin"]}
                                  if rotation and shipment_id in (booking.get("rotation_aboard") or {})
@@ -934,6 +1000,12 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                               **({"onward_partner": partner} if status == AWAITING_HANDOFF else {}),
                               **({"native_intermediate_arrival": True} if new_native_arrival else {}),
                               **({"otto_id": otto_id} if otto_id else {}),
+                              **({"discretionary_release": reviewed_transfer["id"]} if reviewed_transfer else {}),
+                              **({"recovery_class": booking["cargo_recovery"][shipment_id]}
+                                 if shipment_id in (booking.get("cargo_recovery") or {}) and not retained
+                                 and not (routing or {}).get("technical_stop") and not pirep.get("demo") else {}),
+                              **({"customer_deadline": deadline} if deadline is not None and
+                                 shipment_id in (booking.get("cargo_recovery") or {}) else {}),
                               **({"care": care_by_awb[shipment.get("awb")]} if shipment.get("awb") in care_by_awb else {})},
                              separators=(",", ":"))
         inserted = con.execute("""INSERT OR IGNORE INTO cargo_movements
@@ -943,13 +1015,20 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
             (shipment_id, event_key, "FLIGHT_ARRIVAL", now, previous_station, actual_station, pilot_id,
              dispatch.get("flight"), pirep_id, status, details)).rowcount
         if inserted:
+            if reviewed_transfer:
+                if pirep.get("demo") or (flight_status not in ("Delivered", "Delivered late", "Diverted")):
+                    discretionary.cancel(con, key, shipment_id, itinerary=discretionary.continuation(booking))
+                else:
+                    discretionary.arrival(con, booking, key, shipment_id, event_key, actual_station,
+                                          retained=retained or otto_retained, now=now,
+                                          pending=pirep.get("review_status") == "Pending")
             if status == AWAITING_HANDOFF:
                 _ctx["handoff"](con, row, shipment, actual_station, partner, dispatch.get("flight"),
                                            event_key, now, pirep_id, otto_id)
             con.execute("""UPDATE cargo_shipments SET current_station=?, status=?, reserved_booking_key=?,
                 reserved_previous_status=NULL, claimed_by=NULL, claimed_until=NULL, updated_at=? WHERE id=?""",
                 (row["destination"] if trucked else (actual_station or previous_station),
-                 "BOOKED" if retained else status, "ROT:" + rotation["id"] if retained else None, now, shipment_id))
+                 "BOOKED" if retention_owner else status, retention_owner, now, shipment_id))
 
 
 def _save_recovery(con, booking, key, pirep_id, pilot_id, shipment, units, source_awbs, source_ref):
@@ -1185,6 +1264,7 @@ def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, o
                     (sid, f"{event}:{key}:{sid}:{revision or 0}", event, now, station, station, pilot_id,
                      dispatch.get("flight"), status, json.dumps(details)))
         if explicit:
+            discretionary.cancel(con, key, sid, itinerary=discretionary.continuation(booking))
             released.append(sid)
     return released
 
@@ -1202,7 +1282,7 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
     moved = 0
     handoff_state = "h.state" if _ctx["handoff"] else "NULL"
     handoff_join = "LEFT JOIN bridge_handoffs h ON h.shipment_id=s.id" if _ctx["handoff"] else ""
-    arrivals = con.execute(f"""SELECT m.shipment_id, m.from_station, m.to_station, m.status, m.flight_number, m.pilot_id,
+    arrivals = con.execute(f"""SELECT m.id AS movement_id,m.shipment_id, m.from_station, m.to_station, m.status, m.flight_number, m.pilot_id,
         s.destination, s.status AS current_status, s.booking_key, s.reserved_booking_key,
         {handoff_state} AS handoff_state
         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
@@ -1232,6 +1312,7 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
                 (recovery["id"], f"{event}:{pirep_id}:{recovery['id']}:{event_number}", event, now,
                  recovery["current_station"], recovery["current_station"], pirep_id, wanted, "{}"))
     for a in arrivals:
+        discretionary.outcome(con, a["movement_id"], accepted, keep_cargo)
         if (a["reserved_booking_key"] is not None or a["current_status"] in ("BOOKED", "WITHDRAWN")
                 or a["handoff_state"] in ("sending", "published")
                 or (a["booking_key"].startswith("INTERLINE:") and not local_bridge_custody(con, a["shipment_id"]))):

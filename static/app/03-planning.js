@@ -95,7 +95,7 @@ function lsKey(m) {
   const transfers = m.unified_persistent_cargo && chosen === undefined ? "auto" : (chosen || []).slice().sort().join(",");
   const left = (S.offloadUnits?.[m.id] || []).slice().sort().join(",");
   const plan = !S.ofpErrors?.length && S.ofp ? [S.ofp.request_id, S.ofp.generated, S.ofp.block_fuel_lbs, S.ofp.payload_lbs].join(",") : "";
-  return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|${S.airframe || ""}|${transfers}|${left}|${m.charter ? JSON.stringify(m.charter) : ""}|${plan}`;
+  return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|${S.airframe || ""}|${transfers}|${left}|${m.charter ? JSON.stringify(m.charter) : ""}|${plan}|${S.showDiscretionary?.[m.id] === true}`;
 }
 function planningCargoIds(m) {
   return S.cargoTransferIds?.[m.id] ?? (m.unified_persistent_cargo ? S.lsCache?.[lsKey(m)]?.cargo_transfer_ids : []);
@@ -294,7 +294,7 @@ async function ensureLoadsheet(m) {
   const prior = Object.entries(S.lsCache).find(([k]) => k.startsWith(`${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|`))?.[1];
   const savedSeed = S.planningSeedByMission?.[m.id];
   const ofp = S.ofpErrors?.length ? undefined : S.ofp ?? undefined;
-  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id], offload_units: S.offloadUnits?.[m.id] || [], ofp_block_fuel_lbs: ofp?.block_fuel_lbs, ofp } });
+  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id], show_discretionary: S.showDiscretionary?.[m.id] === true, offload_units: S.offloadUnits?.[m.id] || [], ofp_block_fuel_lbs: ofp?.block_fuel_lbs, ofp } });
   return (S.lsCache[key] = ls);
 }
 async function loadLoadsheet(m) {
@@ -492,7 +492,9 @@ function loadsheetHTML(ls, m) {
   const partial = !ls.ferry && ls.payload_requested > plannedLbs + 50;
   const units = (ls.positions || []).length, tail = ls.tail && ls.tail !== "—" ? ls.tail : "";
   const transferIds = new Set(ls.cargo_transfer_ids || []);
-  const transferOptions = ls.transfer_options || [];
+  const transferOptions = (ls.transfer_options || []).filter(item => !item.routing?.discretionary);
+  const advisoryOptions = (ls.transfer_options || []).filter(item => item.routing?.discretionary);
+  const advisoryPage = Math.min(S.discretionaryPage?.[m.id] || 1, Math.max(1, Math.ceil(advisoryOptions.length / 20)));
   const transferWeight = Number(ls.cargo_transfer_weight_lbs || 0);
   const totalPayload = Number(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs ?? 0);
   const uldTare = Number(ls.totals.uld_tare_lbs || 0), ownCargo = Math.max(0, totalPayload - transferWeight - uldTare);
@@ -526,11 +528,28 @@ function loadsheetHTML(ls, m) {
   </div>` : ""}
   ${S.cargoChange ? `<p class="ls-change" role="status"><b>What changed?</b> ${esc(S.cargoChange)}</p>` : ""}
   ${cargoExclusionDetails(ls.cargo_manifest_exclusions)}
+  ${ls.discretionary_enabled ? `<label><input type="checkbox" data-show-discretionary
+    ${S.showDiscretionary?.[m.id] ? "checked" : ""}> Show freight without confirmed onward routing</label>` : ""}
+  ${ls.discretionary_review ? `<p><label><input type="checkbox" data-discretionary-ack
+    ${S.discretionaryReview === ls.discretionary_review ? "checked" : ""}> ${esc(ls.discretionary_acknowledgement)}</label></p>` : ""}
+  ${advisoryOptions.length ? `<details class="ops-details" open><summary>${fmt(advisoryOptions.length)} discretionary freight options</summary>
+    <div>${advisoryOptions.slice((advisoryPage-1)*20, advisoryPage*20).map(x => `<p><label>
+      <input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}>
+      <b>${esc(x.awb)}</b> · ${esc(x.commodity)} · ${fmt(x.pieces)} pcs · ${fmt(x.gross_weight_lbs)} lb · final ${esc(x.destination)}<br>
+      ${x.routing?.discretionary ? `<small><b>${x.routing.classification === "discretionary_detour" ? "Commercial detour" : "Discretionary transfer"}</b> · ${esc(x.routing.reason)}
+        · ${esc(x.current_station)} → ${esc(x.routing.commercial_unload)} · ${x.volume_m3 == null ? "Volume unavailable" : esc(x.volume_m3) + " m³"}
+        · Deadline ${x.customer_deadline ? esc(new Date(x.customer_deadline * 1000).toLocaleString()) : "unknown"}
+        ${x.routing.onward.map(route => `· ${esc(route.kind)} ${esc(route.destination || route.stations?.join(" → ") || "")}`).join("")}</small>` : ""}
+    </label></p>`).join("")}</div>
+    <div class="row"><button type="button" class="btn ghost small" data-discretionary-page="-1" ${advisoryPage === 1 ? "disabled" : ""}>Previous</button>
+    <span>Page ${advisoryPage}</span><button type="button" class="btn ghost small" data-discretionary-page="1"
+    ${advisoryPage*20 >= advisoryOptions.length ? "disabled" : ""}>Next</button></div></details>` : ""}
   ${transferOptions.length ? `<section class="ls-transfer"><h4>${ls.unified_persistent_cargo ? "Allocate warehouse cargo" : "Choose transfer cargo"} at ${esc(ls.origin.icao)}</h4><p class="muted">Select freight already at this station and routed through ${esc(ls.destination.icao)}. It keeps its original AWB and is delivered only when it reaches its final destination.</p>
     ${ls.unified_persistent_cargo ? `<button type="button" class="btn ghost small" data-auto-cargo>Allocate automatically</button>
       <p class="ls-transfer-breakdown">${fmt(transferWeight)} lb selected · ${fmt(ls.cargo_room_lbs || 0)} lb planned aircraft payload limit.</p>`
     : `<p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight goes on top of the flight's own cargo, up to ${fmt(ls.cargo_room_lbs || 0)} lb in all (the most this aircraft lifts on this leg with the fuel planned); past that the own cargo is trimmed. ${S.ofp ? "<b>You already have an OFP: generate it again so SimBrief plans the extra weight.</b>" : ""}</p>`}
-    <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
+    <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>
+      ${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
   ${ls.weight_cap ? `<div class="notice">Loaded to its limit: the ${esc(ls.aircraft_name)} weighs about ${fmt(ls.weight_cap.dow_lbs)} lb empty (from ${ls.weight_cap.mine ? `your last ${fmt(ls.weight_cap.flights)} SimBrief plans on this type` : `${fmt(ls.weight_cap.flights)} PAC SimBrief plans`})${ls.weight_cap.riders_lbs ? ` plus ${fmt(ls.weight_cap.riders_lbs)} lb of people flying with the cargo` : ""}, so ${fmt(ls.weight_cap.lbs)} lb of cargo reaches its ${fmt(ls.weight_cap.mzfw_lbs)} lb max zero fuel weight. You'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.weight_cap.from_lbs)} lb consignment; the rest waits at the station for another flight.</div>`
     : partial && !ls.performance_problem ? `<div class="notice">With the planned fuel and available cargo space, this load sheet carries ${fmt(plannedLbs)} lb of the ${fmt(ls.payload_requested)} lb consignment.</div>` : ""}
   ${ls.performance_problem ? `<div class="notice err" role="status">${esc(ls.performance_problem)}</div>` : ls.checks.some(c => !c.ok) ? `<div class="notice err">${takeoffCheck ? `At the estimated fuel, take-off weight is ${fmt(-takeoffCheck.margin)} lb over the limit.` : "This load and fuel go over a structural limit."} Review the fuel plan, choose another aircraft, or mark units to leave on the <button type="button" class="linkish" data-lstab-go="manifest">Cargo manifest</button> tab.</div>` : ""}
@@ -606,6 +625,21 @@ function wireLeaveUnits(el, ls, m) {
   });
 }
 function wireTransferCargo(el, ls, m) {
+  const visibility = el.querySelector("[data-show-discretionary]");
+  if (visibility) visibility.onchange = () => {
+    S.showDiscretionary ||= {};
+    S.showDiscretionary[m.id] = visibility.checked;
+    loadLoadsheet(m);
+  };
+  el.querySelectorAll("[data-discretionary-page]").forEach(button => button.onclick = () => {
+    S.discretionaryPage ||= {};
+    const last = Math.ceil(ls.transfer_options.filter(item => item.routing?.discretionary).length / 20);
+    const page = Math.min(S.discretionaryPage[m.id] || 1, last);
+    S.discretionaryPage[m.id] = page + Number(button.dataset.discretionaryPage);
+    loadLoadsheet(m);
+  });
+  const ack = el.querySelector("[data-discretionary-ack]");
+  if (ack) ack.onchange = () => { S.discretionaryReview = ack.checked ? ls.discretionary_review : null; };
   const automatic = el.querySelector("[data-auto-cargo]");
   if (automatic) automatic.onclick = () => {
     delete S.lsCache?.[lsKey(m)];
@@ -615,7 +649,10 @@ function wireTransferCargo(el, ls, m) {
     loadLoadsheet(m).then(() => loadDossierEcon(m));
   };
   el.querySelectorAll("[data-transfer-id]").forEach(input => input.onchange = () => {
-    const ids = [...el.querySelectorAll("[data-transfer-id]:checked")].map(x => x.dataset.transferId);
+    const selected = new Set(ls.cargo_transfer_ids || []);
+    if (input.checked) selected.add(input.dataset.transferId);
+    else selected.delete(input.dataset.transferId);
+    const ids = Array.from(selected);
     const weight = ids.reduce((sum, id) => sum + Number(ls.transfer_options.find(x => x.id === id)?.gross_weight_lbs || 0), 0);
     const limit = Number(ls.cargo_room_lbs ?? Math.min(Number(ls.payload_requested || 0), Number(ls.limits.max_payload || 0)));
     if (weight > limit) {
@@ -626,6 +663,7 @@ function wireTransferCargo(el, ls, m) {
     S.cargoPending = { missionId: m.id, transfer: Number(ls.cargo_transfer_weight_lbs || 0),
       tare: Number(ls.totals.uld_tare_lbs || 0), payload: Number(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs ?? 0) };
     S.cargoChange = null;
+    S.discretionaryReview = null;
     S.cargoTransferIds[m.id] = ids;
     savePlanningDraft();
     delete S.lsCache?.[lsKey(m)];
@@ -1028,7 +1066,7 @@ function startDossierWatch() {
     if (S.dWatch !== w) return;
     if (S.selected?.id !== w.sel || Date.now() > w.until || S.booking || $("#view-missions").hidden) { stopDossierWatch(); if (!$("#view-missions").hidden) renderDossier(); return; }
     try {
-      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft) } });
+      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), show_discretionary: S.showDiscretionary?.[S.selected.id] === true, offload_units: S.offloadUnits?.[S.selected.id] || [], cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft) } });
       const gen = Number(r.ofp?.generated || 0);
       if (S.dWatch === w && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
         const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
@@ -1079,7 +1117,7 @@ async function simbriefGenerate(m) {
 }
 async function importGenerated(id, tries) {   // the window can close a moment before SimBrief has saved the plan
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), ofp_id: id } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), show_discretionary: S.showDiscretionary?.[S.selected.id] === true, offload_units: S.offloadUnits?.[S.selected.id] || [], cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), ofp_id: id } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP generated and imported. Switched to the ${S.fleet[sw].name} to match it.` : "OFP generated and imported.");
@@ -1090,7 +1128,7 @@ async function importGenerated(id, tries) {   // the window can close a moment b
 }
 async function importOfp(raw, ofpId) {
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), raw, ofp_id: ofpId } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), show_discretionary: S.showDiscretionary?.[S.selected.id] === true, offload_units: S.offloadUnits?.[S.selected.id] || [], cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), raw, ofp_id: ofpId } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
@@ -1104,11 +1142,16 @@ async function requestMission(ofp, zoneAck = false, capAck = false) {
       await ensureLoadsheet(mission);
       if (S.selected !== mission) return;
     }
-    const seed = (S.lsCache || {})[lsKey(S.selected)]?.seed;   // the preliminary load sheet becomes the release's load
+    const load = S.lsCache?.[lsKey(mission)];
+    const seed = load?.seed;
+    if (load?.discretionary_review && S.discretionaryReview !== load.discretionary_review) {
+      toast("Acknowledge the discretionary freight on the current load sheet before requesting this flight.");
+      return;
+    }
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
       const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, rotation_version: S.selected.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, rotation_version: S.selected.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_discretionary_review: load?.discretionary_review, cargo_discretionary_ack: !!load?.discretionary_review && load.discretionary_review === S.discretionaryReview, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

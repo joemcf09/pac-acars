@@ -29,7 +29,7 @@ async function staffCargoStock() {
   let airports = {...snapshot.airports};
   let busy = false;
   const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
-    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Cargo Integrity"};
+    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", recovery:"Discretionary Transfer and Recovery", integrity:"Cargo Integrity"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
@@ -683,6 +683,7 @@ async function staffCargoStock() {
     else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion,(origin,destination) => {
       explorerMarket = [origin,destination]; section = "preview"; render();
     });
+    else if (section === "recovery") renderCargoRecovery(panel);
     else if (section === "integrity") renderCargoIntegrity(panel);
     else finance();
   }
@@ -1335,4 +1336,87 @@ function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {})
       }
     };
   }
+}
+
+async function renderCargoRecovery(panel) {
+  const endpoint = CARGO_STAFF + "/recovery";
+  const definitions = {
+    cargo_discretionary_repeat_count:["Repeated transfers", 2, 50],
+    cargo_discretionary_aging_hours:["Cargo aging (hours)", 1, 720],
+    cargo_discretionary_deadline_hours:["Deadline warning (hours)", 1, 168]
+  };
+  panel.innerHTML = `<section data-recovery-view><nav class="row" aria-label="Recovery tools">
+    <a href="#cargo?category=recovery">Freight Opportunities</a>
+    <a href="#cargo">Station inventory</a>
+    <a href="#staff/otto?tab=priorities">Otto Dispatch Priorities</a>
+    <a href="#staff/otto?tab=positioning">Unscheduled release planning</a></nav>
+    <form class="staff-filters" aria-label="Recovery filters">
+      <label>Station<input name="station" maxlength="4"></label>
+      <label>Final destination<input name="destination" maxlength="4"></label>
+      <label>Minimum age (hours)<input name="age" type="number" min="0"></label>
+      <label>Deadline<select name="deadline"><option value="">All deadlines</option><option value="current">Current</option>
+        <option value="due">Due soon</option><option value="overdue">Overdue</option><option value="unknown">Unknown</option></select></label>
+      <label>Classification<select name="classification"><option value="">All classifications</option></select></label>
+      <label>Pilot or Staff account<input name="actor" maxlength="30"></label>
+      <label>Onward service<select name="onward"><option value="">Any</option><option value="yes">Available</option><option value="no">Without service</option></select></label>
+      <label>Cargo source<select name="source"><option value="">All sources</option><option value="order">Native order</option>
+        <option value="legacy">Legacy</option><option value="interline">Interline</option><option value="split">Split load</option></select></label>
+      <label>Minimum transfers<input name="transfers" type="number" min="0"></label>
+      <button class="btn small">Apply filters</button>
+    </form><p role="status"></p><div data-recovery-results></div></section>`;
+  const root = panel.querySelector("[data-recovery-view]");
+  const filters = root.querySelector("form"), status = root.querySelector("[role=status]");
+  let page = 1, version = 0;
+  const draw = async () => {
+    const attempt = ++version;
+    const query = new URLSearchParams(new FormData(filters));
+    query.set("page", page);
+    status.textContent = "Loading recovery inventory…";
+    try {
+      const data = await api(endpoint + "?" + query);
+      if (!root.isConnected || attempt !== version) return;
+      page = data.page;
+      const field = filters.elements.classification;
+      if (field.options.length === 1)
+        field.append(...Object.entries(data.classes).map(([key, label]) => new Option(label, key)));
+      const summary = [["Discretionary AWBs on hand", "on_hand"], ["Net freight (lb)", "net_lbs"], ["Stations", "stations"],
+        ["Without confirmed onward service", "no_onward"], ["Approaching deadline", "due"], ["Overdue", "overdue"],
+        ["Recovered in 24 h", "recovered_24h"], ["Recovered in 7 days", "recovered_7d"], ["Repeated transfers", "repeated"]];
+      const results = root.querySelector("[data-recovery-results]");
+      results.innerHTML = `<div class="cargo-summary">${summary.map(([label, key]) => `<div><span>${label}</span><strong>${fmt(data.summary[key])}</strong></div>`).join("")}</div>
+        ${cargoTable(["AWB / Commodity","Station","Final","Weight / Pieces","Deadline","Since movement","Transfers / Status","Next sector","Released by"],
+          data.shipments.map(x => [trackAwb(x.awb) + `<small>${esc(x.commodity)}</small>`, esc(x.current_station), esc(x.destination),
+            `${cargoLb(x.gross_weight_lbs)} · ${fmt(x.pieces)}`, esc(cargoClock(x.deadline)), `${fmt(x.recovery.hours_since_movement)} h`,
+            `${fmt(x.transfers)} · ${esc(x.recovery.label)}`, esc(x.recovery.next_station || "—"), esc(x.actor || "—")]))}
+        <div class="row"><button class="btn ghost small" data-recovery-page="-1" ${page === 1 ? "disabled" : ""}>Previous</button>
+          <span>Page ${page} of ${data.pages}</span><button class="btn ghost small" data-recovery-page="1" ${page === data.pages ? "disabled" : ""}>Next</button></div>
+        <details><summary>Recovery flight results in the last 7 days</summary>${cargoTable(["Operation","Flights","Unique AWBs moved","Net freight","Final deliveries","On time","Late deliveries","Operating cost"],
+          data.contributions.map(x => [x.channel === "human" ? "Human" : "Otto", fmt(x.flights), fmt(x.recovered_awbs), cargoLb(x.net_lbs),
+            fmt(x.final_awbs), fmt(x.on_time), fmt(x.delivered_overdue), cargoMoney(x.costs)]))}</details>
+        ${data.threshold_confirmation ? `<details><summary>Configure recovery thresholds</summary><form data-recovery-thresholds class="staff-filters">
+          ${Object.entries(definitions).map(([key,[label,min,max]]) => `<label>${label}<input required name="${key}" type="number" min="${min}" max="${max}" value="${data.thresholds[key]}"></label>`).join("")}
+          <label>Reason<input name="reason" maxlength="240" required></label><button class="btn small">Apply thresholds</button>
+          </form></details>` : ""}`;
+      results.querySelectorAll("[data-recovery-page]").forEach(button => button.onclick = () => {
+        page += Number(button.dataset.recoveryPage);
+        draw();
+      });
+      const thresholds = results.querySelector("[data-recovery-thresholds]");
+      if (thresholds) thresholds.onsubmit = async event => {
+        event.preventDefault();
+        event.submitter.disabled = true;
+        try {
+          await api(endpoint + "/thresholds", {method:"POST", headers:{"X-Staff-Feature-Confirmation":data.threshold_confirmation},
+            body:{previous:data.thresholds, reason:thresholds.elements.reason.value,
+              thresholds:Object.fromEntries(Object.keys(definitions).map(key => [key, thresholds.elements[key].valueAsNumber]))}});
+          await draw();
+          if (root.isConnected) status.textContent = "Recovery thresholds saved.";
+        } catch (error) { if (root.isConnected) status.textContent = error.message; }
+        finally { event.submitter.disabled = false; }
+      };
+      status.textContent = "";
+    } catch (error) { if (root.isConnected && attempt === version) status.textContent = error.message; }
+  };
+  filters.onsubmit = event => { event.preventDefault(); page = 1; draw(); };
+  await draw();
 }

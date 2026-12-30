@@ -16,6 +16,7 @@ import cargo_intelligence as intelligence
 import cargo_management as management
 import cargo_markets
 import cargo_orders
+import cargo_recovery
 import cargo_station_admin
 import cargo_supply
 import company
@@ -26,6 +27,7 @@ import otto_priorities
 import schedule_operations
 import schedule_planning
 import schedules
+import staff_roles
 import warehouses
 import worker_health
 
@@ -382,6 +384,59 @@ def register(app, context):
         return st, cargo_orders.policy(st, version[0]), version
 
     cargo_station_admin.register(app, context, BASE, read, PRIVATE)
+
+    @app.get(BASE + "/recovery")
+    def cargo_management_recovery():
+        try:
+            with closing(database()) as con, con:
+                con.execute("BEGIN")
+                pilot = auth.session_pilot(con)
+                if not pilot or not can_manage(con, pilot):
+                    return jsonify(error="Cargo Demand Management permission is required."), 403, PRIVATE
+                report = cargo_recovery.staff_report(con, context["scheduled_connectivity"](con), load(),
+                                                      request.args, time.time())
+                if not otto_priorities.can_see_finance(con, pilot):
+                    for contribution in report["contributions"]:
+                        contribution.pop("costs", None)
+                admin = auth.scheduling_administrator(con, pilot)
+                return jsonify(**report, threshold_confirmation=auth.ensure_website_csrf_scope() if admin else None,
+                               classes=cargo_recovery.LABELS), 200, PRIVATE
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400, PRIVATE
+
+    @app.post(BASE + "/recovery/thresholds")
+    def save_recovery_thresholds():
+        scope = session.get("hoppie_csrf_scope")
+        if not scope or request.headers.get("X-Staff-Feature-Confirmation") != scope or not auth.same_origin_browser_request(app):
+            return jsonify(error="Reopen Cargo Demand Management to confirm the threshold change."), 403, PRIVATE
+        data = request.get_json(silent=True)
+        values = data.get("thresholds") if isinstance(data, dict) else None
+        reason = data.get("reason") if isinstance(data, dict) else None
+        if (not isinstance(values, dict) or values.keys() != cargo_recovery.LIMITS.keys()
+                or any(type(value) is not int or not lo <= value <= hi
+                       for key, (lo, hi) in cargo_recovery.LIMITS.items() for value in (values[key],))
+                or not isinstance(reason, str) or not reason.strip() or len(reason) > 240):
+            return jsonify(error="Enter all three thresholds within their displayed limits and provide a reason."), 400, PRIVATE
+        with closing(database()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            pilot = auth.session_pilot(con)
+            if not pilot or not auth.scheduling_administrator(con, pilot):
+                return jsonify(error="Feature Management authority is required."), 403, PRIVATE
+            current = load(strict=True)
+            before = {key: cargo_recovery.threshold(current, key) for key in values}
+            if data.get("previous") != before:
+                return jsonify(error="Recovery thresholds changed. Reload and review the current settings."), 409, PRIVATE
+            staff_roles.audit(con, pilot["id"], "cargo_recovery_thresholds", "cargo_discretionary_enabled",
+                              before, dict(values, reason=reason.strip()))
+            updated = {**current, **values}
+            context["save_json"](context["SETTINGS_PATH"], updated)
+            try:
+                con.commit()
+            except sqlite3.Error:
+                if load(strict=True) == updated:
+                    context["save_json"](context["SETTINGS_PATH"], current)
+                raise
+        return jsonify(thresholds=values), 200, PRIVATE
 
     def airport_metadata(con, config, codes, unified):
         capacities = warehouses.airport_capacities(con, config, codes, unified=unified,

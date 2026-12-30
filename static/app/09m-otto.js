@@ -257,7 +257,7 @@ async function staffOtto() {
   const query = new URLSearchParams(location.hash.split("?")[1]);
   state.priorities = {dep:query.get("dep") || "", arr:query.get("arr") || "", type:"", mode:"", hours:"48", outcome:"all", sort:"contribution", page:1, grouped:1};
   let dispatchMode = query.get("tab") === "positioning" ? "positioning" : "scheduled";
-  let updatePriorities;
+  let updatePriorities, recoveryProposal;
   const airportCache = new Map();
   let updateAirportClock = () => {};
   function searchAirports(query) {
@@ -505,7 +505,7 @@ async function staffOtto() {
       const r = record.release, t = record.timing;
       const actions = [
         ...(data.can_dispatch && record.status === "Committed" && (now() < t.out_at || r.positioning && t.issue) ? [["cancel", "Cancel release"]] : []),
-        ...(data.can_dispatch && t.issue ? [["retry", "Retry settlement"]] : []),
+        ...(data.can_dispatch && t.issue ? [["retry", t.status === "Completed" ? "Resume itinerary" : "Retry settlement"]] : []),
         ...(record.can_expedite ? [["expedite", "Expedite Arrival"]] : [])
       ];
       dialog.innerHTML = `<div class="staff-page-bar"><h3 id="ottoDialogTitle">${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h3>
@@ -650,7 +650,8 @@ async function staffOtto() {
           <aside class="otto-release-summary" data-release-summary></aside></form>`;
         wireDispatchMode();
         updateAirportClock = wireOttoPositioning(work.querySelector("form"), positioningFleet, searchAirports,
-                                                 post, finishDispatch, now);
+                                                 post, finishDispatch, now, recoveryProposal);
+        recoveryProposal = null;
       } catch (error) { if (active() && attempt === version) viewError(error); }
       return;
     }
@@ -726,7 +727,11 @@ async function staffOtto() {
     const attempt = ++version;
     if (!work.querySelector("[data-priority-results]")) {
       updatePriorities = renderOttoPriorities(work,state.priorities,showPriorities,r =>
-        prepareRoute({id:r.schedule.id,dep:r.origin,arr:r.destination},r.schedule.network,r));
+        prepareRoute({id:r.schedule.id,dep:r.origin,arr:r.destination},r.schedule.network,r), row => {
+          recoveryProposal = row;
+          dispatchMode = "positioning";
+          return selectTab("dispatch");
+        });
     }
     try {
       work.querySelector("[data-priority-scope]").textContent = "Evaluating current station freight and ready aircraft…";

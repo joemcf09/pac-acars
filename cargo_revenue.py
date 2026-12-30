@@ -279,6 +279,10 @@ def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=N
         if review and review["operation"]:
             line["review_decision"] = {"operation": review["operation"], "disposition": review["disposition"]}
         routing = (booking.get("rotation_cargo_routing", booking.get("otto_cargo_routing")) or {}).get(sid) or {}
+        if sid in (booking.get("discretionary_cargo") or {}) or routing.get("discretionary"):
+            # Original AWB terms still govern progress and final delivery. An
+            # advisory move must never fall back to a new flight-contract sale.
+            line["discretionary_transfer"] = True
         if routing.get("technical_stop"):
             line["deferred"] = "retained_aboard"
         if terms and terms["model"] in ("tariff", "agreed"):
@@ -507,7 +511,7 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
 
 def contract_excluded_lbs(line):
     """Weight served under a shipment charge or excluded from the flight contract."""
-    if ((line["terms"] or {}).get("model") in ("tariff", "agreed")
+    if (line.get("discretionary_transfer") or (line["terms"] or {}).get("model") in ("tariff", "agreed")
             or line["kind"] in ("external_unresolved", "externally_settled", "recognized_legacy")):
         return line["weight_lbs"]
     return line["prepaid_lbs"]

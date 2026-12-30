@@ -104,6 +104,16 @@ def onboard_cargo(con):
             AND json_extract(next_sector.value,'$.booking.asset_id')=f.asset_id
             AND json_extract(next_sector.value,'$.report.dep')=f.arr
             AND json_extract(f.detail,'$.booking.otto_cargo_routing.' || s.id || '.technical_stop')=1
+        UNION ALL
+        SELECT s.id,f.arr,f.registration,json_extract(n.value,'$.booking.flight_number'),
+               json_extract(n.value,'$.report.arr'),s.gross_weight_lbs,0
+        FROM otto_flights f JOIN airframes af ON af.asset_id=f.asset_id AND af.location=f.arr
+        JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
+            AND s.status='BOOKED' AND s.current_station=f.arr
+        JOIN cargo_movements m ON m.event_key='OTTO:' || f.id || ':arrival:' || s.id
+            AND json_extract(m.details,'$.retained_aboard')=1
+        JOIN json_each(f.detail,'$.remaining') n ON n.key=0
+        WHERE f.status='Completed' AND f.source_id LIKE 'positioning:%'
         """)}
     if con.execute("SELECT 1 FROM sqlite_master WHERE name='soc_rotation_instance'").fetchone():
         from cargo_network import booking_cargo_key, shipment_data

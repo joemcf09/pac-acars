@@ -480,7 +480,7 @@ function renderCharterForm() {
     </div>
     <div class="grid2">
       <div class="field"><label for="ch_ac">Aircraft</label><select id="ch_ac">${fleetCodes().map(k => [k, S.fleet[k]]).map(([k, a]) => `<option value="${k}" ${k === c.aircraft ? "selected" : ""}>${esc(a.name)}${a.sim && a.sim !== "MSFS" ? " (" + esc(a.sim) + ")" : ""}</option>`).join("")}</select></div>
-      <div class="field"><label for="ch_pl">Cargo weight (lb)</label><input id="ch_pl" type="number" min="0" step="any" value="${esc(c.payload_lbs)}" placeholder="Up to ${fmt(f.max_payload_lbs)}"></div>
+      <div class="field"><label for="ch_pl">Cargo weight (lb)</label><input id="ch_pl" type="number" ${c.warehouse_recovery ? "disabled" : ""} min="0" step="any" value="${esc(c.payload_lbs)}" placeholder="Up to ${fmt(f.max_payload_lbs)}"></div>
     </div>
     <div class="grid2">
       ${c.customer_id ? `<div class="field"><label>Cargo</label><input value="${esc(c.cargo)}" readonly aria-readonly="true"><small class="muted">Set by the customer's shipment. Choose Independent charter to carry something else.</small></div>` : ""}<div class="field" ${c.customer_id ? "hidden" : ""}><label for="ch_cargo">Cargo</label><select id="ch_cargo">${S.cargoTypes.map(t => `<option ${t === c.cargo ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="__other" ${knownCargo ? "" : "selected"}>Something else…</option></select>
@@ -488,6 +488,7 @@ function renderCharterForm() {
       <div class="field"><label for="ch_pr">Priority</label><select id="ch_pr">${["Standard", "High", "Critical"].map(p => `<option ${p === c.priority ? "selected" : ""}>${p}</option>`).join("")}</select></div>
     </div>
     ${S.settings.volumetric_loading ? `<div class="field"><label for="ch_capacity">Freight arrangement</label><select id="ch_capacity"><option value="consolidated">Consolidated freight</option><option value="dedicated" ${c.dedicated_aircraft ? "selected" : ""}>Dedicated aircraft reservation</option></select></div>` : ""}
+    ${c.warehouse_recovery ? `<label><input type="checkbox" id="ch_recovery" checked> Load existing warehouse AWBs</label>` : ""}
     <div class="field"><label for="ch_fn">Flight number (optional)</label><input id="ch_fn" value="${esc(c.flight_number)}" placeholder="Leave blank for an automatic PAC8xxx number" maxlength="7"></div>
     <div class="row"><button class="btn" type="submit">Build charter</button><span class="muted" style="font-size:13px">You'll plan it in SimBrief next, like any mission.</span></div>
   </form>`;
@@ -498,6 +499,10 @@ function renderCharterForm() {
   $("#ch_cargo").onchange = e => { if (e.target.value === "__other") { c.cargo = ""; $("#ch_cargo_other").hidden = false; $("#ch_cargo_other").focus(); } else { c.cargo = e.target.value; $("#ch_cargo_other").hidden = true; } };
   $("#ch_cargo_other").oninput = e => c.cargo = e.target.value;
   $("#ch_pr").onchange = e => c.priority = e.target.value;
+  if ($("#ch_recovery")) $("#ch_recovery").onchange = () => {
+    c.warehouse_recovery = false;
+    renderCharterForm();
+  };
   $("#ch_fn").oninput = e => c.flight_number = e.target.value;
   if ($("#ch_capacity")) $("#ch_capacity").onchange = e => c.dedicated_aircraft = e.target.value === "dedicated";
   $("#charterForm").onsubmit = async e => {
@@ -505,8 +510,12 @@ function renderCharterForm() {
     try {
       const r = await api("/api/charter/quote", { method: "POST", body: { origin: c.origin, destination: c.destination, aircraft: c.aircraft,
         payload_lbs: Number(c.payload_lbs), cargo: c.cargo, priority: c.priority, flight_number: c.flight_number, customer_id: c.customer_id || "", shipment_id: c.shipment_id || "",
-        dedicated_aircraft: Boolean(S.settings.volumetric_loading && c.dedicated_aircraft) } });
+        warehouse_recovery: Boolean(c.warehouse_recovery), dedicated_aircraft: Boolean(S.settings.volumetric_loading && c.dedicated_aircraft) } });
       c.flight_number = r.mission.charter.flight_number;
+      if (r.mission.charter.warehouse_recovery && c.recovery_awb) {
+        S.cargoTransferIds ||= {};
+        S.cargoTransferIds[r.mission.id] = [c.recovery_awb];
+      }
       S.charterMission = r.mission; S.charterWarnings = r.warnings;
       S.selected = null; selectMission(r.mission.id);
       $("#ch_fn").value = c.flight_number;

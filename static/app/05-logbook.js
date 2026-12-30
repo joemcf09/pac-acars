@@ -598,8 +598,14 @@ async function loadCargo(route = location.hash.slice(1)) {
         <label>Current station<select id="cargoStation"><option value="ALL">All stations</option></select></label>
         <label>Final destination<input id="cargoDestination" type="search" maxlength="4" placeholder="ICAO"></label>
         <label>Search<input id="cargoSearch" type="search" maxlength="80" placeholder="AWB, customer or commodity"></label>
+        <label id="cgoRecoveryFilter" hidden>Freight category<select id="cargoCategory">
+          <option value="">All available freight</option><option value="recovery">Recovery opportunities</option>
+          <option value="urgent">Urgent recovery</option><option value="overdue">Overdue freight</option>
+          <option value="standard">Standard freight</option></select></label>
         <label>Sort by<select id="cargoSort"><option value="deadline">Delivery deadline</option><option value="weight">Heaviest</option>
-          <option value="station">Station</option><option value="recent">Most recent</option></select></label>
+          <option value="station">Station</option><option value="recent">Most recent</option>
+          <option data-recovery-sort hidden value="urgency">Recovery urgency</option><option data-recovery-sort hidden value="dwell">Time since movement</option>
+          <option data-recovery-sort hidden value="destination">Final destination</option><option data-recovery-sort hidden value="onward">Available onward connection</option></select></label>
         <label id="cgoAvailability">Availability<select id="cargoAvailability"><option value="">Available</option><option value="all">Include reservations</option></select></label>
         <label class="cgo-all" id="cgoAllWrap" hidden><input type="checkbox" id="cgoAll"> Older deliveries too</label>
         <button class="btn ghost small">Apply filters</button>
@@ -607,7 +613,7 @@ async function loadCargo(route = location.hash.slice(1)) {
       </form>
       <div class="row cargo-inline"><p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
         <div class="row cargo-inline" id="cgoInventoryActions" hidden></div></div>
-      <div id="cgoInventoryOperation" hidden></div>
+      <div id="cgoInventoryOperation" hidden></div><div id="cgoRecoverySummary" class="cargo-summary" hidden></div>
       <div class="cgo-table-wrap" tabindex="0" aria-label="Air waybill records"><table class="cgo-table ops-table"><thead><tr><th>Air waybill</th><th>Shipment journey</th><th>Commodity</th><th>Pieces · weight</th><th>Status</th><th>Customer deadline</th><th id="cargoSectorHeader">Eligible next sector</th></tr></thead>
         <tbody id="cargoList"></tbody></table></div>
       <div id="cargoPages"></div>
@@ -643,6 +649,9 @@ async function loadCargo(route = location.hash.slice(1)) {
     $("#cgoStrip").hidden = tab !== "shipments";
     $("#cargoBulletin").hidden = tab !== "waiting";
     $("#cgoAvailability").hidden = tab !== "waiting";
+    $("#cgoRecoveryFilter").hidden = true;
+    $("#cgoRecoverySummary").hidden = true;
+    root.querySelectorAll("[data-recovery-sort]").forEach(option => option.hidden = true);
     $("#cargoSectorHeader").hidden = tab !== "waiting";
     $("#cargoSort").value = tab === "waiting" ? "deadline" : "recent";
     stationTools();
@@ -669,6 +678,7 @@ async function loadCargo(route = location.hash.slice(1)) {
     }
   } catch (e) { if (active()) $("#cargoResults").textContent = e.message; return; }
   search.value = link.get("q") || "";
+  $("#cargoCategory").value = link.get("category") || "";
   const c = overview.counts;
   const views = [["all", "All AWBs", null, ""], ["waiting", "Waiting for onward flight", c.waiting, c.dwell_over_72h ? `${fmt(c.dwell_over_72h)} at station over ${overview.overdue_hours} h` : "at PAC stations"],
     ["transit", "On a booked flight", c.transit, c.active_airborne ? `${fmt(c.active_airborne)} observed airborne` : "includes reserved cargo"], ["delivered", "Delivered", c.delivered, "last 7 days"],
@@ -746,6 +756,7 @@ async function loadCargo(route = location.hash.slice(1)) {
       station:station.value, q:search.value.trim(), destination:destination.value,
       sort:$("#cargoSort").value, availability:$("#cargoAvailability").value, page, size, station_counts:"1"});
     if ($("#cgoAll").checked) params.set("all", "1");
+    if (tab === "waiting" && $("#cargoCategory").value) params.set("category", $("#cargoCategory").value);
     $("#cargoResults").textContent = "Loading cargo…";
     try {
       const result = await api(`/api/cargo/shipments?${params}`);
@@ -763,6 +774,14 @@ async function loadCargo(route = location.hash.slice(1)) {
         if (request !== requestNo || !active()) return;
       }
       stationTools();
+      const recovery = result.recovery_summary;
+      $("#cgoRecoveryFilter").hidden = !recovery;
+      $("#cgoRecoverySummary").hidden = !recovery;
+      root.querySelectorAll("[data-recovery-sort]").forEach(option => option.hidden = !recovery);
+      if (recovery) $("#cgoRecoverySummary").innerHTML = `<div><span>Available recovery AWBs</span><strong>${fmt(recovery.awbs)}</strong></div>
+        <div><span>Recovery freight</span><strong>${cargoLb(recovery.lbs)}</strong></div>
+        <div><span>Urgent recovery AWBs</span><strong>${fmt(recovery.urgent_awbs)}</strong></div>
+        <div><span>Urgent recovery freight</span><strong>${cargoLb(recovery.urgent_lbs)}</strong></div>`;
       const shown = result.shipments || [];
       page = result.page;
       $("#cargoResults").textContent = result.total ? `${fmt(result.total)} ${result.total === 1 ? "shipment" : "shipments"} · ${fmt(result.total_weight_lbs)} lb` : "No shipments match these filters.";
@@ -775,22 +794,37 @@ async function loadCargo(route = location.hash.slice(1)) {
         const atOrigin = x.current_station === x.origin;
         const journey = atOrigin ? `<b class="cgo-now" title="Where it is now">${esc(x.origin)}</b> → <b>${esc(x.destination)}</b>`
           : `<b>${esc(x.origin)}</b> → ${via || x.status === "AT_STATION" || x.status === "HELD_AT_STATION" ? `<b class="cgo-now" title="Where it is now">${esc(x.current_station)}</b> → ` : ""}<b>${esc(x.destination)}</b>`;
-        const sectors = Object.entries(x.sectors || {});
+        const recovery = x.recovery?.classification !== "standard" ? x.recovery : null;
+        const sectors = Object.entries(x.sectors || {}).sort(([a], [b]) => (b === recovery?.next_station) - (a === recovery?.next_station)
+          || (b === x.destination) - (a === x.destination));
         const where = x.custody_station || x.current_station;
         const state = x.in_transit ? "In transit" : x.onboard ? "Retained aboard" : x.reserved ? "Reserved" : x.claimed_by_me ? "Claimed by you" : x.held ? "Claimed" : statusWord[x.status] || x.status;
         return `<tr class="cgo-row" data-cargo-id="${esc(x.id)}" tabindex="0" aria-expanded="false">
           <td class="mono cgo-awb">${trackAwb(x.awb)}</td><td class="mono">${journey}<small>${x.in_transit ? "In transit" : x.onboard ? `${esc(where)} · ${esc(x.onboard.registration)} → ${esc(x.onboard.next_station)}` : `Recorded at ${esc(where)}`}</small>${x.leg_nm ? `<small class="muted cgo-leg" title="Great-circle distance from where it is now, and a typical jet's block time">${fmt(x.leg_nm)} nm · about ${Math.floor(x.leg_block_min / 60)}h ${String(x.leg_block_min % 60).padStart(2, "0")}m</small>` : ""}</td>
           <td><span class="cgo-com">${esc(x.commodity || "—")}</span>${x.season_name ? ` <span class="tag cgo-season">${esc(x.season_name)}</span>` : ""}${x.recovery_for ? ` <span class="tag grey">Split load · ${esc(x.recovery_for)}</span>` : ""}<small class="muted">${esc(x.shipper || "")} → ${esc(x.consignee || "")}</small></td>
           <td class="r mono">${fmt(x.pieces)} · ${fmt(x.gross_weight_lbs)} lb</td>
-          <td><span class="cargo-status ${esc((x.status || "").toLowerCase())}">${esc(state)}</span></td>
+          <td><span class="cargo-status ${esc((x.status || "").toLowerCase())}">${esc(state)}</span>${recovery ? `<small><b>${esc(recovery.label)}</b> · ${fmt(recovery.hours_since_movement)} h
+            <br>${esc(recovery.reason || "")}</small>` : ""}</td>
           <td class="cgo-when">${x.deadline ? `<span class="${x.deadline * 1000 < Date.now() && tab === "waiting" ? "cgo-late" : ""}">${cargoInventoryDate(x.deadline)}</span>` : "—"}
           ${x.last_flight ? `<small>${esc(x.last_flight)}</small>` : ""}</td>
           ${tab === "waiting" ? `<td>${sectors.length ? `<button type="button" class="linkish" data-cgo-plan="${esc(x.current_station)}|${esc(x.destination)}|${esc(sectors.map(([code]) => code).join(","))}">${esc(sectors[0][0])} · ${esc(sectors[0][1])}</button>
-            ${sectors.length > 1 ? `<small>${sectors.length} eligible options</small>` : ""}` : "—"}</td>` : ""}</tr>`;
+            ${sectors.length > 1 ? `<small>${sectors.length} eligible options</small>` : ""}` : recovery?.charter ?
+            `<button type="button" class="linkish" data-cgo-charter="${esc(x.id)}">Plan recovery charter</button>` :
+            recovery?.onward === "ground" ? "Ground feeder recorded" : "—"}</td>` : ""}</tr>`;
       }).join("") || "";
       $("#cargoList").querySelectorAll(".cgo-row").forEach(tr => {
         const toggle = () => toggleCargoHistory(tr);
         tr.onclick = e => { if (!e.target.closest("a, button")) toggle(); }; tr.onkeydown = e => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } };
+      });
+      root.querySelectorAll("[data-cgo-charter]").forEach(button => button.onclick = () => {
+        const shipment = shown.find(row => row.id === button.dataset.cgoCharter);
+        const charter = shipment.recovery.charter;
+        resetMissionFilters(false);
+        S.charterSpec = {...charter, cargo:"General cargo", priority:"Standard", flight_number:"",
+          warehouse_recovery:true, recovery_awb:shipment.id};
+        S.charterMission = S.selected = null;
+        S.board = "charter";
+        show("missions");
       });
       root.querySelectorAll("[data-cgo-plan]").forEach(button => button.onclick = () => {
         const [from, to, via] = button.dataset.cgoPlan.split("|");

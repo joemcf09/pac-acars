@@ -1,5 +1,5 @@
 /* Dispatch priorities are a read-only shortlist until normal Otto confirmation. */
-function renderOttoPriorities(host, filters, reload, plan) {
+function renderOttoPriorities(host, filters, reload, plan, unscheduled) {
   host.innerHTML = `<form class="staff-filters" aria-label="Dispatch priority filters">
     <label>Origin ICAO<input name="dep" maxlength="4" value="${esc(filters.dep || "")}"></label>
     <label>Destination ICAO<input name="arr" maxlength="4" value="${esc(filters.arr || "")}"></label>
@@ -48,6 +48,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
         ${data.money ? `<div><small>${r.finance?.basis === "fin03" ? "Fully allocated" : "Legacy"} · direct contribution</small>
           <b>${r.finance?.incomplete ? "Incomplete" : `${ottoMoney(r.profit)} · ${ottoMoney(r.finance?.direct_contribution)}`}</b></div>` : ""}
         <div><small>Relief at origin</small><b>${ottoPounds(r.payload_lbs)}</b></div>
+        ${r.recovery_awbs ? `<div><small>Scheduled recovery</small><b>${fmt(r.recovery_awbs)} AWBs</b></div>` : ""}
       </div>
       <details class="ops-details"><summary>Load, connection and estimate details</summary>
       ${data.money ? ottoEntitlementNotice(r) : ""}
@@ -90,6 +91,17 @@ function renderOttoPriorities(host, filters, reload, plan) {
       ${data.blocked.length ? `<details><summary>Blocked or positioning-dependent</summary><ul>${data.blocked.map(r =>
         `<li>${esc(r.flight)} · ${esc(r.dep)} → ${esc(r.arr)} · ${esc(r.reason)} ${r.positioning_dependent ?
           'Compatible equipment may be elsewhere. <a href="#staff/otto?tab=positioning">Review positioning and costs</a>.' : ""}</li>`).join("")}</ul></details>` : ""}`);
+    if (data.recovery?.reviewed_awbs) {
+      const rows = data.recovery.unscheduled;
+      root.insertAdjacentHTML("afterbegin", `<details class="staff-panel"><summary>Freight recovery · ${fmt(data.recovery.scheduled_awbs)} scheduled AWBs</summary>
+        ${cargoTable(["Sector","Opportunity","Recovery AWBs", "Plan"], rows.map((r, index) =>
+          [`${esc(r.origin)} → ${esc(r.destination)}`,
+          r.kind === "unavailable" ? "No feasible option in this search" : r.kind === "direct" ? "Unscheduled direct" :
+            `Unscheduled via ${esc(r.stops.join(", "))}`,
+          fmt(r.recovery_awbs), r.registration && data.can_plan ?
+            `<button class="btn ghost small" type="button" data-unscheduled-recovery="${index}">${esc(r.registration)} · Plan flight</button>` : "—"]))}</details>`);
+      root.querySelectorAll("[data-unscheduled-recovery]").forEach(button => button.onclick = () => unscheduled(rows[Number(button.dataset.unscheduledRecovery)]));
+    }
     root.querySelectorAll("[data-plan-priority]").forEach(button => button.onclick = () => plan(options[Number(button.dataset.planPriority)]));
     root.querySelectorAll("[data-priority-page]").forEach(button => button.onclick = () => { filters.page=button.dataset.priorityPage; reload(); });
   };

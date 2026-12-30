@@ -245,6 +245,14 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(company.capability_for(rule, method) == "cargo.demand.manage" for method, rule in demand_routes)
     staff_routes -= demand_routes
     reviewed_extensions.update(demand_routes | {("GET", "/api/staff/cargo-stock")})
+    recovery_routes = {("GET", "/api/staff/cargo-demand/recovery"),
+                       ("POST", "/api/staff/cargo-demand/recovery/thresholds")}
+    assert recovery_routes <= staff_routes
+    assert all(not observer_access.observer_read_allowed(path, method) for method, path in recovery_routes)
+    assert company.capability_for("/api/staff/cargo-demand/recovery", "GET") == "cargo.demand.manage"
+    assert company.capability_for("/api/staff/cargo-demand/recovery/thresholds", "POST") is None
+    staff_routes -= recovery_routes
+    reviewed_extensions.add(("GET", "/api/staff/cargo-demand/recovery"))
     otto_reads = {("GET", "/api/staff/otto"), ("GET", "/api/staff/otto/<flight_id>"), ("GET", "/api/staff/otto/priorities"),
                   ("GET", "/api/staff/otto/rotations"), ("GET", "/api/staff/otto/routings"),
                   ("GET", "/api/staff/otto/navigation")}

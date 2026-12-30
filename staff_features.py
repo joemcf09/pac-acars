@@ -12,6 +12,7 @@ import acmi
 import acmi_settings
 import auth
 import cargo_demand
+import cargo_discretionary
 import cargo_network
 import cargo_orders
 import cargo_supply
@@ -56,6 +57,20 @@ FEATURES = (
     Feature(cargo_network.DISPATCH_SETTING, "Revised cargo dispatch", "Cargo & Commercial",
             "Ranks new automatic loads by achievable delivery promises and limits inferred routing detours.",
             cargo_network.dispatch_enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_discretionary.SETTING, "Discretionary Cargo Routing", "Cargo & Commercial",
+            "Controls new discretionary releases. Existing releases and movement history are preserved.",
+            cargo_discretionary.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_discretionary.HUMAN, "Human discretionary freight", "Cargo & Commercial",
+            "Allows eligible pilots to select and acknowledge discretionary transfers on the load sheet.",
+            lambda s: cargo_discretionary.enabled(s, cargo_discretionary.HUMAN), page="cargostock",
+            requires=(cargo_discretionary.SETTING,)),
+    Feature(cargo_discretionary.STAFF, "Staff-directed Otto discretionary freight", "Cargo & Commercial",
+            "Allows Staff with Otto dispatch permission to review and release discretionary transfers.",
+            lambda s: cargo_discretionary.enabled(s, cargo_discretionary.STAFF), page="cargostock",
+            requires=(cargo_discretionary.SETTING,)),
+    Feature(cargo_discretionary.RECOVERY, "Discretionary freight recovery recommendations", "Cargo & Commercial",
+            "Includes recovery evidence in Otto Dispatch Priorities.",
+            lambda s: s.get(cargo_discretionary.RECOVERY) is True, page="cargostock"),
     Feature("cargo_orders_enabled", "Customer cargo orders", "Cargo & Commercial",
             "Controls legacy customer-order stocking. Unified Persistent Cargo uses the active commercial network.",
             lambda s: cargo_orders.policy(s)["enabled"], page="cargostock"),
@@ -187,7 +202,8 @@ def register(app, db, settings, save, defaults):
                 updated = dict(config, **{feature.id: body["enabled"]})
                 if body["enabled"] and not all(BY_ID[key].resolve(updated) is True for key in feature.requires):
                     return jsonify(error="Enable the required features before applying this change."), 409
-                if not body["enabled"] and any(feature.id in f.requires and f.resolve(config) is True
+                if not body["enabled"] and feature.id != cargo_discretionary.SETTING and any(
+                                               feature.id in f.requires and f.resolve(config) is True
                                                for f in FEATURES):
                     return jsonify(error="Disable dependent features before applying this change."), 409
                 audit_change(con, pilot["id"], config, updated, {feature.id}, body["reason"].strip())

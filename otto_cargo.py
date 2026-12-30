@@ -3,6 +3,7 @@
 from functools import cache
 import json
 
+import cargo_discretionary
 import cargo_manifest
 import cargo_network
 import cargo_revenue
@@ -68,7 +69,8 @@ def cargo_problem(con, item, held, mission, confirmed_custody):
     return cargo_network.allocation_problem(con, item, mission, confirmed_custody=confirmed_custody)
 
 
-def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None):
+def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None,
+              discretionary_settings=None):
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
@@ -76,7 +78,8 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     if not rows and shipment_ids is None:
         return []
     classify = classifier(routes, origin, arrival)
-    held = cargo_network.current_manifest_refs(con)
+    controlled = discretionary_settings is not None and discretionary_settings.get("unified_persistent_cargo") is True
+    held = cargo_network.current_manifest_refs(con, include_otto=controlled)
     confirmed_custody = cargo_network.station_bridge_custody(con, origin) if shipment_ids is None else None
     mission = mission or {}
     available = {}
@@ -93,12 +96,23 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data),
                                  dispatch_policy=dispatch_policy)
-        if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
-            continue
         problem = cargo_problem(con, item, held, mission, confirmed_custody)
         if problem:
             if shipment_ids is not None:
                 raise ValueError(problem)
+            continue
+        if cargo_discretionary.controlled_warehouse(discretionary_settings, data):
+            allow = (cargo_scope == ALL_AVAILABLE and cargo_discretionary.eligible_mission(mission)
+                     and cargo_discretionary.enabled(discretionary_settings, cargo_discretionary.STAFF))
+            evidence = cargo_network.commercial_routing(routes, origin, arrival, item, routing["route_compatible"],
+                routing["classification"] == "ground", routing.get("partner"), allow=allow)
+            evidence["staff_authorization_required"] = evidence["discretionary"]
+            if not evidence["manual_allowed"]:
+                if blocked is not None:
+                    blocked.append(dict(cargo_network.transfer_exclusion(row, "route", evidence["reason"]), routing=evidence))
+                continue
+            routing = {**routing, **evidence}
+        elif not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
             continue
         receipt = item.pop("receipt")
         item.update(routing=routing, truck=routing["classification"] == "ground",
@@ -115,7 +129,7 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
 def cargo_rows(con, items, dep, arr):
     commercial = cargo_revenue.interline_estimates(con, items, dep, arr, cargo_network.station_distance)
     return [{**{key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
-                                          "truck", "pieces", "customer_deadline", "routing")},
+                                          "truck", "pieces", "customer_deadline", "routing", "current_station")},
              "volume_m3": shipment_volume(item["data"]), "shc": uld_load.handling_codes(item),
              "consolidation": uld_load.consolidation_status(item), "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
                                                                if isinstance(item["data"].get("interline"), dict) else None),

@@ -251,6 +251,7 @@ GET cargo-demand/preview
 POST cargo-demand/preview
 GET cargo-demand/performance
 GET cargo-demand/integrity
+GET cargo-demand/recovery
 POST cargo-demand/integrity/scan
 GET cargo-demand/recommendations
 GET cargo-demand/recommendations/forecast

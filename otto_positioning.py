@@ -100,7 +100,8 @@ def route_distance(context, origin, destination):
     return context["gc_distance_nm"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
 
 
-def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=()):
+def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=(),
+               preview_only=False):
     frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
     rules = context["settings"]()
     origin = airport(context, frame["location"], profile)
@@ -208,6 +209,8 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
                 raise ValueError("No eligible itinerary was found within PAC's ferry search limits.")
             raise ValueError("No eligible itinerary fits the payload, fuel, weight, airspace and maintenance limits.")
 
+    if preview_only:
+        return legs
     stops = [leg["destination"] for leg in legs[:-1]]
     with con:
         con.execute("BEGIN IMMEDIATE")
