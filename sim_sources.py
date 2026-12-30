@@ -94,6 +94,7 @@ class Telemetry:
     contact: dict | None = None       # the wheels' first contact, frame-exact (MSFS frame data): ias, gs, pitch, bank, g_peak, td
     replay: bool = False              # the sim is showing a replay: nothing is recorded
     aircraft_profile: str | None = None   # an add-on PAC ACARS reads in its own way (aircraft_profiles.py)
+    weights_available: bool = True    # gross weight and fuel were reported by the simulator
 
     def to_dict(self):
         return asdict(self)
@@ -378,6 +379,7 @@ class MSFSSource:
             eng1_running=_flag(v["eng1"]), eng2_running=_flag(v["eng2"]),
             eng3_running=_flag(v["eng3"]), eng4_running=_flag(v["eng4"]),
             parking_brake=bool(v["pbrake"]), fuel_lbs=num("fuel"), weight_lbs=num("weight"),
+            weights_available=all(v[key] is not None and key not in self._missing for key in ("fuel", "weight")),
             gear_down=msfs_gear_down(v["gear"], v["gear_extended"], (v.get("gear_c"), v.get("gear_l"), v.get("gear_r"))),
             flaps=msfs_flaps(v["flaps"], v.get("flaps_te")),
             g=float(frame["g_peak"]) if frame and frame.get("g_peak") is not None else num("g", 1.0),   # 1.3: peak since the last read
@@ -560,6 +562,7 @@ class XPlaneSource:
             # set only if both brake values say so: an aircraft with its own brake system can leave one stuck
             parking_brake=min(v("pbrake", 0.0), v("pbrake2", v("pbrake", 0.0))) > 0.5,
             fuel_lbs=v("fuel_kg", 0.0) * KG_TO_LB, weight_lbs=v("weight_kg", 0.0) * KG_TO_LB,
+            weights_available="fuel_kg" in self.values and "weight_kg" in self.values,
             gear_down=v("gear", 1.0) > 0.5, flaps=v("flaps", 0.0), g=g_peak if g_peak is not None else v("g", 1.0),
             pitch=v("pitch", None), sim_rate=max(v("simspeed", 1.0) or 1.0, v("timeaccel", 1.0) or 1.0), paused=v("paused", 0.0) > 0.5,
             bank=v("bank", None), beacon=_flag(v("beacon", None)), landing_lights=_flag(v("landing_lt", None)),

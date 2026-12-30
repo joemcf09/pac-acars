@@ -146,6 +146,7 @@ def human(app, staff, pilot, records, mode, now, total_cents, kilograms):
         test_loaded = SimpleNamespace(weight_lbs=parsed["tow_lbs"], fuel_lbs=parsed["tow_lbs"] - parsed["zfw_lbs"])
         check._weight_check(test_loaded, now + 32, "PREFLIGHT")
         assert check.weight_alarm is None
+        assert check.messages[-1]["text"] == "PAC LOAD CONTROL  Weight check passed"
     json_ok(pilot.post("/api/acars/app/start", json=dict(source="MSFS", requested_at=booking["requested_at"])))
     runways = analysis.runways(app.DATA)
     for sample in fly("RKSI", runways["RKSI"][0][0], "PANC", runways["PANC"][0][0], t0=now,
