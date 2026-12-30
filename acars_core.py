@@ -33,21 +33,6 @@ def number(v):
         return 0.0
 
 
-def stand(flight, icao=None, aircraft=None):
-    """The arrival stand: PAC's own stand at stations with a guide (KCVG P1-P8, and stands at the other PAC hubs, sized for the
-    aircraft), otherwise the airport's cargo ramp. PAC doesn't make up a stand number there: a made-up one is usually a
-    passenger gate at the real airport. The same flight always gets the same stand."""
-    rng = random.Random(f"{flight}|{icao}")
-    try:
-        import stations
-        own = stations.stand_for(icao, aircraft, rng) if icao else None
-    except ImportError:
-        own = None
-    if own:  # Cincinnati is PAC's own facility; elsewhere PAC uses stands on the airport's cargo apron
-        return f"PAC CARGO CENTER STAND {own}" if icao == "KCVG" else f"PAC CARGO STAND {own}"
-    return "CARGO RAMP, ANY FREE CARGO STAND"
-
-
 def wx_line(m):
     raw = m["raw"].split(" RMK")[0]
     for pre in ("METAR ", "SPECI "):
@@ -113,10 +98,9 @@ def weather_job(rec, jobs, lock, nearest_airport=None):
         if "tod" in jobs:
             with lock:
                 arr = bk.get("arr_stand") or {}
-                where = ((f"PAC CARGO CENTER STAND {arr['stand']}" if arr.get("icao") == "KCVG" else f"PAC CARGO STAND {arr['stand']}")
-                         if arr.get("stand") and arr.get("icao") == rec.dest["icao"]
-                         else stand(bk.get('flight_number', rec.dest['icao']), rec.dest['icao'], bk.get('aircraft')))
-                rec.msg(_now(rec), f"PAC OCC  ARRIVAL {rec.dest['icao']} {where}. HANDLING READY.", "ul", category="arrival_parking")
+                where = (f"BOOKING STAND {arr['stand']}. VERIFY LOCAL AVAILABILITY."
+                         if arr.get("stand") and arr.get("icao") == rec.dest["icao"] else "NO ARRIVAL STAND ON FILE.")
+                rec.msg(_now(rec), f"PAC OCC  ARRIVAL {rec.dest['icao']} {where}", "ul", category="arrival_parking")
             got = weather.metars(ids)
             with lock:
                 for icao in ids:
@@ -194,7 +178,6 @@ def handle_message(rec, lock, body, airports):
     kind = body.get("type")
     now = _now(rec)
     reg = booking.get("airframe")
-    op = (booking.get("mission") or {}).get("operator")
 
     def respond(text):
         occ_reply(rec, lock, text, reply_to=downlink, category=kind)
@@ -208,7 +191,7 @@ def handle_message(rec, lock, body, airports):
             rec.reported_delays = (getattr(rec, "reported_delays", None) or []) + [{"t": now, "minutes": mins, "reason": reason}]
             downlink = rec.msg(now, f"DELAY {mins} MIN {reason}", "dl", category=kind)
         e, _ = eta(rec)
-        respond(f"DELAY {mins} MIN {reason} NOTED. " + (f"REVISED ETA {zulu(e)}. " if e else "") + "CUSTOMER ADVISED. THANKS FOR THE HEADS-UP.")
+        respond(f"DELAY {mins} MIN {reason} RECORDED FOR OCC." + (f" CURRENT ESTIMATED ETA {zulu(e)}." if e else ""))
     elif kind == "divert":
         icao = str(body.get("icao") or "").upper()
         reason = str(body.get("reason") or "").upper()
@@ -219,8 +202,7 @@ def handle_message(rec, lock, body, airports):
         with lock:
             rec.declared_diversion = {"icao": icao, "reason": reason, "t": now}
             downlink = rec.msg(now, f"DIVERTING {icao} {reason}", "dl", category=kind)
-        respond(f"DIVERSION TO {icao} ACKNOWLEDGED. HANDLING AGENT ADVISED, CARGO WILL BE TRUCKED ON. "
-                             f"{'MAINTENANCE CONTROL STANDING BY. ' if reason == 'TECHNICAL' else ''}SEND ETA WHEN ABLE.")
+        respond(f"DIVERSION TO {icao} RECORDED FOR OCC. SEND ETA WHEN ABLE.")
     elif kind == "fuel":
         last = rec.last
         if not last:
@@ -254,26 +236,23 @@ def handle_message(rec, lock, body, airports):
         with lock:
             rec.faults = (getattr(rec, "faults", None) or []) + [{"ata": ata, "description": desc, "severity": sev, "category": cat, "t": now}]
             downlink = rec.msg(now, f"MX WRITE-UP ATA {ata:02d} {desc.upper()}", "dl", category=kind)
-        if op:
-            respond(f"MX CONTROL: NOTED. REPORT IT TO {op['name'].upper()} MAINTENANCE ON ARRIVAL. IT WILL BE IN YOUR PIREP.")
-        elif sev == "grounding":
-            respond(f"MX CONTROL: {reg or 'AIRCRAFT'} WILL BE GROUNDED ON ARRIVAL FOR RECTIFICATION. CONTINUE IF SAFE, ELSE ADVISE DIVERSION.")
-        else:
-            respond(f"MX CONTROL: WRITE-UP ACCEPTED FOR {reg or 'AIRCRAFT'}. DEFERRED CAT {cat}, {3 if cat == 'B' else 10} DAYS. CONTINUE.")
+        respond(f"MX CONTROL: WRITE-UP FOR {reg or 'AIRCRAFT'} RECORDED FOR MAINTENANCE REVIEW. IT WILL APPEAR IN YOUR PIREP.")
     elif kind == "text":
-        txt = clean(body.get("text"), 160).upper()
-        if not txt:
-            return "Type a message."
+        txt = clean(body.get("text"), 501)
+        if not txt or len(txt) > 500:
+            return "Enter a company message of up to 500 characters."
         with lock:
             downlink = rec.msg(now, f"MSG {txt}", "dl", category=kind)
         low = txt.lower()
         e, _ = eta(rec)
         if any(k in low for k in ("stand", "gate", "parking", "ramp")):
-            reply = f"{rec.dest['icao']} {stand(booking.get('flight_number', ''), rec.dest['icao'], booking.get('aircraft'))}. HANDLING READY."
+            arr = booking.get("arr_stand") or {}
+            reply = (f"BOOKING ARRIVAL STAND {rec.dest['icao']} {arr['stand']}. VERIFY LOCAL AVAILABILITY."
+                     if arr.get("stand") and arr.get("icao") == rec.dest['icao'] else "STAND REQUEST RECORDED FOR OCC.")
         elif "hotel" in low or "crew car" in low or "transport" in low:
-            reply = f"CREW TRANSPORT AND HOTEL BOOKED AT {rec.dest['icao']}. DETAILS ON ARRIVAL."
+            reply = "CREW TRANSPORT OR ACCOMMODATION REQUEST RECORDED FOR OCC."
         elif any(k in low for k in ("maint", "mx", "fault", "inop", "fail")):
-            reply = "MX CONTROL STANDING BY. SEND A WRITE-UP FROM THE FAULT BUTTON SO IT'S LOGGED AGAINST THE AIRCRAFT."
+            reply = "MX REQUEST RECORDED FOR OCC. USE THE FAULT FORM TO LOG A WRITE-UP AGAINST THE AIRCRAFT."
         elif "eta" in low:
             reply = f"ETA {rec.dest['icao']} {zulu(e)}." if e else "ETA AVAILABLE ONCE AIRBORNE."
         elif any(k in low for k in ("fuel", "tanker")):
@@ -283,7 +262,7 @@ def handle_message(rec, lock, body, airports):
         elif any(k in low for k in ("thank", "thx", "cheers")):
             reply = "YOU'RE WELCOME. HAVE A GOOD FLIGHT."
         else:
-            reply = "MSG RCVD. WILL ADVISE."
+            reply = "MESSAGE RECORDED FOR OCC."
         respond(reply)
     else:
         return "Unknown message type."

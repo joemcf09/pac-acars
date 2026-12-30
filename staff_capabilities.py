@@ -231,12 +231,14 @@ POST schedules/policy
                "View traffic and stations, send and review messages. Station policy, credentials and service changes require Site Administrator.", "hoppie_comms", """
 GET hoppie/audit
 GET hoppie/stations
+GET hoppie/templates
 GET hoppie/flights
 GET hoppie/conversations
 GET hoppie/flight-context
 GET hoppie/flight-release
 POST hoppie/preview
 POST hoppie/send
+POST hoppie/templates
 POST hoppie/review
 """),
     capability("cargo.demand.manage", "Cargo demand management", "Cargo", "Manage",

@@ -78,6 +78,10 @@ c.post('/api/printer/read', json={'ids': [first['id']]})
 out['company_one_left'] = c.get('/api/state').json['printer']['company_unread']
 c.post('/api/printer/read', json={'ids': [second['id']]})
 out['company_cleared'] = c.get('/api/state').json['printer']['company_unread']
+client.state['rec'] = Rec()
+client.state['rec'].messages = [{"t": first["at"] + i + 100, "kind": "ul", "text": "Recorder event"} for i in range(45)]
+book['uplinks'].append({**first, 'id': 'telex-retained'})
+out['company_retained'] = any(item["id"] == 'telex-retained' for item in c.get('/api/printer').json['items'])
 print(json.dumps(out))
 '''
 
@@ -123,6 +127,7 @@ print("Staff TELEX alerts")
 check("native audio chimes once for each new unread TELEX, even before tracking", o["company_chimes"] == 2, o["company_chimes"])
 check("both TELEX alerts count in state and light the tray", o["company_unread"] == 2 and "new message" in o["company_tray"])
 check("opening one message clears only its alert", o["company_one_left"] == 1 and o["company_cleared"] == 0)
+check("newer recorder items do not hide an unread TELEX", o["company_retained"])
 
 print("X-Plane banner script")
 lua = (CLIENT / "xplane" / "PAC_ACARS_Banner.lua").read_text(encoding="utf-8")

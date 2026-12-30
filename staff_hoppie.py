@@ -97,6 +97,7 @@ def inbound_awaiting_review(con, *, native_access):
     if native_access:
         count += con.execute("""SELECT COUNT(*) FROM native_communications t WHERE t.direction='in'
             AND t.status IN ('review','processed','available')
+            AND COALESCE(t.attention,1)=1
             AND NOT EXISTS (SELECT 1 FROM hoppie_outbound o WHERE o.id=t.id)
             AND NOT EXISTS (SELECT 1 FROM hoppie_oooi o WHERE o.uplink_id=t.id AND o.status!='printer')
             AND NOT EXISTS (SELECT 1 FROM hoppie_review r WHERE r.source='native' AND r.ref=t.id)""").fetchone()[0]
@@ -197,7 +198,7 @@ NATIVE_QUERY = """SELECT n.id AS ref, n.at, n.at AS updated_at, n.station, n.dir
     n.callsign, n.kind, n.body, n.status, NULL AS detail, n.pilot_id, n.booking_at, n.actor,
     NULL AS attempt_at, n.reply_to, NULL AS classification, 'native' AS journal,
     'native' AS transport, n.origin, n.flight_number, n.registration, n.asset_id, n.sector_id, n.contract_id,
-    NULL AS printer_status, NULL AS native_reply_to
+    NULL AS printer_status, NULL AS native_reply_to, n.priority, n.response_requested, n.received_at, n.read_at, n.attention
     FROM native_communications n LEFT JOIN hoppie_outbound t ON t.id=n.id
     WHERE t.id IS NULL AND NOT EXISTS (SELECT 1 FROM hoppie_oooi o WHERE o.uplink_id=n.id AND o.status!='printer')"""
 
@@ -212,7 +213,8 @@ def hoppie_query(source):
         COALESCE(f.asset_id,n.asset_id,json_extract(b.data,'$.asset_id')) AS asset_id,
         COALESCE(f.sector_id,n.sector_id,json_extract(b.data,'$.sector_id'),json_extract(b.data,'$.mission.sector_id'),
                  json_extract(b.data,'$.mission.soc.id')) AS sector_id,
-        COALESCE(f.contract_id,n.contract_id) AS contract_id, n.status AS printer_status, f.native_reply_to
+        COALESCE(f.contract_id,n.contract_id) AS contract_id, n.status AS printer_status, f.native_reply_to,
+        n.priority, n.response_requested, n.received_at, n.read_at, n.attention
         FROM ({QUERIES[source]}) q LEFT JOIN bookings b ON b.pilot_id=q.pilot_id AND b.requested_at=q.booking_at
         AND json_valid(b.data)
         LEFT JOIN hoppie_flight_context f ON f.journal='{source}' AND f.ref=q.ref
@@ -296,7 +298,7 @@ def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, 
         sql += " AND q.booking_at=?"
         args.append(booked)
     if filters.get("attention") == "1":
-        sql += " AND r.reviewed_at IS NULL AND (q.status IN ('review','unconfirmed','failed') OR (q.journal='native' AND q.direction='in'))"
+        sql += " AND r.reviewed_at IS NULL AND (q.status IN ('review','unconfirmed','failed') OR (q.journal='native' AND q.direction='in' AND COALESCE(q.attention,1)=1))"
     if chronological:
         sql += " ORDER BY q.at,q.ref,q.journal LIMIT ? OFFSET ?"
     else:
@@ -600,8 +602,11 @@ def register(app, db, data, booking_index, booking_callsign, tracking, important
             raise Rejected("Choose a current booking for automatic or native routing.")
         transport = communications.effective(booking) if choice == "auto" else choice
         if transport == communications.NATIVE:
+            communications.message_options(body)
             recipient, station = booking_callsign(booking, {}), "PAC OCC"
         else:
+            if communications.message_options(body) != ("normal", False):
+                raise Rejected("Priority and response requests are available for Native PAC ACARS messages.")
             if not isinstance(station, str) or station not in STATIONS:
                 raise Rejected("Choose an enabled Hoppie sending station. You can explicitly select Native PAC ACARS for a current booking.", 409)
             if site_mode.staging() or not hoppie.logon(data) or not enabled(con, station):
@@ -754,6 +759,21 @@ def register(app, db, data, booking_index, booking_callsign, tracking, important
             body.pop("reply_to", None)
         return jsonify(send_manual(db, data, booking_index, actor, body, can_relay, confirm_route))
 
+    @bp.get("/templates")
+    def templates():
+        with closing(db()) as con:
+            return jsonify(templates=communications.templates(con))
+
+    @bp.post("/templates")
+    def save_template():
+        body = payload()
+        code = hoppie.logon(data)
+        if code and any(code.lower() in str(body.get(key, "")).lower() for key in ("name", "body")):
+            raise Rejected("The template contains protected text.")
+        with closing(db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            return jsonify(template=communications.save_template(con, auth.current_id(), body))
+
     @bp.post("/review")
     def review():
         body = payload()
@@ -772,8 +792,9 @@ def register(app, db, data, booking_index, booking_callsign, tracking, important
         with closing(db()) as con, con:
             con.execute("BEGIN IMMEDIATE")
             needs_attempt_time = source in ("outbox", "ops")
-            row = con.execute(f"SELECT status{',updated_at' if needs_attempt_time else ''} FROM {table} WHERE {key}=?", (ref,)).fetchone()
-            if not row or row["status"] not in allowed:
+            extra = ",updated_at" if needs_attempt_time else ",attention" if source == "native" else ""
+            row = con.execute(f"SELECT status{extra} FROM {table} WHERE {key}=?", (ref,)).fetchone()
+            if not row or row["status"] not in allowed or (source == "native" and row["attention"] == 0):
                 raise Rejected("This message does not have an unresolved outcome.", 409)
             if needs_attempt_time and row["status"] == "unconfirmed" and time.time() - row["updated_at"] < 60:
                 raise Rejected("This transmission may still be in progress. Wait one minute before resolving it.", 409)

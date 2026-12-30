@@ -199,7 +199,7 @@ class FlightRecorder:
             self.last_track_t = s.t
 
     def _stand_note(self, t, s):
-        """At logon: confirm the PAC departure stand, or note that it's held. Information only: where you park is never
+        """At logon: show the departure stand from the booking. Information only: where you park is never
         scored, flagged or reviewed, and starting from any stand is fine."""
         import math
         dep, arr = self.booking.get("dep_stand") or {}, self.booking.get("arr_stand") or {}
@@ -211,8 +211,8 @@ class FlightRecorder:
             m = 2 * 6371000 * math.asin(math.sqrt(h))
             if m <= 120:
                 parts.append(f"DEP STAND {dep['stand']} {dep['icao']} CONFIRMED")
-            else:  # parked somewhere else: PAC holds the stand for them, nothing to put right
-                parts.append(f"STAND {dep['stand']} {dep['icao']} IS HELD FOR YOU. ANY STAND IS FINE")
+            else:
+                parts.append(f"BOOKING DEP STAND {dep['stand']} {dep['icao']}. ANY AVAILABLE STAND IS FINE")
         if arr.get("stand") and arr.get("icao") == self.dest["icao"]:
             parts.append(f"EXPECT ARR STAND {arr['stand']} {arr['icao']} IF FREE")
         if parts:

@@ -8,6 +8,11 @@ PAC ACARS - CHANGELOG
 - The company printer and ACARS message views display messages in uppercase.
 - Staff Communications Center TELEX sounds the ACARS chime and lights MSG.
   Press MSG to open the company printer and read the message.
+- Company communications menus include flight reports, dispatch, ground,
+  fuel and cargo, maintenance, and replies. Ready-to-send native requests
+  can queue before tracking starts and are sent when PAC reconnects.
+- Staff can use editable templates, priority, and response requests. The
+  journal shows native receipt and read acknowledgments separately.
 
 1.4.6.1 (December 2026)
 -----------------------

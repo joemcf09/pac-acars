@@ -83,7 +83,7 @@ select,input,textarea{background:var(--well);color:var(--text);border:1px solid 
 .mform{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .mform .full{grid-column:1/-1}
 .mform label{display:block;font-size:11.5px;color:var(--dim);margin-bottom:3px}
-.mform input,.mform select{width:100%}
+.mform input,.mform select,.mform textarea{width:100%}
 .notice{border-left:4px solid var(--amber);background:var(--n-amber);padding:8px 10px;border-radius:2px;font-size:13px}
 .notice.err{border-color:var(--bad);background:var(--n-red)}
 .notice.ok{border-color:var(--green);background:var(--n-green)}
@@ -392,12 +392,11 @@ html[data-design="loadsheet"] #map{border-radius:0}
   </div>
   <div class="col-b">
   <section class="card hidden" id="comms">
-    <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Dispatch</b><button class="btn ghost" id="wxBtn" type="button">WX</button></div>
-    <div class="tabs" role="tablist">
-      <button data-mt="delay" class="on">Delay</button><button data-mt="divert">Divert</button><button data-mt="fuel">Fuel</button>
-      <button data-mt="eta">ETA</button><button data-mt="fault">Fault</button><button data-mt="text">Text</button>
-    </div>
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Company communications</b><button class="btn ghost" id="wxBtn" type="button">WX</button></div>
+    <div class="tabs" id="mGroups" role="group" aria-label="Company communications menu"></div>
+    <div class="tabs" id="mTypes" role="group" aria-label="Message type"></div>
     <form class="mform" id="mform"></form>
+    <p id="companyStatus" class="muted small" role="status" hidden></p>
   </section>
 
   <section class="card hidden" id="logCard">
@@ -554,15 +553,18 @@ function loadCardHtml(bk, url) {
 
 /* ---------------- 1.4.2: company ACARS printer ---------------- */
 // Loadsheet editions and OFF/IN reports from the PAC website plus the company and weather messages of this flight.
-let prKey = "", prItems = [], prOpen = new Set(), prLoaded = false;
+let prKey = null, prItems = [], prOpen = new Set(), prLoaded = false;
 const prSeen = new Set();
 async function loadPrinter() {
   try { const r = await api("/api/printer"); prItems = r.items || []; } catch (e) { return; }
   // Recorder messages already chime through the ACARS log. Staff TELEX also alerts on the first printer load.
-  if (prItems.some(u => !u.read && !prSeen.has(u.id) && (u.kind === "company" || (prLoaded && u.kind !== "ops" && u.kind !== "wx")))) chime();
+  if (prItems.some(u => !u.read && !prSeen.has(u.id) &&
+      (u.kind === "company" ? !u.received_at && !u.receipt_queued : prLoaded && u.kind !== "ops" && u.kind !== "wx"))) chime();
   prItems.forEach(u => prSeen.add(u.id));
   prLoaded = true;
   paintPrinter();
+  const receipts = prItems.filter(u => u.kind === "company" && !u.received_at && !u.receipt_queued).map(u => u.id);
+  if (S.hello?.company_aoc && !S.engine_audio && receipts.length) api("/api/printer/received", { ids: receipts }).catch(() => {});
 }
 function paintPrinter() {
   const unread = prItems.filter(u => !u.read).length;
@@ -570,11 +572,13 @@ function paintPrinter() {
   $("#prSub").textContent = prItems.length ? `${prItems.length} ${prItems.length === 1 ? "message" : "messages"}` : "nothing printed yet";
   $("#prList").innerHTML = prItems.length ? prItems.map(u => `<div class="pr-item${u.important ? " imp" : ""}${u.read ? "" : " new"}${prOpen.has(u.id) ? " open" : ""}" data-id="${esc(u.id)}">
       <div class="pr-head"><b>${esc(u.z || "")}</b><span>${esc(acarsText(u.from))}</span><span>${esc(acarsText(u.title))}</span>${u.important ? `<span style="color:var(--amber)">IMPORTANT</span>` : ""}</div>
-      <pre class="pr-text">${esc(acarsText(u.text))}</pre></div>`).join("")
+      <pre class="pr-text">${esc(acarsText(u.text))}</pre>${prOpen.has(u.id) && u.kind === "company" && S.hello?.company_aoc ?
+        `<div class="row" style="margin-top:6px">${u.priority === "urgent" ? '<strong>URGENT</strong>' : ""}${u.response_requested ? '<span>REPLY REQUESTED</span>' : ""}<button class="btn ghost small" type="button" data-company-reply>Reply</button></div>` : ""}</div>`).join("")
     : `<p class="muted small" style="margin:4px 0">The loadsheet prints here when you start tracking, with PAC's departure and arrival reports and company messages. Hoppie isn't needed.</p>`;
 }
 async function printerRead(ids) { try { await api("/api/printer/read", ids ? { ids } : {}); } catch (e) { } prItems.forEach(u => { if (!ids || ids.includes(u.id)) u.read = true; }); paintPrinter(); }
 $("#prList").addEventListener("click", e => { const el = e.target.closest(".pr-item"); if (!el) return; const id = el.dataset.id;
+  if (e.target.closest("[data-company-reply]")) { const item = prItems.find(u => u.id === id); if (item) openCompanyReply(item); return; }
   prOpen.has(id) ? prOpen.delete(id) : prOpen.add(id); const u = prItems.find(x => x.id === id); if (u && !u.read) printerRead([id]); else paintPrinter(); });
 $("#prXpOpen").addEventListener("click", async e => { e.preventDefault(); try { await api("/api/printer/xplane", {}); note("Opened the X-Plane banner folder. The How to install file has the two steps.", "ok"); } catch (err) { note(esc(err.message), "err"); } });
 $("#prAll").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); printerRead(null); });
@@ -1080,7 +1084,11 @@ function render() {
   $("#source").disabled = tracking;
   $("#simState").innerHTML = tracking ? (st.connected ? `<span class="dot ok"></span>${esc(S.source)} connected` : st.error ? `<span class="dot bad"></span>${esc(st.error)}` : `<span class="dot warn"></span>Connecting to ${esc(S.source)}…`)
     : why ? `<span class="muted">${esc(why)}</span>` : "";
-  for (const id of ["live", "comms", "logCard"]) $("#" + id).classList.toggle("hidden", !have || (id === "comms" && !!st?.practice));
+  for (const id of ["live", "logCard"]) $("#" + id).classList.toggle("hidden", !have);
+  $("#comms").classList.toggle("hidden", !!S.result || !!st?.practice || (!have && !(bk && h.company_aoc)));
+  $("#wxBtn").disabled = !have;
+  const companyStatus = S.company?.error || [S.company?.queued ? `${S.company.queued} queued on this device` : "", S.company?.last].filter(Boolean).join(" · ");
+  $("#companyStatus").textContent = companyStatus; $("#companyStatus").hidden = !companyStatus;
   renderDebriefs();
   if (have) {
     const l = st.live || {};
@@ -1238,6 +1246,16 @@ $("#cfgSave").onclick = async () => { if ($("#cfgSave").disabled) return; $("#cf
 const ATA = [[5, "Inspections"], [21, "Air conditioning / pressurization"], [22, "Autoflight"], [23, "Communications"], [24, "Electrical"], [26, "Fire protection"],
   [27, "Flight controls"], [28, "Fuel"], [29, "Hydraulics"], [30, "Ice and rain"], [31, "Indicating"], [32, "Landing gear and brakes"], [33, "Lights"],
   [34, "Navigation"], [36, "Pneumatic"], [49, "APU"], [50, "Cargo compartments"], [52, "Doors"], [53, "Fuselage"], [71, "Power plant"], [80, "Engine starting"]];
+const COMPANY_MENUS = {
+  Flight: { delay: "Delay", divert: "Diversion", position: "Position report", eta: "Request ETA", revised_eta: "Revised ETA", reroute: "Reroute assistance" },
+  Dispatch: { loadsheet: "Loadsheet", release: "Dispatch release", dispatch: "Dispatch assistance", notams: "Company NOTAMs" },
+  Ground: { departure_stand: "Departure stand", arrival_stand: "Arrival stand", ground_handling: "Ground handling", crew: "Crew services" },
+  "Fuel & cargo": { fuel: "Fuel check", fuel_uplift: "Fuel uplift", cargo_discrepancy: "Cargo discrepancy" },
+  Messages: { fault: "Maintenance fault", text: "Free text" },
+};
+const RECORDER_FORMS = new Set(["delay", "divert", "fuel", "eta", "fault"]);
+const DETAILS = `<div class="full"><label for="f1">Details</label><textarea id="f1" name="text" maxlength="500" required rows="3"></textarea></div>`;
+const serviceForm = choices => `<div class="full"><label for="service">Service</label><select id="service" name="service">${Object.entries(choices).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></div>` + DETAILS.replace(" required", "");
 const FORMS = {
   delay: `<div><label for="f1">Minutes</label><input id="f1" name="minutes" type="number" min="1" max="600" value="15"></div><div><label for="f2">Cause</label><select id="f2" name="reason"><option>ATC</option><option>WEATHER</option><option>GROUND HANDLING</option><option>LATE CARGO</option><option>TECHNICAL</option></select></div>`,
   divert: `<div><label for="f1">Airport (ICAO)</label><input id="f1" name="icao" maxlength="4" style="text-transform:uppercase"></div><div><label for="f2">Reason</label><select id="f2" name="reason"><option>WEATHER</option><option>MEDICAL</option><option>TECHNICAL</option><option>FUEL</option><option>SECURITY</option><option>RUNWAY CLOSED</option></select></div>`,
@@ -1247,22 +1265,65 @@ const FORMS = {
     <div class="full"><label for="f2">Fault</label><input id="f2" name="description" maxlength="300" placeholder="What's wrong"></div>
     <div><label for="f3">Keep flying?</label><select id="f3" name="severity"><option value="deferred">Yes, defer it</option><option value="grounding">No, ground it</option></select></div>
     <div><label for="f4">Fix within</label><select id="f4" name="category"><option value="C">10 days (C)</option><option value="B">3 days (B)</option></select></div>`,
-  text: `<div class="full"><label for="f1">Message</label><input id="f1" name="text" maxlength="160" placeholder="e.g. Request stand"></div>`,
+  text: DETAILS.replace(">Details<", ">Message<"),
+  position: `<p class="full small muted" style="margin:0">Send the current simulator position and altitude.</p>`,
+  revised_eta: `<div><label for="f1">Revised ETA (UTC)</label><input id="f1" name="eta" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="2130" required></div>`,
+  reroute: `<div class="full"><label for="proposedRoute">Proposed route (optional)</label><input id="proposedRoute" name="route" maxlength="160"></div>` + DETAILS,
+  dispatch: DETAILS,
+  cargo_discrepancy: `<div><label for="issue">Discrepancy</label><select id="issue" name="issue"><option value="missing">Missing cargo</option><option value="damaged">Damage</option><option value="weight">Weight</option><option value="documentation">Documentation</option><option value="other">Other</option></select></div>
+    <div><label for="cargoReference">AWB or ULD (optional)</label><input id="cargoReference" name="reference" maxlength="30"></div>` + DETAILS,
+  ground_handling: serviceForm({ ramp: "Ramp assistance", equipment: "Equipment", loading: "Loading", other: "Other" }),
+  crew: serviceForm({ transport: "Transport", accommodation: "Accommodation", both: "Transport and accommodation" }),
+  fuel_uplift: `<div><label for="pounds">Requested uplift (lb)</label><input id="pounds" name="pounds" type="number" min="1" max="1000000" required></div>` + DETAILS.replace(" required", ""),
 };
-function drawForm(t) {
+let selectedMenu = "Flight";
+let replyTarget = null;
+function drawMenu(menu, type = Object.keys(COMPANY_MENUS[menu])[0]) {
+  selectedMenu = menu;
+  $("#mGroups").innerHTML = Object.keys(COMPANY_MENUS).map(name => `<button type="button" data-mg="${esc(name)}" class="${name === menu ? "on" : ""}" aria-pressed="${name === menu}">${esc(name)}</button>`).join("");
+  $("#mTypes").innerHTML = Object.entries(COMPANY_MENUS[menu]).map(([key, label]) => `<button type="button" data-mt="${key}">${esc(label)}</button>`).join("");
+  drawForm(type);
+}
+function drawForm(t, original = null) {
   document.querySelectorAll("[data-mt]").forEach(b => b.classList.toggle("on", b.dataset.mt === t));
   const f = $("#mform"); f.dataset.type = t;
-  f.innerHTML = FORMS[t] + `<div class="full"><button class="btn" type="submit">Send</button></div>`;
+  f.dataset.bookingAt = S.hello?.booking?.requested_at || "";
+  delete f.dataset.requestId;
+  replyTarget = original;
+  const reply = original ? `<p class="full small" style="margin:0">Reply to ${esc(acarsText(original.from))} · ${esc(original.z || "")}</p>
+    <div class="full"><label for="quick">Quick reply</label><select id="quick" name="quick"><option value="">Free text</option><option value="ack">Acknowledged</option><option value="wilco">Wilco</option><option value="unable">Unable</option><option value="standby">Standby</option></select></div>${DETAILS.replace(" required", "")}` : "";
+  f.innerHTML = (reply || FORMS[t] || "") + `<div class="full"><button class="btn" type="submit">Send</button>${original ? '<button class="btn ghost" type="button" id="cancelCompanyReply">Cancel reply</button>' : ""}</div>`;
+  if (original) $("#cancelCompanyReply").onclick = () => drawMenu("Messages", "text");
 }
-document.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => drawForm(b.dataset.mt));
+function openCompanyReply(item) {
+  drawMenu("Messages", "text");
+  drawForm("reply", item);
+  $("#comms").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $("#quick").focus({ preventScroll: true });
+}
+$("#mGroups").onclick = e => { const b = e.target.closest("[data-mg]"); if (b) drawMenu(b.dataset.mg); };
+$("#mTypes").onclick = e => { const b = e.target.closest("[data-mt]"); if (b) drawForm(b.dataset.mt); };
 $("#mform").onsubmit = async e => {
   e.preventDefault();
   const f = e.target, body = { type: f.dataset.type, ...Object.fromEntries(new FormData(f).entries()) };
   await busy(f.querySelector("button[type=submit]"), "Sending…", async () => {
-    try { await api("/api/message", body); note("Sent. PAC Operations will reply in the log."); drawForm(f.dataset.type); } catch (err) { note(esc(err.message), "err"); }
+    try {
+      const legacy = RECORDER_FORMS.has(body.type) || (body.type === "text" && !S.hello?.company_aoc);
+      if (legacy) {
+        await api("/api/message", body);
+        note("Sent. The response will appear in the ACARS log.", "ok");
+      } else {
+        const request_id = f.dataset.requestId ||= crypto.randomUUID().replaceAll("-", "");
+        const booking_at = Number(f.dataset.bookingAt || S.hello?.booking?.requested_at);
+        const reply_to = body.type === "reply" ? replyTarget?.id : undefined;
+        await api("/api/company", { ...body, request_id, booking_at, reply_to });
+        note("Queued in the company outbox.", "ok");
+      }
+      drawMenu(selectedMenu, body.type === "reply" ? "text" : body.type);
+    } catch (err) { note(esc(err.message), "err"); }
   });
 };
-drawForm("delay");
+drawMenu("Flight");
 refresh().then(poll);
 </script>
 </body>
