@@ -640,7 +640,7 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
                 missed_departures=missed, timetable=roster_manifest)
 
 
-def road_model(con, begin, end):
+def road_model(con, begin, end, *, distance_between=cargo_network.station_distance):
     """Sensitivity cost for consolidated road freight, separate from the cash ledger."""
     groups = {}
     for row in con.execute("""SELECT m.event_time,m.to_station unload,s.destination,m.pirep_id,
@@ -651,7 +651,7 @@ def road_model(con, begin, end):
         WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND m.event_time<?
               AND json_extract(m.details,'$.trucked_from') IS NOT NULL
         GROUP BY m.event_time,m.to_station,s.destination,operation""", (begin, end)):
-        distance = cargo_network.station_distance(row["unload"], row["destination"])
+        distance = distance_between(row["unload"], row["destination"])
         if distance is None:
             continue
         key = row["unload"], row["destination"]

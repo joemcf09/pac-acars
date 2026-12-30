@@ -25,7 +25,7 @@ A same-mean count sensitivity used 40,000 trials per mean and distribution. At 1
 
 Full-network inputs use the tracked timetable, mixed Basic and Advanced access, actual technical rotation logic and synthetic human and Otto intentions. The paired seeds are 231, 947 and 1619. The full-catalogue fixture varies human/Otto assignments with a seed phase and retains the application's clock-derived cargo streams. The initial seed 946 duplicated seed 231's operating phase, so it was removed from the final comparison. Each full run has 14 warm-up days and 90 measured days, using the same exogenous timetable and cost inputs before and after the change. A decision to activate requires the complete measured comparison. The shorter stage comparison uses the representative roster and is intended for sensitivity, not inference about production performance.
 
-The upstream A run uses the exact upstream worktree. B uses the candidate with `--research-only`. C adds departure-backed generation with `--departure-target 45 --road-radius 0`. The D scenarios use `--road-radius 300` and compare `--departure-target 35`, `45` and `55`. Radius zero disables the newly inferred departure road alternative. Existing upstream road consignment commitments remain valid in both treatments. The calibrated commodity and tariff controls are held on across all cells.
+Run the replay and ledger audit with the repository's application dependencies installed. The upstream A run uses the exact upstream worktree. B uses the candidate with `--research-only`. C adds departure-backed generation with `--departure-target 45 --road-radius 0`. The D scenarios use `--road-radius 300` and compare `--departure-target 35`, `45` and `55`. Radius zero disables the newly inferred departure road alternative. Existing upstream road consignment commitments remain valid in both treatments. The calibrated commodity and tariff controls are held on across all cells.
 
 This draft uses the control labels in the requirement. The established replay runner's separate `--control D` means that the DC-04 commodity mix and tariff are held on for every experiment, including upstream scenario A. Example for the final candidate:
 
@@ -35,7 +35,9 @@ python tools/cargo_sustainability.py --control D --seed 231 \
   --departure-target 45 --road-radius 300 --scratch /path/to/scratch --output candidate-231.json
 ```
 
-The full matched comparison is in progress. Earlier departure-generation evidence remains available in [the pre-revision evidence](replay.md) as a control for engineering and initial operations.
+For each upstream run, import the runner from a clean `35b7c43` checkout. Set `PAC_STAGING=1` and `PAC_DATA_DIR` to a fresh temporary directory before importing `app`, then use `simulate(app, json.loads(INPUT.read_text()), "balanced", "D", seed, 14, 90, 0, roster_scope="catalogue", soc_rotations=True)`. The upstream function accepts the catalogue fixture even though its command-line options do not list it. For candidate ledger audits, use the same function in the candidate checkout with `departure_target=45, road_radius=300`. Before leaving the temporary directory in either arm, copy `app.DB_PATH` to a new `A-<seed>.db` or `D-<seed>.db` using SQLite's backup API. Run `tools/audit_dc06_replay_db.py --start 2026-11-10 --days 90` with the six database paths and `tools/summarize_dc06_replay.py --database-dir` with their common directory and the six JSON replay paths.
+
+The earlier departure-generation evidence remains available as a historical engineering control. [Pre-revision evidence](replay.md)
 
 ## Controlled flight and duty results
 
@@ -97,7 +99,7 @@ The destination-level audit counts each first final delivery once. It uses the f
 
 ### First 14 measured days across three seeds
 
-All three pairs use the full tracked catalogue and completed the 14-day warm-up. Each pair below covers the first 14 measured days. The full 90-day samples are still running.
+All three pairs use the full tracked catalogue and completed the 14-day warm-up. Each pair below covers the first 14 measured days. The completed 90-day comparisons follow.
 
 | Seed | A final AWBs | D45 final AWBs | A expired | D45 expired | A operating result | D45 operating result |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -107,6 +109,48 @@ All three pairs use the full tracked catalogue and completed the 14-day warm-up.
 | **Total** | **8,781** | **8,037** | **3,242** | **3,485** | **$20,917,289** | **$18,489,408** |
 
 Final deliveries decreased 8.5%, expiry increased 7.5% and recorded operating contribution decreased 11.6%. All six treasury bridge differences were zero. On-time share ranged from 82.55% to 83.86% in A and from 83.22% to 84.01% in D45. [Per-seed source, final-market and treasury audit](research-catalogue-two-week-audit.json.gz)
+
+## Three matched 90-day catalogue pairs
+
+All six runs covered 14 warm-up days and 90 measured days, from 10 November 2026 through 7 February 2027 UTC. The paired planned timetables were identical within each seed and distinct across the three seeds. The committed catalogue is the network source. The traffic mix, inventory and aircraft placement form the synthetic workload. Both full-catalogue arms used the fixture's default maintenance-off setting. The PAC Pacific 747 exercise supplies the maintenance-enabled evidence. Within each measured seed, both arms recorded 84 missed departures due to an incomplete predecessor sector and 85 due to unavailable tails or insufficient payload allowance.
+
+| Seed | A empty commercial | D45 empty commercial | A final AWBs | D45 final AWBs | A expired | D45 expired | A operating result | D45 operating result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 231 | 19 | 16 | 18,114 | 16,852 | 7,016 | 7,371 | $47.37M | $40.76M |
+| 947 | 24 | 14 | 18,238 | 16,735 | 7,004 | 7,423 | $48.62M | $40.36M |
+| 1619 | 27 | 18 | 18,202 | 16,856 | 6,970 | 7,498 | $48.21M | $41.58M |
+| **Total** | **70** | **48** | **54,554** | **50,443** | **20,990** | **22,292** | **$144.20M** | **$122.70M** |
+
+| Network metric across replications | Upstream A | Research D45 |
+| --- | ---: | ---: |
+| Completed commercial sectors | 9,384 | 9,384 |
+| Dated / on-demand sectors | 8,694 / 690 | 8,694 / 690 |
+| Completed closed rotations | 4,662 | 4,662 |
+| Unique final deliveries on time | 84.75% | 84.29% |
+| Commercial net freight / allowed gross payload | 50.64% | 50.73% |
+| Domestic net freight / allowed gross payload | 62.15% | 55.22% |
+| Gross payload utilization, including ULD tare | 55.03% | 55.04% |
+| Valid warehouse transfer arrivals | 9,345 | 15,139 |
+| Unique AWBs with multiple warehouse transfers | 1,450 | 2,156 |
+| AWBs revisiting a transfer station | 0 | 0 |
+| Awaiting onward and beyond customer deadline at end | 90 | 80 |
+| Peak observed station occupancy | 91.93% | 94.44% |
+| Ordinary AWBs admitted | 75,598 | 69,963 |
+| Strategic supplemental AWBs admitted | 0 | 0 |
+| Departure-backed AWBs admitted | 0 | 2,707 |
+| Modeled road costs | $2.93M | $2.28M |
+| Operating result after modeled road costs | $141.27M | $120.42M |
+| Modeled owned calendar result | $52.55M | $29.77M |
+| Modeled dry-lease calendar result | $26.93M | $4.15M |
+| Treasury bridge differences | $0.00 in every seed | $0.00 in every seed |
+
+D45 reduced empty commercial departures by 31.4% on an upstream base of 70. Final deliveries decreased 7.5%, expiry increased 6.2%, and recorded contribution decreased $21.49 million (14.9%). Applying the road sensitivity to both arms leaves a $20.85 million shortfall. None of the settled cargo on these six workloads used the newly inferred road alternative. Controlled KSFO tests supply the evidence for that path. Strategic export settings were preserved and the common full-replay profile had no active strategic supplement. Other regression fixtures exercise active export budgets and credits.
+
+Recorded sector net freight increased 0.16% while final deliveries fell and warehouse transfers increased 62.0%. Sector pounds include successive operations carrying the same shipment. The model moved more freight through warehouses without delivering a proportional number of shipments to their final markets. Domestic utilization decreased by 6.93 percentage points despite roughly unchanged network gross utilization. The largest contribution loss was KMIA→KCVG ($16.10M), where commercial freight fell from 27.51M to 14.32M lb. PANC↔KCVG lost another $16.07M of recorded sector contribution. Some other sectors gained, so these route losses cannot be added to the overall shortfall. The source mismatch around sparse local FAF observations and hub traffic, lower domestic lift utilization, and increased intermediate custody are the binding problems. The spot target did not solve those problems in any screening arm. The comparisons retain identical tariff and operating-cost policies.
+
+All six runs reconcile recognized commercial effects to their ledger records. Final arrivals are counted once by AWB in the delivery audit. Controlled regressions exercise shared slot capture, booking reservations and repeated arrival processing. Transfer statistics exclude recorded same-aircraft technical custody. Peak occupancy is physical station pressure, which can include retained or arriving freight above the native admission threshold. D45 finished with a higher peak and broadly similar mean active warehouse counts, alongside more expired freight. This leaves an inventory-turnover and routing gate in addition to the contribution shortfall.
+
+[Complete metrics and cohort totals](research-full-metrics.json) · [90-day sector, aircraft, regional, operator and packing summary](research-full-replay-summary.json) · [90-day delivery, road, warehouse and treasury audit](research-full-replay-audit.json) · [Raw deterministic replay records for all six runs](research-full-replay-raw.json.gz)
 
 ## Performance and packaging
 
@@ -122,12 +166,12 @@ The API fixture has 1,000 or 100,000 active AWBs across the network, with 155 at
 | ACARS live with planning | 115 / 313 | 117 / 379 |
 | ACARS checkpoint with planning | 190 / 448 | 200 / 406 |
 
-The initial smaller repeat showed a larger live-telemetry p95 difference, so the absolute latency estimates are sensitive to runner contention. In the 40-sample comparison, live telemetry p95 increased from 313 to 379 ms, and checkpoint p95 decreased from 448 to 406 ms. This leaves a deployment performance gate for concurrent live telemetry and Otto planning. In the instrumented 100,000-AWB run, the first capture used about 53 ms. Its SQLite writer phase took 5.6 ms with a 0.18 ms acquisition delay. Repeat human loadsheets used 38 SQL statements in both arms and the ACARS live/checkpoint requests used four/six SQL statements respectively in both arms. The first candidate request performed 100 SQL statements including the native AWB admissions versus 40 in upstream. The process high-water RSS was about 191 MiB. Wall-clock stocking and Otto duty timings are recorded separately because they include differing freight and packing work. [Performance samples](research-performance.json)
+The initial smaller repeat showed a larger live-telemetry p95 difference, so the absolute latency estimates are sensitive to runner contention. In the 40-sample comparison, live telemetry p95 increased from 313 to 379 ms, and checkpoint p95 decreased from 448 to 406 ms. This leaves a deployment performance gate for concurrent live telemetry and Otto planning. In the instrumented 100,000-AWB run, the first capture used about 53 ms. Its SQLite writer phase took 5.6 ms with a 0.18 ms acquisition delay. Repeat human loadsheets used 38 SQL statements in both arms and the ACARS live/checkpoint requests used four/six SQL statements respectively in both arms. The first candidate request performed 100 SQL statements including the native AWB admissions versus 40 in upstream. The process high-water RSS was about 191 MiB. Full-replay stocking tick p95 ranged from 2.51 to 3.30 s upstream and 2.44 to 2.83 s in the candidate. These wall-clock observations include concurrent replay processes and differences in freight and packing work. [Performance samples](research-performance.json)
 
 On the published calibration revision the Linux and Windows ACARS packaging jobs passed. The local synthetic deploy and rollback both reached the health gate and retained the shared pilot data. The local migration suite passed 34/34 checks. The production-equivalent script initially missed its one-second health probe and the Cloud user could not initialize `systemd-analyze` under `/run/systemd`. The subsequent deploy and rollback health polls both passed. The systemd unit is unchanged from upstream. The actual server ZIP test now loads the FAF reference from the extracted application directory, separately from the shared data mount.
 
-## Decision while verification is open
+## Readiness recommendation
 
-- **Technical merge — NO-GO while the revised test and replay report is open.**
-- **Owner staging — CONDITIONAL GO for deployment with the feature disabled**, subject to applicable suite and startup checks. Active trial needs owner authorization, the completed paired comparison and accepted latency and financial findings.
-- **Commercial production activation — NO-GO.** Activation requires a favorable matched network result and owner acceptance of the modeled costs and operating margins.
+- **Technical merge · NO-GO for this candidate.** The isolated migration and rollback passed, while the full replay missed the contribution and final delivery criteria and the enabled performance gate remains open.
+- **Owner staging · CONDITIONAL GO for a feature-off smoke test.** Use the existing release process after owner approval and check startup, commitments and normal dispatch. An enabled trial awaits owner approval and resolution of the financial, delivery and latency findings.
+- **Commercial production activation · NO-GO.** Keep the default off. Reconsider when matched comparisons demonstrate acceptable routing, final deliveries, inventory, full-cost contribution and concurrent dispatch performance.

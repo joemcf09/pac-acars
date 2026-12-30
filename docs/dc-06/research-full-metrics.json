@@ -1,0 +1,379 @@
+{
+  "seeds": {
+    "A-231": {
+      "sectors": 3128,
+      "empty": 19,
+      "net_lbs": 184698008,
+      "gross_lbs": 200723068,
+      "allowance_lbs": 364589300,
+      "domestic_lbs": 82229238,
+      "domestic_allowance": 132345000,
+      "delivered": 18114,
+      "on_time": 15323,
+      "expired": 7016,
+      "revenue": 247076595.0,
+      "expense": 199709836.9,
+      "contribution": 47366758.1,
+      "owned_cost_result": 16777991.08,
+      "dry_lease_result": 8238593.82,
+      "direct_before_ownership": 73958813,
+      "treasury_difference": 0.0,
+      "ground_cost": 1009964.28,
+      "ground_awbs": 2513,
+      "ground_spot_awbs": 0,
+      "transfers": 3124,
+      "multiple_transfers": 476,
+      "past_due_awaiting_onward": 29,
+      "advanced": 2898,
+      "basic": 230,
+      "maintenance_holds": 0,
+      "complete_rotations": 1554,
+      "recorded_freight_usd": 247076586.61,
+      "cargo_intake": [
+        {
+          "source": "organic",
+          "awbs": 25119,
+          "net_lbs": 215475319.0
+        }
+      ]
+    },
+    "D-231": {
+      "sectors": 3128,
+      "empty": 16,
+      "net_lbs": 184793826,
+      "gross_lbs": 200521038,
+      "allowance_lbs": 364589300,
+      "domestic_lbs": 72899549,
+      "domestic_allowance": 132345000,
+      "delivered": 16852,
+      "on_time": 14200,
+      "expired": 7371,
+      "revenue": 240084787.0,
+      "expense": 199325255.45,
+      "contribution": 40759531.55,
+      "owned_cost_result": 9781418.08,
+      "dry_lease_result": 1242020.82,
+      "direct_before_ownership": 66962240,
+      "treasury_difference": 0.0,
+      "ground_cost": 752261.72,
+      "ground_awbs": 2083,
+      "ground_spot_awbs": 0,
+      "transfers": 5045,
+      "multiple_transfers": 688,
+      "past_due_awaiting_onward": 23,
+      "advanced": 2898,
+      "basic": 230,
+      "maintenance_holds": 0,
+      "complete_rotations": 1554,
+      "recorded_freight_usd": 240084770.31,
+      "cargo_intake": [
+        {
+          "source": "departure",
+          "awbs": 919,
+          "net_lbs": 6194348.0
+        },
+        {
+          "source": "organic",
+          "awbs": 23237,
+          "net_lbs": 196306624.0
+        }
+      ]
+    },
+    "A-947": {
+      "sectors": 3128,
+      "empty": 24,
+      "net_lbs": 184356120,
+      "gross_lbs": 200306903,
+      "allowance_lbs": 364589300,
+      "domestic_lbs": 82054438,
+      "domestic_allowance": 132345000,
+      "delivered": 18238,
+      "on_time": 15477,
+      "expired": 7004,
+      "revenue": 248393286.0,
+      "expense": 199777883.0,
+      "contribution": 48615403.0,
+      "owned_cost_result": 18113191.08,
+      "dry_lease_result": 9573793.82,
+      "direct_before_ownership": 75294013,
+      "treasury_difference": 0.0,
+      "ground_cost": 958280.65,
+      "ground_awbs": 2463,
+      "ground_spot_awbs": 0,
+      "transfers": 3090,
+      "multiple_transfers": 497,
+      "past_due_awaiting_onward": 29,
+      "advanced": 2898,
+      "basic": 230,
+      "maintenance_holds": 0,
+      "complete_rotations": 1554,
+      "recorded_freight_usd": 248393252.55,
+      "cargo_intake": [
+        {
+          "source": "organic",
+          "awbs": 25282,
+          "net_lbs": 215726540.0
+        }
+      ]
+    },
+    "D-947": {
+      "sectors": 3128,
+      "empty": 14,
+      "net_lbs": 184846703,
+      "gross_lbs": 200611444,
+      "allowance_lbs": 364589300,
+      "domestic_lbs": 73371390,
+      "domestic_allowance": 132345000,
+      "delivered": 16735,
+      "on_time": 14101,
+      "expired": 7423,
+      "revenue": 239689799.0,
+      "expense": 199327899.0,
+      "contribution": 40361900.0,
+      "owned_cost_result": 9383758.08,
+      "dry_lease_result": 844360.82,
+      "direct_before_ownership": 66564580,
+      "treasury_difference": 0.0,
+      "ground_cost": 756288.94,
+      "ground_awbs": 2082,
+      "ground_spot_awbs": 0,
+      "transfers": 5098,
+      "multiple_transfers": 729,
+      "past_due_awaiting_onward": 25,
+      "advanced": 2898,
+      "basic": 230,
+      "maintenance_holds": 0,
+      "complete_rotations": 1554,
+      "recorded_freight_usd": 239689778.71,
+      "cargo_intake": [
+        {
+          "source": "departure",
+          "awbs": 872,
+          "net_lbs": 6015748.0
+        },
+        {
+          "source": "organic",
+          "awbs": 23293,
+          "net_lbs": 197311324.0
+        }
+      ]
+    },
+    "A-1619": {
+      "sectors": 3128,
+      "empty": 27,
+      "net_lbs": 184860807,
+      "gross_lbs": 200905287,
+      "allowance_lbs": 364589300,
+      "domestic_lbs": 82455526,
+      "domestic_allowance": 132345000,
+      "delivered": 18202,
+      "on_time": 15435,
+      "expired": 6970,
+      "revenue": 247968107.0,
+      "expense": 199753529.35,
+      "contribution": 48214577.65,
+      "owned_cost_result": 17660540.08,
+      "dry_lease_result": 9121142.82,
+      "direct_before_ownership": 74841362,
+      "treasury_difference": 0.0,
+      "ground_cost": 959282.24,
+      "ground_awbs": 2473,
+      "ground_spot_awbs": 0,
+      "transfers": 3131,
+      "multiple_transfers": 477,
+      "past_due_awaiting_onward": 32,
+      "advanced": 2898,
+      "basic": 230,
+      "maintenance_holds": 0,
+      "complete_rotations": 1554,
+      "recorded_freight_usd": 247968126.09,
+      "cargo_intake": [
+        {
+          "source": "organic",
+          "awbs": 25197,
+          "net_lbs": 215684071.0
+        }
+      ]
+    },
+    "D-1619": {
+      "sectors": 3128,
+      "empty": 18,
+      "net_lbs": 185180009,
+      "gross_lbs": 200835011,
+      "allowance_lbs": 364589300,
+      "domestic_lbs": 72968505,
+      "domestic_allowance": 132345000,
+      "delivered": 16856,
+      "on_time": 14218,
+      "expired": 7498,
+      "revenue": 240926956.0,
+      "expense": 199346375.15,
+      "contribution": 41580580.85,
+      "owned_cost_result": 10602709.08,
+      "dry_lease_result": 2063311.82,
+      "direct_before_ownership": 67783531,
+      "treasury_difference": 0.0,
+      "ground_cost": 772631.99,
+      "ground_awbs": 2122,
+      "ground_spot_awbs": 0,
+      "transfers": 4996,
+      "multiple_transfers": 739,
+      "past_due_awaiting_onward": 32,
+      "advanced": 2898,
+      "basic": 230,
+      "maintenance_holds": 0,
+      "complete_rotations": 1554,
+      "recorded_freight_usd": 240926945.36,
+      "cargo_intake": [
+        {
+          "source": "departure",
+          "awbs": 916,
+          "net_lbs": 6217862.0
+        },
+        {
+          "source": "organic",
+          "awbs": 23433,
+          "net_lbs": 198201589.0
+        }
+      ]
+    }
+  },
+  "combined": {
+    "A": {
+      "sectors": 9384,
+      "empty": 70,
+      "net_lbs": 553914935,
+      "gross_lbs": 601935258,
+      "allowance_lbs": 1093767900,
+      "domestic_lbs": 246739202,
+      "domestic_allowance": 397035000,
+      "delivered": 54554,
+      "on_time": 46235,
+      "expired": 20990,
+      "revenue": 743437988.0,
+      "expense": 599241249.25,
+      "contribution": 144196738.75,
+      "owned_cost_result": 52551722.24,
+      "dry_lease_result": 26933530.46,
+      "direct_before_ownership": 224094188,
+      "treasury_difference": 0.0,
+      "ground_cost": 2927527.17,
+      "ground_awbs": 7449,
+      "ground_spot_awbs": 0,
+      "transfers": 9345,
+      "multiple_transfers": 1450,
+      "past_due_awaiting_onward": 90,
+      "advanced": 8694,
+      "basic": 690,
+      "maintenance_holds": 0,
+      "complete_rotations": 4662,
+      "recorded_freight_usd": 743437965.25,
+      "cargo_intake": {
+        "organic": {
+          "awbs": 75598,
+          "net_lbs": 646885930.0
+        }
+      },
+      "on_time_pct": 84.75088902738571,
+      "domestic_net_pct": 62.14545367536867,
+      "commercial_net_pct": 50.64282239403808,
+      "gross_pct": 55.033180074127245,
+      "road_adjusted_contribution": 141269211.58
+    },
+    "D": {
+      "sectors": 9384,
+      "empty": 48,
+      "net_lbs": 554820538,
+      "gross_lbs": 601967493,
+      "allowance_lbs": 1093767900,
+      "domestic_lbs": 219239444,
+      "domestic_allowance": 397035000,
+      "delivered": 50443,
+      "on_time": 42519,
+      "expired": 22292,
+      "revenue": 720701542.0,
+      "expense": 597999529.6,
+      "contribution": 122702012.4,
+      "owned_cost_result": 29767885.24,
+      "dry_lease_result": 4149693.46,
+      "direct_before_ownership": 201310351,
+      "treasury_difference": 0.0,
+      "ground_cost": 2281182.65,
+      "ground_awbs": 6287,
+      "ground_spot_awbs": 0,
+      "transfers": 15139,
+      "multiple_transfers": 2156,
+      "past_due_awaiting_onward": 80,
+      "advanced": 8694,
+      "basic": 690,
+      "maintenance_holds": 0,
+      "complete_rotations": 4662,
+      "recorded_freight_usd": 720701494.38,
+      "cargo_intake": {
+        "departure": {
+          "awbs": 2707,
+          "net_lbs": 18427958.0
+        },
+        "organic": {
+          "awbs": 69963,
+          "net_lbs": 591819537.0
+        }
+      },
+      "on_time_pct": 84.29118014392482,
+      "domestic_net_pct": 55.21917312075762,
+      "commercial_net_pct": 50.725619027583456,
+      "gross_pct": 55.036127225895,
+      "road_adjusted_contribution": 120420829.75
+    }
+  },
+  "sector_largest_contribution_losses": [
+    [
+      "KMIA>KCVG",
+      -16098858
+    ],
+    [
+      "PANC>KCVG",
+      -8325185
+    ],
+    [
+      "KCVG>PANC",
+      -7740993
+    ],
+    [
+      "KLAX>KCVG",
+      -5478354
+    ],
+    [
+      "KCVG>KLAX",
+      -4137844
+    ],
+    [
+      "KCVG>KMIA",
+      -4008653
+    ],
+    [
+      "KCVG>KJFK",
+      -2468075
+    ],
+    [
+      "KCVG>KATL",
+      -2440984
+    ],
+    [
+      "VHHH>WSSS",
+      -1950397
+    ],
+    [
+      "KJFK>KMIA",
+      -1670015
+    ],
+    [
+      "KATL>KCVG",
+      -1625474
+    ],
+    [
+      "PANC>KSEA",
+      -1618519
+    ]
+  ]
+}

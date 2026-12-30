@@ -1,6 +1,6 @@
 # DC-06 · Research-based cargo demand and commercial optimization
 
-**Draft. Keep Departure-backed cargo generation disabled.** The revised evaluation is tracked in the [research replay report](research-verification.md). The [research and calibration assessment](research.md) documents the methodology, sources, model assumptions and missing-market treatment.
+**Draft. Keep Departure-backed cargo generation disabled.** The [research replay report](research-verification.md) contains the completed matched network evidence and readiness recommendations. The [research and calibration assessment](research.md) documents the methodology, sources, model assumptions and missing-market treatment.
 
 ## Architecture and root cause
 
@@ -27,6 +27,8 @@ A dated opportunity is keyed by origin, commercial unload and published departur
 Net freight, chargeable weight and gross payload remain separate. The preliminary and frozen releases include the equipment weight SimBrief needs. Tariffs, compensation calculations and financial settlement rules use the existing commercial terms. Intake records carry no flight revenue.
 
 ## Owner staging and rollback
+
+The current staging recommendation covers the feature-off smoke test in step 1. Steps 2 and 3 describe a future isolated trial after the owner accepts the evidence and authorizes activation.
 
 1. Deploy the reviewed revision to staging through the existing release process with the feature off. Verify startup health, existing commitments, the disabled Staff feature and an unmodified preliminary OFP workflow.
 2. Use **Cargo Demand Management → General demand** to keep the target at **45%**. Use **Staff → Feature Management** to enable **Departure-backed cargo generation** for the isolated trial. Unified Persistent Cargo must already be enabled. Give the change an audit reason.

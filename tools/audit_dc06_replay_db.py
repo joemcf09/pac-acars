@@ -11,12 +11,45 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import finance_reporting
 from finance_periods import Period
+from shipments import airports
+from sim_sources import gc_distance_nm
+from tools.cargo_sustainability import road_model
 
 SOURCE = """CASE
     WHEN json_extract(s.data,'$.departure_cargo') IS NOT NULL THEN 'departure'
     WHEN json_extract(s.data,'$.organic_export_path') IS NOT NULL THEN 'strategic'
     WHEN COALESCE(json_extract(s.data,'$.interline'),0) THEN 'interline'
     ELSE 'organic' END"""
+
+
+def airport_distance(origin, destination):
+    a, b = airports().get(origin), airports().get(destination)
+    if a is None or b is None:
+        return None
+    return gc_distance_nm(a["lat"], a["lon"], b["lat"], b["lon"])
+
+
+def transfer_audit(con, begin, end, snapshot_at_end):
+    transfers = con.execute("""WITH transfers AS (
+        SELECT m.shipment_id,COUNT(*) AS events,COUNT(DISTINCT m.to_station) AS stations
+        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+        WHERE m.event_type='FLIGHT_ARRIVAL' AND m.status='AT_STATION' AND m.event_time>=? AND m.event_time<?
+            AND NOT COALESCE(json_extract(s.data,'$.non_commercial'),0)
+            AND NOT COALESCE(json_extract(m.details,'$.retained_aboard'),0)
+            AND NOT COALESCE(json_extract(m.details,'$.otto_routing.technical_stop'),0)
+        GROUP BY m.shipment_id
+    )
+    SELECT COUNT(*) unique_transferred,COALESCE(SUM(events),0) transfer_arrivals,
+        COUNT(CASE WHEN events>1 THEN 1 END) awbs_with_multiple_transfers,
+        COUNT(CASE WHEN events>stations THEN 1 END) awbs_revisiting_transfer_station FROM transfers""", (begin,end)).fetchone()
+    waiting = None
+    if snapshot_at_end:
+        waiting = dict(con.execute("""SELECT COUNT(*) awaiting_onward,COALESCE(SUM(gross_weight_lbs),0) awaiting_onward_lbs,
+              COUNT(CASE WHEN json_extract(data,'$.deadline')<? THEN 1 END) beyond_customer_deadline
+            FROM cargo_shipments WHERE current_station!=origin AND status IN ('AT_STATION','HELD_AT_STATION')
+              AND NOT COALESCE(json_extract(data,'$.non_commercial'),0)""", (end,)).fetchone())
+    return dict(transfers) | {"end_inventory": waiting}
+
 
 
 def audit(path, period):
@@ -53,7 +86,9 @@ def audit(path, period):
         keys = ("flights","revenue","operating_expense","operating_result","operating_margin","treasury_movement")
         return dict(delivered_unique=count, delivered_on_time=on_time, on_time_pct=round(100*on_time/count, 3) if count else None,
                     expired_unique=expired, origin_intake=intake, delivered_markets=delivered,
-                    income={key: summary["metrics"][key] for key in keys}, treasury=summary["treasury"])
+                    income={key: summary["metrics"][key] for key in keys}, treasury=summary["treasury"],
+                    road_sensitivity=road_model(con, begin, end, distance_between=airport_distance),
+                    transfers=transfer_audit(con, begin, end, last < end))
 
 
 def main():
