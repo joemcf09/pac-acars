@@ -23,7 +23,7 @@ CASES = (
 )
 
 
-def exercise(app, directory, index, case):
+def exercise(app, directory, index, case, *, enabled):
     from flightgen import fly
     from otto_fixtures import stock
     from test_soc_operations import setup
@@ -37,7 +37,7 @@ def exercise(app, directory, index, case):
     with patch.object(app, "DB_PATH", directory / f"case-{index}.db"), patch.object(app.time, "time", new=lambda: now):
         staff, pilot, _, _, _ = setup(app)
         app.save_json(app.SETTINGS_PATH, app.settings() | dict(unified_persistent_cargo=True,
-                      departure_backed_cargo=True, volumetric_loading=True,
+                      departure_backed_cargo=enabled, volumetric_loading=True,
                       **{app.commodity_catalog.SETTING: True, app.cargo_tariffs.SETTING: True}))
         with closing(app.db()) as con, con:
             tail = con.execute("SELECT reg FROM airframes WHERE type=? ORDER BY reg LIMIT 1", (code,)).fetchone()["reg"]
@@ -64,7 +64,8 @@ def exercise(app, directory, index, case):
         if "cargo_transfer_ids" in body:
             assert selected == set(body["cargo_transfer_ids"])
         else:
-            assert selected and set(seeded[:1]) <= selected
+            assert set(seeded[:1]) <= selected
+            assert bool(selected) == bool(enabled or seeded)
         request = body | dict(cargo_transfer_ids=first["cargo_transfer_ids"], manifest_seed=first["seed"])
         booked = json_ok(pilot.post("/api/booking", json=request))
         manifest = json_ok(pilot.get("/api/dispatch"))
@@ -96,7 +97,8 @@ def exercise(app, directory, index, case):
                 (json.dumps(sorted(selected)),))]
             counts = dict(con.execute("""SELECT COUNT(*) operations,COUNT(DISTINCT shipment_id) awbs
                  FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL' AND pirep_id=?""", (filed["id"],)).fetchone())
-            opportunities = con.execute("SELECT COUNT(*) FROM cargo_departure_opportunities").fetchone()[0]
+            opportunities = (con.execute("SELECT COUNT(*) FROM cargo_departure_opportunities").fetchone()[0]
+                             if con.execute("SELECT 1 FROM sqlite_master WHERE name='cargo_departure_opportunities'").fetchone() else 0)
             finance = dict(con.execute("SELECT review_status,payload_lbs,revenue,cost,profit FROM pireps WHERE id=?",
                                        (filed["id"],)).fetchone())
             finance["pay"] = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE pirep_id=? AND kind='flight_pay'",
@@ -110,7 +112,7 @@ def exercise(app, directory, index, case):
         if selected:
             assert finance["revenue"] > 0 and effects
             assert finance["payload_lbs"] == net
-        if label in ("manual", "explicit-empty"):
+        if not enabled or label in ("manual", "explicit-empty"):
             assert opportunities == 0
         return dict(route=route_id, origin=origin, destination=destination, aircraft=code, case=label,
                     seeded_awbs=len(seeded), selected_awbs=len(selected), loaded_net_lbs=net, loaded_gross_lbs=gross,
@@ -124,6 +126,7 @@ def main():
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--feature-off", action="store_true")
     args = parser.parse_args()
     sys.path[:0] = [str(args.checkout.resolve()), str(args.checkout.resolve() / "tests")]
     with TemporaryDirectory(prefix="dc06-pilot-", dir=args.scratch) as data, redirect_stdout(sys.stderr):
@@ -132,7 +135,7 @@ def main():
 
         results = []
         for index, case in enumerate(CASES):
-            result = exercise(app, Path(data), index, case)
+            result = exercise(app, Path(data), index, case, enabled=not args.feature_off)
             results.append(result)
             print(f"Settled {result['route']} {result['case']}", flush=True)
     with args.output.open("x", encoding="utf-8") as output:
