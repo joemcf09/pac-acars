@@ -10,7 +10,7 @@ import sqlite3
 from statistics import mean, median
 
 from audit_dc06_replay_db import SOURCE, Period, audit
-from replay_dc06_validation import DAY, inventory_age
+from replay_dc06_validation import CANDIDATE, DAY, FIXTURE, UPSTREAM, inventory_age
 from summarize_dc06_replay import compact, fleet_sensitivity, flight_metrics, quantiles
 
 
@@ -132,6 +132,21 @@ def loading(flights):
                 uld_position_pct=round(100*occupied/positions, 3) if positions else None)
 
 
+def round_trip_directions(commercial):
+    trips = defaultdict(list)
+    for row in commercial:
+        trips[row["rotation"]].append(row)
+    outbound, returning = [], []
+    for rows in trips.values():
+        if len(rows) != 2:
+            continue
+        first, last = sorted(rows, key=lambda row: row["time"])
+        if first["origin"] == last["destination"] and first["destination"] == last["origin"]:
+            outbound.append(first)
+            returning.append(last)
+    return {"outbound": flight_metrics(outbound), "return": flight_metrics(returning)}
+
+
 def period_result(run, database, first, days):
     daily = run["stock"]["daily"][first:first+days]
     start = datetime.fromtimestamp(daily[0]["start"], timezone.utc)
@@ -146,9 +161,12 @@ def period_result(run, database, first, days):
     finance["per_commercial_sector"] = round(finance["operating_result"]/len(commercial), 2) if commercial else None
     finance["per_commercial_block_hour"] = round(finance["operating_result"]/hours, 2) if hours else None
     stock = inventory(daily) | {"observed_station_dwell": warehouse_dwell(database, begin_stamp, end_stamp)}
-    selected = [row["available_lbs"] for row in commercial if row["activity"] != "technical_continue"]
+    loading_sectors = [row for row in commercial if row["activity"] != "technical_continue"]
+    selected = [row["available_lbs"] for row in loading_sectors]
     return dict(start=start.isoformat(), end=end.isoformat(), days=days, flights=flight_metrics(commercial),
                 loading=loading(commercial), positioning=flight_metrics([row for row in rows if row["activity"] == "positioning"]),
+                warehouse_loading_sectors=flight_metrics(loading_sectors),
+                closed_two_sector_duties=round_trip_directions(commercial),
                 median_eligible_lbs=median(selected) if selected else None,
                 planned=planned_outcomes(run, begin_stamp, end_stamp), warehouse=stock, ledger=ledger,
                 recorded_sector_costs=costs(rows))
@@ -171,6 +189,10 @@ def summarize(paths, *, days=90):
         context = {name: run["validation"][name] for name in ("starting_fleet", "starting_inventory", "omitted_pilot_duties", "fixture")}
         if run["warmup_days"] != 14 or run["measured_days"] != days or not run["validation"]["maintenance_enabled"]:
             raise ValueError(f"{path} has a mismatched measurement or maintenance configuration.")
+        expected_commit, expected_target = {"A": (UPSTREAM, None), "B": (CANDIDATE, 45)}[arm]
+        if (run["runtime_commit"], run["departure_target"], run["control"], run["scenario"],
+                run["dc06_road_radius_nm"], context["fixture"]) != (expected_commit, expected_target, "D", "balanced", 0, FIXTURE):
+            raise ValueError(f"{path} differs from the frozen demand, control, or runtime inputs.")
         if key in fleet and fleet[key] != (context, run["timetable"]):
             raise ValueError(f"The paired starting state or intended work differs for {key}.")
         fleet[key] = context, run["timetable"]
@@ -183,7 +205,8 @@ def summarize(paths, *, days=90):
         for period in (full, *results):
             if period["ledger"]["treasury"]["bridge_difference"]:
                 raise ValueError(f"Treasury bridge difference in {path} at {period['end']}.")
-        cases[arm] = dict(runtime_commit=run["runtime_commit"], periods=results, full=full, integrity=integrity(database),
+        cases[arm] = dict(runtime_commit=run["runtime_commit"], configuration=run["configuration"],
+                          periods=results, full=full, integrity=integrity(database),
                           working_fleet=fleet_sensitivity(run), rotation_summary=run["rotation_summary"],
                           full_rotation_detail=run["rotations"], flight_groups=groups,
                           operating_context=context, maintenance=run["validation"], spot_awards=run.get("departure_market_awards"))

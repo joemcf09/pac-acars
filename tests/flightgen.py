@@ -47,9 +47,19 @@ def gc_nm(a, b):
     return 2 * 3440.065 * math.asin(math.sqrt(math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2))
 
 
+def advance_great_circle(lat, lon, heading, distance_nm):
+    phi, lam, course = map(math.radians, (lat, lon, heading))
+    arc = distance_nm / 3440.065
+    end_phi = math.asin(math.sin(phi) * math.cos(arc) + math.cos(phi) * math.sin(arc) * math.cos(course))
+    end_lam = lam + math.atan2(math.sin(course) * math.sin(arc) * math.cos(phi),
+                               math.cos(arc) - math.sin(phi) * math.sin(end_phi))
+    return math.degrees(end_phi), (math.degrees(end_lam) + 180) % 360 - 180
+
+
 def fly(dep_icao, dep_rwy, arr_icao, arr_rwy, elev_dep=900, elev_arr=750, vr=150, vlof=158, vref=135,
         rotate_rate=2.5, lof_pitch=8.0, td_fpm=-150, td_ft=1200, bounce=False, touchback=False, sim_rate_s=0,
-        pause_s=0, overspeed_s=0, cruise_ft=34000, t0=1_790_000_000.0, burn_pph=5000, fuel0=20000, go_around_dive=False, zfw=90000):
+        pause_s=0, overspeed_s=0, cruise_ft=34000, t0=1_790_000_000.0, burn_pph=5000, fuel0=20000, go_around_dive=False,
+        zfw=90000, *, continuous_track=False):
     out = []
     t = t0
     fuel = fuel0
@@ -60,7 +70,9 @@ def fly(dep_icao, dep_rwy, arr_icao, arr_rwy, elev_dep=900, elev_arr=750, vr=150
     def emit(lat, lon, alt, agl, ias, gs, vs, hdg, ground, dt, pitch=2.0, brake=False, eng=True, rate=1.0, paused=False, g=1.0):
         nonlocal t, fuel
         fuel -= burn_pph * dt / 3600 * (0.15 if ground else 1.0)
-        out.append(Telemetry(t=t, lat=lat, lon=lon, alt_ft=alt, agl_ft=agl, ias=ias, gs=gs, vs_fpm=vs, hdg=hdg % 360, on_ground=ground,
+        # In a continuous track the sample describes the end of the elapsed step.
+        sample_time = t + dt if continuous_track else t
+        out.append(Telemetry(t=sample_time, lat=lat, lon=lon, alt_ft=alt, agl_ft=agl, ias=ias, gs=gs, vs_fpm=vs, hdg=hdg % 360, on_ground=ground,
                              engines_running=eng, parking_brake=brake, fuel_lbs=fuel, weight_lbs=zfw + fuel, gear_down=True,
                              flaps=0.2, g=g, pitch=pitch, sim_rate=rate, paused=paused))
         t += dt
@@ -134,11 +146,16 @@ def fly(dep_icao, dep_rwy, arr_icao, arr_rwy, elev_dep=900, elev_arr=750, vr=150
         elif vs == 0 and pause_s > 0:
             paused, pause_s = True, pause_s - dt
         step = 0 if paused else gs * dt / 3600
+        if continuous_track:
+            step = min(remaining, step)
         flown = min(total, flown + step)
         if not paused:
             alt = max(elev_arr + 3000, min(cruise_ft, alt + vs * dt / 60))
         brg = bearing(here, fix)
-        here = offset(here[0], here[1], brg, step * NM)
+        if continuous_track:
+            here = advance_great_circle(*here, brg, step)
+        else:
+            here = offset(here[0], here[1], brg, step * NM)
         emit(here[0], here[1], alt, alt - elev_dep, ias, gs, 0 if paused else vs, brg, False, dt, pitch=2.5, rate=rate, paused=paused)
 
     # final approach: 3 degrees from the fix to the touchdown point, then flare

@@ -77,15 +77,16 @@ def audit(path, period):
         intake = [dict(row) for row in con.execute(f"""SELECT {SOURCE} source,COUNT(*) awbs,SUM(s.gross_weight_lbs) net_lbs
             FROM cargo_shipments s WHERE s.created_at>=? AND s.created_at<? AND s.booking_key LIKE 'ORDER:%'
               AND NOT COALESCE(json_extract(s.data,'$.non_commercial'),0) GROUP BY source ORDER BY source""", (begin,end))]
-        expired = con.execute("""SELECT COUNT(DISTINCT m.shipment_id) FROM cargo_movements m
+        expired = dict(con.execute(f"""SELECT {SOURCE},COUNT(DISTINCT m.shipment_id) FROM cargo_movements m
             JOIN cargo_shipments s ON s.id=m.shipment_id
             WHERE event_type='ORDER_WITHDRAWN' AND event_time>=? AND event_time<?
-            AND NOT COALESCE(json_extract(s.data,'$.non_commercial'),0)""", (begin,end)).fetchone()[0]
+            AND NOT COALESCE(json_extract(s.data,'$.non_commercial'),0) GROUP BY 1""", (begin,end)).fetchall())
         count = sum(row["unique_final_awbs"] for row in delivered)
         on_time = sum(row["on_time"] for row in delivered)
         keys = ("flights","revenue","operating_expense","operating_result","operating_margin","treasury_movement")
         return dict(delivered_unique=count, delivered_on_time=on_time, on_time_pct=round(100*on_time/count, 3) if count else None,
-                    expired_unique=expired, origin_intake=intake, delivered_markets=delivered,
+                    expired_unique=sum(expired.values()), expired_by_source=expired,
+                    origin_intake=intake, delivered_markets=delivered,
                     income={key: summary["metrics"][key] for key in keys}, treasury=summary["treasury"],
                     road_sensitivity=road_model(con, begin, end, distance_between=airport_distance),
                     transfers=transfer_audit(con, begin, end, last < end))

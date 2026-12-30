@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from contextlib import closing, redirect_stdout
 from datetime import datetime, timezone
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
@@ -23,8 +24,7 @@ CASES = (
 )
 
 
-def exercise(app, directory, index, case, *, enabled):
-    from flightgen import fly
+def exercise(app, directory, index, case, fly, *, enabled):
     from otto_fixtures import stock
     from test_soc_operations import setup
     from test_staff_schedules import json_ok
@@ -35,7 +35,7 @@ def exercise(app, directory, index, case, *, enabled):
     origin, destination = route["origin"]["icao"], route["destination"]["icao"]
     now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc).timestamp() + index * 86_400
     with patch.object(app, "DB_PATH", directory / f"case-{index}.db"), patch.object(app.time, "time", new=lambda: now):
-        staff, pilot, _, _, _ = setup(app)
+        _, pilot, _, _, _ = setup(app)
         app.save_json(app.SETTINGS_PATH, app.settings() | dict(unified_persistent_cargo=True,
                       departure_backed_cargo=enabled, volumetric_loading=True,
                       **{app.commodity_catalog.SETTING: True, app.cargo_tariffs.SETTING: True}))
@@ -76,7 +76,7 @@ def exercise(app, directory, index, case, *, enabled):
         runways = app.analysis.runways(app.RESOURCE_DATA)
         recorder = FlightRecorder(booked)
         for sample in fly(origin, runways[origin][0][0], destination, runways[destination][0][0], t0=now,
-                          lof_pitch=6, fuel0=manifest.get("fuel", {}).get("block") or 20_000,
+                          lof_pitch=6, continuous_track=True, fuel0=manifest.get("fuel", {}).get("block") or 20_000,
                           zfw=manifest["weights"].get("zfw_lbs") or 90_000,
                           burn_pph=app.FLEET[code].get("fuel_burn_pph") or 5000):
             recorder.update(sample)
@@ -84,12 +84,9 @@ def exercise(app, directory, index, case, *, enabled):
         json_ok(pilot.post("/api/acars/app/complete", json=start | {"record": recorder.export()}))
         filed = json_ok(pilot.post("/api/pirep", json={"remarks": "Isolated DC-06 final validation"}))
         assert (filed["dep"], filed["arr"]) == (origin, destination)
+        assert filed["review_status"] == "Accepted", filed["flags"]
         repeated_status = pilot.post("/api/pirep", json={}).status_code
         assert repeated_status >= 400
-        if filed["review_status"] == "Pending":
-            # A flagged synthetic flight should post revenue only after the normal review.
-            assert filed["economics"].get("cargo_provisional") is True or not selected
-            json_ok(staff.post(f"/api/staff/reviews/{filed['id']}", json=dict(action="accept", note="Fixture telemetry reviewed")))
         with closing(app.db()) as con:
             cargo = [dict(row) for row in con.execute("""SELECT id, origin, destination, current_station, status,
                 gross_weight_lbs, json_extract(data,'$.departure_cargo') IS NOT NULL spot
@@ -133,9 +130,13 @@ def main():
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
         import app
 
+        # Both pinned application revisions receive the same continuous fixture track.
+        spec = spec_from_file_location("dc06_flightgen", ROOT / "tests" / "flightgen.py")
+        fixture = module_from_spec(spec)
+        spec.loader.exec_module(fixture)
         results = []
         for index, case in enumerate(CASES):
-            result = exercise(app, Path(data), index, case, enabled=not args.feature_off)
+            result = exercise(app, Path(data), index, case, fixture.fly, enabled=not args.feature_off)
             results.append(result)
             print(f"Settled {result['route']} {result['case']}", flush=True)
     with args.output.open("x", encoding="utf-8") as output:
