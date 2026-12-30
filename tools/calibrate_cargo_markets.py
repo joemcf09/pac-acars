@@ -28,6 +28,18 @@ MARKET = TRANSTATS + "DL_SelectFields.aspx?gnoyr_VQ=FIL&QO_fu146_anzr=Nv4%20Pn44
 TYPES = TRANSTATS + "Download_Lookup.asp?Y11x72=Y_NVePeNSg_glcR"
 DAYS = 365
 POUNDS_PER_ROW_TON = 2_000_000
+# A conservative diagnostic crosswalk from the FAF6 metadata descriptions.
+# Mixed and ambiguous classifications remain unmapped for shipment generation.
+SCTG_PAC_GROUP = {
+    "05": "perishables",
+    "06": "food_beverage",
+    "07": "food_beverage",
+    "08": "food_beverage",
+    "21": "life_sciences",
+    "30": "consumer",
+    "34": "industrial",
+    "35": "technology",
+}
 
 
 def csv_archive(path):
@@ -290,7 +302,7 @@ def main():
                   zones={zone: metros[zone] for zone in sorted(counts)}, mapped_airports=len(mapped),
                   unmapped_airports=sorted(set(served) - set(mapped)), matched_lanes=len(lane_daily), modeled_lbs_day=available,
                   baseline_weight_sum=legacy, ppml=gravity, t100=benchmarks, catalogue_markets=routes,
-                  count_sensitivity=count_sensitivity())
+                  count_sensitivity=count_sensitivity(), sctg_to_pac_diagnostic_groups=SCTG_PAC_GROUP)
     for path, data in ((args.reference, reference), (args.report, report)):
         if path == args.reference:
             markets = data.pop("markets")

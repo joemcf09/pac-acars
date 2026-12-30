@@ -49,7 +49,7 @@ def test_staff_analytics_and_dispatch_handoff():
             assert json_ok(admin.get(CARGO+"/management"))["configuration"]["overrides"]=={}
             page.get_by_role("button",name="Add override draft").click()
             page.get_by_role("button",name="Save changes").click()
-            expect(page.get_by_text("Saved. New demand uses these values",exact=False)).to_be_visible()
+            expect(page.get_by_text("Saved. New stocking cycles and departure plans use these values",exact=False)).to_be_visible()
             assert json_ok(admin.get(CARGO+"/management"))["configuration"]["overrides"]["KCLT"]["dest_pct"]==110
             consolidation = stock(A, 1, now=time.time(), origin="KCVG", destination="VHHH",
                                   aircraft="B738F", weight_lbs=2700)[0]

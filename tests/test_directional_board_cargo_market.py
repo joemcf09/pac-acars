@@ -71,7 +71,7 @@ with sync_playwright() as playwright:
     page.get_by_label("Asia · %", exact=True).blur()
     page.get_by_role("button", name="Demand Explorer").click()
     page.get_by_role("button", name="Compare demand").click()
-    expect(page.locator("#cargoDemandResult")).to_contain_text("Expected 0 lb per day")
+    expect(page.locator("#cargoDemandResult")).to_contain_text("Expected organic intake 0 lb per day")
     page.get_by_role("button", name="Save changes").click()
     expect(page.get_by_role("status").filter(has_text="Saved.")).to_be_visible()
     page.get_by_role("button", name="Airport overrides").click()

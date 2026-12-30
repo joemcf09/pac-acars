@@ -23,7 +23,7 @@ A same-mean count sensitivity used 40,000 trials per mean and distribution. At 1
 
 ## Staged and matched operating verification
 
-Full-network inputs use the tracked timetable, mixed Basic and Advanced access, actual technical rotation logic and synthetic human and Otto intentions. The paired seeds are 231, 946 and 1619. Each full run has 14 warm-up days and 90 measured days, using the same exogenous timetable and cost inputs before and after the change. A decision to activate requires the complete measured comparison. The shorter stage comparison uses the representative roster and is intended for sensitivity, not inference about production performance.
+Full-network inputs use the tracked timetable, mixed Basic and Advanced access, actual technical rotation logic and synthetic human and Otto intentions. The paired seeds are 231, 947 and 1619. The full-catalogue fixture varies human/Otto assignments with a seed phase and retains the application's clock-derived cargo streams. The initial seed 946 duplicated seed 231's operating phase, so it was removed from the final comparison. Each full run has 14 warm-up days and 90 measured days, using the same exogenous timetable and cost inputs before and after the change. A decision to activate requires the complete measured comparison. The shorter stage comparison uses the representative roster and is intended for sensitivity, not inference about production performance.
 
 The upstream A run uses the exact upstream worktree. B uses the candidate with `--research-only`. C adds departure-backed generation with `--departure-target 45 --road-radius 0`. The D scenarios use `--road-radius 300` and compare `--departure-target 35`, `45` and `55`. Radius zero disables the newly inferred departure road alternative. Existing upstream road consignment commitments remain valid in both treatments. The calibrated commodity and tariff controls are held on across all cells.
 
@@ -107,4 +107,4 @@ On the published calibration revision the Linux and Windows ACARS packaging jobs
 
 - **Technical merge — NO-GO while the revised test and replay report is open.**
 - **Owner staging — CONDITIONAL GO for deployment with the feature disabled**, subject to applicable suite and startup checks. Active trial needs owner authorization, the completed paired comparison and accepted latency and financial findings.
-- **Commercial production activation — NO-GO.** A successful cold loadsheet, correctly settled test duty or global benchmark does not establish network-wide benefit. The owner must also accept the conservative cost assumptions and operational margins.
+- **Commercial production activation — NO-GO.** Activation requires a favorable matched network result and owner acceptance of the modeled costs and operating margins.

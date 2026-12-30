@@ -39,8 +39,11 @@ def exercise(A, base):
         page.locator("#consentOk").click()
         open_staff_page(page, "site")
         page.locator("#ec_fuel").fill("2.92")
-        with page.expect_response(lambda r: r.url.endswith("/api/settings") and r.ok):
+        with page.expect_response(lambda r: r.url.endswith("/api/settings") and r.request.method == "POST") as saved:
             page.locator("#ecSave").click()
+        assert saved.value.ok, saved.value.json()
+        assert saved.value.json()["fuel_price_gal"] == 2.92
+        expect(page.get_by_text("Economics saved.", exact=True)).to_be_visible()
         open_staff_page(page, "fuel")
         desk = page.locator("#fuelDesk")
         mode = desk.locator("#fuelMode")
