@@ -15,7 +15,7 @@ def test_rollover_prefilter_keeps_legacy_receipt_authority(tmp_path, monkeypatch
     import cargo_orders as orders
 
     monkeypatch.setattr(app, "DB_PATH", tmp_path / "rollover.sqlite")
-    now = time.time()
+    now = int(time.time())
     old = now - 2 * orders.ROLLOVER_GRACE_S
     fresh = now - orders.ROLLOVER_GRACE_S
     cases = (
