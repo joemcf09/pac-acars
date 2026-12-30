@@ -169,12 +169,17 @@ def allocation_problem(con, item, mission, *, confirmed_custody=None):
     return None
 
 
-def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy=None):
+def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy=None, exclusion=None):
+    def unavailable(category, truck=False):
+        if exclusion is not None:
+            exclusion.append(category)
+        return False, truck
+
     if data.get("unified_persistent_cargo"):
         if data.get("truck_from") == destination and nearby(destination, final):
             return True, True
         if destination == origin or destination == (data.get("origin") or {}).get("icao"):
-            return False, False
+            return unavailable("route")
         if destination == final:
             return True, False
         # A new connection uses the commercial network. If its planned connection
@@ -197,15 +202,17 @@ def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy
                 if destination in remaining and connected(remaining[remaining.index(destination):]):
                     return True, False
                 if connected([origin, *remaining]):
-                    return False, False
+                    return unavailable("route")
         if origin == (data.get("origin") or {}).get("icao") and destination != final:
             via = data.get("connection")
             if via and has_route(routes, origin, via) and has_route(routes, via, final):
-                return destination == via, False
+                return (True, False) if destination == via else unavailable("route")
             if has_route(routes, origin, final):
-                return False, False
+                return unavailable("route")
         compatible, truck = reachable(routes, destination, final)
-        if not compatible or not dispatch_policy:
+        if not compatible:
+            return unavailable("connection", truck)
+        if not dispatch_policy:
             return compatible, truck
         before = station_distance(origin, final)
         after = station_distance(destination, final)
@@ -214,15 +221,32 @@ def eligible_sector(routes, origin, destination, final, data, *, dispatch_policy
             # Preserve booked paths and explicit road feeders above. An inferred
             # diversion must make progress within the stocking detour limit.
             if after >= before or incoming + after > MAX_DETOUR * before:
-                return False, False
+                return unavailable("detour")
         return True, truck
-    return reachable(routes, destination, final)
+    compatible, truck = reachable(routes, destination, final)
+    return (compatible, truck) if compatible else unavailable("connection", truck)
 
 
-def transfer_exclusion(row, kind, reason):
+EXCLUSION_REASONS = {
+    "route": "The commercial unloading point cannot serve this destination under the current route and cargo rules.",
+    "connection": "No supported onward connection serves this shipment's final destination from the unloading airport.",
+    "detour": "This sector would move the freight away from its destination or exceed the allowed routing detour.",
+}
+
+
+def exclusion_category(reason):
+    if "custody" in reason or "another manifest" in reason:
+        return "custody"
+    if "contract" in reason or "different customer" in reason:
+        return "contract"
+    return "restriction"
+
+
+def transfer_exclusion(row, kind, reason, category=None):
     weight = cargo_manifest.positive(row["gross_weight_lbs"])
     return dict(awb=row["awb"], origin=row["origin"], destination=row["destination"],
-                gross_weight_lbs=float(weight) if weight is not None else None, kind=kind, reason=reason)
+                commodity=row["commodity"], gross_weight_lbs=float(weight) if weight is not None else None,
+                kind=kind, category=category or kind, reason=reason)
 
 
 def release_priority(item, unload, arrival_at):
@@ -331,23 +355,25 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         key = (row["destination"], external, bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
                (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"), routing)
         if key not in itinerary:
+            exclusion = [] if blocked is not None else None
             if rotation and row["destination"] == destination and origin != destination:
                 # A verified commercial endpoint supersedes a suggested transit
                 # path. The hold, customer, AWB and contract checks still apply.
                 ok, truck = True, False
             else:
                 ok, truck = eligible_sector(routes, origin, destination, row["destination"], data,
-                                            dispatch_policy=dispatch_policy)
+                                            dispatch_policy=dispatch_policy, exclusion=exclusion)
             partner = (gateway_partner(destination, row["destination"])
                        if not external and (not ok or truck and data.get("truck_from") != destination) else None)
-            itinerary[key] = (ok or bool(partner), truck and not partner, partner)
-        ok, truck, partner = itinerary[key]
+            itinerary[key] = (ok or bool(partner), truck and not partner, partner, exclusion[0] if exclusion else "route")
+        ok, truck, partner, category = itinerary[key]
         problem = (allocation_problem(con, item, mission) if mission is not None and ok else
-                   "The commercial unloading point cannot serve this destination under the current route and cargo rules."
+                   EXCLUSION_REASONS[category]
                    if not ok else None)
         if problem:
             if blocked is not None:
-                blocked.append(transfer_exclusion(row, "restriction" if ok else "route", problem))
+                blocked.append(transfer_exclusion(row, "restriction" if ok else "route", problem,
+                                                  exclusion_category(problem) if ok else category))
             continue
         item["truck"] = truck
         if partner:

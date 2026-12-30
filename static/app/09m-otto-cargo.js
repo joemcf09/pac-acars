@@ -20,7 +20,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
       <option value="all">All available cargo</option></select></label></div>
     <p class="muted" data-cargo-selection></p>
-    ${cargoExclusionDetails(choices.cargo_manifest_exclusions)}
+    <div data-cargo-exclusions>${cargoExclusionDetails(choices.cargo_manifest_exclusions)}</div>
     <div class="staff-filters ops-filters">
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>
@@ -45,7 +45,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <p class="muted" data-cargo-hidden hidden></p>
     <p role="status" data-bulk-status></p>`;
   const get = selector => host.querySelector(selector);
-  const body = get("tbody"), bulk = get("[data-bulk]");
+  const body = get(".otto-cargo-table tbody"), bulk = get("[data-bulk]");
   const previous = get('[data-cargo-page="-1"]'), next = get('[data-cargo-page="1"]');
   const view = get("[data-cargo-view]"), filter = get("[data-cargo-filter]"), destination = get("[data-cargo-destination]");
   const source = get("[data-cargo-source]");
@@ -133,6 +133,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   host.onchange = event => {
     event.stopPropagation();
     const target = event.target, status = get("[data-bulk-status]");
+    if (target === view) get("[data-cargo-exclusions]").innerHTML = cargoExclusionDetails(
+      (choices.cargo_manifest_exclusions || []).filter(item => view.value === "route" || item.kind !== "route"));
     status.textContent = "";
     if (target === bulk) {
       const adding = bulk.checked, limits = getLimits();

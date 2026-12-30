@@ -39,8 +39,9 @@ async function api(path, opts = {}) {
     if (res.status === 401 && S.me) { S.me = null; S.authPilot = null; applyAuth(); openSignIn("Your sign-in has ended. Please sign in again."); }
     throw err;
   }
-  if (S.me && (path === '/api/airframes' || Array.isArray(data.airframes))) {
-    const frames=path==='/api/airframes'?data:data.airframes;
+  const airframeFeed = path === "/api/airframes" || path === "/api/airframes?parked=1";
+  if (S.me && (airframeFeed || Array.isArray(data.airframes))) {
+    const frames = airframeFeed ? data : data.airframes;
     try{const response=await fetch('/api/fleet-reservations',{cache:'no-store'});if(response.ok){const info=await response.json();for(const a of frames){a.reservation=info.reservations?.[a.reg]||null;a.liveOperation=info.active_airframes?.[a.reg]||null;}}}catch(e){/* Existing availability remains visible if reservation details are unavailable. */}
   }
   return data;

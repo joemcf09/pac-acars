@@ -3472,3 +3472,12 @@ html[data-theme="dark"] .fleet-route-link { color: #ff8f8f; }
 @container (max-width: 730px) {
   .site-update-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+.cargo-exclusions { margin-block: .75rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.cargo-exclusions summary { cursor: pointer; }
+.cargo-exclusions summary span { display: inline-block; margin-inline-start: .65rem; color: var(--muted); }
+.cargo-exclusions summary small { display:block; margin-top:.25rem; color:var(--muted); }
+.cargo-exclusions .staff-table-pages { margin-block: .55rem; }
+.cargo-excluded-table { max-height: none; overflow-x: auto; }
+.cargo-excluded-table table { min-width: 33rem; }
+.cargo-excluded-table td small { display: block; }

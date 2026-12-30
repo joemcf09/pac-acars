@@ -1,6 +1,6 @@
 // A tour's types that are still in the fleet (staff can delete or retire one).
 function tourTypes(t) { return (t.flyable || t.aircraft || []).filter(a => S.fleet?.[a]); }
-const VIEWS = ["privacy", "roster", "home", "dashboard", "missions", "bids", "acars", "fleet", "stations", "downloads", "career", "stats", "finance", "shop", "live", "logbook", "gallery", "handbook", "cargoguide", "staff", "liverylib", "creative", "commercial", "fleetmgr", "operations", "academy", "hoppie", "messages", "profile", "pilots", "updates"];
+const VIEWS = ["privacy", "roster", "home", "dashboard", "missions", "bids", "acars", "fleet", "stations", "downloads", "career", "stats", "finance", "shop", "live", "logbook", "gallery", "handbook", "cargoguide", "staff", "liverylib", "creative", "commercial", "fleetmgr", "operations", "academy", "hoppie", "messages", "profile", "pilots", "updates", "interline"];
 function hasCap(cap) { return !!(S.me && (S.me.staff || (S.me.staff_caps || []).includes(cap))); }
 function hasRoleGrant(key) { return !!(S.me && (S.me.staff || (S.me.staff_grants || []).includes(key))); }
 const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen"];

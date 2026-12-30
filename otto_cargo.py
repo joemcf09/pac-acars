@@ -49,12 +49,12 @@ def classifier(routes, origin, arrival):
     return classify
 
 
-def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None):
+def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None, exclusion=None):
     baseline = (classify or classifier(routes, origin, arrival))(final, allow_partner)
     if not data.get("unified_persistent_cargo"):
         return baseline
     compatible, truck = cargo_network.eligible_sector(routes, origin, arrival, final, data,
-                                                       dispatch_policy=dispatch_policy)
+                                                       dispatch_policy=dispatch_policy, exclusion=exclusion)
     if baseline.get("partner") and (not compatible or truck and data.get("truck_from") != arrival):
         return baseline
     kind = "direct" if final == arrival else "ground" if truck else "onward" if compatible else "consolidation"
@@ -98,16 +98,28 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             if blocked is not None:
                 blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
             continue
+        exclusion = [] if blocked is not None else None
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data),
-                                 dispatch_policy=dispatch_policy)
-        if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
+                                 dispatch_policy=dispatch_policy, exclusion=exclusion)
+        incompatible = not routing["route_compatible"]
+        route_exclusion = None
+        if incompatible and blocked is not None:
+            category = exclusion[0] if exclusion else "connection"
+            route_exclusion = cargo_network.transfer_exclusion(row, "route", cargo_network.EXCLUSION_REASONS[category], category)
+        if incompatible and cargo_scope == ROUTE_COMPATIBLE:
+            if route_exclusion:
+                blocked.append(route_exclusion)
             continue
         problem = cargo_problem(con, item, held, mission, confirmed_custody)
         if problem:
             if shipment_ids is not None:
                 raise ValueError(problem)
+            if blocked is not None:
+                blocked.append(cargo_network.transfer_exclusion(row, "restriction", problem, cargo_network.exclusion_category(problem)))
             continue
+        if route_exclusion:
+            blocked.append(route_exclusion)
         receipt = item.pop("receipt")
         item.update(routing=routing, truck=routing["classification"] == "ground",
                     customer_deadline=cargo_network.retained_deadline(

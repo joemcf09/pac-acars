@@ -1,6 +1,6 @@
 # UX-04 fleet, flight operations and Staff modernization
 
-This addendum accompanies [draft PR #265](https://github.com/joemcf09/pac-acars/pull/265). The original [Fleet verification and artwork inventory](verification.md) covers the 13 approved profiles, public catalogue, Fleet Locations access, delivery archive and contention checks. The expanded review uses the initial UX-04 head `a63538c` as its UI baseline, with upstream `fd3ec4a` as the branch base.
+This addendum accompanies [draft PR #265](https://github.com/joemcf09/pac-acars/pull/265). The original [Fleet verification and artwork inventory](verification.md) covers the 13 approved profiles, public catalogue, Fleet Locations access, delivery archive and contention checks. The [Interline and routing addenda](interline-and-routing.md) include additional verification and staging checks. The expanded review uses the initial UX-04 head `a63538c` as its UI baseline, with upstream `fd3ec4a` as the branch base.
 
 ## Staff and pilot workflows
 

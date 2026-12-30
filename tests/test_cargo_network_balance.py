@@ -57,8 +57,9 @@ def test_pac1002_route_parity_and_custody():
         blocked = []
         assert not cargo_network.transfer_options(con, origin, unload, [onward], now=now, mission=mission, blocked=blocked)
         assert not otto_cargo.shipments(con, origin, unload, [onward], now, otto_cargo.ROUTE_COMPATIBLE, mission=mission)
-        assert blocked == [dict(awb=awb, origin=origin, destination=final, gross_weight_lbs=11326.0, kind="route",
-                               reason="The commercial unloading point cannot serve this destination under the current route and cargo rules.")]
+        assert blocked == [dict(awb=awb, origin=origin, destination=final, commodity="Synthetic station freight",
+                               gross_weight_lbs=11326.0, kind="route", category="detour",
+                               reason="This sector would move the freight away from its destination or exceed the allowed routing detour.")]
         retained = con.execute("SELECT data FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0]
         distances.update({(origin, final): 1500, (unload, final): 400, (origin, unload): 1200})
         with patch.dict(cargo_network._ctx, near=lambda a, b: distances.get((a, b)), partner=None):
