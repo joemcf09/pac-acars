@@ -73,15 +73,21 @@ w = tracker.FlightRecorder(bk)
 c2 = [2000.0]
 
 
-def ramp(rec, weight, fuel=23700, secs=40):
+def ramp(rec, weight, fuel=23700, secs=40, *, weights_available=True):
     for _ in range(int(secs * 2)):
         c2[0] += 0.5
         rec.update(Telemetry(t=c2[0], lat=61.17, lon=-149.99, alt_ft=150, agl_ft=0, ias=0, gs=0, vs_fpm=0, hdg=70, on_ground=True,
-                             engines_running=False, parking_brake=True, fuel_lbs=fuel, weight_lbs=weight, gear_down=True, flaps=0, g=1.0))
+                             engines_running=False, parking_brake=True, fuel_lbs=fuel, weight_lbs=weight, gear_down=True, flaps=0, g=1.0,
+                             weights_available=weights_available))
+
+
+def passed(rec):
+    return [m for m in rec.messages if m["text"] == "PAC LOAD CONTROL  Weight check passed"]
 
 
 ramp(w, 131375 + 23700)
-check("loaded as planned: no alarm", not w.status()["weight_alarm"] and not any("WEIGHT CHECK" in m["text"] for m in w.messages))
+check("loaded as planned: no alarm or pass message", not w.status()["weight_alarm"] and not passed(w)
+      and not any("WEIGHT CHECK" in m["text"] for m in w.messages))
 w2 = tracker.FlightRecorder(dict(bk))
 ramp(w2, 131375 + 23700 + 6000, fuel=29700)
 check("extra fuel alone never sets it off", not w2.status()["weight_alarm"])
@@ -93,11 +99,35 @@ wa = w3.status()["weight_alarm"]
 check("a duplicate load that exceeds MZFW gets a structural warning", wa and wa["kind"] == "mzfw" and wa["over"] == 39000, wa)
 msgs = [m for m in w3.messages if "WEIGHT CHECK" in m["text"]]
 check("and once in the printer, as an uplink", len(msgs) == 1 and msgs[0]["kind"] == "ul" and "MAX ZERO FUEL WEIGHT" in msgs[0]["text"], msgs)
+ramp(w3, 131375, fuel=0, secs=5, weights_available=False)
+check("unavailable fuel cannot confirm a pass", not w3.status()["weight_alarm"] and not passed(w3))
+w3 = tracker.FlightRecorder.from_export(w3.booking, w3.export())
 ramp(w3, 131375 + 23700, secs=5)
-check("the banner clears once the extra payload is off", not w3.status()["weight_alarm"])
+passes = passed(w3)
+check("the recovered check prints one company uplink", not w3.status()["weight_alarm"] and len(passes) == 1
+      and passes[0]["kind"] == "ul" and passes[0]["id"] == w3.communications_pending[-1]["id"], passes)
+ramp(w3, 131375 + 23700, secs=5)
+check("continuing good samples leave the pass message alone", passed(w3) == passes)
+ramp(w3, 131375 + 39000 + 23700)
+check("a new active warning does not print an early pass", w3.status()["weight_alarm"] and passed(w3) == passes)
+ramp(w3, 131375 + 23700, secs=5)
+check("a later warning can be resolved once on its own", len(passed(w3)) == 2)
 w4 = tracker.FlightRecorder({**bk, "ofp": {**bk["ofp"], "zfw_lbs": None}})
 ramp(w4, 134000 + 23700)
 check("without a loadsheet ZFW, the max zero fuel weight still guards", (w4.status()["weight_alarm"] or {}).get("kind") == "mzfw", w4.status()["weight_alarm"])
+w4._weight_check(w4.last, w4.last.t, "TAKEOFF")
+ramp(w4, 131375 + 23700, secs=5)
+check("leaving the weight check phases cannot confirm a pass", not w4.status()["weight_alarm"] and not passed(w4))
+w5 = tracker.FlightRecorder({**bk, "ofp": {**bk["ofp"], "zfw_lbs": 112154}})
+ramp(w5, 125000 + 23700)
+ramp(w5, 125000 + 23700, fuel=125000 + 23700, secs=5)
+check("invalid telemetry clears the banner silently", not w5.status()["weight_alarm"] and not passed(w5))
+plan = w5.booking.pop("ofp")
+ramp(w5, 112154 + 23700, secs=5)
+check("removing the plan cannot resolve a plan warning", not passed(w5))
+w5.booking["ofp"] = plan
+ramp(w5, 112154 + 23700, secs=5)
+check("agreeing with the restored plan confirms the pass", len(passed(w5)) == 1)
 check("the 737's max zero fuel weight is PMDG's", dispatch.LIMITS["B738F"][0] == 131375)
 
 print("Fuel check against the plan's own fuel")

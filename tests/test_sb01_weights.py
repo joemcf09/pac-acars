@@ -145,8 +145,11 @@ def test_simulator_sources_and_screenshot_advisory(monkeypatch):
     xp.last_rx = time.time()
     xp.values.update(lat=12, lon=-69, fuel_kg=6096 / KG_TO_LB, weight_kg=(99437 + 6096) / KG_TO_LB)
     sample = xp.read()
+    assert sample.weights_available
     assert sample.fuel_lbs == pytest.approx(6096)
     assert sample.weight_lbs - sample.fuel_lbs == pytest.approx(99437)
+    xp.values.pop("fuel_kg")
+    assert not xp.read().weights_available
     assert MSFSSource.VARS["weight"] == ("TOTAL WEIGHT", "pounds")
     assert MSFSSource.VARS["fuel"] == ("FUEL TOTAL QUANTITY WEIGHT", "pounds")
     msfs = MSFSSource()
@@ -154,7 +157,11 @@ def test_simulator_sources_and_screenshot_advisory(monkeypatch):
     msfs.req = {key: SimpleNamespace(value=0) for key in msfs.CORE}
     msfs.req.update(weight=SimpleNamespace(value=105533), fuel=SimpleNamespace(value=6096))
     msfs_sample = msfs.read()
+    assert msfs_sample.weights_available
     assert msfs_sample.weight_lbs == 105533 and msfs_sample.fuel_lbs == 6096
+    msfs.req["fuel"].value = None
+    cached = msfs.read()
+    assert not cached.weights_available and cached.fuel_lbs == 6096
 
     release = dict(mission=dict(origin=app.airport_obj("TNCC"), destination=app.airport_obj("MPTO")),
                    aircraft_info=dict(icao="B732", simbrief_type="B732"),
