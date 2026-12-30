@@ -2,18 +2,20 @@
 
 ## Staged sensitivity
 
-The initial calibration experiment combined departure capture with a small organic allowance for daily on-demand lanes. It used seed 231, a one-day warm-up and a three-day measured window. It used the tracked catalogue and the existing representative roster, including published SOC technical-span examples. The starting databases were empty and initialized the same way. Each warm-up used its own model, so the measured window includes any resulting inventory differences. The tariff, operating cost, times, random seed and pilot and Otto activity were matched. These are controlled simulations, with no production operational snapshot.
+The corrected screening used one warm-up day and three measured days. It used the tracked catalogue and the representative roster, including published SOC technical-span examples. The starting databases, tariffs, operating costs, times, random seeds and pilot and Otto activity were matched. The separate model warm-ups can produce different opening warehouse inventories.
 
-| Case | Commercial flights | Empty commercial | Net freight ÷ gross allowance | Final AWBs delivered | AWBs expired | Recorded freight | Operating expenses | Contribution |
+| Seed 231 | Commercial flights | Empty commercial | Net freight ÷ gross allowance | Final AWBs delivered | AWBs expired | Recorded freight | Operating expenses | Contribution |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Upstream main | 57 | 4 | 41.76% | 283 | 3 | $3,901,409 | $3,954,080 | −$52,671 |
-| 35% | 57 | 3 | 43.28% | 303 | 2 | $4,165,636 | $3,959,976 | $205,660 |
-| 45% | 57 | 2 | 43.76% | 346 | 1 | $4,246,905 | $3,961,829 | $285,076 |
-| 55% | 57 | 2 | 44.42% | 354 | 1 | $4,327,291 | $3,964,407 | $362,884 |
+| 35% | 57 | 3 | 43.06% | 300 | 2 | $4,139,498 | $3,959,123 | $180,375 |
+| 45% | 57 | 2 | 43.53% | 341 | 1 | $4,200,848 | $3,960,969 | $239,879 |
+| 55% | 57 | 2 | 44.27% | 348 | 1 | $4,260,389 | $3,963,815 | $296,574 |
 
-The denominator in this table is the replay's gross allowable payload. The numerator excludes tare. The [machine-readable replay](screening-replays.json.gz) records gross loaded payload, ULD tare, position and volume utilization independently. Contributions include completed positioning sectors. Average daily waiting inventory was 291.3 AWBs upstream and 295.3 at 45%. In the 45% run, the replay admitted 32 departure-backed AWBs totaling 107,822 lb and observed all 32 reach final delivery by the end of the measured window. The candidate generated those AWBs before loading and used the standard arrival and commercial settlement paths.
+The denominator in this table is the replay's gross allowable payload. The numerator excludes tare. The [machine-readable replay](screening-replays.json.gz) records gross loaded payload, ULD tare, position and volume utilization independently. Contribution includes completed positioning sectors.
 
-45% is the recommended starting point for owner-approved staging. In this screen it removed as many empty commercial departures as 55% while admitting 24,432 lb less departure-backed freight. One short seed cannot establish long-run expiry, warehouse growth, treasury reconciliation or fleet-wide profitability. This early sensitivity was run before the final onward and performance refinements. The final candidate keeps the original organic baseline, based on the catalogue checkpoint below.
+At 45%, the three matched seeds had 171 commercial flights per case. Empty commercial flights fell from 16 to 8, final deliveries rose from 856 to 978 and expiries fell from 10 to 6. Total operating contribution moved from −$271,596 to $815,637. The candidate admitted 88 supplemental AWBs and observed 83 reach their final destinations within the measured windows. Median and p95 stock tick times are reproducible from the raw timing samples, which include Cloud runner load.
+
+45% is the recommended starting point for owner-approved staging. In seed 231 it removed as many empty commercial departures as 55% while admitting 26,203 lb less departure freight. The three short seeds warrant a longer trial and leave inventory growth and network profitability open over the proposed 90 days.
 
 ## Catalogue checkpoint and correction
 

@@ -2,213 +2,6 @@
   "upstream": "35b7c43132968253a05f2667192aef1ad59b3480",
   "inputs": "isolated tracked catalogue and representative fixtures",
   "screen": {
-    "candidate-screen-35-231": {
-      "seed": 231,
-      "warmup_days": 1,
-      "measured_days": 3,
-      "departure_target": 35,
-      "totals": {
-        "packing": {
-          "occupied_positions": 1047,
-          "available_positions": 1489,
-          "occupancy_pct": 70.31564808596373,
-          "awbs_per_uld": 1.1652340019102196,
-          "loaded_lbs": 3369898,
-          "tare_lbs": 286526,
-          "weight_pct": 34.718639213582605,
-          "cube_pct": 55.097904430005926
-        },
-        "flights": 59,
-        "complete_flights": 59,
-        "profitable_complete": 43,
-        "commercial_flights": 57,
-        "complete_commercial": 57,
-        "profitable_commercial_complete": 43,
-        "known_freight_usd": 4165637.69,
-        "recorded_revenue": 4165636,
-        "total_cost": 3959976,
-        "known_contribution": 205660,
-        "known_margin_pct": 4.937061231466216,
-        "chargeable_kg": 1524148.2375777778,
-        "recognized_interval_kg": 1263897.6625760472,
-        "usd_per_recognized_chargeable_kg": 3.295866282013445,
-        "freight_usd_per_tonne_km": 0.8180870524130864,
-        "physical_tonne_km": 5091924.725752285,
-        "commercial_tonne_km": 5091924.725752285,
-        "payload_lbs": 3083372,
-        "allowance_lbs": 7124700,
-        "utilization_pct": 43.27721868990975,
-        "loaded_cube": 8384.642,
-        "volume_room": 20672.0657403291,
-        "volume_utilization_pct": 40.56025220373799,
-        "break_even_revenue": 3959976,
-        "estimated_break_even_lbs": 49572.091299253014,
-        "unresolved_awb_legs": 0,
-        "deferred_awb_legs": 18,
-        "zero_cargo_flights": 3,
-        "light_flights": 8,
-        "empty_positioning_cost": 359668,
-        "human_pay": 115827.05,
-        "human_profit_share": 64590.55
-      },
-      "intake_by_source": {
-        "departure": {
-          "awbs": 13,
-          "lbs": 64536.0,
-          "delivered": 13,
-          "expired": 0
-        },
-        "organic": {
-          "awbs": 397,
-          "lbs": 3558638.0,
-          "delivered": 119,
-          "expired": 1
-        }
-      },
-      "stock": {
-        "delivered": 303,
-        "expired": 2,
-        "average_daily_waiting_awbs": 284.3333333333333
-      }
-    },
-    "candidate-screen-45-231": {
-      "seed": 231,
-      "warmup_days": 1,
-      "measured_days": 3,
-      "departure_target": 45,
-      "totals": {
-        "packing": {
-          "occupied_positions": 1083,
-          "available_positions": 1489,
-          "occupancy_pct": 72.73337810611149,
-          "awbs_per_uld": 1.16528162511542,
-          "loaded_lbs": 3414931,
-          "tare_lbs": 297475,
-          "weight_pct": 34.45136836588441,
-          "cube_pct": 54.13437449721905
-        },
-        "flights": 59,
-        "complete_flights": 59,
-        "profitable_complete": 41,
-        "commercial_flights": 57,
-        "complete_commercial": 57,
-        "profitable_commercial_complete": 41,
-        "known_freight_usd": 4246903.94,
-        "recorded_revenue": 4246905,
-        "total_cost": 3961829,
-        "known_contribution": 285076,
-        "known_margin_pct": 6.7125589105477985,
-        "chargeable_kg": 1536494.0617163747,
-        "recognized_interval_kg": 1306216.661282153,
-        "usd_per_recognized_chargeable_kg": 3.251301308491452,
-        "freight_usd_per_tonne_km": 0.8216422342787978,
-        "physical_tonne_km": 5168799.463829595,
-        "commercial_tonne_km": 5168799.463829595,
-        "payload_lbs": 3117456,
-        "allowance_lbs": 7124700,
-        "utilization_pct": 43.755610762558426,
-        "loaded_cube": 8507.851,
-        "volume_room": 20672.0657403291,
-        "volume_utilization_pct": 41.15626907765704,
-        "break_even_revenue": 3961829,
-        "estimated_break_even_lbs": 49143.830403359774,
-        "unresolved_awb_legs": 0,
-        "deferred_awb_legs": 20,
-        "zero_cargo_flights": 2,
-        "light_flights": 8,
-        "empty_positioning_cost": 359668,
-        "human_pay": 119720.45,
-        "human_profit_share": 68483.95
-      },
-      "intake_by_source": {
-        "departure": {
-          "awbs": 32,
-          "lbs": 107822.0,
-          "delivered": 32,
-          "expired": 0
-        },
-        "organic": {
-          "awbs": 416,
-          "lbs": 3662401.0,
-          "delivered": 137,
-          "expired": 0
-        }
-      },
-      "stock": {
-        "delivered": 346,
-        "expired": 1,
-        "average_daily_waiting_awbs": 295.3333333333333
-      }
-    },
-    "candidate-screen-55-231": {
-      "seed": 231,
-      "warmup_days": 1,
-      "measured_days": 3,
-      "departure_target": 55,
-      "totals": {
-        "packing": {
-          "occupied_positions": 1105,
-          "available_positions": 1489,
-          "occupancy_pct": 74.21087978509067,
-          "awbs_per_uld": 1.1565610859728508,
-          "loaded_lbs": 3468107,
-          "tare_lbs": 303305,
-          "weight_pct": 34.889797671407635,
-          "cube_pct": 53.77758519658059
-        },
-        "flights": 59,
-        "complete_flights": 59,
-        "profitable_complete": 41,
-        "commercial_flights": 57,
-        "complete_commercial": 57,
-        "profitable_commercial_complete": 41,
-        "known_freight_usd": 4327290.91,
-        "recorded_revenue": 4327291,
-        "total_cost": 3964407,
-        "known_contribution": 362884,
-        "known_margin_pct": 8.385939378701362,
-        "chargeable_kg": 1557090.8446946167,
-        "recognized_interval_kg": 1322492.982180045,
-        "usd_per_recognized_chargeable_kg": 3.2720709813270528,
-        "freight_usd_per_tonne_km": 0.8180078645503709,
-        "physical_tonne_km": 5290035.826707551,
-        "commercial_tonne_km": 5290035.826707551,
-        "payload_lbs": 3164802,
-        "allowance_lbs": 7124700,
-        "utilization_pct": 44.42014400606341,
-        "loaded_cube": 8605.961,
-        "volume_room": 20672.0657403291,
-        "volume_utilization_pct": 41.630870896519276,
-        "break_even_revenue": 3964407,
-        "estimated_break_even_lbs": 48955.9416536084,
-        "unresolved_awb_legs": 0,
-        "deferred_awb_legs": 24,
-        "zero_cargo_flights": 2,
-        "light_flights": 7,
-        "empty_positioning_cost": 359668,
-        "human_pay": 121919.7,
-        "human_profit_share": 70683.2
-      },
-      "intake_by_source": {
-        "departure": {
-          "awbs": 34,
-          "lbs": 132254.0,
-          "delivered": 33,
-          "expired": 0
-        },
-        "organic": {
-          "awbs": 418,
-          "lbs": 3693449.0,
-          "delivered": 138,
-          "expired": 0
-        }
-      },
-      "stock": {
-        "delivered": 354,
-        "expired": 1,
-        "average_daily_waiting_awbs": 296.0
-      }
-    },
     "upstream-screen-231": {
       "seed": 231,
       "warmup_days": 1,
@@ -263,6 +56,463 @@
         "delivered": 283,
         "expired": 3,
         "average_daily_waiting_awbs": 291.3333333333333
+      }
+    },
+    "upstream-screen-946": {
+      "seed": 946,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": null,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1032,
+          "available_positions": 1489,
+          "occupancy_pct": 69.30826057756884,
+          "awbs_per_uld": 1.1375968992248062,
+          "loaded_lbs": 3289439,
+          "tare_lbs": 284300,
+          "weight_pct": 34.77005489727583,
+          "cube_pct": 55.44805956569418
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 40,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 40,
+        "known_freight_usd": 3939346.87,
+        "recorded_revenue": 3939345,
+        "total_cost": 3955718,
+        "known_contribution": -16373,
+        "known_margin_pct": -0.41562747106435205,
+        "chargeable_kg": 1481974.9957523297,
+        "recognized_interval_kg": 1212045.9989648538,
+        "usd_per_recognized_chargeable_kg": 3.250162843130041,
+        "freight_usd_per_tonne_km": 0.8153498078922791,
+        "physical_tonne_km": 4831480.711553012,
+        "commercial_tonne_km": 4831480.711553012,
+        "payload_lbs": 3005139,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 42.17916543854478,
+        "loaded_cube": 8270.543,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 40.008304462117735,
+        "break_even_revenue": 3955718,
+        "estimated_break_even_lbs": 51155.42846873546,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 15,
+        "zero_cargo_flights": 5,
+        "light_flights": 11,
+        "empty_positioning_cost": 359668,
+        "human_pay": 113049.85,
+        "human_profit_share": 61813.35
+      },
+      "intake_by_source": null,
+      "stock": {
+        "delivered": 287,
+        "expired": 6,
+        "average_daily_waiting_awbs": 288.6666666666667
+      }
+    },
+    "upstream-screen-1619": {
+      "seed": 1619,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": null,
+      "totals": {
+        "packing": {
+          "occupied_positions": 958,
+          "available_positions": 1489,
+          "occupancy_pct": 64.33848220282069,
+          "awbs_per_uld": 1.153444676409186,
+          "loaded_lbs": 3034438,
+          "tare_lbs": 265575,
+          "weight_pct": 34.84340796325656,
+          "cube_pct": 54.935151163522754
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 38,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 38,
+        "known_freight_usd": 3740304.12,
+        "recorded_revenue": 3740304,
+        "total_cost": 3942856,
+        "known_contribution": -202552,
+        "known_margin_pct": -5.415388695678212,
+        "chargeable_kg": 1368436.0061244096,
+        "recognized_interval_kg": 1191238.8452384023,
+        "usd_per_recognized_chargeable_kg": 3.1398439825486504,
+        "freight_usd_per_tonne_km": 0.8544991585381569,
+        "physical_tonne_km": 4377188.769148425,
+        "commercial_tonne_km": 4377188.769148425,
+        "payload_lbs": 2768863,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 38.862871419147474,
+        "loaded_cube": 7551.392,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 36.52945039386171,
+        "break_even_revenue": 3942856,
+        "estimated_break_even_lbs": 49578.02038684929,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 12,
+        "zero_cargo_flights": 7,
+        "light_flights": 15,
+        "empty_positioning_cost": 359668,
+        "human_pay": 99130.3,
+        "human_profit_share": 50753.3
+      },
+      "intake_by_source": null,
+      "stock": {
+        "delivered": 286,
+        "expired": 1,
+        "average_daily_waiting_awbs": 295.6666666666667
+      }
+    },
+    "corrected-screen-35-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 35,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1032,
+          "available_positions": 1489,
+          "occupancy_pct": 69.30826057756884,
+          "awbs_per_uld": 1.1695736434108528,
+          "loaded_lbs": 3350806,
+          "tare_lbs": 283147,
+          "weight_pct": 34.534603131844804,
+          "cube_pct": 55.72633243858445
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 42,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 42,
+        "known_freight_usd": 4139497.32,
+        "recorded_revenue": 4139498,
+        "total_cost": 3959123,
+        "known_contribution": 180375,
+        "known_margin_pct": 4.357412420539882,
+        "chargeable_kg": 1517305.6717045896,
+        "recognized_interval_kg": 1257382.4757848645,
+        "usd_per_recognized_chargeable_kg": 3.292154455561427,
+        "freight_usd_per_tonne_km": 0.8200527156732245,
+        "physical_tonne_km": 5047842.950683565,
+        "commercial_tonne_km": 5047842.950683565,
+        "payload_lbs": 3067659,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 43.05667607057139,
+        "loaded_cube": 8358.517,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 40.43387392917091,
+        "break_even_revenue": 3959123,
+        "estimated_break_even_lbs": 49633.38704081361,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 17,
+        "zero_cargo_flights": 3,
+        "light_flights": 8,
+        "empty_positioning_cost": 359668,
+        "human_pay": 115187.15,
+        "human_profit_share": 63950.65
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 13,
+          "lbs": 65196.0,
+          "delivered": 13,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 400,
+          "lbs": 3521176.0,
+          "delivered": 116,
+          "expired": 1
+        }
+      },
+      "stock": {
+        "delivered": 300,
+        "expired": 2,
+        "average_daily_waiting_awbs": 287.3333333333333
+      }
+    },
+    "corrected-screen-45-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 45,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1075,
+          "available_positions": 1489,
+          "occupancy_pct": 72.19610476830087,
+          "awbs_per_uld": 1.1655813953488372,
+          "loaded_lbs": 3396738,
+          "tare_lbs": 295090,
+          "weight_pct": 34.38932583589409,
+          "cube_pct": 54.241610218204734
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 41,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 41,
+        "known_freight_usd": 4200846.07,
+        "recorded_revenue": 4200848,
+        "total_cost": 3960969,
+        "known_contribution": 239879,
+        "known_margin_pct": 5.710251834867627,
+        "chargeable_kg": 1528980.0529567988,
+        "recognized_interval_kg": 1298595.7509562303,
+        "usd_per_recognized_chargeable_kg": 3.234914381097179,
+        "freight_usd_per_tonne_km": 0.8213514621645944,
+        "physical_tonne_km": 5114553.590650544,
+        "commercial_tonne_km": 5114553.590650544,
+        "payload_lbs": 3101648,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 43.533734753744014,
+        "loaded_cube": 8465.874,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 40.9532076104225,
+        "break_even_revenue": 3960969,
+        "estimated_break_even_lbs": 49442.71650555484,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 19,
+        "zero_cargo_flights": 2,
+        "light_flights": 8,
+        "empty_positioning_cost": 359668,
+        "human_pay": 117545.9,
+        "human_profit_share": 66309.4
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 32,
+          "lbs": 107454.0,
+          "delivered": 31,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 412,
+          "lbs": 3656758.0,
+          "delivered": 135,
+          "expired": 0
+        }
+      },
+      "stock": {
+        "delivered": 341,
+        "expired": 1,
+        "average_daily_waiting_awbs": 295.3333333333333
+      }
+    },
+    "corrected-screen-55-231": {
+      "seed": 231,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 55,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1098,
+          "available_positions": 1489,
+          "occupancy_pct": 73.74076561450639,
+          "awbs_per_uld": 1.157559198542805,
+          "loaded_lbs": 3455312,
+          "tare_lbs": 301417,
+          "weight_pct": 34.66192362585715,
+          "cube_pct": 53.980446883191576
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 41,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 41,
+        "known_freight_usd": 4260388.74,
+        "recorded_revenue": 4260389,
+        "total_cost": 3963815,
+        "known_contribution": 296574,
+        "known_margin_pct": 6.961195327468924,
+        "chargeable_kg": 1552528.6218662495,
+        "recognized_interval_kg": 1315127.5238101874,
+        "usd_per_recognized_chargeable_kg": 3.239525188900923,
+        "freight_usd_per_tonne_km": 0.8159700562820063,
+        "physical_tonne_km": 5221256.2301766295,
+        "commercial_tonne_km": 5221256.2301766295,
+        "payload_lbs": 3153895,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 44.267056858534396,
+        "loaded_cube": 8589.249,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 41.55002750036368,
+        "break_even_revenue": 3963815,
+        "estimated_break_even_lbs": 49578.443678130825,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 23,
+        "zero_cargo_flights": 2,
+        "light_flights": 7,
+        "empty_positioning_cost": 359668,
+        "human_pay": 118515.7,
+        "human_profit_share": 67279.2
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 33,
+          "lbs": 133657.0,
+          "delivered": 31,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 418,
+          "lbs": 3667790.0,
+          "delivered": 138,
+          "expired": 0
+        }
+      },
+      "stock": {
+        "delivered": 348,
+        "expired": 1,
+        "average_daily_waiting_awbs": 296.3333333333333
+      }
+    },
+    "corrected-screen-45-946": {
+      "seed": 946,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 45,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1093,
+          "available_positions": 1489,
+          "occupancy_pct": 73.40496977837475,
+          "awbs_per_uld": 1.1271729185727355,
+          "loaded_lbs": 3442209,
+          "tare_lbs": 300949,
+          "weight_pct": 34.731181188366754,
+          "cube_pct": 54.211239696753445
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 41,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 41,
+        "known_freight_usd": 4268216.17,
+        "recorded_revenue": 4268213,
+        "total_cost": 3963132,
+        "known_contribution": 305081,
+        "known_margin_pct": 7.147745438196266,
+        "chargeable_kg": 1544407.193408569,
+        "recognized_interval_kg": 1273727.7208139538,
+        "usd_per_recognized_chargeable_kg": 3.3509643389659995,
+        "freight_usd_per_tonne_km": 0.8201823481775017,
+        "physical_tonne_km": 5203984.430394354,
+        "commercial_tonne_km": 5203984.430394354,
+        "payload_lbs": 3141260,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 44.08971605822,
+        "loaded_cube": 8603.294,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 41.617969428260125,
+        "break_even_revenue": 3963132,
+        "estimated_break_even_lbs": 49277.298143770146,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 22,
+        "zero_cargo_flights": 3,
+        "light_flights": 9,
+        "empty_positioning_cost": 359668,
+        "human_pay": 120746.45,
+        "human_profit_share": 69509.95
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 29,
+          "lbs": 105552.0,
+          "delivered": 27,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 417,
+          "lbs": 3583242.0,
+          "delivered": 117,
+          "expired": 2
+        }
+      },
+      "stock": {
+        "delivered": 315,
+        "expired": 4,
+        "average_daily_waiting_awbs": 291.6666666666667
+      }
+    },
+    "corrected-screen-45-1619": {
+      "seed": 1619,
+      "warmup_days": 1,
+      "measured_days": 3,
+      "departure_target": 45,
+      "totals": {
+        "packing": {
+          "occupied_positions": 1060,
+          "available_positions": 1489,
+          "occupancy_pct": 71.18871725990597,
+          "awbs_per_uld": 1.149056603773585,
+          "loaded_lbs": 3313548,
+          "tare_lbs": 292484,
+          "weight_pct": 33.62532232190231,
+          "cube_pct": 52.951159004348625
+        },
+        "flights": 59,
+        "complete_flights": 59,
+        "profitable_complete": 40,
+        "commercial_flights": 57,
+        "complete_commercial": 57,
+        "profitable_commercial_complete": 40,
+        "known_freight_usd": 4227266.66,
+        "recorded_revenue": 4227265,
+        "total_cost": 3956588,
+        "known_contribution": 270677,
+        "known_margin_pct": 6.403123532591404,
+        "chargeable_kg": 1483194.2360784651,
+        "recognized_interval_kg": 1275992.7390595034,
+        "usd_per_recognized_chargeable_kg": 3.3129237577917516,
+        "freight_usd_per_tonne_km": 0.8454567676882296,
+        "physical_tonne_km": 4999979.681467102,
+        "commercial_tonne_km": 4999979.681467102,
+        "payload_lbs": 3021064,
+        "allowance_lbs": 7124700,
+        "utilization_pct": 42.40268362176653,
+        "loaded_cube": 8169.169,
+        "volume_room": 20672.0657403291,
+        "volume_utilization_pct": 39.517913219784226,
+        "break_even_revenue": 3956588,
+        "estimated_break_even_lbs": 47793.08378315218,
+        "unresolved_awb_legs": 0,
+        "deferred_awb_legs": 23,
+        "zero_cargo_flights": 3,
+        "light_flights": 9,
+        "empty_positioning_cost": 359668,
+        "human_pay": 109809.95,
+        "human_profit_share": 61432.95
+      },
+      "intake_by_source": {
+        "departure": {
+          "awbs": 27,
+          "lbs": 148901.0,
+          "delivered": 25,
+          "expired": 0
+        },
+        "organic": {
+          "awbs": 436,
+          "lbs": 3748478.0,
+          "delivered": 138,
+          "expired": 0
+        }
+      },
+      "stock": {
+        "delivered": 322,
+        "expired": 1,
+        "average_daily_waiting_awbs": 303.3333333333333
       }
     }
   },
