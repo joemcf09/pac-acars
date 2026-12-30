@@ -17,6 +17,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
@@ -53,9 +54,10 @@ def sign_in_and_key():
     cfg.write_text(json.dumps(c))
 
 
-def call(port, method, path, body=None, timeout=10):
+def call(port, method, path, body=None, timeout=10, *, headers=None):
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
-                                 data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json"})
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Content-Type": "application/json", **(headers or {})})
     t = time.time()
     try:
         with (OPENER.open(req, timeout=timeout) if port == 5050 else urllib.request.urlopen(req, timeout=timeout)) as r:
@@ -66,7 +68,8 @@ def call(port, method, path, body=None, timeout=10):
 
 # the ACARS app with a weather service that takes 12 s and then fails
 SLOW_APP = r'''
-import sys, time
+import sys, time, tempfile
+from pathlib import Path
 sys.path.insert(0, "acars_client"); sys.path.insert(0, ".")
 import weather
 def slow_metars(ids, *a, **k):
@@ -74,6 +77,7 @@ def slow_metars(ids, *a, **k):
     raise weather.WeatherError("weather service timed out (test)")
 weather.metars = slow_metars
 import client
+client.COMPANY_OUTBOX_PATH = Path(tempfile.gettempdir()) / "acars-app-test-outbox.json"
 client.main()
 '''
 
@@ -144,8 +148,10 @@ async def ui_test():
         print("\nEvery control, while the weather service is slow")
         await pg.click("#wxBtn")                       # the weather service takes 12 s: the button must answer at once
         await pg.wait_for_timeout(300)
-        for tab, fill in (("delay", {"#f1": "20"}), ("divert", {"#f1": "KGSO"}), ("fuel", {}), ("eta", {}),
-                          ("fault", {"#f2": "APU slow to start"}), ("text", {"#f1": "Request stand"})):
+        for menu, tab, fill in (("Flight", "delay", {"#f1": "20"}), ("Flight", "divert", {"#f1": "KGSO"}),
+                                ("Fuel & cargo", "fuel", {}), ("Flight", "eta", {}),
+                                ("Messages", "fault", {"#f2": "APU slow to start"}), ("Messages", "text", {"#f1": "Request stand"})):
+            await pg.click(f"[data-mg='{menu}']")
             await pg.click(f"[data-mt='{tab}']")
             for sel, val in fill.items():
                 await pg.fill(sel, val)
@@ -179,9 +185,10 @@ async def ui_test():
         check("Settings opens one section at a time", await pg.is_visible("#testChime") and not await pg.is_visible("#cfgServer"))
         await pg.click("#testChime")
         await pg.click('.stabs [data-st="look"]')       # 1.3: a theme applies the moment it's picked, and is saved
+        await pg.evaluate("document.addEventListener('change', () => window.themeOnChange = document.documentElement.dataset.theme, {once: true})")
         await pg.click('.theme-pick:has(input[value="light"])')
-        await pg.wait_for_timeout(800)
-        check("the light theme applies at once", await pg.evaluate("document.documentElement.dataset.theme") == "light")
+        check("the light theme applies at once", await pg.evaluate("window.themeOnChange") == "light")
+        await pg.wait_for_function("document.documentElement.dataset.theme === 'light'")
         await pg.wait_for_timeout(2500)                # a state poll must not switch it back
         check("and stays after the next refresh", await pg.evaluate("document.documentElement.dataset.theme") == "light")
         await pg.click('.theme-pick:has(input[value="dark"])')
@@ -207,9 +214,12 @@ async def ui_test():
         print("\nWaiting 16 s for replies and the slow weather to come back")
         await pg.wait_for_timeout(16000)
         log = await pg.evaluate("S.status.messages.map(m => m.text)")
-        for word in ("DELAY 20 MIN", "DIVERSION TO KGSO", "FOB", "ETA", "MX CONTROL", "STAND"):  # fuel reply: FOB (no OFP loaded here)
+        for word in ("DELAY 20 MIN", "DIVERSION TO KGSO", "FOB", "ETA", "MX CONTROL"):
             check(f"reply in the log: {word}", any(word in m for m in log if m.startswith("PAC OCC")), [m for m in log[-8:]])
         check("slow weather reported in the log, not hanging", any("WX" in m and ("FAILED" in m or "NOT AVAILABLE" in m) for m in log), log[-6:])
+        code, attention, _ = call(5050, "GET", "/api/staff/hoppie/audit?source=inbox&attention=1")
+        check("native free text reaches the OCC attention queue", code == 200 and any(
+            "Request stand" in item["body"] for item in attention.get("rows", [])))
 
         calls = await pg.evaluate("window.__calls")
         polls = await pg.evaluate("window.__polls")
@@ -217,6 +227,76 @@ async def ui_test():
         check("every action answered within 1.5 s", not slow, [(c[0].split('/api/')[-1], round(c[2])) for c in slow])
         gaps = [b_ - a for a, b_ in zip(polls, polls[1:])]
         check("the window kept updating (longest gap under 2.5 s)", gaps and max(gaps) < 2500, f"longest gap {max(gaps) if gaps else None} ms")
+
+        await pg.evaluate("ack()")
+        await pg.evaluate("""() => {
+            // Count chime requests for this delivery without concurrent recorder uplinks.
+            window.__telexChimes = 0;
+            chime = () => window.__telexChimes++;
+            const paint = render;
+            render = () => { seenUplinks = null; paint(); };
+        }""")
+        _, stations, _ = call(5050, "GET", "/api/staff/hoppie/stations")
+        headers = {"X-Hoppie-CSRF": stations["csrf_token"]}
+        draft = {"pilot_id": "PAC0001", "booking_at": await pg.evaluate("S.hello.booking.requested_at"),
+                 "transport": "native", "message": "Ops telex: Ramp crew is on the way."}
+        code, preview, _ = call(5050, "POST", "/api/staff/hoppie/preview", draft, headers=headers)
+        assert code == 200, preview
+        send = {**draft, "route": preview["route"], "request_id": uuid4().hex, "confirmed": True}
+        code, sent, _ = call(5050, "POST", "/api/staff/hoppie/send", send, headers=headers)
+        assert code == 200 and sent["status"] == "available", sent
+        await pg.wait_for_function("S.printer?.company_unread === 1")
+        await pg.wait_for_function("id => prItems.some(item => item.id === id)", arg=sent["id"])
+        check("Staff TELEX requests a single chime", await pg.evaluate("window.__telexChimes") == 1,
+              await pg.evaluate("window.__telexChimes"))
+        check("Staff TELEX lights MSG in full and compact modes",
+              await pg.evaluate("['#msgLight', '#sMsg'].every(id => document.querySelector(id).classList.contains('on'))"))
+        await pg.evaluate("loadPrinter()")
+        check("refetching the same Staff TELEX does not chime again", await pg.evaluate("window.__telexChimes") == 1)
+        await pg.click("#msgLight")
+        telex = pg.locator(f'#prList [data-id="{sent["id"]}"]')
+        check("MSG opens the company printer to the new TELEX", await telex.is_visible()
+              and await telex.locator(".pr-text").text_content() == draft["message"].upper())
+        await telex.click()
+        await pg.wait_for_function("S.printer?.company_unread === 0")
+        check("reading the TELEX clears its MSG alert", await pg.evaluate(
+            "document.querySelector('#msgLight').classList.contains('on') === Boolean(S.unread)"))
+        await telex.get_by_role("button", name="Reply").click()
+        await pg.select_option("#quick", "wilco")
+        await pg.fill("#f1", "Ready when you are.")
+        await pg.click("#mform button[type=submit]")
+        await pg.wait_for_function("S.company?.last === 'Sent to OCC for review' && S.company?.queued === 0")
+        for _ in range(30):
+            code, conversation, _ = call(5050, "GET", "/api/staff/hoppie/audit?source=all&transport=native")
+            assert code == 200, conversation
+            rows = conversation["rows"]
+            staff_item = next(row for row in rows if row["ref"] == sent["id"])
+            if staff_item["read_at"]:
+                break
+            await pg.wait_for_timeout(300)
+        pilot_reply = next(row for row in rows if row["reply_to"] == "native:" + sent["id"])
+        check("native quick and free-text reply retains the staff message and booking reference",
+              pilot_reply["body"] == "REPLY  WILCO Ready when you are." and pilot_reply["booking_at"] == staff_item["booking_at"])
+        check("the staff journal records client receipt and pilot read separately from the reply and staff review",
+              staff_item["received_at"] and staff_item["received_at"] <= staff_item["read_at"] and staff_item["reviewed_at"] is None)
+
+        message = {"id": "FlightPrint-Ab12", "z": "1958Z", "from": "Pac Load Control", "title": "Weight check",
+                   "text": "Weight check passed\nCargo <A12> & ULD tare", "kind": "ul", "read": True}
+        await pg.route("**/api/printer", lambda route: route.fulfill(json={"items": [message]}))
+        await pg.evaluate("loadPrinter()")
+        printed = pg.locator('#prList [data-id="FlightPrint-Ab12"]')
+        expected = "WEIGHT CHECK PASSED\nCARGO <A12> & ULD TARE"
+        check("the printer displays uppercase sender, title and body with the original ID and line breaks",
+              await printed.locator(".pr-head span").all_text_contents() == ["PAC LOAD CONTROL", "WEIGHT CHECK"]
+              and await printed.locator(".pr-text").text_content() == expected)
+        shown = await pg.evaluate("""message => {
+            const status = S.status;
+            S.status = {...status, messages: [message], msg_count: (status.msg_count ?? status.messages.length) + 1};
+            render();
+            return [document.querySelector('#log > div:last-child > span:last-child').textContent,
+                    document.querySelector('#sLast').textContent];
+        }""", message)
+        check("the ACARS log and compact message also display uppercase text", shown == [expected, f"1958Z {expected}"], shown)
         check("no script errors in the window", not errs, errs)
         await b.close()
 

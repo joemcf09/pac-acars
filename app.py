@@ -5032,6 +5032,8 @@ def persist_booking(con, booking, pid, *, new=False):
     if not current:
         communications.capture_preference(con, pid, booking)
     previous = BookingSnapshot(current) if current else {}
+    if previous.get("uplinks"):
+        booking["uplinks"] = communications.merge_uplinks(previous["uplinks"], booking.get("uplinks") or [])
     # Protect the resolved fleet identity in the same transaction as cargo and
     # the booking. Existing bookings can still save dispatch/checkpoint data.
     if not current or acmi_fleet.booking_identity(booking) != acmi_fleet.booking_identity(previous):
@@ -7215,6 +7217,11 @@ def acars_app_hello():
             booking = dict(booking, cargo_weights=weights, dispatch=dict(manifest, positions=positions))
             payload = weights["loaded_payload_lbs"]
         booking = dict(booking, mission=dict(mission, payload_lbs=payload))
+    if booking:
+        with closing(db()) as con:
+            uplinks = communications.printer_uplinks(con, booking, va.current_pilot_id(), uplink_important)
+        if uplinks or "uplinks" in booking:
+            booking["uplinks"] = uplinks
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking, "release_revision": release_revision,
                     "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
@@ -7229,10 +7236,73 @@ def acars_app_hello():
                     "latest_app": None if linux else downloads.get("version"),
                     "latest_installer": installer, "latest_linux": (downloads.get("linux") or {}).get("version") if linux else None,
                     "discord_app_id": str(va.site().get("discord_app_id") or "").strip() or None,
-                    "checkpoint": checkpoint_meta(booking), "communications_sync": True,
+                    "checkpoint": checkpoint_meta(booking), "communications_sync": True, "company_aoc": True,
                     "conflict": flight_zone(booking["mission"], booking.get("ofp")) if booking and booking.get("mission") else None,
                     "ofp_watch": ofp_watch_status(),
                     "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})
+
+
+def company_response(con, booking, fields):
+    """Answer only from the current booking or company records. None routes the request to OCC."""
+    kind = fields["type"]
+    mission = booking.get("mission") or {}
+    if kind == "position":
+        return "POSITION REPORT RECORDED."
+    if kind == "revised_eta":
+        destination = (mission.get("destination") or {}).get("icao", "")
+        return f"REVISED ETA {destination} {fields['eta']}Z RECORDED."
+    if kind in ("departure_stand", "arrival_stand"):
+        side = "departure" if kind == "departure_stand" else "arrival"
+        stand = booking.get("dep_stand" if side == "departure" else "arr_stand") or {}
+        airport = (mission.get("origin" if side == "departure" else "destination") or {}).get("icao")
+        if stand.get("stand") and stand.get("icao") == airport:
+            return f"BOOKING {side.upper()} STAND: {airport} {stand['stand']}. VERIFY LOCAL AVAILABILITY."
+        return None
+    if kind in ("loadsheet", "release"):
+        release = booking.get("dispatch") or {}
+        if not release:
+            return None
+        label = "DISPATCH RELEASE" if kind == "release" else "LOADSHEET"
+        signature = "SIGNED" if releases.valid_signature(booking) else "SIGNATURE REQUIRED"
+        weights, totals = release.get("weights") or {}, release.get("totals") or {}
+        figures = []
+        for title, value in (("LOADED PAYLOAD", weights.get("payload_lbs", totals.get("loaded_payload_lbs"))),
+                             ("ZFW", weights.get("zfw_lbs", totals.get("zfw_lbs"))),
+                             ("BLOCK FUEL", weights.get("block_fuel_lbs", (booking.get("ofp") or {}).get("block_fuel_lbs")))):
+            if isinstance(value, (int, float)):
+                figures.append(f"{title} {value:,.0f} LB.")
+        return " ".join([f"{label} EDNO {releases.edition(booking)} {signature}.", *figures,
+                         "OPEN DISPATCH RELEASE FOR THE CURRENT PAPERWORK."])
+    if kind == "notams":
+        current = con.execute("""SELECT title,body FROM news WHERE kind='notam' AND (expires IS NULL OR expires>?)
+                                 ORDER BY important DESC,time DESC LIMIT 5""", (time.time(),)).fetchall()
+        notices = [" ".join(part for part in (communications.clean_body(row["title"], 70),
+                           communications.clean_body(row["body"], 110)) if part) for row in current]
+        return ("RECENT ACTIVE COMPANY NOTAMS:\n" + "\n".join(notices)
+                if current else "NO ACTIVE COMPANY NOTAMS ON FILE.")
+    return None
+
+
+@app.post("/api/acars/app/company")
+def acars_company():
+    import auth
+    pid = auth.current_id()
+    if not pid:
+        return jsonify(error="Sign in to PAC ACARS first."), 401
+    if not request.is_json or (request.content_length or 0) > 12000:
+        return jsonify(error="Send a valid company message."), 400
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(error="Send a valid company message."), 400
+    try:
+        if "event" in body:
+            return jsonify(communications.acknowledge(db, pid, body))
+        return jsonify(communications.send_pilot(db, pid, body, _hoppie_callsign, company_response, code=hoppie.logon(DATA)))
+    except communications.Rejected as exc:
+        return jsonify(error=str(exc)), exc.status
+    except sqlite3.Error as exc:
+        app.logger.warning("Company message journal interrupted (%s)", type(exc).__name__)
+        return jsonify(error="Company message journal temporarily unavailable."), 503
 
 
 def acars_start_unavailable():
@@ -7437,7 +7507,7 @@ def _journal_recorder(pilot, expected, payload, *, legacy=False):
     try:
         code = hoppie.logon(DATA)
         saved = communications.sync_recorder(db, pilot, expected, batch, _hoppie_callsign,
-                                            lambda text: staff_hoppie.redacted(text, code))
+                                            lambda text: staff_hoppie.redacted(text, code), legacy=legacy)
     except communications.Rejected:
         return []
     except sqlite3.Error as exc:
@@ -7478,7 +7548,10 @@ def acars_app_live():
         print("hoppie OOOI: local write failed", type(exc).__name__)
     booking = load_booking()
     remote_key = (state.get("remote") or {}).get("requested_at")
-    ups = booking.get("uplinks", []) if booking and booking["requested_at"] == (expected or remote_key) else []
+    ups = []
+    if booking and booking["requested_at"] == (expected or remote_key):
+        with closing(db()) as con:
+            ups = communications.printer_uplinks(con, booking, auth.current_id(), uplink_important)
     legacy = "communications" not in body
     saved = _journal_recorder(auth.current_id(), expected if expected is not None else remote_key,
                               st.get("messages") if legacy else body["communications"], legacy=legacy)

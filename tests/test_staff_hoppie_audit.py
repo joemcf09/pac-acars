@@ -154,6 +154,136 @@ class CenterTests(unittest.TestCase):
         self.assertEqual((row["ref"], row["actor"], row["status"]), (ref, "PAC0001", "available"))
         self.send.assert_not_called()
 
+    def test_structured_pilot_messages_use_booking_data_and_queue_human_assistance(self):
+        mission = {"origin": {"icao": "KCVG"}, "destination": {"icao": "KCLT"}}
+        key = self.make_flight("PAC0002", mission=mission, dep_stand={"icao": "KCVG", "stand": "P3"},
+                               arr_stand={"icao": "KCLT", "stand": "C4"}, release_edition=3,
+                               dispatch={"weights": {"payload_lbs": 24500, "zfw_lbs": 112000}},
+                               ofp={"block_fuel_lbs": 25500})
+        self.update("INSERT INTO news(time,kind,title,body,important,expires) VALUES (?,?,?,?,?,?)",
+                    (time.time(), "notam", "KCVG ramp works", "", 0, time.time() + 300))
+        self.update("INSERT INTO news(time,kind,title,body,important,expires) VALUES (?,?,?,?,?,?)",
+                    (time.time() - 3600, "notam", "EXPIRED FIXTURE", "", 1, time.time() - 60))
+        pilot, _ = self.login("PAC0002")
+        endpoint = "/api/acars/app/company"
+        out = []
+        sent = time.time() - 90
+        for kind, fields, response in (
+            ("position", {"position": {"lat": 39.02, "lon": -84.66, "alt_ft": 21000}}, "POSITION REPORT RECORDED"),
+            ("revised_eta", {"eta": "2030"}, "KCLT 2030Z"),
+            ("loadsheet", {}, "LOADED PAYLOAD 24,500 LB"),
+            ("release", {}, "DISPATCH RELEASE EDNO 3 SIGNATURE REQUIRED"),
+            ("departure_stand", {}, "KCVG P3. VERIFY LOCAL AVAILABILITY"),
+            ("arrival_stand", {}, "KCLT C4. VERIFY LOCAL AVAILABILITY"),
+            ("notams", {}, "KCVG ramp works"),
+            ("reroute", {"route": "DCT SHB", "text": "Request reroute around reported weather"}, None),
+            ("dispatch", {"text": "Request dispatcher assistance"}, None),
+            ("ground_handling", {"service": "equipment"}, None),
+            ("crew", {"service": "both"}, None),
+            ("fuel_uplift", {"pounds": "12000"}, None),
+            ("cargo_discrepancy", {"issue": "documentation", "reference": "PMC12345", "text": "ULD label differs from dispatch"}, None),
+            ("text", {"text": "a" * 500}, None),
+        ):
+            payload = {"type": kind, "booking_at": key, "request_id": uuid4().hex, "sent_at": sent, **fields}
+            result = pilot.post(endpoint, json=payload)
+            self.assertEqual(result.status_code, 200, result.json)
+            self.assertEqual(result.json["status"], "processed" if response else "review")
+            self.assertTrue(pilot.post(endpoint, json=payload).json["duplicate"])
+            if response:
+                out.append(response)
+        attention = {row["kind"] for row in self.read(source="inbox", attention="1")["rows"]}
+        self.assertEqual(attention, {"reroute", "dispatch", "ground_handling", "crew", "fuel_uplift", "cargo_discrepancy", "text"})
+        entries = {row["kind"]: row["body"] for row in self.read(source="inbox", attention="1")["rows"]}
+        self.assertIn("PROPOSED ROUTE DCT SHB", entries["reroute"])
+        self.assertIn("DOCUMENTATION · PMC12345", entries["cargo_discrepancy"])
+        texts = [entry["text"] for entry in self.A.load_booking("PAC0002")["uplinks"]]
+        self.assertEqual(len(texts), len(out))
+        self.assertTrue(all(fragment in message for fragment, message in zip(out, texts)), texts)
+        self.assertNotIn("EXPIRED FIXTURE", texts[-1])
+        self.assertEqual(self.rows("SELECT at,body FROM native_communications WHERE kind='text'")[0],
+                         {"at": sent, "body": "MSG  " + "a" * 500})
+        self.assertEqual(pilot.post(endpoint, json={"type": "text", "booking_at": key, "request_id": uuid4().hex,
+                                                  "text": "a" * 501}).status_code, 400)
+        self.assertFalse(self.A.session("PAC0002").get("remote"))
+
+    def test_templates_and_native_acknowledgments_are_distinct_and_booking_scoped(self):
+        key = self.make_flight("PAC0002")
+        other_key = self.make_flight("PAC0003")  # same flight number and callsign
+        dispatched, csrf = self.dispatcher()
+        options = dict(name="Ramp update", body="Contact OCC before arrival", priority="urgent", response_requested=True)
+        template = self.post("templates", options, client=dispatched, csrf=csrf)
+        self.assertEqual(template.status_code, 200, template.json)
+        saved = template.json["template"]
+        self.assertEqual(dispatched.get("/api/staff/hoppie/templates").json["templates"][0], saved)
+        self.assertEqual(self.post("templates", {**saved, "body": "New ramp instruction"}, client=dispatched, csrf=csrf).status_code, 200)
+        self.assertEqual(self.post("templates", saved, client=dispatched, csrf=csrf).status_code, 409)
+        pilot, pilot_csrf = self.login("PAC0002")
+        self.assertEqual(self.post("templates", options, client=pilot, csrf=pilot_csrf).status_code, 403)
+        draft = self.preview_flight("PAC0002", key, priority="urgent", response_requested=True)
+        staff = self.post("send", draft)
+        self.assertEqual(staff.status_code, 200, staff.json)
+        original = staff.json["id"]
+        endpoint = "/api/acars/app/company"
+        other, _ = self.login("PAC0003")
+        payload = {"type": "reply", "booking_at": key, "request_id": uuid4().hex, "reply_to": original,
+                   "quick": "wilco", "text": "Ready shortly."}
+        ack = {"booking_at": key, "event": "received", "ids": [original], "at": time.time() - 90}
+        self.assertEqual(other.post(endpoint, json={**ack, "booking_at": other_key}).status_code, 409)
+        self.assertEqual(other.post(endpoint, json={**payload, "booking_at": other_key}).status_code, 409)
+        self.assertEqual(pilot.post(endpoint, json=ack).status_code, 200)
+        fields = "SELECT at,received_at,read_at FROM native_communications WHERE id=?"
+        received = self.rows(fields, (original,))[0]
+        self.assertEqual(received["received_at"], received["at"])
+        self.assertIsNone(received["read_at"])
+        self.assertEqual(pilot.post(endpoint, json=ack).status_code, 200)
+        self.assertEqual(self.rows(fields, (original,))[0], received)
+        self.assertEqual(pilot.post(endpoint, json={**ack, "event": "read", "at": time.time()}).status_code, 200)
+
+        def send_as(pid, body):
+            peer, _ = self.login(pid)
+            return peer.post(endpoint, json=body)
+
+        # The same request sent twice concurrently is journaled once. The other pilot can use the same request ID.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs = [pool.submit(send_as, "PAC0002", payload) for _ in range(2)]
+            jobs.append(pool.submit(send_as, "PAC0003", {"type": "text", "booking_at": other_key,
+                                                         "request_id": payload["request_id"], "text": "Other flight"}))
+            results = [job.result() for job in jobs]
+        self.assertTrue(all(item.status_code == 200 for item in results), [item.json for item in results])
+        self.assertEqual(results[0].json["id"], results[1].json["id"])
+        self.assertNotEqual(results[0].json["id"], results[2].json["id"])
+        rows = self.read(source="all", transport="native")["rows"]
+        message = next(row for row in rows if row["ref"] == original)
+        self.assertEqual((message["priority"], message["response_requested"], message["status"]), ("urgent", 1, "available"))
+        self.assertTrue(message["read_at"] >= message["received_at"])
+        self.assertIsNone(message["reviewed_at"])
+        reply = next(row for row in rows if row["kind"] == "reply")
+        self.assertEqual((reply["reply_to"], reply["booking_at"], reply["pilot_id"]), (f"native:{original}", key, "PAC0002"))
+        self.assertEqual(reply["body"], "REPLY  WILCO Ready shortly.")
+        changed = {**payload, "text": "Changed retry"}
+        self.assertEqual(pilot.post(endpoint, json=changed).status_code, 409)
+        replacement = self.make_flight("PAC0002")
+        self.assertEqual(pilot.post(endpoint, json={**changed, "request_id": uuid4().hex}).status_code, 409)
+        self.assertEqual(pilot.post(endpoint, json={**changed, "booking_at": replacement, "request_id": uuid4().hex}).status_code, 409)
+        self.assertEqual(pilot.post(endpoint, json=ack).status_code, 409)
+        self.assertNotIn("uplinks", self.A.load_booking("PAC0002"))
+
+    def test_legacy_loadsheet_remains_a_loadsheet_and_cannot_receive_telex_ack(self):
+        import communications
+
+        key = self.make_flight("PAC0002")
+        pilot, _ = self.login("PAC0002")
+        booking = self.A.load_booking("PAC0002")
+        entry = {"id": uuid4().hex, "at": time.time(), "kind": "loadsheet", "text": "LOADSHEET FIXTURE", "from": "PACLD"}
+        with closing(self.A.db()) as con, con:
+            communications.insert(con, booking, "PAC0002", entry, direction="out", origin="automated", status="available")
+            communications.append_uplink(booking, entry)
+            con.execute("UPDATE bookings SET data=? WHERE pilot_id=?", (json.dumps(booking), "PAC0002"))
+        uplinks = pilot.get("/api/acars/app/hello").json["booking"]["uplinks"]
+        self.assertEqual(uplinks, [entry])
+        self.assertEqual(pilot.post("/api/acars/app/company", json={"booking_at": key, "event": "read",
+                                                                 "ids": [entry["id"]]}).status_code, 409)
+
     def test_hoppie_auto_routing_requires_unique_current_association_and_review(self):
         pilot, _ = self.login("PAC0002")
         pilot.post("/api/profile/communications", json=dict(scope="pilot", transport="hoppie"))
