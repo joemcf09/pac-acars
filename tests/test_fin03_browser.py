@@ -66,6 +66,7 @@ def review_otto(page, earlier):
         expect(review.get_by_text("Fully allocated expenses", exact=True).last).to_be_visible()
         expect(page.locator("[data-draft-itinerary]")).to_be_hidden()
         summary = page.locator("[data-release-summary]")
+        summary.get_by_text("Fuel, timing and financial details", exact=True).click()
         expect(summary.get_by_text("Fully allocated contribution", exact=True)).to_be_visible()
         expect(summary.get_by_text("Aircraft allocation", exact=True)).to_be_visible()
     review.evaluate("node => node.scrollIntoView({block:'end'})")

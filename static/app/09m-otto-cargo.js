@@ -12,15 +12,17 @@ function ottoCargoRouting(routing) {
   return esc(ottoCargoLabels[routing.classification]) + (warning ? `<small>${esc(warning)}</small>` : "");
 }
 
+const ottoHandlingNames = {...CF_SHC, COU:"Courier / express", ECC:"E-commerce"};
+
 function ottoCargoHandling(item) {
   const values = item.shc || [];
-  const codes = values.filter(value => Object.hasOwn(CF_SHC, value));
+  const codes = values.filter(value => Object.hasOwn(ottoHandlingNames, value));
   const doc = item.handling_document || {};
   const stored = [doc.temp, doc.handling_info];
   const notes = [...new Set([...values.filter(value => !codes.includes(value)), ...stored].filter(Boolean))];
   return codes.length || notes.length ? `<div class="otto-handling">
     ${codes.length ? `<div class="otto-handling-codes">${codes.map(code =>
-      `<abbr title="${esc(CF_SHC[code])}">${esc(code)}</abbr>`).join("")}</div>` : ""}
+      `<abbr title="${esc(ottoHandlingNames[code])}">${esc(code)}</abbr>`).join("")}</div>` : ""}
     ${notes.map(note => `<p>${esc(note)}</p>`).join("")}</div>` : "—";
 }
 

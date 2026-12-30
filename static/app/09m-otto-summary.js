@@ -57,7 +57,7 @@ function ottoReleaseSummary(host, info = {}) {
   const capacity = load ? ottoLoadCapacity(load) : null;
   const loaded = load?.totals.loaded_payload_lbs ?? pounds;
   const moneyState = review ? (review.finance?.incomplete ? "Current release review · commercial entitlement incomplete" : "Current release review") :
-    stale ? "Inputs changed · review again" : "Awaiting release review";
+    stale ? "Inputs changed. Review the release again." : "Awaiting release review";
   host.innerHTML = `<h3>Release summary</h3>
     <p class="otto-summary-route">${[route, aircraft].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join("") ||
       '<span>Choose a route and aircraft</span>'}${route && !aircraft ? '<span class="muted">Choose an aircraft</span>' : ""}</p>
