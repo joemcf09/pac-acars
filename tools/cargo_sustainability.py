@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import bridge
+import cargo_demand
 import cargo_management
 import cargo_network
 import cargo_orders
@@ -556,7 +557,7 @@ def expense_case(flights, factors):
 
 def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, expected_rotation):
     for row in flights:
-        row["region"] = ">".join(cargo_markets.cargo_demand.market_region(row[key]) or "unknown"
+        row["region"] = ">".join(cargo_demand.market_region(row[key]) or "unknown"
                                   for key in ("origin", "destination"))
         row["sector"] = f"{row['origin']}>{row['destination']}"
         row["hub_origin"] = row["origin"] in cargo_orders.HUBS

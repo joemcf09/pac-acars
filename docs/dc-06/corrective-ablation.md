@@ -29,14 +29,14 @@ The separate Basic KCVG–KSFO duty alternated the B757F and B767F. All eight ou
 | PANC → KCVG, B747-8F | 2.04 | 244,694 | 11,683 lb | 106,869 lb |
 | KCVG → PANC, B747-8F | 4.91 | 174,303 | 21,631 lb | 127,479 lb |
 | KMIA → KCVG, B767F | 29.96 | 65,807 | 21,345 lb | 50,899 lb |
-| KCVG → KSFO, B757F | 120.48 | 61,535 | 19,560 lb | 23,259 lb |
+| KCVG → KSFO, B757F | 120.49 | 61,535 | 19,560 lb | 23,259 lb |
 | KSFO → KCVG, B767F | 20.36 | 51,270 | 17,594 lb | 50,899 lb |
 
 FAF measures reported local catchment commerce and the airport-pair allocation is a PAC analytical assumption. T-100 measures loaded aircraft traffic and available capacity, which can include freight routed through hubs. The magnitudes are different measures. Small FAF cells sharply reduced modeled spot budgets on some hub sectors. The narrowed implementation uses the existing directional policy input and remains bounded by selected lift, eligible freight, packing, station and market headroom. It uses neither source to set AWB quantities. [Source register and calibration](research.md)
 
 ## Reproduce
 
-With PAC's application dependencies installed, use an isolated working tree at `3ac74db` to reproduce A/B/C/D/B-proxy. Pass the exact upstream `35b7c43` checkout with `--upstream` for A. The simplified branch can run A or B-proxy. For example, from the historical checkout:
+With PAC's application dependencies installed, use an isolated working tree at `3ac74db` to reproduce A/B/C/D/B-proxy. Pass the exact upstream `35b7c43` checkout with `--upstream` for A. The simplified branch can run A or B-proxy. This command runs B against the representative roster from the historical checkout.
 
 ```sh
 python tools/replay_dc06_ablation.py --arm B --roster representative --seed 231 \

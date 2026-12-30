@@ -1,6 +1,7 @@
 """Screen the two DC-06 demand mechanisms on an isolated, matched roster."""
 from argparse import ArgumentParser
 from contextlib import ExitStack, closing, contextmanager, redirect_stdout
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,18 @@ def ksfo_timetable(stage):
     return complete_duties
 
 
+def ksfo_operators(roster):
+    def alternate(departures, rotations, begin, end, seed, **kwargs):
+        schedule = roster(departures, rotations, begin, end, seed, **kwargs)
+        for time, legs in schedule.items():
+            # Alternate pairs of days so both aircraft types get human and Otto duties.
+            operator = "otto" if (time // 172_800 + seed) % 2 else "human"
+            schedule[time] = [replace(leg, operator=operator) for leg in legs]
+        return schedule
+
+    return alternate
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--arm", choices=ARMS, required=True)
@@ -88,6 +101,7 @@ def main():
                 stack.enter_context(patch.object(replay.calibration, "ROTATIONS", KSFO_DUTIES))
                 stack.enter_context(patch.object(replay.calibration, "stage_timetable",
                                                  new=ksfo_timetable(replay.calibration.stage_timetable)))
+                stack.enter_context(patch.object(replay, "roster", new=ksfo_operators(replay.roster)))
                 stack.enter_context(patch.object(replay, "EXTRA", ()))
             if not args.upstream:
                 departure = stack.enter_context(conditions(args.arm))
