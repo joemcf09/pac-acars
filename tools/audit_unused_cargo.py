@@ -14,7 +14,7 @@ import cargo_retention
 
 def audit(db, now):
     counts, groups = Counter(), defaultdict(lambda: [0, 0, 0])
-    detail_bytes, cursor = 0, 0
+    detail_bytes, cursor = 0, ""
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
         con.row_factory = sqlite3.Row
         con.execute("BEGIN")

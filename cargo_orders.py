@@ -575,8 +575,8 @@ def strategic_tender_limit(choices, frequencies, budget, regional, visit_days, q
 
 
 def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None):
-    import cargo_daily
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
+    import cargo_daily
     import schedule_planning
 
     fields = config["fields"]
@@ -697,6 +697,17 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         GROUP BY to_station,region""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
         credited[row["origin"]][row["region"]] = row["pounds"]
     standard_received = defaultdict(dict)
+    carryover = defaultdict(dict)
+    additional_origins = [origin for origin in sources if config["overrides"][origin].get("organic_export_additional")]
+    if additional_origins:
+        for row in con.execute("""SELECT origin,destination,SUM(gross_weight_lbs) pounds FROM cargo_shipments
+            WHERE origin IN (SELECT value FROM json_each(?)) AND current_station=origin AND created_at<?
+              AND status IN ('AT_STATION','HELD_AT_STATION','BOOKED') AND booking_key='ORDER:'||id
+              AND CASE WHEN json_valid(data) THEN (
+                    json_extract(data,'$.generation_source')='strategic_export'
+                    OR json_type(data,'$.organic_export_path')='array') END
+            GROUP BY origin,destination""", (json.dumps(additional_origins), day)):
+            carryover[row["origin"]][row["destination"]] = row["pounds"]
     revised_credit = getattr(network, "schedule_independent", False) or cargo_daily.enabled(settings or {})
     if revised_credit:
         for row in con.execute("""SELECT s.origin,s.destination,SUM(s.gross_weight_lbs) pounds
@@ -732,7 +743,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         if cargo_daily.enabled(settings or {}):
             credit["ordinary_credit"] = defaultdict(float, standard_received[origin])
         if config["overrides"][origin].get("organic_export_additional"):
-            credit["ordinary_credit"] = defaultdict(float)
+            credit["ordinary_credit"] = defaultdict(float, carryover[origin])
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
                                             target, ordinary, reference, feasible, **credit, **queue_options)
         regional = {region: share - credited[origin].get(region, 0)

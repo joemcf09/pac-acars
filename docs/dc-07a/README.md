@@ -6,6 +6,8 @@ Production-style generation is opt-in. **Simplified daily scheduled demand** sel
 
 The daily worker makes a staggered pass through market ledgers. It credits existing eligible final-market inventory and tracks claims/reservations separately. The initial allowance subtracts both available stock and commitments. Native admission and original allowance cap subsequent batches. A refreshed plan has no effect on that allowance. The pilot's fill action works on stock in the warehouse and preserves eligible selected AWBs. A released OFP or reviewed manifest keeps its exact cargo. Optional departure capture, inherited from DC-06, adds suitable whole AWBs in the existing human or Otto commit transaction when the flight has no reviewed load or OFP to preserve.
 
+The optional strategic allowance subtracts previously admitted supplemental pounds for the UTC day and eligible carried inventory at origin. Existing intermediate warehouse and queue pressure controls still apply. Combined ordinary and strategic use of specific physical departures requires validation before enabling the additional mode.
+
 Expired unused native records can be compacted in a bounded maintenance transaction after seven days. The worker is disabled by default. Only explicitly tagged daily/strategic orders with a proven receipt, ordinary origin withdrawal and no protected references qualify automatically. The dry run includes evidence from older candidates for review. Aggregate figures use complete UTC dates. Logical deletion permits SQLite to reuse sites within the existing file. Routine operations do not run VACUUM.
 
 ## Staging and rollback
@@ -21,5 +23,10 @@ Expired unused native records can be compacted in a bounded maintenance transact
 The new branch starts from upstream `a494a22bb4ad70fde1e4d939e24161356eb25b90` with SB-01 and ADM-03. DC-07 legacy disablement remains **NO-GO**. The retirement candidate leaves the earlier organic engine available only as the explicit compatibility path. No research-based organic recalibration is active. The validated departure module comes from the immutable DC-06 head. Final evidence remains in its original branch. [DC-06 final validation](https://github.com/joemcf09/pac-acars/blob/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06/final-validation.md) · [Performance](https://github.com/joemcf09/pac-acars/blob/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06/final-performance.md) · [Machine-readable evidence](https://github.com/joemcf09/pac-acars/tree/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06) · [Hosted checks](https://github.com/joemcf09/pac-acars/actions/runs/52839522118)
 
 [Validation design and acceptance gates](validation-plan.md). PR #268 remains a draft and supersession requires owner approval after DC-07A passes its gates.
+
+**Isolated browser workflows**
+
+- [Staff Demand Explorer, desktop](screenshots/staff-demand-desktop.png) and [mobile](screenshots/staff-demand-mobile.png)
+- [Pilot loadsheet, desktop](screenshots/pilot-loadsheet-desktop.png) and [mobile](screenshots/pilot-loadsheet-mobile.png)
 
 **Proposed PAC Roadmap update** — DC-06 research recalibration superseded. Retain the independent departure-backed module with its validated evidence. Record DC-07 disablement as NO-GO. Mark DC-07A draft, pending current candidate evidence, owner staging and stabilization. Inventory cleanup, production activation and any migration away from the compatibility engine remain gated on owner acceptance.

@@ -1,7 +1,7 @@
 """Staff cargo configuration, read-only preview and bounded retained performance."""
 from contextlib import closing
 from dataclasses import asdict
-from math import fsum, prod
+from math import ceil, fsum, prod
 import sqlite3
 from threading import BoundedSemaphore
 import time
@@ -280,7 +280,7 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
         GROUP BY origin,destination""", args).fetchall()
-    compact_at = dict(first=math.ceil(args["start"] / 86400), last=int(now // 86400))
+    compact_at = dict(first=ceil(args["start"] / 86400), last=int(now // 86400))
     compact_origin = con.execute("""SELECT origin,destination,SUM(shipments) awbs,SUM(pounds) lbs
         FROM cargo_unused_native_daily WHERE generated_day>=:first AND generated_day<:last
         GROUP BY origin,destination""", compact_at).fetchall()

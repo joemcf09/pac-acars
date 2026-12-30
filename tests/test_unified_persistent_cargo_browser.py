@@ -80,10 +80,18 @@ def exercise(app, url):
         transfer.uncheck()
         forward.uncheck()
         expect(dossier.locator(".ls-transfer-breakdown")).to_contain_text("0 lb selected")
-        dossier.get_by_role("button", name="Allocate automatically").click()
+        dossier.get_by_role("button", name="Fill to maximum available capacity").click()
         expect(transfer).to_be_checked()
         expect(forward).to_be_checked()
         expect(backward).not_to_be_checked()
+
+        if folder := os.environ.get("PAC_DC07A_SCREENSHOTS"):
+            target = Path(folder)
+            target.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=target / "pilot-loadsheet-desktop.png")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.screenshot(path=target / "pilot-loadsheet-mobile.png")
+            page.set_viewport_size({"width": 1366, "height": 900})
 
         dossier.get_by_role("tab", name="SimBrief & request", exact=False).click()
         href = dossier.locator("#sbPlan").get_attribute("href")

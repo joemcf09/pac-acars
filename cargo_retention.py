@@ -31,17 +31,23 @@ def migrate(con):
         shipments INTEGER NOT NULL, pieces INTEGER NOT NULL, pounds REAL NOT NULL, chargeable_kg REAL NOT NULL,
         foregone_cents INTEGER NOT NULL, PRIMARY KEY(generated_day,withdrawn_day,origin,destination,source,commodity,service))""")
     con.execute("""CREATE TABLE IF NOT EXISTS cargo_retention_state (
-        id INTEGER PRIMARY KEY CHECK(id=1), cursor INTEGER NOT NULL, last_run REAL NOT NULL, last_count INTEGER NOT NULL)""")
+        id INTEGER PRIMARY KEY CHECK(id=1), cursor TEXT NOT NULL, last_run REAL NOT NULL, last_count INTEGER NOT NULL)""")
+    con.execute("""CREATE INDEX IF NOT EXISTS cargo_retention_terminal
+        ON cargo_shipments(id) WHERE status='WITHDRAWN'""")
 
 
 def clock(con):
     return con.execute("SELECT cursor,last_run,last_count FROM cargo_retention_state WHERE id=1").fetchone()
 
 
-def candidates(con, now, *, after=0, limit=BATCH):
-    return list(con.execute("""SELECT rowid AS sequence,* FROM cargo_shipments
-        WHERE rowid>? AND status='WITHDRAWN' AND updated_at<=? AND booking_key='ORDER:'||id
-        ORDER BY rowid LIMIT ?""", (after, now - RETENTION, limit)))
+def candidates(con, now, *, after="", limit=BATCH, current_only=False):
+    source_filter = """AND CASE WHEN json_valid(data) THEN json_extract(data,'$.generation_source')
+        IN ('daily_scheduled','strategic_export') END""" if current_only else ""
+    hint = "INDEXED BY cargo_retention_terminal" if con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='index' AND name='cargo_retention_terminal'").fetchone() else ""
+    return list(con.execute(f"""SELECT * FROM cargo_shipments {hint}
+        WHERE id>? AND status='WITHDRAWN' AND updated_at<=? AND booking_key='ORDER:'||id
+        {source_filter} ORDER BY id LIMIT ?""", (after, now - RETENTION, limit)))
 
 
 def assess(con, row, tables, held, now):
@@ -89,17 +95,17 @@ def reference_tables(con):
             for table in REFERENCES if table in present}
 
 
-def inspect(con, now, *, after=0, limit=BATCH):
+def inspect(con, now, *, after="", limit=BATCH, current_only=False):
     """Read-only census page. Historical records without positive proof stay intact."""
-    rows = candidates(con, now, after=after, limit=limit)
+    rows = candidates(con, now, after=after, limit=limit, current_only=current_only)
     if not rows:
-        return [], 0
+        return [], ""
     held, tables = cargo_network.current_manifest_refs(con), reference_tables(con)
     output = []
     for row in rows:
         reason, summary = assess(con, row, tables, held, now)
         output.append((row["id"], reason, summary, len(row["data"] or "")))
-    return output, rows[-1]["sequence"]
+    return output, rows[-1]["id"]
 
 
 def advance(con, now):
@@ -107,14 +113,10 @@ def advance(con, now):
     if not con.in_transaction:
         raise ValueError("Cargo retention requires an active maintenance transaction.")
     state = clock(con)
-    rows, cursor = inspect(con, now, after=state["cursor"] if state else 0)
+    rows, cursor = inspect(con, now, after=state["cursor"] if state else "", current_only=True)
     reasons = Counter(reason for _, reason, _, _ in rows)
     for identity, _, summary, _ in rows:
         if summary is None:
-            continue
-        if summary[4] not in ("daily_scheduled", "strategic_export"):
-            reasons["Eligible"] -= 1
-            reasons["Historical review required"] += 1
             continue
         # The issued number is already protected by the native serial sequence.
         # Only receipt and ordinary expiry records were admitted above.

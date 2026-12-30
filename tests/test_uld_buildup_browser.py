@@ -43,7 +43,7 @@ def human(context, catalogue, folder, full=False):
     dossier = page.locator("#dossier")
     dossier.locator('input[name="ac"][value="B744F"]').locator("..").click()
     dossier.get_by_role("tab", name="Load sheet", exact=False).click()
-    expect(dossier.get_by_text("Allocate automatically", exact=True)).to_be_visible()
+    expect(dossier.get_by_role("button", name="Fill to maximum available capacity")).to_be_visible()
     if full:
         expect(dossier.get_by_text(FULL_POSITIONS, exact=True)).to_be_visible()
         dossier.locator("button.ls-cell:not(.empty)").click()

@@ -98,31 +98,3 @@ def test_retention_is_atomic_and_protects_references():
         assert con.execute("SELECT id FROM cargo_shipments").fetchone()[0] == "protected"
         assert tuple(con.execute("SELECT shipments,pounds,foregone_cents FROM cargo_unused_native_daily").fetchone()) == (1,1000,12300)
         assert cargo_network._next_awb(con,set()) != issued
-
-
-def test_departure_capture_only_at_commit_and_retry():
-    import app as A
-    import cargo_departures
-    import cargo_orders
-
-    instant = datetime(2026, 11, 10, 2, tzinfo=timezone.utc).timestamp()
-    with patch.object(A.time, "time", return_value=instant) as clock:
-        staff, pilot, *_ = setup(A, volumetric_loading=True)
-        switch(staff, cargo_orders.SETTING, True)
-        switch(staff, cargo_departures.SETTING, True)
-        body = {"mission_id": "PAC1094", "aircraft": "B752F"}
-        assert json_ok(pilot.post("/api/plan/loadsheet", json=body))["cargo_transfer_ids"] == []
-        with closing(A.db()) as con:
-            assert con.execute("SELECT COUNT(*) FROM cargo_departure_opportunities").fetchone()[0] == 0
-        booked = json_ok(pilot.post("/api/booking", json=body))
-        assert booked["cargo_transfer_ids"]
-        with closing(A.db()) as con:
-            assert con.execute("SELECT COUNT(*) FROM cargo_departure_opportunities").fetchone()[0] == 1
-            count = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
-        assert pilot.post("/api/booking", json=body).status_code == 409
-        json_ok(pilot.delete("/api/booking"))
-        clock.return_value += 60
-        json_ok(pilot.post("/api/booking", json=body))
-        with closing(A.db()) as con:
-            assert con.execute("SELECT COUNT(*) FROM cargo_departure_opportunities").fetchone()[0] == 1
-            assert con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0] == count

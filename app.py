@@ -5174,6 +5174,8 @@ def commit_booking(booking, frame, rules, offer=None, *, supplement=False, selec
                 selected, now, pilot_id=pid, in_commit=True,
                 arrival_at=now + booking["dispatch"]["block_min"] * 60)
             if added:
+                # The pre-commit estimate is not a reviewed or committed manifest.
+                booking.pop("dispatch", None)
                 booking["dispatch"] = build_dispatch_with_transfers(booking, [*selected, *added])
                 shipments.enrich(booking["dispatch"])
         if rotation:
@@ -8764,11 +8766,14 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 return {"created": 0, "withdrawn": 0}
             planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
             designed = cargo_daily.enabled(rules)
+            daily_ordinary = rules.get(cargo_daily.ORDINARY, True)
+            daily_routes = []
             markets = {}
-            if designed and rules.get(cargo_daily.ORDINARY, True):
+            if designed:
                 daily_routes = commercial_connectivity(con, planning_time, days=1)
-                markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time,
-                                            lambda route, code: stock_payload_limit(route, code, con=con))
+                if daily_ordinary:
+                    markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time,
+                                                lambda route, code: stock_payload_limit(route, code, con=con))
             reputation = None
             if background and not designed:
                 try:
@@ -8799,13 +8804,15 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             else:
                 now = planning_time
             if designed != cargo_daily.enabled(rules) or (designed and (
-                    config != planned_config or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY))):
+                    config != planned_config or daily_ordinary != rules.get(cargo_daily.ORDINARY, True)
+                    or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY))):
                 return {"created": 0, "withdrawn": 0}
             _report_stock_attempt(identity, attempt, "running")
             if unified:
-                routes = commercial_connectivity(con, now)
-                published = (cargo_supply.published_frequencies(con, now, config["fields"]["history_days"], routes=routes)
-                             if dated.mode(con)["mode"] == "soc" else None)
+                routes = daily_routes if designed else commercial_connectivity(con, now)
+                published = None
+                if not designed and dated.mode(con)["mode"] == "soc":
+                    published = cargo_supply.published_frequencies(con, now, config["fields"]["history_days"], routes=routes)
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()

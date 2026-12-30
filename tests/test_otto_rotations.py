@@ -194,6 +194,11 @@ def test_rotation_dispatch_through():
             con.execute("UPDATE otto_policy SET enabled=1")
         json_ok(staff.post(path, headers=headers, json=dict(rotation=a_id, action="retry", confirmed=True,
                                                             reason="Isolated recovery")))
+        from test_daily_cargo import switch
+
+        for key in ("ordinary_cargo_enabled", "strategic_cargo_enabled", "departure_backed_cargo",
+                    "unified_persistent_cargo"):
+            switch(staff, key, False)
         restart = """
 import sys
 from unittest.mock import patch
