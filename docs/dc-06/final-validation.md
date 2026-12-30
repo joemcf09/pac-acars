@@ -77,6 +77,17 @@ A → B denotes upstream → departure-backed. Net load in the per-seed tables i
 | 1619 | 31–60 | 4,780 → 4,915 | 2,566 → 2,575 | 622 → 733 | 77 → 87 | 703 → 679 | 37.0 h → 37.0 h | 89.33% → 87.89% | $13.40M → $15.01M |
 | 1619 | 61–90 | 4,523 → 4,588 | 2,677 → 2,703 | 593 → 700 | 123 → 113 | 697 → 644 | 38.2 h → 39.2 h | 86.70% → 85.00% | $13.71M → $15.01M |
 
+### Utilization and contribution by seed
+
+| Roster | Seed | Median sector net load | Gross utilization | Cube utilization | Occupied ULD positions | Contribution per sector | Contribution per block hour |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Basic | 231 | 64.57% → 64.85% | 54.32% → 55.10% | 44.27% → 45.03% | 73.04% → 74.41% | $17,219 → $18,814 | $3,875 → $4,234 |
+| Basic | 947 | 63.85% → 64.20% | 54.41% → 55.36% | 44.46% → 45.10% | 72.56% → 73.92% | $16,392 → $18,371 | $3,751 → $4,203 |
+| Basic | 1619 | 65.39% → 64.94% | 56.24% → 56.58% | 46.04% → 46.19% | 74.16% → 75.03% | $19,947 → $20,770 | $4,624 → $4,815 |
+| Mixed | 231 | 62.60% → 62.96% | 53.45% → 55.37% | 43.29% → 44.59% | 73.20% → 75.90% | $15,394 → $18,536 | $3,376 → $4,065 |
+| Mixed | 947 | 61.86% → 62.28% | 53.48% → 54.97% | 43.27% → 44.35% | 73.07% → 75.05% | $14,386 → $16,518 | $3,195 → $3,668 |
+| Mixed | 1619 | 63.99% → 63.58% | 54.36% → 55.83% | 44.27% → 45.21% | 73.66% → 75.96% | $16,316 → $18,582 | $3,652 → $4,159 |
+
 ### Roster totals and sustainability
 
 | Metric over three replications | Basic-dominant | Mixed |
@@ -178,6 +189,14 @@ The supplementary global ring completed all 25 sectors in both arms. Its five-se
 
 A separate two-day matched check used the tracked DC-04F moderate strategic export fixture with one warm-up day. The production export worker admitted the same three strategic AWBs and 6,247 lb in each arm, with 3,440 lb from VHHH and 2,807 lb from RKSI. B also admitted nine departure-backed AWBs through the ordinary path. Both arms completed 38 commercial sectors and reconciled the treasury. The strategic freight remained in inventory at the short cutoff. The 90-day network totals report zero strategic AWBs because the shared network profile has no strategic targets. [DC-04F strategic fixture](../dc-04/strategic-export-results.md)
 
+## Concurrent performance
+
+Twelve quiet runs covered 1,000 and 100,000 active AWBs. The fixed four-AWB cases ran 100 samples twice, reversing arm order. Automatic cases ran another 50 samples per arm at both sizes. All active stocking ticks and automated Otto transitions completed. Upstream returned one ACARS checkpoint lock error in 500 attempts. The candidate logged zero busy responses. Under competing host load, both builds reproduced ACARS checkpoint and booking busy responses. Instrumented stocking held the shared SQLite writer for up to 8.56 seconds before COMMIT in one upstream stress run.
+
+At 100,000 AWBs, fixed concurrent live p95 was 351–399 ms upstream and 318–338 ms candidate with all six operations present. Booking p95 was 3,053–3,778 ms upstream and 2,930–3,184 ms candidate. Sequential pilot loadsheet p95 was 312–314 ms upstream and 491–523 ms candidate. In the interleaved profile with the surrounding Otto and booking requests restored, it was 267 ms upstream, 300 ms with the candidate off and 319 ms with it on. The identical 38-statement manual traces performed no writes and did not invoke capture. The sequential tail merits a repeat on the staging host. First capture itself took 48–57 ms, including a 4–6 ms writer phase, and admitted three actual AWBs totaling 20,198 net lb per cold candidate run.
+
+[Benchmarks, percentiles and diagnosis](final-performance.md) · [Machine-readable performance evidence](final-performance.json.gz)
+
 ## Owner staging and rollback checklist
 
 1. Record the reviewed commit, current release, feature audit revision and normal database backup. Confirm that the staging warehouse is isolated and that **Departure-backed cargo generation** is disabled.
@@ -190,11 +209,34 @@ A separate two-day matched check used the tracked DC-04F moderate strategic expo
 
 The isolated migration suite passed 34 checks on the reconciled revision. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks using the application dependency environment. The deployment findings suite passed 23 checks, including verified backups and failure before switching to a broken release. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The harness uses the production health gate for readiness after a restart. The real-venv staging run reached the migration, deployment and rollback health gates and preserved the pilot-data sentinel. Its system-scope `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. Directive syntax passed using `systemd-analyze --user verify` on a path-substituted copy with an isolated runtime directory. Static checks covering the actual systemd paths also passed. System-scope verification remains a target-host staging check.
 
+Hosted CI passed the complete backend suite, Chromium suite, Arch x86-64 ACARS build and test, and Windows installer and ZIP build and test on the network evidence revision. The PR description links the final evidence head's run. [Hosted release checks](https://github.com/joemcf09/pac-acars/actions/runs/52836215467)
+
+## Acceptance and readiness
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Commercial performance | Pass in the matched replay | Contribution and unique final deliveries improved in every pair and every measured 30-day window. Empty sectors fell by 53%. Existing settlement rules recognized freight revenue once. |
+| Inventory sustainability | Pass at network level, with a staging condition | Closing inventory fell in both rosters and turnover improved. Mixed expiry rose by 0.42% overall. Overdue transfers rose from 67 to 78, with observed lift pressure on VHHH–RCTP. |
+| Operational integrity | Pass | Normal maintenance and custody held across the matched comparisons. All 48 treasury windows balanced. Native pilot, ACARS, SimBrief, Otto and feature-off checks passed. |
+| Performance | Conditional | Matched concurrent results show no consistent candidate regression in live ACARS, booking or Otto. Repeated sequential stress runs showed a slower candidate p95, and the isolated manual profile did not reproduce a capture-related cause. Shared warehouse writer contention reproduced at 100,000 AWBs. |
+| Pilot experience | Pass in the controlled workflows | All eight normal pilot cases filed without Staff intervention or review flags. Stocked, thin, manual and empty plans retained the intended behavior. |
+
+1. **Technical merge — GO with capture disabled.** The candidate is compatible with the validated upstream revision, and feature-off behavior matched in the pilot fixtures. The additive schema and tested rollback support review of the draft while capture defaults to off. Owner review is still required.
+2. **Owner staging — CONDITIONAL GO.** Complete `systemd-analyze verify` and the feature-off startup smoke on the target host. Establish a host baseline for pilot loadsheets, ACARS checkpoint and booking during active stocking. Run the isolated feature-on trial only after owner approval, and measure the same workload before and after enabling capture.
+3. **Commercial production activation — NO-GO pending staging evidence.** The commercial evidence is synthetic. Repeat the sequential pilot and concurrent writer tests on the owner host, and follow mixed-roster freight through onward loading and final delivery. Check that expiry and stranded freight stay within the owner's operating tolerance, especially on VHHH–RCTP. Use the rollback checklist if the staged trial shows a material deterioration.
+
+The proposed PAC Roadmap status is **Validation complete, draft awaiting owner staging, capture disabled**. The repository integration did not have permission to update the project. [PAC Roadmap](https://github.com/users/thunder175/projects/2)
+
 ## Reproduce
 
-Create detached worktrees at the two recorded commits. Use a separate output prefix and the repository's application dependency environment. The same runner selects A or B and either the Basic roster `catalogue-basic` or the mixed roster `catalogue`.
+Create detached worktrees at the two recorded commits. Use a separate scratch directory with the repository's application dependencies installed. The example runs the first Basic pair. Repeat with seeds 947 and 1619 and with the mixed roster `catalogue`, matching the file prefix to the roster argument.
 
 ```sh
+git worktree add --detach /path/to/upstream a494a22bb4ad70fde1e4d939e24161356eb25b90
+git worktree add --detach /path/to/candidate 366b832082e02cf38e2d5b04a6ece64b5e41bd3d
+python tools/replay_dc06_validation.py --arm A --checkout /path/to/upstream \
+  --roster catalogue-basic --seed 231 --scratch /path/to/scratch \
+  --output /path/to/scratch/catalogue-basic-A-231.json.gz
 python tools/replay_dc06_validation.py --arm B --checkout /path/to/candidate \
   --roster catalogue-basic --seed 231 --scratch /path/to/scratch \
   --output /path/to/scratch/catalogue-basic-B-231.json.gz
@@ -204,6 +246,8 @@ python tools/summarize_dc06_validation.py /path/to/scratch/catalogue-*.json.gz
 Keep each isolated SQLite snapshot beside its replay archive when reproducing the audit. The published archive contains synthetic replay and audit records. Raw SQLite snapshots contain test sessions and are kept outside Git. Run `tools/replay_dc06_pacific.py` with the relevant arm and pinned checkout, with `--reserve` to add one modeled reserve tail in that scenario. The 90 measured daily duties are attributed by their scheduled launch and followed beyond the measured ledger cutoff for complete rotation settlement. The recorded ledger audit stays at the measured cutoff.
 
 Add `--original-comparison` to replay or audit data from the original pins. The dated-heavy sensitivity also uses `--roster catalogue --dated-heavy` on the replay and `--dated-heavy` on its independent audit. Routine mixed replays use `--roster catalogue` by itself.
+
+Use `tools/verify_dc06_pilot_paths.py` with `--checkout`, `--scratch` and `--output` for the native pilot cases. Add `--feature-off` when comparing current upstream and the disabled candidate. Run `tools/verify_dc06_otto_restart.py` on the candidate using its checkout, scratch directory and output arguments for in-flight disable and worker recovery. The backend and Chromium regression suites run through `tools/run_tests.py --no-ui` and `tools/run_tests.py --ui-only`.
 
 Run the performance fixture in a quiet execution environment. Use `--operational-mix` to include concurrent planning, ACARS, booking, approved Otto activity and native stocking. The fixture advances its clock by one normal stocking interval every ten samples. It reports active stocking separately from polls suppressed by the application's half-hour guard. The booking request is timed with the other operations. The fixture cancels the test booking after that batch of requests finishes. The harness records SQLite busy responses with their HTTP status and elapsed time. The corresponding latency distribution includes those attempts. Add `--fixed-load` for the four-AWB comparison and `--enabled` for the candidate. Run `--trace` separately to measure the first capture and SQLite statements. Use `--otto-first` to assign the first capture to Otto.
 
