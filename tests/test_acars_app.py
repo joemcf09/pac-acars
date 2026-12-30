@@ -217,6 +217,24 @@ async def ui_test():
         check("every action answered within 1.5 s", not slow, [(c[0].split('/api/')[-1], round(c[2])) for c in slow])
         gaps = [b_ - a for a, b_ in zip(polls, polls[1:])]
         check("the window kept updating (longest gap under 2.5 s)", gaps and max(gaps) < 2500, f"longest gap {max(gaps) if gaps else None} ms")
+
+        message = {"id": "FlightPrint-Ab12", "z": "1958Z", "from": "Pac Load Control", "title": "Weight check",
+                   "text": "Weight check passed\nCargo <A12> & ULD tare", "kind": "ul", "read": True}
+        await pg.route("**/api/printer", lambda route: route.fulfill(json={"items": [message]}))
+        await pg.evaluate("loadPrinter()")
+        printed = pg.locator('#prList [data-id="FlightPrint-Ab12"]')
+        expected = "WEIGHT CHECK PASSED\nCARGO <A12> & ULD TARE"
+        check("the printer displays uppercase sender, title and body with the original ID and line breaks",
+              await printed.locator(".pr-head span").all_text_contents() == ["PAC LOAD CONTROL", "WEIGHT CHECK"]
+              and await printed.locator(".pr-text").text_content() == expected)
+        shown = await pg.evaluate("""message => {
+            const status = S.status;
+            S.status = {...status, messages: [message], msg_count: (status.msg_count ?? status.messages.length) + 1};
+            render();
+            return [document.querySelector('#log > div:last-child > span:last-child').textContent,
+                    document.querySelector('#sLast').textContent];
+        }""", message)
+        check("the ACARS log and compact message also display uppercase text", shown == [expected, f"1958Z {expected}"], shown)
         check("no script errors in the window", not errs, errs)
         await b.close()
 

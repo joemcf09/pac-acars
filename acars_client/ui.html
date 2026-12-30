@@ -458,6 +458,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
 const ED = window.EDITION || { key: "pac", links: { missions: "/#missions", logbook: "/#logbook", report: "/#acars", dispatch: "/dispatch" }, features: { dispatch: true, ofp: true, printer: true } };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const acarsText = s => String(s ?? "").toUpperCase();
 const fmt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
 const PHASES = { PREFLIGHT: "Preflight", PUSHBACK: "Pushback", TAXI_OUT: "Taxi out", TAKEOFF: "Takeoff roll", INITIAL_CLIMB: "Initial climb", CLIMB: "Climb",
   CRUISE: "Cruise", DESCENT: "Descent", APPROACH: "Approach", GO_AROUND: "Go-around", LANDING: "Landing rollout", TAXI_IN: "Taxi in", ARRIVED: "On block" };
@@ -562,8 +563,8 @@ function paintPrinter() {
   $("#prBadge").textContent = unread; $("#prBadge").classList.toggle("hidden", !unread); $("#prAll").classList.toggle("hidden", !unread);
   $("#prSub").textContent = prItems.length ? `${prItems.length} ${prItems.length === 1 ? "message" : "messages"}` : "nothing printed yet";
   $("#prList").innerHTML = prItems.length ? prItems.map(u => `<div class="pr-item${u.important ? " imp" : ""}${u.read ? "" : " new"}${prOpen.has(u.id) ? " open" : ""}" data-id="${esc(u.id)}">
-      <div class="pr-head"><b>${esc(u.z || "")}</b><span>${esc(u.from || "")}</span><span>${esc(u.title || "")}</span>${u.important ? `<span style="color:var(--amber)">IMPORTANT</span>` : ""}</div>
-      <pre class="pr-text">${esc(u.text || "")}</pre></div>`).join("")
+      <div class="pr-head"><b>${esc(u.z || "")}</b><span>${esc(acarsText(u.from))}</span><span>${esc(acarsText(u.title))}</span>${u.important ? `<span style="color:var(--amber)">IMPORTANT</span>` : ""}</div>
+      <pre class="pr-text">${esc(acarsText(u.text))}</pre></div>`).join("")
     : `<p class="muted small" style="margin:4px 0">The loadsheet prints here when you start tracking, with PAC's departure and arrival reports and company messages. Hoppie isn't needed.</p>`;
 }
 async function printerRead(ids) { try { await api("/api/printer/read", ids ? { ids } : {}); } catch (e) { } prItems.forEach(u => { if (!ids || ids.includes(u.id)) u.read = true; }); paintPrinter(); }
@@ -976,7 +977,7 @@ function render() {
   $("#sVs").textContent = l0.vs_fpm != null ? (l0.vs_fpm > 0 ? "+" : "") + fmt(l0.vs_fpm) : "–";
   $("#sDtg").textContent = st?.dtg_nm != null ? fmt(st.dtg_nm) : "–";
   const lastUp = upl[upl.length - 1];
-  $("#sLast").textContent = lastUp ? `${lastUp.z} ${lastUp.text}` : (st ? "No messages yet" : "Start tracking in the full window");
+  $("#sLast").textContent = lastUp ? `${lastUp.z} ${acarsText(lastUp.text)}` : (st ? "No messages yet" : "Start tracking in the full window");
   $("#whoText").textContent = S.signed_in_as ? `Signed in as ${S.signed_in_as.name} (${S.signed_in_as.id})` : "Not signed in";
   $("#signOutApp").hidden = !S.signed_in_as;
   $("#conn").innerHTML = S.server_ok ? `<span class="dot ok"></span>PAC website` : `<span class="dot bad"></span>Website offline`;
@@ -1089,7 +1090,7 @@ function render() {
     const msgs = st.messages || [], count = st.msg_count ?? msgs.length;
     if (count !== lastLogLen) {
       const log = $("#log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-      const row = m => `<div><span class="z">${m.z}</span><span class="${m.kind === "phase" ? "phase-m" : m.kind === "oooi" ? "oooi-m" : m.kind === "warn" ? "warn" : m.kind === "wx" ? "wx" : m.kind === "dl" ? "dl" : m.kind === "ul" ? "ul" : ""}">${esc(m.text)}</span></div>`;
+      const row = m => `<div><span class="z">${m.z}</span><span class="${m.kind === "phase" ? "phase-m" : m.kind === "oooi" ? "oooi-m" : m.kind === "warn" ? "warn" : m.kind === "wx" ? "wx" : m.kind === "dl" ? "dl" : m.kind === "ul" ? "ul" : ""}">${esc(acarsText(m.text))}</span></div>`;
       const fresh = count - lastLogLen;
       if (lastLogLen > 0 && fresh > 0 && fresh <= msgs.length) {
         log.insertAdjacentHTML("beforeend", msgs.slice(-fresh).map(row).join(""));   // only the new lines

@@ -3,8 +3,9 @@ PAC ACARS - CHANGELOG
 
 1.4.6.2 (December 2026)
 -----------------------
-- The company printer reports "Weight check passed" once ACARS confirms a
+- The company printer reports "WEIGHT CHECK PASSED" once ACARS confirms a
   preflight weight warning has cleared.
+- The company printer and ACARS message views display messages in uppercase.
 
 1.4.6.1 (December 2026)
 -----------------------
