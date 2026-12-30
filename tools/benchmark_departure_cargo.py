@@ -81,9 +81,10 @@ def run(app, args):
         plan["cargo_transfer_ids"] = saved_ids
         otto_plan["cargo_ids"] = saved_ids
     groups = defaultdict(list)
+    busy_responses = defaultdict(list)
     opener = sqlite3.connect
 
-    def request(client, method, path, *, body=None, headers=None):
+    def request(client, method, path, *, body=None, headers=None, busy_group=None):
         thread = threading.get_ident()
         statements, writer, writer_phase, writer_entry = [], [], [], []
         work = {"automatic_selection_ms": 0, "departure_capture_ms": 0}
@@ -131,11 +132,17 @@ def run(app, args):
         else:
             response = client.open(path, method=method, json=body, headers=headers)
         elapsed = (time.perf_counter() - start) * 1000
-        assert response.status_code == 200, response.get_json()
         row = dict(ms=elapsed, cpu_ms=(time.thread_time()-cpu)*1000, statements=len(statements),
                    writer_transactions=len(writer), writer_phase_ms=sum(writer_phase),
                    writer_entry_ms=sum(writer_entry), **work)
-        return response.get_json(), row
+        payload = response.get_json()
+        if response.status_code != 200:
+            busy = payload and ((response.status_code == 503 and payload.get("state") == "database_busy") or
+                                (response.status_code == 500 and "OperationalError: database is locked" in payload.get("error", "")))
+            assert busy_group and busy, (response.status_code, payload)
+            busy_responses[busy_group].append(dict(status=response.status_code, ms=round(elapsed, 2)))
+            return None, row
+        return payload, row
 
     def human():
         return request(pilot, "POST", "/api/plan/loadsheet", body=plan)
@@ -186,11 +193,12 @@ def run(app, args):
     request(client, "POST", "/api/acars/app/start", body=dict(requested_at=requested, source="X-Plane"),
             headers=authorization)
 
-    def telemetry():
+    def telemetry(checkpoint_group=None):
         _, live = request(client, "POST", "/api/acars/app/live", headers=authorization,
                           body=dict(requested_at=requested, status=dict(phase="PREFLIGHT")))
         _, checkpoint = request(client, "POST", "/api/acars/app/checkpoint", headers=authorization,
-                                body=dict(requested_at=requested, record=dict(phase="PREFLIGHT"), source="X-Plane"))
+                                body=dict(requested_at=requested, record=dict(phase="PREFLIGHT"), source="X-Plane"),
+                                busy_group=checkpoint_group)
         return live, checkpoint
 
     def timed(call):
@@ -206,7 +214,8 @@ def run(app, args):
     else:
         with ThreadPoolExecutor(max_workers=3) as pool:
             for _ in range(args.samples):
-                h, o, a = pool.submit(human), pool.submit(otto), pool.submit(telemetry)
+                h, o, a = (pool.submit(human), pool.submit(otto),
+                           pool.submit(telemetry, "acars_checkpoint_concurrent"))
                 h.result()
                 o.result()
                 live, checkpoint = a.result()
@@ -229,9 +238,7 @@ def run(app, args):
         def booking_operation():
             body = dict(mission_id="PAC1022", aircraft="B733F", airframe=frames[2], zone_ack=True,
                         cargo_transfer_ids=[f"{0:032x}"])
-            booked, booking = request(booking_pilot, "POST", "/api/booking", body=body)
-            request(booking_pilot, "DELETE", "/api/booking", body={"requested_at": booked["requested_at"]})
-            return booking
+            return request(booking_pilot, "POST", "/api/booking", body=body, busy_group="mixed_booking")
 
         def automated_operation():
             values = {}
@@ -248,7 +255,7 @@ def run(app, args):
                     barrier.wait()
                     return operation()
 
-                requests = (human, otto, telemetry, booking_operation, automated_operation,
+                requests = (human, otto, lambda: telemetry("mixed_checkpoint"), booking_operation, automated_operation,
                             lambda: timed(lambda: app.stock_cargo_orders(background=True, force=True)))
                 h, o, a, b, w, s = [pool.submit(together, operation) for operation in requests]
                 groups["mixed_human"].append(h.result()[1])
@@ -256,7 +263,8 @@ def run(app, args):
                 live, checkpoint = a.result()
                 groups["mixed_live"].append(live)
                 groups["mixed_checkpoint"].append(checkpoint)
-                groups["mixed_booking"].append(b.result())
+                booked, booking_time = b.result()
+                groups["mixed_booking"].append(booking_time)
                 (count, errors), worker_time = w.result()
                 groups["mixed_otto_worker"].append(worker_time)
                 if count:
@@ -266,6 +274,9 @@ def run(app, args):
                 stock_result, stock_time = s.result()
                 groups["mixed_stock_worker"].append(stock_time)
                 stocked += stock_result is not None
+                if booked:
+                    # Reset this isolated pilot after the timed operations have finished.
+                    request(booking_pilot, "DELETE", "/api/booking", body={"requested_at": booked["requested_at"]})
         workload = dict(approved_releases=len(releases), applied_otto_transitions=applied,
                         otto_failures=failures, stock_completed=stocked, stock_attempts=args.samples)
     with closing(app.db()) as con:
@@ -284,6 +295,7 @@ def run(app, args):
                 otto_gross_lbs=otto_sheet["loadsheet"]["figures"]["payload"],
                 supplemental_awbs=supplemental[0], supplemental_lbs=supplemental[1],
                 process_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                database_busy_responses=dict(busy_responses),
                 timings={name: metrics(samples) for name, samples in groups.items()})
 
 

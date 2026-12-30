@@ -39,6 +39,8 @@ In the dated-heavy pair, operating contribution increased from $37.61M to $46.19
 
 ## Daily VHHH–PANC–KCVG 747-8F service
 
+The figures here are from the original frozen comparison. The same four cases are running against the reconciled revisions above.
+
 Each case scheduled 90 daily departures from VHHH. Two operating tails covered 88 round trips in each arm. At 03:00 UTC on 4 and 30 December, one tail was still committed in KCVG and the other could not take the duty from VHHH under the maintenance dispatch limits. The third tail covered exactly those two launches in both arms. Native maintenance completed eight visits and 60 hours of downtime with two tails, and nine visits and 78 hours with three. Each case recorded six release retries. The result supports two tails for most departures and a third to cover the full daily programme under the tested schedule and maintenance conditions.
 
 | Arm and fleet | Complete round trips | Sectors | Profitable round trips | Revenue | Flight costs | Recorded rotation contribution | Calendar ownership result | Dry-lease result |
@@ -62,6 +64,8 @@ With three tails, B carried 8.82M net lb on VHHH–PANC at 33.47% of payload all
 The three-tail B turnover ratio was 0.99 warehouse departures per day per AWB in sampled inventory at VHHH. At KCVG it was 156.43 because many intake and loading events occurred between snapshots and average on-hand stock was 0.08 AWBs. No duty freight entered a warehouse at PANC. KLAX had no eligible B747-8F connector in the tracked catalogue. [Four replay records and independent audits](final-pacific-validation.json.gz)
 
 ## Controlled operational verification
+
+These outcomes were reproduced against the original and reconciled runtime pairs. The controlled evidence identifies the exact commits for each pass.
 
 The pilot fixture used the real loadsheet, booking, ACARS start and completion, PIREP, custody and settlement APIs. It exercised cold KSFO, stocked KLAX, thin KSEA, KMIA with an existing KFLL road commitment, a manual JFK selection, a CLT feeder, an EDDP international flight and a deliberate empty KSFO flight. Freight remained bounded, eligible existing cargo loaded first, and manual and empty choices were honored. A cold KSFO plan loaded 31,898 lb of freight and passed 35,200 lb of gross payload. The stocked KLAX plan loaded 62,400 lb with zero new award. Every chosen AWB moved once, re-filing was rejected, and all eight PIREPs settled on filing under an ordinary pilot account. Filing uses net freight for the commercial calculation. Loaded gross payload includes equipment tare, as checked by the Chromium SimBrief handoff test.
 
@@ -87,7 +91,7 @@ A separate two-day matched check used the tracked DC-04F moderate strategic expo
 
 ## Release verification
 
-The isolated migration suite passed 34 checks. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks after the isolated harness began polling the production health gate following a restart. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The same test's pilot-data query had succeeded. The correction changes only test readiness polling. The actual release scripts and service units are unchanged. The real-venv staging run reached its health gates and preserved the pilot-data sentinel through deployment and rollback. Its system-scope `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. Directive syntax passed using `systemd-analyze --user verify` on a path-substituted copy with an isolated runtime directory. Static checks covering the actual systemd paths also passed. System-scope verification remains a target-host staging check.
+The isolated migration suite passed 34 checks on the reconciled revision. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks using the application dependency environment. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The harness uses the production health gate for readiness after a restart. The real-venv staging run reached the migration, deployment and rollback health gates and preserved the pilot-data sentinel. Its system-scope `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. Directive syntax passed using `systemd-analyze --user verify` on a path-substituted copy with an isolated runtime directory. Static checks covering the actual systemd paths also passed. System-scope verification remains a target-host staging check.
 
 ## Reproduce
 
@@ -104,7 +108,7 @@ Keep each isolated SQLite snapshot beside its replay archive when reproducing th
 
 Add `--original-comparison` to replay or audit data from the original pins. The dated-heavy sensitivity also uses `--roster catalogue --dated-heavy` on the replay and `--dated-heavy` on its independent audit. Routine mixed replays use `--roster catalogue` by itself.
 
-Run the performance fixture in a quiet execution environment. Use `--operational-mix` to include concurrent planning, ACARS, booking, approved Otto activity and native stocking. Add `--fixed-load` for the four-AWB comparison and `--enabled` for the candidate. Run `--trace` separately to measure the first capture and SQLite statements. Use `--otto-first` to assign the first capture to Otto.
+Run the performance fixture in a quiet execution environment. Use `--operational-mix` to include concurrent planning, ACARS, booking, approved Otto activity and native stocking. The booking request is timed with the other operations. The fixture cancels the test booking after that batch of requests finishes. The harness records SQLite busy responses with their HTTP status and elapsed time. The corresponding latency distribution includes those attempts. Add `--fixed-load` for the four-AWB comparison and `--enabled` for the candidate. Run `--trace` separately to measure the first capture and SQLite statements. Use `--otto-first` to assign the first capture to Otto.
 
 ```sh
 python tools/benchmark_departure_cargo.py --repo /path/to/candidate \
