@@ -19,7 +19,7 @@ def active_counts(con):
         WHERE status NOT IN ('Retired','Stored','Delivery','On order') GROUP BY type"""))
 
 
-def maintenance_evidence(con, frames, now):
+def maintenance_evidence(con, frames, now, *, planning=False):
     programs = {}
     baselines = defaultdict(dict)
     expanded = maintenance.enabled(con)
@@ -33,17 +33,19 @@ def maintenance_evidence(con, frames, now):
     aog = set(r[0] for r in con.execute(f"SELECT reg FROM aog_cases WHERE {maintenance.ACTIVE_AOG}"))
     work_orders = set(r[0] for r in con.execute("""SELECT asset_id FROM mx_orders
         WHERE state IN ('in_maintenance','awaiting_approval')"""))
-    result = {}
+    result, checks_by_tail = {}, {}
     for f in frames:
         asset, code = f["asset_id"], f["type"]
         checks = None
         if expanded and f["ownership"] != "wet_lease":
             program = programs.get(code) or programs.get("family:" + va.rating_family(code)) or programs["*"]
             checks = maintenance.progress(con, f, now, selected=program, baselines=baselines[asset])
-        result[f["reg"]] = maintenance.restrictions(
-            con, f, now, expanded=expanded, legacy_limits=("A", "C"), checks=checks,
-            evidence=(asset in grounding, f["reg"] in aog, asset in work_orders))
-    return result
+        evidence = (asset in grounding, f["reg"] in aog, asset in work_orders)
+        result[f["reg"]] = maintenance.restrictions(con, f, now, expanded=expanded,
+            legacy_limits=("A",) if planning else ("A", "C"), checks=checks, evidence=evidence)
+        if planning and not result[f["reg"]]:
+            checks_by_tail[f["reg"]] = (expanded, checks, evidence)
+    return result, checks_by_tail
 
 
 def booking_evidence(con, context, now):
@@ -73,11 +75,11 @@ def booking_evidence(con, context, now):
     return held, position, missions
 
 
-def snapshot(con, context, now, *, code=None, staff=False):
+def snapshot(con, context, now, *, code=None, staff=False, scheduled=False):
     fleet = context["schedule_fleet"]()
-    frames = list(con.execute("SELECT * FROM airframes WHERE type=? ORDER BY reg", (code,)) if code else
-                  con.execute("SELECT * FROM airframes ORDER BY reg"))
-    mx = maintenance_evidence(con, frames, now)
+    tail_filter = va.NOT_RETIRED_TAIL_SQL + (" AND type=?" if code else "")
+    frames = list(con.execute(f"SELECT * FROM airframes WHERE {tail_filter} ORDER BY reg", (code,) if code else ()))
+    mx, _ = maintenance_evidence(con, frames, now, planning=scheduled)
     bookings, observed, missions = booking_evidence(con, context, now)
     commitments = acmi_fleet.fleet_projection(con, staff=False)
     rotations = {r["asset"]: json.loads(r["plan"]).get("name") or "Active rotation" for r in con.execute(
@@ -137,8 +139,13 @@ def snapshot(con, context, now, *, code=None, staff=False):
             try:
                 if not asset:
                     raise ValueError("The airframe has no fleet asset identity.")
-                profile = otto_positioning.positioning_profile(frame, fleet)
-                otto_positioning.airport(context, station, profile)
+                if scheduled:
+                    profile = fleet.get(frame["type"], {})
+                    if profile.get("retired") or not profile.get("min_rwy_ft") or not profile.get("usable_fuel_lbs"):
+                        raise ValueError("The type needs to be in service with verified runway and fuel data.")
+                else:
+                    profile = otto_positioning.positioning_profile(frame, fleet)
+                    otto_positioning.airport(context, station, profile)
             except ValueError as error:
                 reason = str(error)
             else:

@@ -2,6 +2,8 @@
 
 **Staging status: ready for owner evaluation after the PR checks pass.** All 13 approved catalogue profiles are included. The owner decides when to stage, merge or deploy.
 
+The [expanded UX-04 operations and acceptance record](operations.md) includes Otto, Staff, Crew Room, retired-airframe and cargo-station verification.
+
 ## Fleet data and release integrity
 
 The catalogue uses the current PAC fleet definition and a grouped airframe count. Aircraft on order, in delivery, stored or retired are excluded from the active count. Historical types remain visible and retain simulator and livery references. Configured lower-deck equipment distinguishes narrowbody and widebody types in the stock catalogue. Custom types with no configured equipment remain visible under All.

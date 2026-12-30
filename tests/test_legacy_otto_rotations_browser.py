@@ -83,7 +83,7 @@ def exercise(app, browser, base, tail, folder):
             con.execute("UPDATE soc_operating_mode SET mode='soc' WHERE id=1")
         page.goto("/#staff/programmes")
         page.reload()
-        expect(page.locator("#staffBody").get_by_role("heading", name="Tours", exact=True)).to_be_visible()
+        expect(page.locator("#staffBody").get_by_role("heading", name="Tours & Rotations", exact=True)).to_be_visible()
         expect(page.get_by_role("tab", name="Legacy Rotations")).to_be_visible()
         page.set_viewport_size(dict(width=390, height=844))
         assert pane.evaluate("node => node.scrollWidth <= node.clientWidth + 1")

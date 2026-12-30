@@ -49,7 +49,7 @@ let toastT;
 function toast(msg, ms = 5200) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
 
 /* ---------------- navigation ---------------- */
-const PUBLIC_VIEWS = ["home", "network", "track", "fleet", "handbook", "cargoguide", "gallery", "privacy", "piracy", "roster"];   // "live" joins when staff make the live map public
+const PUBLIC_VIEWS = ["home", "network", "track", "fleet", "handbook", "cargoguide", "gallery", "privacy", "piracy", "roster", "pilots"];   // "live" joins when staff make the live map public
 let viewVisit = 0;
 function currentView(view) {
   const visit = viewVisit;
@@ -63,6 +63,11 @@ function show(view) {
   }
   const staffPage = staffPageRoute(view);
   const route = view;
+  if (view === "roster" || view === "pilots/flight-log") {
+    S.crewTab = view === "roster" ? "roster" : "flight-log";
+    S.pilotOpen = null;
+    view = "pilots";
+  }
   if (view.startsWith("cargo?")) view = "cargo";
   if (staffPage) view = "staff";
   if (view === "reports" && location.hash !== "#reports") captureReportContext();
@@ -135,7 +140,6 @@ function show(view) {
   if (view === "cargoguide") renderCargoGuide();
   if (view === "privacy") renderPrivacy();
   if (view === "piracy") renderPiracy();
-  if (view === "roster") loadRoster();
   if (view === "staff") {
     // Retire the previous Staff form while the workspace resolves the current destination.
     $("#staffRoot").innerHTML = '<p class="muted" role="status" id="staffOverviewLoading">Loading staff overview…</p>';
@@ -171,11 +175,15 @@ function show(view) {
     const destination = "#" + (staffPage ? route : "staff");
     if (location.hash !== destination) history.pushState(null, "", destination);
   } else {
-    location.hash = view === "cargo" && route.startsWith("cargo?") ? route : view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen : view;
+    location.hash = view === "cargo" && route.startsWith("cargo?") ? route : view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen :
+      view === "pilots" && S.crewTab === "flight-log" ? "pilots/flight-log" : view;
   }
   usageView(view);
 }
-document.querySelectorAll("nav button[data-view]").forEach(b => b.onclick = () => show(b.dataset.view));
+document.querySelectorAll("nav button[data-view]").forEach(b => b.onclick = () => {
+  if (b.dataset.view === "pilots") S.pilotOpen = null;
+  show(b.dataset.view);
+});
 // the PAC logo always goes home and back to the top, even when the address already says #home
 document.querySelector("header .brand")?.addEventListener("click", e => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;      // open in a new tab as usual
@@ -228,6 +236,15 @@ addEventListener("hashchange", () => {
   const pm = location.hash.match(/^#pilots\/(PAC\d{4})$/i);       // a pilot's profile: #pilots/PAC0002
   if (pm) { if (S.pilotOpen !== pm[1].toUpperCase() || $("#view-pilots").hidden) openPilot(pm[1].toUpperCase()); return; }
   const v = location.hash.slice(1);
+  if (v === "roster" || v === "pilots" || v === "pilots/flight-log") {
+    const tab = v === "pilots/flight-log" ? "flight-log" : "roster";
+    if ($("#view-pilots").hidden || S.pilotOpen || tab !== (S.crewTab || "roster")) {
+      S.pilotOpen = null;
+      S.crewTab = tab;
+      show(v);
+    }
+    return;
+  }
   if (v.startsWith("cargo?")) { show(v); return; }
   if (/^career\/(overview|qualifications|wallet|activities|awards)$/.test(v)) {
     const section = v.split('/')[1];

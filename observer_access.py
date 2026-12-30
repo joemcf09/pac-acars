@@ -64,6 +64,7 @@ REDACTED_READ = _rules("""
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
 /api/staff/fleet-types/economics
+/api/staff/site-updates
 /api/staff/mx
 /api/staff/mx/activation
 /api/staff/mx/aircraft/<asset>
@@ -320,6 +321,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/holiday-logos'),
     ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
+    ('POST', '/api/staff/site-updates'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
     ('POST', '/api/staff/pilots/<pid>/signin-link'),
     ('POST', '/api/staff/pra-pass'),

@@ -104,6 +104,12 @@ async function staffFeatureManagement() {
         await loadStaff("features", false);
         $("#acmiSettingsReview")?.focus({preventScroll: true});
       }
+    }).then(() => {
+      if (active() && new URLSearchParams(location.hash.split("?")[1]).get("section") === "acmi") {
+        const control = $("#acmiSettingsReview");
+        control?.closest(".staff-feature")?.scrollIntoView({block:"nearest"});
+        control?.focus({preventScroll:true});
+      }
     });
   }
 

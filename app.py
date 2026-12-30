@@ -8847,8 +8847,7 @@ def cargo_shipments_api():
                 sum(n for n, _ in groups.values()), sum(lbs for _, lbs in groups.values()))
             admin = view == "opportunities" and auth.scheduling_administrator(con, auth.session_pilot(con))
             can_manage = bool(admin and cargo_orders.enabled(settings()))
-            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage else set()))
-            counts = dict(station_counts=[dict(icao=code, shipments=groups.get(code, (0, 0))[0]) for code in stations],
+            counts = dict(station_counts=[dict(icao=code, shipments=groups[code][0]) for code in sorted(groups) if code],
                           can_manage_inventory=can_manage)
         else:
             total, total_lbs = con.execute(

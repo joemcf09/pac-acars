@@ -311,20 +311,107 @@ function bindFleetEdit(k) {
 
 /* ---------------- Pilots: the roster and other pilots' profiles ---------------- */
 function openPilot(pid) { S.pilotOpen = pid; show("pilots"); }
+
+function crewRoomTabs(root, tab) {
+  root.innerHTML = `<div class="profile-bar"><h1>Pilots &amp; Flight Log</h1></div>
+    <div class="otto-tabs" role="tablist" aria-label="Crew room">
+      ${[["roster", "Pilot Roster"], ["flight-log", "Flight Log"]].map(([key, label]) =>
+        `<button type="button" class="btn ghost small" role="tab" id="crew-tab-${key}" data-crew-tab="${key}"
+          aria-controls="crew-tab-content" aria-selected="${key === tab}" tabindex="${key === tab ? 0 : -1}">${label}</button>`).join("")}
+    </div><section id="crew-tab-content" role="tabpanel" tabindex="0" data-crew-content aria-labelledby="crew-tab-${tab}"></section>`;
+  root.querySelectorAll("[data-crew-tab]").forEach(button => button.onclick = () => {
+    const next = button.dataset.crewTab;
+    if (next === tab) return;
+    S.crewTab = next;
+    show(next === "flight-log" ? "pilots/flight-log" : "pilots");
+    root.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+  });
+  root.querySelector('[role="tablist"]').onkeydown = event => {
+    const buttons = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+    const index = buttons.indexOf(event.target);
+    if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + 1) % buttons.length;
+    buttons[next].focus();
+  };
+  return root.querySelector("[data-crew-content]");
+}
+
 async function loadPilots(pid) {
   const root = $("#pilotsRoot"), current = currentView("pilots");
   S.pilotMap = removeMap(S.pilotMap);
-  if (pid) return renderPilotPage(pid, current);
-  root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">Loading the roster…</p>`;
-  let d;
-  try { d = await api("/api/pilots"); }
-  catch (e) { if (current()) root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">${esc(e.message)}</p>`; return; }
-  if (!current()) return;
-  S.pilots = d.pilots;
-  renderRoster();
+  if (pid && S.me) return renderPilotPage(pid, current);
+  if (pid) {
+    root.innerHTML = '<div class="profile-bar"><h1>Pilot profile</h1></div><p>Sign in to view this pilot profile.</p><button type="button" class="btn ghost">Back to Pilots &amp; Flight Log</button>';
+    root.querySelector("button").onclick = () => { S.pilotOpen = null; show("pilots"); };
+    openSignIn(null, "pilots/" + pid);
+    return;
+  }
+  const tab = S.crewTab || "roster", content = crewRoomTabs(root, tab);
+  const member = !!S.me;
+  const path = tab === "flight-log" ? "/api/public/roster?part=flights" :
+    member ? "/api/pilots" : "/api/public/roster?part=pilots";
+  content.innerHTML = '<p class="muted" role="status">Loading crew records…</p>';
+  try {
+    const result = await api(path);
+    if (!current() || !content.isConnected) return;
+    if (tab === "flight-log") renderCrewFlightLog(content, result);
+    else {
+      S.pilots = member ? result.pilots : result.pilots.map(p => ({...p, pilot_id:p.id, base:p.hub, status:"Active"}));
+      renderRoster();
+    }
+  } catch (error) {
+    if (current() && content.isConnected) content.textContent = error.message;
+  }
+}
+
+function renderCrewFlightLog(root, result) {
+  const state = S.crewFlightLog ||= {search:sessionStorage.getItem("pac-crew-flight-search") || "", page:1};
+  const {flights, totals, callsign} = result;
+  root.innerHTML = `<div class="ro-sum"><div><span>Active pilots</span><b>${fmt(totals.pilots)}</b></div>
+    <div><span>Flights flown</span><b>${fmt(totals.flights)}</b></div>
+    <div><span>Block hours</span><b>${fmt(Math.round(totals.hours))}</b></div>
+    <div><span>Network callsign</span><b>${esc(callsign)} · PAGANI</b></div></div>
+    <p class="muted">Latest ${flights.length} accepted pilot flights. On VATSIM and IVAO, PAC9613 files as ${esc(callsign)}9613, spoken “Pagani”.</p>
+    <div class="staff-filters"><label>Search flights <input type="search" maxlength="80" value="${esc(state.search)}"
+        placeholder="Flight, pilot, aircraft or airport"></label></div>
+    <div class="table-wrap crew-table" tabindex="0" role="region" aria-label="Accepted flight results"><table class="ro-table"><thead><tr><th>Date (UTC)</th><th>Flight</th><th>Pilot</th>
+      <th>From</th><th>To</th><th>Aircraft</th><th class="num">Block</th><th>Status</th></tr></thead>
+      <tbody></tbody></table></div><div class="staff-table-pages" data-log-pages></div>`;
+  function render() {
+    const q = state.search.toLowerCase().trim(), size = 25;
+    const found = flights.filter(f => [f.flight_number, f.pilot_id, f.pilot, f.dep, f.arr, f.aircraft].join(" ").toLowerCase().includes(q));
+    const pages = Math.max(1, Math.ceil(found.length / size));
+    state.page = Math.min(state.page, pages);
+    root.querySelector("tbody").innerHTML = found.slice((state.page-1)*size,state.page*size).map(f =>
+      `<tr><td>${new Date(f.filed_at*1000).toISOString().slice(0,10)}</td>
+        <td>${f.own_report ? `<button class="otto-flight-link" type="button" data-crew-flight="${esc(f.own_report)}">${esc(f.flight_number)}</button>` : `<b>${esc(f.flight_number)}</b>`}</td>
+        <td>${S.me && f.pilot_id ? `<a href="#pilots/${encodeURIComponent(f.pilot_id)}">${esc(f.pilot_id)}</a> · ` :
+          f.pilot_id ? esc(f.pilot_id) + " · " : ""}${esc(f.pilot)}</td><td>${esc(f.dep)}</td><td>${esc(f.arr)}</td>
+        <td title="${esc(f.aircraft_name)}">${esc(S.fleet?.[f.aircraft]?.icao || f.aircraft)}</td>
+        <td class="num">${hm(f.block_min)}</td><td>${esc(f.status)}</td></tr>`).join("") ||
+      '<tr><td colspan="8">No accepted flights match this search.</td></tr>';
+    const pager = root.querySelector("[data-log-pages]");
+    pager.innerHTML = `<span role="status">${found.length} flights · Page ${state.page} of ${pages}</span>
+      ${pages > 1 ? `<button type="button" data-previous class="btn ghost small" ${state.page <= 1 ? "disabled" : ""}>Previous</button>
+        <button type="button" data-next class="btn ghost small" ${state.page >= pages ? "disabled" : ""}>Next</button>` : ""}`;
+    for (const [key, step] of [["previous", -1], ["next", 1]]) {
+      const button = pager.querySelector("[data-" + key + "]");
+      if (button) button.onclick = () => { state.page += step; render(); pager.querySelector("button:not(:disabled)")?.focus(); };
+    }
+    root.querySelectorAll("[data-crew-flight]").forEach(button => button.onclick = () => openDetail(button.dataset.crewFlight));
+  }
+  root.querySelector('input[type="search"]').oninput = event => {
+    state.search = event.target.value;
+    sessionStorage.setItem("pac-crew-flight-search", state.search);
+    state.page = 1;
+    render();
+  };
+  render();
 }
 const ROSTER_SORTS = [["hours", "Most hours"], ["flights", "Most flights"], ["recent", "Flown recently"], ["joined", "Newest"], ["id", "Pilot ID"]];
 function renderRoster() {
+  S.pilotQ ??= sessionStorage.getItem("pac-crew-roster-search") || "";
   const all = S.pilots || [], q = (S.pilotQ || "").trim().toLowerCase(), sort = S.pilotSort || "hours";
   const shown = all.filter(p => S.pilotInactive || p.status !== "Inactive")
     .filter(p => !q || [p.name, p.pilot_id, p.rank, p.base, p.location, p.country].join(" ").toLowerCase().includes(q));
@@ -334,29 +421,25 @@ function renderRoster() {
   const active = all.filter(p => p.status === "Active").length, hours = all.reduce((s, p) => s + (p.hours || 0), 0);
   const inactive = all.filter(p => p.status === "Inactive").length;
   const when = t => t ? new Date(t * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "–";
-  $("#pilotsRoot").innerHTML = `
-  <div class="profile-bar"><h1>Pilots</h1><span class="muted">${fmt(active)} active ${active === 1 ? "pilot" : "pilots"} · ${esch(hours)} hours between them</span></div>
+  $("#pilotsRoot [data-crew-content]").innerHTML = `
+  <p class="muted">${fmt(active)} active ${active === 1 ? "pilot" : "pilots"} · ${esch(hours)} hours between them</p>
   <div class="roster-tools">
     <input type="search" id="pilotQ" placeholder="Search by name, ID, rank or airport" value="${esc(S.pilotQ || "")}" aria-label="Search pilots">
     <div class="filters" role="group" aria-label="Sort pilots">${ROSTER_SORTS.map(([k, l]) => `<button class="chip" type="button" data-psort="${k}" aria-pressed="${sort === k}">${l}</button>`).join("")}</div>
     ${inactive ? `<label class="roster-inact"><input type="checkbox" id="pilotInact" ${S.pilotInactive ? "checked" : ""}> Show inactive (${inactive})</label>` : ""}
   </div>
-  ${shown.length ? `<div class="table-wrap roster-wrap"><table class="roster-table">
-    <thead><tr><th>Pilot</th><th>Rank</th><th class="num">Hours</th><th class="num">Flights</th><th class="num">Avg score</th><th>Base</th><th>Now at</th><th>Last flight</th></tr></thead>
-    <tbody>${shown.map(p => `<tr data-pilot-open="${esc(p.pilot_id)}" tabindex="0" aria-label="Open ${esc(p.name)}'s profile">
-      <td><div class="roster-who"><img src="${esc(p.photo)}" alt="" loading="lazy"><div><b>${esc(p.name)}</b>${p.staff ? ' <span class="tag dark">Staff</span>' : ""}<small>${esc(p.pilot_id)}${p.status !== "Active" ? " · " + esc(p.status) : ""}${p.country ? " · " + esc(p.country) : ""}</small></div></div></td>
+  ${shown.length ? `<div class="table-wrap roster-wrap crew-table" tabindex="0" role="region" aria-label="Pilot roster results"><table class="roster-table">
+    <thead><tr><th>Pilot</th><th>Rank</th><th class="num">Hours</th><th class="num">Flights</th>${S.me ? '<th class="num">Avg score</th>' : ""}<th>${S.me ? "Base" : "Hub"}</th>${S.me ? "<th>Now at</th><th>Last flight</th>" : ""}<th>Joined</th></tr></thead>
+    <tbody>${shown.map(p => `<tr>
+      <td><div class="roster-who"><img src="${esc(p.photo || "/static/pilot-photo-default.svg")}" alt="" loading="lazy"><div><b>${S.me ? `<a data-pilot-open="${esc(p.pilot_id)}" href="#pilots/${encodeURIComponent(p.pilot_id)}">${esc(p.name)}</a>` : esc(p.name)}</b>${p.staff ? ' <span class="tag dark">Staff</span>' : ""}<small>${esc(p.pilot_id)}${p.status !== "Active" ? " · " + esc(p.status) : ""}${p.country ? " · " + esc(p.country) : ""}</small></div></div></td>
       <td><div class="roster-rank">${rankImg(p.rank)}<span>${esc(p.rank)}</span></div></td>
-      <td class="num">${esch(p.hours || 0)}</td><td class="num">${fmt(p.flights)}</td><td class="num">${p.avg_score ?? "–"}</td>
-      <td>${esc(p.base || "–")}</td><td>${esc(p.location || "–")}</td><td>${when(p.last_flight)}</td></tr>`).join("")}</tbody>
+      <td class="num">${esch(p.hours || 0)}</td><td class="num">${fmt(p.flights)}</td>${S.me ? `<td class="num">${p.avg_score ?? "–"}</td>` : ""}
+      <td>${esc(p.base || "–")}</td>${S.me ? `<td>${esc(p.location || "–")}</td><td>${when(p.last_flight)}</td>` : ""}<td>${when(p.joined)}</td></tr>`).join("")}</tbody>
   </table></div>` : `<div class="empty">No pilots match “${esc(S.pilotQ || "")}”.</div>`}`;
   const qEl = $("#pilotQ");
-  qEl.oninput = () => { S.pilotQ = qEl.value; const at = qEl.selectionStart; renderRoster(); const n = $("#pilotQ"); n.focus(); n.setSelectionRange(at, at); };
-  document.querySelectorAll("[data-psort]").forEach(b => b.onclick = () => { S.pilotSort = b.dataset.psort; renderRoster(); });
+  qEl.oninput = () => { S.pilotQ = qEl.value; sessionStorage.setItem("pac-crew-roster-search", S.pilotQ); const at = qEl.selectionStart; renderRoster(); const n = $("#pilotQ"); n.focus(); n.setSelectionRange(at, at); };
+  document.querySelectorAll("[data-psort]").forEach(b => b.onclick = () => { S.pilotSort = b.dataset.psort; renderRoster(); $(`[data-psort="${S.pilotSort}"]`).focus(); });
   if ($("#pilotInact")) $("#pilotInact").onchange = e => { S.pilotInactive = e.target.checked; renderRoster(); };
-  document.querySelectorAll("[data-pilot-open]").forEach(tr => {
-    tr.onclick = () => openPilot(tr.dataset.pilotOpen);
-    tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPilot(tr.dataset.pilotOpen); } };
-  });
 }
 async function renderPilotPage(pid, current) {
   const root = $("#pilotsRoot");

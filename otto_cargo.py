@@ -68,16 +68,24 @@ def cargo_problem(con, item, held, mission, confirmed_custody):
     return cargo_network.allocation_problem(con, item, mission, confirmed_custody=confirmed_custody)
 
 
-def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None):
+def available_stock(con, origin, now, held):
+    return (cargo_network.waiting_transfers(con, origin, now, release_fields=True), held,
+            cargo_network.station_bridge_custody(con, origin))
+
+
+def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None, stock=None):
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
-    rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids, release_fields=True)
+    if stock is None:
+        rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids, release_fields=True)
+        held = cargo_network.current_manifest_refs(con) if rows else (set(), set())
+        confirmed_custody = cargo_network.station_bridge_custody(con, origin) if rows and shipment_ids is None else None
+    else:
+        rows, held, confirmed_custody = stock
     if not rows and shipment_ids is None:
         return []
     classify = classifier(routes, origin, arrival)
-    held = cargo_network.current_manifest_refs(con)
-    confirmed_custody = cargo_network.station_bridge_custody(con, origin) if shipment_ids is None else None
     mission = mission or {}
     available = {}
     dispatch_policy = cargo_network.revised_dispatch()

@@ -59,13 +59,16 @@ def exercise(repo, tails):
             con.set_trace_callback(local.statements.append)
         return con
 
-    def lookup():
+    def read(path, extract):
         local.statements = []
-        reply, elapsed = timed(lambda: owner.get(OTTO + "/options?network=positioning"))
+        reply, elapsed = timed(lambda: owner.get(OTTO + path))
         assert reply.status_code == 200, reply.json
         count = sum(sql.lstrip().upper().startswith("SELECT") for sql in local.statements)
         del local.statements
-        return elapsed, count, len(reply.json["aircraft"])
+        return elapsed, count, extract(reply.json)
+
+    def lookup():
+        return read("/options?network=positioning", lambda data: len(data["aircraft"]))
 
     finished_booking = threading.Event()
     barrier = threading.Barrier(4)
@@ -93,6 +96,8 @@ def exercise(repo, tails):
     with patch.object(sqlite3, "connect", traced_connect):
         lookup()
         quiet = [lookup() for _ in range(20)]
+        station = [read("/schedules?dep=KCVG&ready=1&sort=flight&size=25", lambda data: data["total"]) for _ in range(8)]
+        active = [read("?tab=active&size=25", lambda data: data["total"]) for _ in range(8)]
         with ThreadPoolExecutor(4) as pool:
             reads = pool.submit(live_reads)
             human_result = pool.submit(human)
@@ -113,6 +118,7 @@ def exercise(repo, tails):
                     eligible_min=min(eligible), eligible_max=max(eligible))
 
     return dict(tails=fleet_size, idle=summarize(quiet), during_contention=summarize(busy),
+                selected_origin=summarize(station), active_api=summarize(active),
                 pilot_booking=human_out, contested_otto_release=rejected_out, other_otto_release=accepted_out)
 
 

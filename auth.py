@@ -31,7 +31,7 @@ INVITE_DAYS = 7
 API_KEY_USAGE_INTERVAL = 60
 
 # Requests anyone may make (the public pages: Home, Fleet, Handbook, applying, downloading PAC ACARS)
-PUBLIC_GET = ("/api/academy/", "/api/group/", "/api/conflict-zones", "/api/bootstrap", "/api/va/home", "/api/va/board", "/api/fleet", "/api/news", "/api/gallery",
+PUBLIC_GET = ("/api/academy/", "/api/group/", "/api/conflict-zones", "/api/bootstrap", "/api/va/home", "/api/va/board", "/api/fleet", "/api/news", "/api/site-updates", "/api/gallery",
               "/api/profile/photo", "/api/acars/app/download", "/api/auth/", "/api/live",
               "/api/bot/",   # the Discord bot's own API checks its secret itself (botlink.py)
               "/api/partner-photos", "/api/partner-photo/", "/api/public/roster", "/api/public/group-flight", "/api/public/track/", "/api/public/network", "/healthz",
@@ -252,6 +252,8 @@ def may_staff_path(con, pilot, path, method):
 
         if report_access(con, pilot, "ledger"):
             return True
+    if website_session and rule == "/api/staff/site-updates":
+        return scheduling_administrator(con, pilot)
     if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
         if scheduling_administrator(con, pilot):
             return True

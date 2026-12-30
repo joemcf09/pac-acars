@@ -341,6 +341,11 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         assert observer_access.classification(method, rule) == classification
     staff_routes -= fleet_economics_routes.keys()
     reviewed_extensions.update(fleet_economics_routes)
+    site_updates = {(method, "/api/staff/site-updates") for method in ("GET", "POST")}
+    assert site_updates <= staff_routes
+    assert all(not observer_access.observer_read_allowed(path, method)
+               and company.capability_for(path, method) is None for method, path in site_updates)
+    staff_routes -= site_updates
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

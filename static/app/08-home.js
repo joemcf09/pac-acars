@@ -715,7 +715,7 @@ function siteFooter(site) {
     <div class="sf-grid">
       <div class="sf-brand"><img src="/static/pac-wordmark-white.png" alt="Pagani Air Cargo" width="120">
         <p>Pagani Air Cargo is a virtual airline for flight simulation. It is a free, non-commercial hobby community: it is not a real airline, carries no real cargo, and is not affiliated with any real-world airline or aviation company.</p></div>
-      <div class="sf-links" role="navigation" aria-label="Pilots"><h3>Pilots</h3><a href="#apply" onclick="show('home');setTimeout(()=>$('#apply')?.scrollIntoView({behavior:'smooth'}),100);return false">Apply to fly</a><a href="#handbook" onclick="show('handbook');return false">Pilot handbook</a><a href="#fleet" onclick="show('fleet');return false">The fleet</a><a href="#gallery" onclick="show('gallery');return false">Gallery</a><a href="#roster" onclick="show('roster');return false">Roster &amp; flight log</a>${S.me ? `<a href="#downloads" onclick="show('downloads');return false">Downloads</a>` : ""}</div>
+      <div class="sf-links" role="navigation" aria-label="Pilots"><h3>Pilots</h3><a href="#apply" onclick="show('home');setTimeout(()=>$('#apply')?.scrollIntoView({behavior:'smooth'}),100);return false">Apply to fly</a><a href="#handbook" onclick="show('handbook');return false">Pilot handbook</a><a href="#fleet" onclick="show('fleet');return false">The fleet</a><a href="#gallery" onclick="show('gallery');return false">Gallery</a><a href="#roster" onclick="show('roster');return false">Pilots &amp; Flight Log</a>${S.me ? `<a href="#downloads" onclick="show('downloads');return false">Downloads</a>` : ""}</div>
       <div class="sf-links" role="navigation" aria-label="Group"><h3>Pagani Aviation Group</h3><a href="https://pra.pac-va.com" target="_blank" rel="noopener">Pagani Remote Aviation ↗</a><a href="https://bridge.pac-va.com" target="_blank" rel="noopener" title="Freight PAC hands to partner airlines, and where it is now">Interline Bridge: live handovers ↗</a><a href="/investor-relations/">Investor Relations</a></div>
       <div class="sf-links" role="navigation" aria-label="Contact"><h3>Contact</h3><a href="mailto:${mail}">${mail}</a>${discord ? `<a href="${esc(discord)}" target="_blank" rel="noopener">PAC on Discord</a>` : ""}<a href="#privacy" onclick="show('privacy');return false">Privacy policy</a><a href="#piracy" onclick="show('piracy');return false">Anti-piracy policy</a></div>
       <div class="sf-small"><h3>Credits</h3><p>Weather: NOAA Aviation Weather Center. Maps: &copy; OpenStreetMap contributors and Esri. Radar: RainViewer. Flight planning: SimBrief by Navigraph. Partner aircraft photos: Wikimedia Commons, credited on each card.</p></div>
@@ -726,22 +726,6 @@ function siteFooter(site) {
     <p class="sf-legal">Airline, team, series and brand names, logos and aircraft types belong to their owners; partnerships and sponsorships are simulated and referenced for realism only, implying no affiliation or endorsement. For flight simulation only: not for real-world navigation or flight planning.</p>
     <p class="sf-legal">&copy; ${year} Pagani Air Cargo · pac-va.com</p>
   </footer>`;
-}
-/* the public pilot roster and flight log: anyone can see it (VATSIM and IVAO look for it), first name and initial only */
-async function loadRoster() {
-  const root = $("#rosterRoot");
-  root.innerHTML = `<p class="muted">Loading the roster…</p>`;
-  let d; try { d = await api("/api/public/roster"); } catch (e) { root.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
-  const date = t => t ? new Date(t * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "–";
-  root.innerHTML = `<div class="profile-bar"><h1>Roster &amp; flight log</h1><span class="muted">Every active PAC pilot and the airline's latest accepted flights</span></div>
-    <div class="ro-sum"><div><span>Active pilots</span><b>${fmt(d.totals.pilots)}</b></div><div><span>Flights flown</span><b>${fmt(d.totals.flights)}</b></div>
-      <div><span>Block hours</span><b>${fmt(Math.round(d.totals.hours))}</b></div><div><span>Network callsign</span><b>${esc(d.callsign)} · PAGANI</b></div></div>
-    <section class="ro-sec"><h2>Pilot roster</h2>
-      <div class="ro-wrap"><table class="ro-table"><thead><tr><th>Pilot ID</th><th>Pilot</th><th>Rank</th><th>Hub</th><th class="num">Hours</th><th class="num">Flights</th><th>Joined</th></tr></thead>
-      <tbody>${d.pilots.map(p => `<tr><td><b>${esc(p.id)}</b></td><td>${esc(p.name)}${p.staff ? ' <span class="tag grey">Staff</span>' : ""}</td><td>${esc(p.rank)}</td><td>${esc(p.hub || "–")}</td><td class="num">${(p.hours || 0).toFixed(1)}</td><td class="num">${fmt(p.flights)}</td><td>${date(p.joined)}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">No pilots yet.</td></tr>`}</tbody></table></div></section>
-    <section class="ro-sec"><h2>Flight log</h2><p class="muted" style="margin:0 0 8px">The latest ${d.flights.length} accepted flights. On VATSIM and IVAO, PAC flights file as ${esc(d.callsign)} with the same number (PAC9613 files as ${esc(d.callsign)}9613), spoken “Pagani”.</p>
-      <div class="ro-wrap"><table class="ro-table"><thead><tr><th>Date</th><th>Flight</th><th>Pilot</th><th>From</th><th>To</th><th>Aircraft</th><th class="num">Block</th><th>Status</th></tr></thead>
-      <tbody>${d.flights.map(f => `<tr><td>${new Date(f.filed_at * 1000).toISOString().slice(0, 10)}</td><td><b>${esc(f.flight_number)}</b></td><td>${f.pilot_id ? `${esc(f.pilot_id)} · ` : ""}${esc(f.pilot)}</td><td>${esc(f.dep)}</td><td>${esc(f.arr)}</td><td title="${esc(f.aircraft_name)}">${esc(S.fleet?.[f.aircraft]?.icao || f.aircraft)}</td><td class="num">${hm(f.block_min)}</td><td>${esc(f.status)}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">No flights yet.</td></tr>`}</tbody></table></div></section>`;
 }
 /* Anti-piracy policy (VATSIM's virtual airline policy section 8.11 asks every VA to have and enforce one) */
 function renderPiracy() {

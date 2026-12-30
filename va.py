@@ -2043,13 +2043,17 @@ def refresh_fleet_state():
             _fleet_refresh = None
 
 
-def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
+NOT_RETIRED_TAIL_SQL = "status <> 'Retired'"
+
+
+def airframes(con=None, reg=None, *, include_fuel=False, staff=False, exclude_retired=False):
     if con is None:
         refresh_fleet_state()
     own = con is None
     con = con or C["db"]()
     args = (reg,) if reg else ()
-    tail_filter = " WHERE reg=?" if reg else ""
+    filters = (["reg=?"] if reg else []) + ([NOT_RETIRED_TAIL_SQL] if exclude_retired else [])
+    tail_filter = " WHERE " + " AND ".join(filters) if filters else ""
     rows = [dict(r) for r in con.execute(f"SELECT * FROM airframes{tail_filter} ORDER BY type, reg", args)]
     items = {}
     condition = " AND reg=?" if reg else ""
@@ -2208,7 +2212,7 @@ def check_booking(m, ac, reg, st):
     return (problem, None) if problem else (None, frame)
 
 
-def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None):
+def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None, maintenance_evidence=None, now=None):
     if not row:
         if reg:
             return f"Airframe {reg} isn't in the fleet."
@@ -2225,7 +2229,7 @@ def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None):
         with closing(C["db"]()) as reader:
             why = maintenance_planning.dispatch_problem(reader, row, mission, C, rules)
     else:
-        why = maintenance_planning.dispatch_problem(con, row, mission, C, rules)
+        why = maintenance_planning.dispatch_problem(con, row, mission, C, rules, now, evidence=maintenance_evidence)
     if why:
         return why
     if rules.get("enforce_airframes", True) and row["location"] != mission["origin"]["icao"]:
@@ -3419,25 +3423,41 @@ def staff_roster_csv():
 def public_roster():
     """The public pilot roster and flight log (VATSIM and IVAO ask for both to be visible without signing in).
     First name and initial only; no emails, Discord, network IDs or locations."""
+    import auth
+    part = request.args.get("part")
     with C["db"]() as con:
         pilots = [dict(r) for r in con.execute("SELECT id, name, hub, joined, staff FROM pilots WHERE status='Active' ORDER BY id")]
         roster = []
-        for pl in pilots:
-            car = career(pl["id"], con)
-            roster.append({"id": pl["id"], "name": short_name(pl["name"]), "rank": car["rank"], "hub": pl.get("hub") or "",
-                           "joined": pl.get("joined"), "hours": car["pac_hours"], "flights": car["flights"], "staff": bool(pl.get("staff"))})
-        names = {pl["id"]: short_name(pl["name"]) for pl in pilots}
-        flights = [dict(r) for r in con.execute(
-            "SELECT filed_at, flight_number, pilot_id, dep, arr, aircraft, block_min, status FROM pireps "
-            "WHERE demo=0 AND review_status='Accepted' ORDER BY filed_at DESC LIMIT 50")]
+        if part != "flights":
+            for pl in pilots:
+                car = career(pl["id"], con)
+                roster.append({"id": pl["id"], "name": short_name(pl["name"]), "rank": car["rank"], "hub": pl.get("hub") or "",
+                               "joined": pl.get("joined"), "hours": car["pac_hours"], "flights": car["flights"], "staff": bool(pl.get("staff"))})
+        flights = []
+        if part != "pilots":
+            own = auth.current_id() if part == "flights" else None
+            names = {pl["id"]: short_name(pl["name"]) for pl in pilots}
+            for row in con.execute(
+                "SELECT id,filed_at,flight_number,pilot_id,dep,arr,aircraft,block_min,status FROM pireps "
+                "WHERE demo=0 AND review_status='Accepted' ORDER BY filed_at DESC,id DESC LIMIT 50"
+            ):
+                report = dict(row)
+                report_id = report.pop("id")
+                pilot = report["pilot_id"]
+                if own and pilot == own:
+                    report["own_report"] = report_id
+                report["pilot"] = names.get(pilot, "Former pilot")
+                report["pilot_id"] = pilot if pilot in names else ""
+                report["aircraft_name"] = (C["FLEET"].get(report["aircraft"]) or {}).get("name", report["aircraft"])
+                flights.append(report)
+        if part == "pilots":
+            return jsonify(pilots=roster)
         tot = con.execute("SELECT COUNT(*), COALESCE(SUM(block_min), 0) / 60.0 FROM pireps WHERE demo=0 AND review_status='Accepted'").fetchone()
-    for f in flights:
-        f["pilot"] = names.get(f["pilot_id"], "Former pilot")
-        if f["pilot_id"] not in names:
-            f["pilot_id"] = ""
-        f["aircraft_name"] = (C["FLEET"].get(f["aircraft"]) or {}).get("name", f["aircraft"])
-    return jsonify({"pilots": roster, "flights": flights, "totals": {"pilots": len(roster), "flights": tot[0], "hours": round(tot[1], 1)},
-                    "callsign": C["settings"]().get("filing_icao") or "PGI"})
+    result = jsonify({"pilots": roster, "flights": flights, "totals": {"pilots": len(pilots), "flights": tot[0], "hours": round(tot[1], 1)},
+                      "callsign": C["settings"]().get("filing_icao") or "PGI"})
+    if part == "flights":
+        result.headers["Cache-Control"] = "private, no-store"
+    return result
 
 
 @bp.get("/api/va/home")
@@ -3475,7 +3495,7 @@ def va_career():
 
 @bp.get("/api/airframes")
 def va_airframes():
-    return jsonify(airframes())
+    return jsonify(airframes(exclude_retired=request.args.get("parked") == "1"))
 
 
 @bp.post("/api/applications")
@@ -4146,12 +4166,91 @@ def staff_maintenance(iid):
     return jsonify({"ok": True})
 
 
+# ---------------------------------------------------------------- site changelog
+# Store editable articles in the existing news table. The two kinds are isolated from
+# company news/NOTAMs. For these kinds only, expires is a publication-state marker.
+SITE_UPDATE_KINDS = {"feature": "update-feature", "improvement": "update-improvement"}
+SITE_UPDATE_STATUS = {"draft": 0, "published": None, "archived": -1}
+SITE_UPDATE_SQL = "kind IN ('update-feature','update-improvement')"
+
+
+def site_updates(con):
+    from site_update_catalogue import UPDATES
+
+    built_in = {article["id"]: dict(article, state="published") for article in UPDATES}
+    custom = []
+    for row in con.execute("SELECT * FROM news WHERE " + SITE_UPDATE_SQL + " ORDER BY time DESC,id DESC"):
+        base = built_in.get(row["author"])
+        entry = base if base is not None else {
+            "id": f"managed-{row['id']}",
+            "date": dt.datetime.fromtimestamp(row["time"], dt.timezone.utc).strftime("%B %d, %Y"),
+        }
+        state = "published" if row["expires"] is None else "archived" if row["expires"] < 0 else "draft"
+        entry.update(title=row["title"], body=row["body"], state=state,
+                     kind="New feature" if row["kind"] == "update-feature" else "Improvement")
+        if base is None:
+            custom.append(entry)
+    return custom + list(built_in.values())
+
+
+@bp.get("/api/site-updates")
+def public_site_updates():
+    with C["db"]() as con:
+        return jsonify(articles=[{key: value for key, value in article.items() if key != "state"}
+                                 for article in site_updates(con) if article["state"] == "published"])
+
+
+@bp.route("/api/staff/site-updates", methods=["GET", "POST"])
+def staff_site_updates():
+    from flask import current_app
+    import auth
+    from site_update_catalogue import UPDATES
+
+    with closing(C["db"]()) as con, con:
+        pilot = auth.session_pilot(con)
+        if not pilot or not auth.scheduling_administrator(con, pilot) or not auth.same_origin_browser_request(current_app):
+            return jsonify(error="Site Administrator or CEO authority is required."), 403
+        if request.method == "GET":
+            return jsonify(articles=site_updates(con)), 200, {"Cache-Control": "private, no-store"}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="Enter article details."), 400
+        title, content = body.get("title"), body.get("body")
+        kind, state, article = body.get("kind"), body.get("state"), body.get("id")
+        if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 120
+                or not isinstance(content, str) or not 1 <= len(content.strip()) <= 3900
+                or not isinstance(kind, str) or kind not in SITE_UPDATE_KINDS
+                or not isinstance(state, str) or state not in SITE_UPDATE_STATUS
+                or article is not None and not isinstance(article, str)):
+            return jsonify(error="Enter a title, plain-text body, category and publication state."), 400
+        con.execute("BEGIN IMMEDIATE")
+        values = (SITE_UPDATE_KINDS[kind], title.strip(), content.strip(), SITE_UPDATE_STATUS[state])
+        existing = None
+        if article is not None:
+            if re.fullmatch(r"managed-[0-9]{1,12}", article):
+                existing = con.execute(f"SELECT id FROM news WHERE {SITE_UPDATE_SQL} AND id=?",
+                                       (int(article[8:]),)).fetchone()
+                if not existing:
+                    return jsonify(error="Article not found."), 404
+            elif article in {item["id"] for item in UPDATES}:
+                existing = con.execute(f"SELECT id FROM news WHERE {SITE_UPDATE_SQL} AND author=?",
+                                       (article,)).fetchone()
+            else:
+                return jsonify(error="Article not found."), 404
+        if existing:
+            con.execute("UPDATE news SET kind=?, title=?, body=?, expires=? WHERE id=?", (*values, existing["id"]))
+        else:
+            con.execute("INSERT INTO news (kind,title,body,expires,time,author) VALUES (?,?,?,?,?,?)",
+                        (*values, time.time(), article))
+        return jsonify(articles=site_updates(con))
+
+
 # ---------------------------------------------------------------- company news and NOTAMs
 def active_news(limit=10):
     now = time.time()
     with C["db"]() as con:
         return [dict(r) for r in con.execute(
-            "SELECT * FROM news WHERE (expires IS NULL OR expires > ?) AND NOT (title='Partner crew requests are live' AND author='PAC Operations') ORDER BY important DESC, time DESC LIMIT ?", (now, limit))]
+            "SELECT * FROM news WHERE kind NOT IN ('update-feature','update-improvement') AND (expires IS NULL OR expires > ?) AND NOT (title='Partner crew requests are live' AND author='PAC Operations') ORDER BY important DESC, time DESC LIMIT ?", (now, limit))]
 
 
 def active_notams():
@@ -4166,7 +4265,7 @@ def news_list():
 @bp.get("/api/staff/news")
 def staff_news():
     with C["db"]() as con:
-        return jsonify([dict(r) for r in con.execute("SELECT * FROM news ORDER BY time DESC")])
+        return jsonify([dict(r) for r in con.execute("SELECT * FROM news WHERE kind NOT IN ('update-feature','update-improvement') ORDER BY time DESC")])
 
 
 @bp.post("/api/staff/news")
@@ -4182,8 +4281,11 @@ def staff_news_save():
     author = C["clean_text"](b.get("author"), 60) or "PAC Operations"
     with C["db"]() as con:
         if b.get("id"):
-            con.execute("UPDATE news SET kind=?, title=?, body=?, important=?, expires=? WHERE id=?",
-                        (kind, title, body, 1 if b.get("important") else 0, expires, int(b["id"])))
+            updated = con.execute("""UPDATE news SET kind=?, title=?, body=?, important=?, expires=?
+                WHERE id=? AND kind NOT IN ('update-feature','update-improvement')""",
+                (kind, title, body, 1 if b.get("important") else 0, expires, int(b["id"])))
+            if not updated.rowcount:
+                return jsonify(error="News post not found."), 404
         else:
             con.execute("INSERT INTO news (time, kind, title, body, important, expires, author) VALUES (?,?,?,?,?,?,?)",
                         (time.time(), kind, title, body, 1 if b.get("important") else 0, expires, author))
@@ -4201,7 +4303,7 @@ def staff_news_save():
 @bp.delete("/api/staff/news/<int:nid>")
 def staff_news_delete(nid):
     with C["db"]() as con:
-        con.execute("DELETE FROM news WHERE id=?", (nid,))
+        con.execute("DELETE FROM news WHERE id=? AND kind NOT IN ('update-feature','update-improvement')", (nid,))
     return jsonify({"ok": True})
 
 
