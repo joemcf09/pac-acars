@@ -100,6 +100,14 @@ function lsKey(m) {
 function planningCargoIds(m) {
   return S.cargoTransferIds?.[m.id] ?? (m.unified_persistent_cargo ? S.lsCache?.[lsKey(m)]?.cargo_transfer_ids : []);
 }
+function planningLoadRequest(m) {
+  const ls = S.lsCache?.[lsKey(m)];
+  const aircraft = m.charter ? m.aircraft[0] : S.aircraft;
+  return { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft,
+    airframe: m.contract ? null : S.airframe, sim: planSim(aircraft), manifest_seed: ls?.seed,
+    cargo_transfer_ids: planningCargoIds(m), offload_units: S.offloadUnits?.[m.id] || [],
+    loadsheet_lbs: planPayload(m, aircraft), load_revision: ls?.load_revision };
+}
 function volumeFitKey(m, ac) { return `${m.id}|${ac}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|${m.scheduled_demand ? S.airframe || "" : ""}`; }
 function dossierTabState(m, t) {
   if (t === "book") return dossierAcReady(m) ? { label: "Ready", kind: "ready" } : { label: "Needs attention", kind: "attention" };
@@ -241,7 +249,9 @@ function panePlan(m) {
   const ofpOk = S.ofp && !S.ofpErrors.length;
   const step = !S.planned && !S.ofp ? 1 : !ofpOk ? 2 : 3;
   const noun = m.category === "Ferry" ? "ferry" : m.charter ? "charter" : m.category === "Scheduled" ? "flight" : "mission";
-  const ls = (S.lsCache || {})[lsKey(m)];
+  const loadKey = lsKey(m);
+  const ls = S.lsCache?.[loadKey];
+  const importError = S.ofpImportError?.loadKey === loadKey ? S.ofpImportError.message : "";
   const ready = !(m.scheduled_demand || m.unified_persistent_cargo) || !!(ls?.ok || ls?.performance_problem);
   const sbLink = ready ? `href="${simbriefUrl(m, m.charter ? m.aircraft[0] : S.aircraft)}"` : 'aria-disabled="true"';
   return `<div class="dp-plan-grid">
@@ -249,7 +259,8 @@ function panePlan(m) {
     <ol class="steps">
       <li data-n="1" class="${step > 1 ? "done" : "current"}">
         <h3>Generate the plan in SimBrief</h3>
-        <p class="muted" style="font-size:13px;margin:0 0 8px">Filled in for you: ${esc(S.fleet[m.charter ? m.aircraft[0] : S.aircraft]?.name || "")}${S.airframe && !m.contract ? ` (${esc(S.airframe)})` : ""}, route, callsign and <span id="sbCargo">${ls && !ls.ferry ? `<b>${fmt(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs)} lb</b> of loaded payload from your load sheet` : "the cargo weight"}</span>.</p>
+        <p class="muted" style="font-size:13px;margin:0 0 8px">PAC fills in the aircraft, route, callsign and cargo.</p>
+        <p class="muted" id="sbCargo" style="font-size:13px">${ls ? simbriefCargoHTML(ls) : "Calculating the SimBrief cargo entry…"}</p>
         <div class="sb-extra"><label for="sbExtra">Discretionary fuel <small>(lb, captain's call)</small></label>
           <input id="sbExtra" type="number" min="0" max="${Math.round((S.fleet[m.charter ? m.aircraft[0] : S.aircraft]?.mtow_lbs || 400000) * 0.2)}" step="500" inputmode="numeric" value="${S.extraFuel || ""}" placeholder="0">
           <small class="muted">On top of SimBrief's trip, contingency, alternate and reserve. Carrying extra is never penalized; PAC only pays for fuel you burn.</small></div>
@@ -270,6 +281,7 @@ function panePlan(m) {
           <textarea id="ofpRaw" placeholder="Paste the SimBrief OFP as JSON or XML"></textarea>
           <div class="row" style="margin-top:6px"><input type="file" id="ofpFile" accept=".json,.xml"><button class="btn ghost small" id="ofpParse">Import pasted OFP</button></div>
         </details>
+        ${importError ? `<div class="notice err" role="alert">${esc(importError)}</div>` : ""}
         ${ofpCard()}
         ${ofpOk ? vatsimFilingPanel(m, m.charter ? m.aircraft[0] : S.aircraft, S.ofp) : ""}
         <div id="planVsLoad"></div>
@@ -279,7 +291,7 @@ function panePlan(m) {
         <p class="muted" style="font-size:13px;margin:0 0 8px">Reserves this flight. Your release keeps the units and positions from the load sheet, with fuel and weights from your OFP. Then review and sign it before tracking in PAC ACARS.</p>
         <div class="row"><button class="btn" id="request" ${ofpOk ? "" : "disabled"}>Request ${noun}</button>
         <button class="btn ghost small" id="requestNoOfp" title="Fly without an OFP">Request without OFP</button></div>
-        ${!ofpOk ? `<p class="journey-reason" role="status">${S.ofp ? "Resolve the OFP issues listed above, then request the flight." : "Generate your flight in SimBrief, then use Fetch latest OFP to enable the main request button."} You can also use Request without OFP; booking checks still apply.</p>` : ""}
+        ${!ofpOk ? `<p class="journey-reason" role="status">${S.ofp || importError ? "Resolve the OFP issues shown above, then request the flight." : "Generate your flight in SimBrief, then use Fetch latest OFP to enable the main request button."} You can also use Request without OFP; booking checks still apply.</p>` : ""}
       </li>
     </ol></div>`;
 }
@@ -758,25 +770,40 @@ function refreshSimbriefLoad(m) {
   else { link.setAttribute("aria-disabled", "true"); link.removeAttribute("href"); }
   if ($("#sbGen")) $("#sbGen").disabled = !!S.sbGen || !ready;
 }
+const SIMBRIEF_KG_TO_LB = 2.20462262185;
+function planWeight(lbs, places = 0) {
+  if (lbs == null) return "–";
+  const show = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: places });
+  return `${show(lbs)} lb / ${show(lbs / SIMBRIEF_KG_TO_LB)} kg`;
+}
+function simbriefCargoHTML(ls) {
+  return simbriefCargoValues(ls.totals.weight_lbs, ls.totals.uld_tare_lbs || 0,
+    ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs);
+}
+function simbriefCargoValues(net, tare, loaded) {
+  return `Net freight ${planWeight(net, 2)} · ULD tare ${planWeight(tare, 2)} · <b>Required loaded payload ${planWeight(loaded, 2)}</b>.<br>` +
+    `For a manual SimBrief plan with zero passengers, enter <b>${planWeight(loaded)}</b> in your selected Cargo units.`;
+}
 function planVsLoad(m) {
   const el = $("#planVsLoad"), ls = (S.lsCache || {})[lsKey(m)], o = S.ofp;
-  if (ls && !ls.ferry && $("#sbCargo")) $("#sbCargo").innerHTML = `<b>${fmt(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs)} lb</b> of loaded payload from your load sheet`;
-  if ((m.scheduled_demand || m.unified_persistent_cargo) && ls && !ls.ok && $("#sbCargo")) $("#sbCargo").textContent += ls.performance_problem
-    ? ". Review the routing and import a feasible OFP" : ". Review the load sheet limits to enable SimBrief";
+  if (ls && $("#sbCargo")) $("#sbCargo").innerHTML = simbriefCargoHTML(ls);
+  if ((m.scheduled_demand || m.unified_persistent_cargo) && ls && !ls.ok && $("#sbCargo")) $("#sbCargo").append(ls.performance_problem
+    ? " Review the routing and import a feasible OFP." : " Review the load sheet limits to enable SimBrief.");
   if (m.scheduled_demand || m.unified_persistent_cargo) refreshSimbriefLoad(m);
   if (!el || !ls) return;
   if (!o) { el.innerHTML = fuelOrderHTML(ls.fuel_order); return; }
   // Payload is the only line that has to match: the rest of the load sheet column is PAC's early estimate (its own empty
   // weight and fuel rules), and the release uses SimBrief's numbers. Rayman, 1 Dec 2026: the table looked like a list
   // of mismatches, so pilots tuned their SimBrief reserves to chase it.
-  const pd = o.payload_lbs == null ? null : o.payload_lbs - ls.loadsheet.payload, off = pd != null && Math.abs(pd) > (m.unified_persistent_cargo ? 2 : 500);
+  const pd = o.payload_lbs == null ? null : (o.payload_reported_lbs ?? o.payload_lbs) - ls.loadsheet.payload;
+  const off = pd != null && Math.abs(pd) > (o.payload_tolerance_lbs ?? (m.unified_persistent_cargo ? 2 : 500)) + 1e-8;
   const est = [["Zero fuel weight", ls.loadsheet.zfw, o.zfw_lbs], ["Block fuel", ls.fuel.block, o.block_fuel_lbs], ["Take-off weight", ls.loadsheet.tow, o.tow_lbs]];
-  const sign = (d) => d == null ? "–" : (d > 0 ? "+" : "") + fmt(d);
+  const sign = d => planWeight(d, 2);
   el.innerHTML = fuelOrderHTML(ls.ofp_fuel_order || ls.fuel_order) + `<div class="ls-vs"><b>Load sheet vs. your OFP</b><table><thead><tr><th></th><th class="r">Load sheet</th><th class="r">OFP</th><th class="r">Diff</th><th></th></tr></thead><tbody>
-    <tr class="${off ? "warn" : "ok"}"><td><b>Payload</b></td><td class="r">${fmt(ls.loadsheet.payload)}</td><td class="r">${fmt(o.payload_lbs)}</td><td class="r">${sign(pd)}</td>
+    <tr class="${off ? "warn" : "ok"}"><td><b>Payload</b></td><td class="r">${planWeight(ls.loadsheet.payload, 2)}</td><td class="r">${planWeight(o.payload_reported_lbs ?? o.payload_lbs, 2)}</td><td class="r">${sign(pd)}</td>
       <td class="lsvs-tag">${pd == null ? "" : off ? "Check this" : "✓ Matches"}</td></tr>
-    ${est.map(([k, a, b]) => `<tr class="lsvs-est"><td>${k}</td><td class="r">${fmt(a)}</td><td class="r">${fmt(b)}</td><td class="r">${sign(b == null ? null : b - a)}</td><td class="lsvs-tag">PAC estimate</td></tr>`).join("")}</tbody></table>
-    <small class="muted">${off ? m.unified_persistent_cargo ? "Generate an OFP that matches the selected AWBs. " : "Your OFP's payload is different from the load sheet, so the release re-weighs the units to match SimBrief. If you didn't mean to change the load, generate the OFP again. " : "Payload matches, which is the line that counts. "}The other rows compare PAC's early estimate (its own empty weight and fuel rules) with your plan, so they'll rarely match exactly, and they don't need to: the release uses your OFP's fuel and weights. No need to change your SimBrief settings to chase them.</small></div>`;
+    ${est.map(([k, a, b]) => `<tr class="lsvs-est"><td>${k}</td><td class="r">${planWeight(a)}</td><td class="r">${planWeight(b)}</td><td class="r">${sign(b == null ? null : b - a)}</td><td class="lsvs-tag">PAC estimate</td></tr>`).join("")}</tbody></table>
+    <small class="muted">${off ? "Generate a new OFP with the required loaded payload. " : ""}The release uses the OFP fuel and planned weights. Check that the aircraft profile matches the one you will fly.</small></div>`;
 }
 async function loadDossierEcon(m) {
   const el = $("#econPanel"), chip = $("#payChip"), current = currentView("missions");
@@ -1030,26 +1057,30 @@ function stopDossierWatch() { if (S.dWatch) clearTimeout(S.dWatch.timer); S.dWat
 function startDossierWatch() {
   if (!(S.settings.simbrief_username || S.settings.simbrief_userid) || !S.selected) return;
   stopDossierWatch();
-  const w = S.dWatch = { since: Date.now() / 1000 - 60, sel: S.selected.id, until: Date.now() + 20 * 60e3, timer: null };
+  const mission = S.selected, loadKey = lsKey(mission), load = planningLoadRequest(mission);
+  const w = S.dWatch = { since: Date.now() / 1000 - 60, sel: mission.id, until: Date.now() + 20 * 60e3, timer: null };
   const tick = async () => {
     if (S.dWatch !== w) return;
-    if (S.selected?.id !== w.sel || Date.now() > w.until || S.booking || $("#view-missions").hidden) { stopDossierWatch(); if (!$("#view-missions").hidden) renderDossier(); return; }
+    if (S.selected !== mission || lsKey(mission) !== loadKey || Date.now() > w.until || S.booking || $("#view-missions").hidden) { stopDossierWatch(); if (!$("#view-missions").hidden) renderDossier(); return; }
     try {
-      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft) } });
+      const r = await api("/api/ofp/import", { method: "POST", body: load });
       const gen = Number(r.ofp?.generated || 0);
-      if (S.dWatch === w && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
-        const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
-        toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `Your SimBrief plan arrived. Switched to the ${S.fleet[sw].name} to match it.` : "Your SimBrief plan arrived and was imported.");
+      if (S.dWatch === w && S.selected === mission && lsKey(mission) === loadKey && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
+        S.ofpImportError = null;
+        if (load.cargo_transfer_ids) S.cargoTransferIds[mission.id] = load.cargo_transfer_ids;
+        S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
+        toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : "Your SimBrief plan arrived and was imported.");
         return;
       }
-    } catch (e) { /* no plan yet: keep watching */ }
+    } catch (e) {
+      if (S.dWatch === w && S.selected === mission && lsKey(mission) === loadKey && e.data?.payload_comparison) {
+        S.ofpImportError = { loadKey, message: e.message };
+        stopDossierWatch(); renderDossier(); return;
+      }
+    }
     if (S.dWatch === w) w.timer = setTimeout(tick, 15000);
   };
   w.timer = setTimeout(tick, 12000);
-}
-function ofpAircraft(r) {   // PAC switched to the type the SimBrief plan is for (one this flight allows): follow it
-  if (!r.aircraft || r.aircraft === S.aircraft || !S.fleet[r.aircraft] || S.selected?.charter) return null;
-  S.aircraft = r.aircraft; S.airframe = defaultAirframe(S.selected, r.aircraft); return r.aircraft;
 }
 /* One-click OFP through the SimBrief API: PAC's server signs the request (the key never reaches the browser), SimBrief's
    own window generates the plan, and when that window closes the plan is fetched by its id. */
@@ -1062,6 +1093,11 @@ async function simbriefGenerate(m) {
   simbriefGenStop(true);
   const win = window.open("about:blank", "SBworker", "width=600,height=315");   // opened on the click, so pop-up blockers allow it
   if (!win) { toast("Allow pop-ups for this site to generate the OFP, or use Open SimBrief yourself."); return; }
+  const loadKey = lsKey(m);
+  try { await ensureLoadsheet(m); }
+  catch (e) { win.close(); toast(e.message); return; }
+  if (S.selected !== m || lsKey(m) !== loadKey) { win.close(); return; }
+  const load = planningLoadRequest(m);
   const ac = m.charter ? m.aircraft[0] : S.aircraft;
   const q = new URL(simbriefUrl(m, ac)).searchParams;
   const ts = Math.round(Date.now() / 1000), out = (location.origin + "/").replace("http://", "");
@@ -1074,48 +1110,51 @@ async function simbriefGenerate(m) {
   q.forEach((v, k) => add(k, v));
   add("apicode", sig.apicode); add("outputpage", out); add("timestamp", String(ts));
   document.body.append(f); f.submit(); f.remove();
-  const g = S.sbGen = { win, id: sig.ofp_id, sel: m.id, started: Date.now(), timer: null };
+  const g = S.sbGen = { win, id: sig.ofp_id, started: Date.now(), timer: null };
   g.timer = setInterval(() => {
     if (S.sbGen !== g) return clearInterval(g.timer);
     if (Date.now() - g.started > 15 * 60e3) { simbriefGenStop(true); toast("SimBrief took too long. Try again, or use Open SimBrief yourself."); return; }
     if (!win.closed) return;
     clearInterval(g.timer); S.sbGen = null;
-    if (S.selected?.id === g.sel) importGenerated(g.id, 0); else renderDossier();
+    if (S.selected === m && lsKey(m) === loadKey) importOfp(null, g.id, load, m, loadKey);
+    else { renderDossier(); toast("The planning selection changed. Review the load sheet before importing that OFP."); }
   }, 600);
   S.planned = true; renderDossier();
 }
-async function importGenerated(id, tries) {   // the window can close a moment before SimBrief has saved the plan
+async function importOfp(raw, ofpId, load, m = S.selected, loadKey = lsKey(m), tries = 0) {
+  const current = () => S.selected === m && lsKey(m) === loadKey;
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), ofp_id: id } });
-    const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
+    if (!load) await ensureLoadsheet(m);
+    if (!current()) return;
+    const planning = load || planningLoadRequest(m);
+    const r = await api("/api/ofp/import", { method: "POST", body: { ...planning, raw: raw || undefined, ofp_id: ofpId } });
+    if (!current()) return;
+    if (planning.cargo_transfer_ids) S.cargoTransferIds[m.id] = planning.cargo_transfer_ids;
+    S.ofpImportError = null;
+    stopDossierWatch();
+    S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
-    toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP generated and imported. Switched to the ${S.fleet[sw].name} to match it.` : "OFP generated and imported.");
+    toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : "OFP imported.");
   } catch (e) {
-    if (tries < 3 && /hasn't finished/.test(e.message)) { setTimeout(() => importGenerated(id, tries + 1), 2500); return; }
-    renderDossier(); toast(e.message);
+    if (ofpId && current() && tries < 3 && /hasn't finished/.test(e.message)) {
+      setTimeout(() => importOfp(raw, ofpId, load, m, loadKey, tries + 1), 2500); return;
+    }
+    if (current()) { S.ofpImportError = { loadKey, message: e.message }; renderDossier(); }
   }
-}
-async function importOfp(raw, ofpId) {
-  try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), raw, ofp_id: ofpId } });
-    const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
-    renderDossier();
-    toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
-  } catch (e) { toast(e.message); }
 }
 async function requestMission(ofp, zoneAck = false, capAck = false) {
   if (!capAck && ofp?.airframe_check?.status === "capped") return confirmCap(ofp.airframe_check, () => requestMission(ofp, zoneAck, true));
   try {
     const mission = S.selected;
-    if (mission.unified_persistent_cargo && planningCargoIds(mission) === undefined) {
+    if (ofp || (mission.unified_persistent_cargo && planningCargoIds(mission) === undefined)) {
       await ensureLoadsheet(mission);
       if (S.selected !== mission) return;
     }
-    const seed = (S.lsCache || {})[lsKey(S.selected)]?.seed;   // the preliminary load sheet becomes the release's load
+    const load = planningLoadRequest(mission);
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
       const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, rotation_version: S.selected.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { ...load, soc_revision: (mission.soc || mission.soc_basic)?.rev, rotation_version: mission.soc_rotation?.version, reserve_rotation: S.reserveRotationFor === mission.id, programme_revision: mission.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, ofp, zone_ack: zoneAck } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

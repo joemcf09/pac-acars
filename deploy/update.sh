@@ -26,6 +26,8 @@ ZIP="${1:?Usage: update.sh /path/to/pac-acars.zip}"
 
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 NEW="$RELEASES_DIR/$STAMP"
+deploy_lock
+deploy_database_ready
 PREV_AT_START="$(current_target)"
 
 mkdir -p "$RELEASES_DIR" "$SHARED_DATA"
@@ -34,7 +36,7 @@ step 1 "Backing up pilot data first"
 # The backup is BLOCKING: if it fails, abort now, before anything changes. A
 # deploy must never proceed without a verified backup in hand.
 [ -x "$HERE/backup.sh" ] || die "backup.sh is missing or not executable; aborting before any change."
-if ! PAC_DATA_DIR="$SHARED_DATA" "$HERE/backup.sh"; then
+if ! PAC_DATA_DIR="$SHARED_DATA" PAC_BACKUP_REASON=pre-upgrade "$HERE/backup.sh"; then
   die "backup failed; aborting before any change. Nothing was touched. See the output above."
 fi
 

@@ -1625,6 +1625,7 @@ async function staffBackups() {
     <p class="muted">Back up now saves a server copy. Diagnostic snapshots contain reviewed operational data for offline investigation.</p>
     <div data-backup-usage></div>
     <div data-backup-analysis></div>
+    <section data-database-maintenance></section>
     <h3>Full disaster-recovery backup</h3>
     ${S.me?.staff && S.me?.staff_ceo ? `<div class="row"><a class="btn small" href="/api/staff/backup/download" download>Download a full backup</a>
       <label class="btn ghost small">Restore from a backup…<input type="file" data-backup-restore accept=".zip" hidden></label></div>`
@@ -1641,6 +1642,7 @@ async function staffBackups() {
       </form>
     </dialog>
     <iframe title="Diagnostic download response" name="pac-diagnostic-transfer" hidden></iframe>`;
+  databaseMaintenance(root.querySelector("[data-database-maintenance]"));
   const box = root.querySelector("[data-backup-usage]");
   const status = root.querySelector("[data-backup-status]");
   const dialog = root.querySelector("[data-diagnostic-dialog]");
@@ -1665,7 +1667,7 @@ async function staffBackups() {
         ${backupBytes(report.free_filesystem_bytes)} filesystem space available</p>
       <h3>Backup history</h3>
       <p>${fmt(backups.length)} retained · ${backupBytes(report.backup_bytes)} total ·
-        ${backupBytes(report.latest_complete_bytes)} latest verified completion</p>
+        ${backupBytes(report.latest_complete_bytes)} latest completed copy</p>
       ${backups.length ? cargoTable(["Date", "Backup", "Type", "Total size", "SQLite file"],
         backups.map(item => [esc(at(item.at)), esc(item.name), esc(item.backup_type), backupBytes(item.bytes), backupBytes(item.database_bytes)]))
         : "<p>No retained backups.</p>"}`;

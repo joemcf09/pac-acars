@@ -513,13 +513,14 @@ function paintLight() { ["#msgLight", "#sMsg"].forEach(id => $(id).classList.tog
 
 /* ---------------- flight plan ---------------- */
 function ofpCard(bk) {
-  const o = bk.ofp, n = v => v ? fmt(v) : "–";
+  const o = bk.ofp, n = v => v == null ? "–" : `${fmt(v)} lb <small>${fmt(v / 2.20462262185)} kg</small>`;
   if (!o) return `<div class="row" style="justify-content:space-between"><b>Flight plan</b><button class="btn ghost" id="ofpBtn" type="button">Fetch OFP from SimBrief</button></div>
     <p class="muted small" style="margin:6px 0 0">Plan the flight in SimBrief (the website's SimBrief button fills it in), then fetch it here for fuel checks, the loadsheet and the dispatch release.</p>`;
   return `<div class="row" style="justify-content:space-between"><b>Flight plan${o.request_id ? ` <span class="muted small">OFP ${esc(o.request_id)}</span>` : ""}</b><button class="btn ghost" id="ofpBtn" type="button">Refresh OFP</button></div>
+    ${o.aircraft_name || o.aircraft_icao ? `<p class="muted small">OFP aircraft ${esc(o.aircraft_name || o.aircraft_icao)}${o.registration ? ` · ${esc(o.registration)}` : ""}</p>` : ""}
     <div class="ofp"><div><span>Cruise</span><b>${o.cruise_ft ? "FL" + String(Math.round(o.cruise_ft / 100)).padStart(3, "0") : "–"}</b></div><div><span>Block time</span><b>${o.est_block_min ? Math.floor(o.est_block_min / 60) + "h " + String(o.est_block_min % 60).padStart(2, "0") + "m" : "–"}</b></div><div><span>Alternate</span><b>${esc(o.alternate?.icao || "–")}</b></div>
       <div><span>Block fuel</span><b>${n(o.block_fuel_lbs)}</b></div><div><span>Trip fuel</span><b>${n(o.trip_fuel_lbs)}</b></div><div><span>Reserve</span><b>${n(o.reserve_fuel_lbs)}</b></div>
-      <div><span>Loaded payload</span><b>${n(o.payload_lbs)}</b></div><div><span>ZFW</span><b>${n(o.zfw_lbs)}</b></div><div><span>TOW</span><b>${n(o.tow_lbs)}</b></div></div>
+      <div><span>Planned payload</span><b>${n(o.payload_lbs)}</b></div><div><span>OFP ZFW</span><b>${n(o.zfw_lbs)}</b></div><div><span>OFP TOW</span><b>${n(o.tow_lbs)}</b></div></div>
     ${o.route ? `<details><summary>Route</summary><div class="route">${esc(o.route)}</div></details>` : ""}`;
 }
 async function fetchOfp() {

@@ -23,6 +23,7 @@ from flask import Response, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
+from maintenance_lock import Busy, hold
 from diagnostic_projection import FINANCE_SETTINGS, MAX_JSON_BYTES, PROFILES, PROJECTION_VERSION, Projection, SETTINGS
 import staff_roles
 
@@ -474,7 +475,10 @@ def register(app, context):
         if not ANALYSIS.acquire(blocking=False):
             return failed("Database analysis is already in progress.", 409)
         try:
-            return jsonify(analyze(database())), 200, PRIVATE
+            with hold(database()):
+                return jsonify(analyze(database())), 200, PRIVATE
+        except Busy as exc:
+            return failed(str(exc), 409)
         except (OSError, sqlite3.Error):
             return failed("Database analysis did not finish within its read budget.", 503)
         finally:
@@ -506,16 +510,21 @@ def register(app, context):
         handle = None
         try:
             source = database()
-            original = source.stat()
-            audit(pilot, {"profile": profile, "result": "started", "source_version": source_version(app.root_path)})
-            handle, length, manifest = archive(source, context["DATA"], context["settings"], context["AIRPORTS"],
-                                               context["FLEET"], context["ROUTES"], profile, app.root_path, update)
-            if not os.path.samestat(original, database().stat()):
-                raise OSError("The source database changed during preparation.")
+            with hold(source):
+                original = source.stat()
+                audit(pilot, {"profile": profile, "result": "started", "source_version": source_version(app.root_path)})
+                handle, length, manifest = archive(source, context["DATA"], context["settings"], context["AIRPORTS"],
+                                                   context["FLEET"], context["ROUTES"], profile, app.root_path, update)
+                if not os.path.samestat(original, database().stat()):
+                    raise OSError("The source database changed during preparation.")
             if actor() != pilot:
                 raise PermissionError("Authority changed during preparation.")
             details = {key: manifest[key] for key in ("profile", "captured_at", "source_version")}
             audit(pilot, details | {"result": "prepared", "bytes": length})
+        except Busy as exc:
+            update("failed")
+            MUTEX.release()
+            return failed(str(exc), 409)
         except Exception as exc:
             if handle:
                 handle.close()

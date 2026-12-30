@@ -105,7 +105,7 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.4.6"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.4.6.1"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = (CONFIG_DIR or USER_DIR) / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
@@ -1309,15 +1309,18 @@ def api_ofp():
         st = state["rec"].phase if state.get("rec") else None
         if st and st != "PREFLIGHT":
             return jsonify({"error": "The flight is under way. Import the OFP before pushback."}), 409
+    hello = state.get("hello") or {}
+    booking = hello.get("booking") or {}
     try:
-        r = server("POST", "/api/acars/app/ofp", {"raw": (request.json or {}).get("raw")} if (request.json or {}).get("raw") else {}, timeout=30)
+        r = server("POST", "/api/acars/app/ofp", {"raw": (request.json or {}).get("raw"),
+                   "requested_at": booking.get("requested_at"), "release_revision": hello.get("release_revision")}, timeout=30)
     except ServerError as e:
-        return jsonify({"error": str(e)}), 400
-    refresh_hello()
-    if state.get("rec") and state.get("hello", {}).get("booking"):
-        with lock():  # the flight in progress uses the new plan (fuel checks, loadsheet)
-            state["rec"].booking = state["hello"]["booking"]
-            state["booking"] = state["hello"]["booking"]
+        if e.status == 409:
+            refresh_hello()
+        return jsonify({"error": str(e)}), e.status if e.status in (400, 409) else 400
+    updated = (refresh_hello() or {}).get("booking") or {}
+    if not state.get("server_ok") or updated.get("ofp") != r.get("ofp"):
+        return jsonify(error="The OFP was saved on the website. Refresh the booking to load the current release."), 409
     return jsonify({"ok": True, "warnings": r.get("warnings", [])})
 
 
@@ -1455,7 +1458,8 @@ def _start_tracking(b):
                          block_fuel_lbs=ofp.get("block_fuel_lbs") or 45000, zfw_lbs=ofp.get("zfw_lbs") or 150000,
                          speedup=int(cfg.get("demo_speedup") or 60))
     try:
-        r = server("POST", "/api/acars/app/start", {"source": name, "requested_at": booking.get("requested_at")})
+        r = server("POST", "/api/acars/app/start", {"source": name, "requested_at": booking.get("requested_at"),
+                   "release_revision": hello.get("release_revision"), "resume": resuming})
     except ServerError as e:
         return {"error": str(e)}, 503 if e.status == 503 else 409
     if resuming:

@@ -13,31 +13,54 @@ KEEP_DAYS="${PAC_BACKUP_KEEP_DAYS:-30}"
 
 [ -d "$DATA" ] || { echo "No data dir at $DATA; nothing to back up."; exit 0; }
 mkdir -p "$OUT"
-STAMP=$(date -u +%Y%m%d-%H%M)
+umask 077
+STAMP=$(date -u +%Y%m%d-%H%M%S)
 DB="$DATA/logbook.db"
-SNAP="/tmp/pac-logbook-$STAMP.db"
+WORK=$(mktemp -d "$OUT/.pac-backup-$STAMP.XXXXXX")
+trap 'rm -rf -- "$WORK"' EXIT
+SNAP="$WORK/pac-logbook-$STAMP.db"
 
-# Copy the database with SQLite's own online backup, so a flight being filed can
-# never corrupt the copy. Use the sqlite3 CLI if present, else Python's sqlite3.
-# A failure here is fatal: a deploy must not proceed on a bad backup.
+# Serialize with application maintenance on the same logbook.
 if [ -f "$DB" ]; then
-  if command -v sqlite3 >/dev/null 2>&1; then
-    sqlite3 "$DB" ".backup '$SNAP'" || { echo "FAILED: database backup (sqlite3)"; exit 1; }
-  else
-    python3 - "$DB" "$SNAP" <<'PY' || { echo "FAILED: database backup (python sqlite3)"; exit 1; }
-import sqlite3, sys
-src, dst = sys.argv[1], sys.argv[2]
-s = sqlite3.connect(src); d = sqlite3.connect(dst)
-with d: s.backup(d)
-s.close(); d.close()
-PY
-  fi
-  [ -s "$SNAP" ] || { echo "FAILED: database snapshot is empty"; exit 1; }
+  LOCK_DIR="$DATA/.maintenance-logbook.db"
+  mkdir -p "$LOCK_DIR"
+  if [ "$(id -u)" -eq 0 ]; then chown --reference="$DB" "$LOCK_DIR"; fi
+  touch "$LOCK_DIR/job.lock"
+  if [ "$(id -u)" -eq 0 ]; then chown --reference="$DB" "$LOCK_DIR/job.lock"; fi
+  exec 9<>"$LOCK_DIR/job.lock"
+  flock -n 9 || { echo "FAILED: Database maintenance is already running"; exit 1; }
+  python3 - "$DB" "$SNAP" <<'PYTHON_SQLITE'
+from contextlib import closing
+from pathlib import Path
+import shutil
+import sqlite3
+import sys
+import time
+
+db, snap = map(Path, sys.argv[1:])
+reserve = 64 * 1024 * 1024
+deadline = time.monotonic() + 600
+
+def check(*args):
+    if time.monotonic() >= deadline or shutil.disk_usage(snap.parent).free < reserve:
+        raise OSError("Backup timed out or reached its filesystem reserve.")
+
+with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+    size = source.execute("PRAGMA page_count").fetchone()[0] * source.execute("PRAGMA page_size").fetchone()[0]
+    if shutil.disk_usage(snap.parent).free < 2 * size + reserve:
+        sys.exit("Insufficient space for the database snapshot and compressed archive.")
+    with closing(sqlite3.connect(snap)) as copy:
+        source.backup(copy, pages=256, progress=check, sleep=.025)
+        if copy.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            sys.exit("Could not prepare a standalone database backup.")
+        if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            sys.exit("SQLite integrity check failed.")
+PYTHON_SQLITE
 fi
 
 # Archive the db snapshot plus the irreplaceable pilot files that exist.
 FILES=()
-[ -f "$SNAP" ] && FILES+=("-C" "/tmp" "pac-logbook-$STAMP.db")
+[ -f "$SNAP" ] && FILES+=("-C" "$WORK" "pac-logbook-$STAMP.db")
 for rel in settings.json profile.json site.json fleet_custom.json secret_key \
            stand_positions.json gallery fleet_photos downloads shop_assets; do
   [ -e "$DATA/$rel" ] && FILES+=("-C" "$DATA" "$rel")
@@ -46,8 +69,8 @@ done
 # the versions its online snapshot references and omit unpublished uploads.
 NAV="$DATA/navigation"
 if [ -f "$NAV/catalogue.db" ]; then
-  NAV_SNAPSHOT=$(mktemp -d "$OUT/.pac-nav-$STAMP.XXXXXX")
-  trap 'rm -rf -- "$NAV_SNAPSHOT"' EXIT
+  NAV_SNAPSHOT="$WORK/nav"
+  mkdir "$NAV_SNAPSHOT"
   if ! python3 - "$NAV" "$NAV_SNAPSHOT" <<'PYTHON_NAV'
 from contextlib import closing
 from pathlib import Path
@@ -75,25 +98,64 @@ PYTHON_NAV
   fi
   FILES+=("-C" "$NAV_SNAPSHOT" "navigation")
 fi
-ARCHIVE="$OUT/pac-$STAMP.tar.gz"
-if [ "${#FILES[@]}" -gt 0 ]; then
-  # No `|| true`: a failed archive is a failed backup.
-  if ! tar -czf "$ARCHIVE" "${FILES[@]}"; then
-    rm -f "$SNAP" "$ARCHIVE"
-    echo "FAILED: could not write the backup archive"; exit 1
-  fi
-  # Verify integrity before calling the backup a success.
-  if ! gzip -t "$ARCHIVE" 2>/dev/null || ! tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
-    rm -f "$SNAP" "$ARCHIVE"
-    echo "FAILED: the backup archive did not pass an integrity check"; exit 1
-  fi
-else
+if [ "${#FILES[@]}" -eq 0 ]; then
   echo "Nothing to archive (no pilot files yet)."
-  rm -f "$SNAP"
   exit 0
 fi
-rm -f "$SNAP"
-find "$OUT" -name 'pac-*.tar.gz' -mtime +"$KEEP_DAYS" -delete 2>/dev/null || true
+case "${PAC_BACKUP_REASON:-nightly}" in
+  nightly) NAME="pac-$STAMP.tar.gz" ;;
+  pre-upgrade) NAME="pac-pre-upgrade-$STAMP.tar.gz" ;;
+  *) echo "Unknown backup reason" >&2; exit 2 ;;
+esac
+ARCHIVE="$OUT/$NAME"
+tar -czf "$WORK/archive.tar.gz" "${FILES[@]}"
+gzip -t "$WORK/archive.tar.gz"
+tar -tzf "$WORK/archive.tar.gz" >/dev/null
+# Publish a complete archive and rotate verified recovery points. The protected
+# pre-upgrade series is deliberately excluded from rotation.
+ln "$WORK/archive.tar.gz" "$ARCHIVE"
+if [ -s "$SNAP" ]; then
+  RECEIPT=$(mktemp "$DATA/.backup-verified.XXXXXX")
+  date -u +%s > "$RECEIPT"
+  chmod 644 "$RECEIPT"
+  mv -f "$RECEIPT" "$DATA/.backup-verified"
+fi
+python3 - "$OUT" "$KEEP_DAYS" "${PAC_BACKUP_KEEP_WEEKS:-8}" "${PAC_BACKUP_KEEP_MONTHS:-12}" <<'PYTHON_RETENTION'
+from datetime import datetime, timezone
+from pathlib import Path
+import re
+import sys
+
+folder = Path(sys.argv[1])
+days, weeks, months = (max(0, int(value)) for value in sys.argv[2:])
+now = datetime.now(timezone.utc)
+points = []
+for path in folder.iterdir():
+    match = re.fullmatch(r"pac-(\d{8}-\d{4}(?:\d{2})?)\.tar\.gz", path.name)
+    if match and path.is_file() and not path.is_symlink():
+        stamp = match[1]
+        try:
+            when = datetime.strptime(stamp, "%Y%m%d-%H%M%S" if len(stamp) == 15 else "%Y%m%d-%H%M")
+        except ValueError:
+            continue
+        points.append((when.replace(tzinfo=timezone.utc), path))
+keep, picked_weeks, picked_months = set(), set(), set()
+for when, path in sorted(points, reverse=True):
+    week, month = when.isocalendar()[:2], (when.year, when.month)
+    if (now.date() - when.date()).days < days:
+        keep.add(path)
+    if week not in picked_weeks and len(picked_weeks) < weeks:
+        picked_weeks.add(week)
+        keep.add(path)
+    if month not in picked_months and len(picked_months) < months:
+        picked_months.add(month)
+        keep.add(path)
+if points:
+    keep.add(max(points)[1])
+for _, path in points:
+    if path not in keep:
+        path.unlink()
+PYTHON_RETENTION
 echo "Backed up and verified: $ARCHIVE"
 
 # Off-site copy (strongly recommended). Configure rclone, then uncomment:

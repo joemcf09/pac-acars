@@ -27,6 +27,8 @@ if [ "$cmd" = "--list" ] || [ "$cmd" = "-l" ]; then
   exit 0
 fi
 
+deploy_lock
+deploy_database_ready
 # Pick the target: an explicit stamp, or the previous release.
 if [ -n "$cmd" ]; then
   TARGET="$RELEASES_DIR/$cmd"

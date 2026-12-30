@@ -111,7 +111,9 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
         if isinstance(doc.get("navlog"), list):
             doc = dict(doc, navlog={"fix": doc["navlog"]})
         ofp = context["parse_ofp"](doc)
-    except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
+    except ValueError:
+        raise
+    except (AttributeError, KeyError, OverflowError, TypeError) as exc:
         raise ValueError("The SimBrief document is missing required flight plan information.") from exc
     code = frame["type"]
     fitted = dict(mission, payload_lbs=payload)
@@ -129,17 +131,17 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
     expected_airline = context["filing_icao"]()
     if clean(ofp["airline"]) != clean(expected_airline):
         raise ValueError("Plan using PAC’s configured SimBrief filing identity.")
+    imported, tolerance = context["ofp_payload_precision"](ofp)
+    matched = imported is not None and abs(imported - payload) <= (tolerance + 1e-8 if payload else 0)
     if errors:
         if (selected and (ofp.get("origin") or {}).get("icao") == mission["origin"]["icao"]
                 and (ofp.get("destination") or {}).get("icao") == mission["destination"]["icao"]
                 and ofp["aircraft_icao"] in (profile["icao"], profile["simbrief_type"])
-                and abs(ofp["payload_lbs"] - payload) <= 2):
+                and matched):
             ofp_payload_limit(ofp, code, profile, selected)
         raise ValueError(errors[0])
-    weights = doc.get("weights") or {}
-    if (number(weights.get("payload")) is None or abs(ofp["payload_lbs"] - payload) > (2 if payload else 0)
-            or abs(ofp["cargo_lbs"] - payload) > (2 if payload else 0)):
-        if number(weights.get("payload")) is not None and ofp["payload_lbs"] + 2 < payload:
+    if not matched or abs(ofp["cargo_lbs"] - payload) > (tolerance + .5 if payload else 0):
+        if imported is not None and imported + tolerance < payload:
             # The OFP describes an exact load, so a smaller filed payload needs
             # a new OFP even if the aircraft could lift the selected AWBs.
             room = ofp["payload_lbs"]

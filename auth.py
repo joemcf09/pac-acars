@@ -295,7 +295,8 @@ def gatekeeper():
         return jsonify(error="Sign in on the PAC website."), 401, {"Cache-Control": "private, no-store"}
     # These readers check the active web session and current grants inside their own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
-    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel"):
+    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
+                             "database_maintenance"):
         return None
     p = current()
     if not p:

@@ -1,5 +1,8 @@
 # PIREP telemetry migration and owner acceptance
 
+The [Database Maintenance workspace](../adm-03/README.md) uses this same FIN-03A engine for historical migration. Use the command-line workflow for re-inlining telemetry before a downgrade.
+
+
 New ACARS PIREPs store detailed recorder data in the same transaction as the core PIREP. The recorder table uses the matching PIREP ID, payload version, zlib encoding, decoded byte length and SHA-256 digest. Manual PIREPs continue to use their existing untracked form. Flight maps and detail endpoints read core and recorder from one SQLite view of the row. Full PAC backups include both tables.
 
 ## Owner staging procedure

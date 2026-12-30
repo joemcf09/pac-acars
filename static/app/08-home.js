@@ -89,7 +89,7 @@ async function importRevisedSimbrief(button) {
   button.textContent = "Importing from SimBrief…";
   let imported = false;
   try {
-    const result = await api('/api/acars/app/ofp', {method:'POST', body:{}});
+    const result = await api('/api/acars/app/ofp', {method:'POST', body:{requested_at:S.booking.requested_at, release_revision:S.booking.release_revision}});
     imported = true;
     const data = await api('/api/bootstrap');
     S.booking = data.booking;
