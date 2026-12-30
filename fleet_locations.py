@@ -15,8 +15,9 @@ MAINTENANCE = {"Maintenance", "Inspection", "A-check due", "Heavy check due", "H
 
 
 def active_counts(con):
+    """Count in-service airframes independently of their dispatch availability."""
     return dict(con.execute("""SELECT type, COUNT(*) FROM airframes
-        WHERE status NOT IN ('Retired','Stored','Delivery','On order') GROUP BY type"""))
+        WHERE status NOT IN (?, ?, ?, ?) GROUP BY type""", NOT_IN_SERVICE))
 
 
 def maintenance_evidence(con, frames, now, *, planning=False):

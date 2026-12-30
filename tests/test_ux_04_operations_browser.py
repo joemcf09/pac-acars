@@ -140,6 +140,11 @@ def inspect_operations(page, flight_id, base):
     expect(dialog).not_to_be_visible()
     if not BASELINE:
         expect(trigger).to_be_focused()
+        for callsign, stage in (("PAC8244", "Recovery required"), ("PAC8245", "Settlement pending")):
+            rows.filter(has_text=callsign).get_by_role("button", name="Details", exact=False).click()
+            dialog.get_by_role("tab", name="History", exact=True).click()
+            expect(dialog.get_by_role("tabpanel", name="History").get_by_text(stage, exact=True)).to_be_visible()
+            page.keyboard.press("Escape")
     page.get_by_role("button", name="Flight History").click()
     expect(rows).to_have_count(2)
 

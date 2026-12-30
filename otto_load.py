@@ -112,6 +112,7 @@ def view(detail):
                 shipments=[dict(awb=item["awb"], id=item.get("shipment_id"), contents=item.get("contents"),
                                 pieces=item.get("pieces"), weight_lbs=item.get("weight_lbs"),
                                 destination=item.get("destination"), shc=item.get("shc"),
+                                handling_document=otto_cargo.handling_document(item),
                                 commercial_unload=routing.get(item.get("shipment_id"), {}).get("unload_station", unload),
                                 volume_m3=awb_volume.get(item["awb"], (item.get("awb_doc") or {}).get("vol_m3"))) for item in manifest["shipments"]],
                 room_lbs=detail["room_lbs"], volume_m3=detail.get("volume_m3"),

@@ -52,7 +52,7 @@ def exercise(app, browser, origin, frame, cargo, excess, viewport, screenshot=No
         if screenshot:
             page.screenshot(path=str(screenshot), full_page=True, animations="disabled")
         inspector.get_by_role("button", name="Remove AWB", exact=False).click()
-        expect(summary.get_by_text("Selected AWBs", exact=True).locator("..")).to_contain_text("19")
+        expect(summary.get_by_text("Selected freight", exact=True).locator("..")).to_contain_text("19 AWBs")
         expect(status).to_contain_text("Preliminary loadsheet valid")
         page.get_by_role("tab", name="Cargo Manifest").click()
         expect(page.locator("[data-load-manifest] tbody tr")).to_have_count(19)

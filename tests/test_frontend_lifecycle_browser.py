@@ -300,6 +300,7 @@ def fleet_empty_filters(page, context):
     feeder = data["fleet"]["B738F"] | {"sim": "MSFS", "division": "PAC Feeder"}
     mainline = data["fleet"]["B752F"] | {"sim": "X-Plane", "division": "PAC Mainline"}
     data["fleet"] = {"B738F": feeder, "B752F": mainline}
+    data["active_counts"] = {"B738F": 1, "B752F": 1}
     page.route("**/api/fleet", lambda route: route.fulfill(json=data))
 
     root = page.locator("#fleetRoot")
