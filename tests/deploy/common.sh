@@ -31,6 +31,7 @@ mk_pkg() {
 cur_stamp() { basename "$(readlink -f "$PAC_DEPLOY_ROOT/current" 2>/dev/null)" 2>/dev/null; }
 has_current() { [ -L "$PAC_DEPLOY_ROOT/current" ]; }
 http_200()  { [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PAC_PORT/up" 2>/dev/null)" = "200" ]; }
+wait_healthy() ( . "$REPO/deploy/lib.sh"; health_gate; )
 
 # setup_env <root> <port> -- export everything the deploy scripts and svc.sh need
 setup_env() {

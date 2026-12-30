@@ -66,9 +66,9 @@ export PAC_PORT="$PORT" SVC_PIDFILE="$FLAT/pac.pid" SVC_LOG="$FLAT/app.log" PAC_
 export PAC_SVC_PYTHON="$FLAT/current/.venv/bin/python"   # production-equivalent: the release's own venv
 unset PAC_VENV_BUILD                                      # real venv builds on deploy too
 
-"$HERE/svc.sh" restart; sleep 1
+"$HERE/svc.sh" restart
 MIGRATED="$(cur_stamp)"
-http_200 && ok "migrated release serves /up under its own venv python" || bad "migrated release not healthy"
+wait_healthy && ok "migrated release serves /up under its own venv python" || bad "migrated release not healthy"
 python3 "$HERE/datatool.py" seed "$PAC_SHARED_DATA" >/dev/null
 # a real deploy (builds a real venv, flips, health-gates)
 mk_pkg "$ROOTS/stg2.zip"

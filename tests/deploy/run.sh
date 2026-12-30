@@ -35,8 +35,8 @@ STAMP_B="$(cur_stamp)"
 
 sect "T3 additive DB migration tolerated"
 python3 "$HERE/datatool.py" add-col "$PAC_SHARED_DATA" hardening_probe >/dev/null
-"$HERE/svc.sh" restart; sleep 2
-http_200 && ok "app serves /up after an additive column was added" || bad "app unhealthy after additive migration"
+"$HERE/svc.sh" restart
+wait_healthy && ok "app serves /up after an additive column was added" || bad "app unhealthy after additive migration"
 python3 "$HERE/datatool.py" read "$PAC_SHARED_DATA" >/dev/null 2>&1 && ok "DB still reads (pilots + reservation)" || bad "DB read failed"
 
 sect "T4 broken release is auto-rolled-back"

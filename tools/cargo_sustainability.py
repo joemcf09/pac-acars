@@ -17,7 +17,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
 
 import bridge
 import cargo_demand
@@ -664,7 +665,8 @@ def road_model(con, begin, end, *, distance_between=cargo_network.station_distan
 
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
              experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None,
-             soc_rotations=False, autonomy=None, departure_target=None, research_only=False, road_radius=None):
+             soc_rotations=False, autonomy=None, departure_target=None, research_only=False, road_radius=None,
+             validation=None):
     from contextlib import ExitStack
     if research_only or road_radius:
         raise ValueError("Run the historical calibration or inferred road experiments from the ablation checkout.")
@@ -720,6 +722,9 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         bindings, publications = {}, []
         if soc_rotations:
             soc_rotation_replay.with_shared_sector(schedule)
+        if validation:
+            schedule = validation.intentions(schedule, app.ROUTES)
+        if soc_rotations:
             with con:
                 bindings, publications = soc_rotation_replay.publish(con, app, schedule, begin)
         if export_trial:
@@ -797,6 +802,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         with con:
             con.executemany("INSERT INTO airframes(reg,type,location,status,updated) VALUES(?,?,?,'Available',?)",
                             [(tail,code,dep,begin) for tail,(code,dep) in sorted(tail_types.items())])
+            if validation:
+                validation.initialize(con, app, sorted(tail_types), begin, settings)
             if export_trial:
                 export_trial.initialize_finance(con, app, tail_types, begin)
         for day in range(warmup+measure):
@@ -821,6 +828,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                             result["database_operation"] = "OTTO:"+operation_id
                         if start <= result["arrived_at"] < end:
                             flights.append(result)
+                    if validation:
+                        validation.advance(con, app, now)
                     if tick==0:
                         receipt(con,now,day)
                         if export_trial:
@@ -874,6 +883,9 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                         if binding and step and not con.execute("""SELECT 1 FROM soc_rotation_execution
                              WHERE instance=? AND sector=? AND status='completed'""", (plan["id"], step-1)).fetchone():
                             missed.append(dict(**asdict(item), reason="SOC predecessor did not complete"))
+                            continue
+                        if validation and (reason := validation.hold(con, app, tail, route, now)):
+                            missed.append(dict(**asdict(item), reason=reason, maintenance=True))
                             continue
                         if item.code not in route["aircraft"] or room <= 0 or not va.claim_airframe(
                                 con,item.tail,item.code,market(route)[0],mission=route):
@@ -951,6 +963,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
             if day>=warmup:
                 daily.append(warehouse_day(con,config,lo,lo+DAY,supported_origins))
                 measured_day=day-warmup+1
+                if validation:
+                    validation.checkpoint(con, daily[-1], lo+DAY, measured_day)
                 if experiment and measured_day in (1,3,7,14,30):
                     ready={row["reg"]:(row["location"],row["type"]) for row in con.execute(
                         "SELECT reg,location,type FROM airframes WHERE status='Available'")}
@@ -1018,11 +1032,14 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                 samples[plan["sectors"][0]["id"]].append(dict(instance=row["id"], asset=row["asset"], report=row["report"],
                                                                commercial_final=plan["sectors"][0]["unload"]))
             evidence = {source: rows for source, rows in samples.items() if {r["commercial_final"] for r in rows} == {"KLAX", "KCVG"}}
-            assert evidence and all(len({r["asset"] for r in rows}) == 2 for rows in evidence.values())
+            if not validation:
+                assert evidence and all(len({r["asset"] for r in rows}) == 2 for rows in evidence.values())
             result["soc_rotations"] = dict(publications=publications, bindings=len(bindings), shared_departures=evidence,
                 instances=dict(con.execute("SELECT status,COUNT(*) FROM soc_rotation_instance GROUP BY status")),
                 sectors=dict(con.execute("SELECT status,COUNT(*) FROM soc_rotation_execution GROUP BY status")),
                 retained_legs=con.execute("SELECT COUNT(*) FROM cargo_movements WHERE json_extract(details,'$.retained_aboard')=1").fetchone()[0])
+        if validation:
+            result["validation"] = validation.result(con)
         if export_trial:
             result["strategic_export"] = export_trial.result(con, flights, start, end)
             if hasattr(export_trial, "network_result"):
