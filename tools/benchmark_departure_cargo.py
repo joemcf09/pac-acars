@@ -29,7 +29,7 @@ def metrics(samples):
     return {key: sample([row[key] for row in samples]) for key in samples[0]}
 
 
-def warehouse(app, count, aircraft):
+def warehouse(app, count, aircraft, fixed_load):
     now = time.time()
     route = app.ROUTES["PAC1094"]
     airports = sorted({r["origin"]["icao"] for r in app.ROUTES.values()} - {"KCVG"})
@@ -41,14 +41,18 @@ def warehouse(app, count, aircraft):
     with closing(app.db()) as con, con:
         rows = []
         for i in range(count):
-            origin = "KCVG" if i < 155 else airports[i % len(airports)]
-            final = "KCLT" if i < 153 else "KSFO" if i == 153 else "KLAX"
+            fixed_awb = fixed_load and 155 <= i < 158
+            origin = "KCVG" if i < 155 or fixed_awb else airports[i % len(airports)]
+            final = "KCLT" if i < 153 else "KSFO" if i == 153 or fixed_awb else "KLAX"
             sid, awb = f"{i:032x}", f"998-{i:08d}"
             data = doc | dict(shipment_id=sid, awb=awb, origin={"icao": origin}, destination={"icao": final})
-            rows.append((sid, awb, f"ORDER:{sid}", awb, origin, final, origin, json.dumps(data), now, now))
+            if fixed_awb:
+                data |= dict(weight_lbs=6700, unit_details=[doc["unit_details"][0] | {"weight_lbs": 6700}],
+                             awb_doc={"vol_m3": 17, "chg_kg": 3039})
+            rows.append((sid, awb, f"ORDER:{sid}", awb, origin, final, origin, json.dumps(data), now, now, data["weight_lbs"]))
         con.executemany("""INSERT INTO cargo_shipments(id,awb,booking_key,source_awb,origin,destination,current_station,
             data,created_at,updated_at,status,shipper,consignee,commodity,pieces,gross_weight_lbs,handling,security_status)
-            VALUES (?,?,?,?,?,?,?,?,?,?,'AT_STATION','Fixture shipper','Fixture consignee','Fixture freight',10,2400,'["GEN"]','SCO')""", rows)
+            VALUES (?,?,?,?,?,?,?,?,?,?,'AT_STATION','Fixture shipper','Fixture consignee','Fixture freight',10,?,'["GEN"]','SCO')""", rows)
         frame = con.execute("SELECT reg FROM airframes WHERE type=? ORDER BY reg LIMIT 1", (aircraft,)).fetchone()["reg"]
         con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg=?", (frame,))
     return route["id"], frame
@@ -65,9 +69,13 @@ def run(app, args):
     confirm = policy(staff, True, 10)
     rules = app.settings() | dict(unified_persistent_cargo=True, departure_backed_cargo=args.enabled)
     app.save_json(app.SETTINGS_PATH, rules)
-    route, frame = warehouse(app, args.active, args.aircraft)
+    route, frame = warehouse(app, args.active, args.aircraft, args.fixed_load)
     plan = dict(mission_id=route, aircraft=args.aircraft, airframe=frame)
     otto_plan = dict(network="legacy", source_id=route, registration=frame, cargo_ids=None)
+    if args.fixed_load:
+        saved_ids = [f"{index:032x}" for index in (153, 155, 156, 157)]
+        plan["cargo_transfer_ids"] = saved_ids
+        otto_plan["cargo_ids"] = saved_ids
     groups = defaultdict(list)
     opener = sqlite3.connect
 
@@ -198,7 +206,11 @@ def run(app, args):
     with closing(app.db()) as con:
         supplemental = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0)
             FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()
-    return dict(active_awbs=args.active, at_origin=min(args.active, 155), samples=args.samples,
+    if args.fixed_load:
+        assert set(first["cargo_transfer_ids"]) == set(otto_sheet["cargo_ids"]) == set(saved_ids)
+        assert not supplemental[0]
+    return dict(active_awbs=args.active, at_origin=min(args.active, 158 if args.fixed_load else 155), samples=args.samples,
+                fixed_load=args.fixed_load,
                 enabled=args.enabled, ablation_arm=args.ablation_arm, aircraft=args.aircraft,
                 capture_first="otto" if args.otto_first else "human", trace=args.trace, first_human=fresh,
                 first_net_lbs=first["totals"]["weight_lbs"], first_gross_lbs=first["loadsheet"]["payload"],
@@ -219,12 +231,15 @@ def main():
     parser.add_argument("--ablation-arm", choices=ARMS)
     parser.add_argument("--aircraft", choices=("B752F", "B763F"), default="B752F")
     parser.add_argument("--otto-first", action="store_true")
+    parser.add_argument("--fixed-load", action="store_true", help="Book the same four explicitly selected AWBs in both arms.")
     parser.add_argument("--trace", action="store_true")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.samples < 1 or args.active < 0 or args.output.exists():
         parser.error("Choose positive samples, nonnegative inventory and a new output path.")
+    if args.fixed_load and (args.active < 158 or args.aircraft != "B752F"):
+        parser.error("The fixed-load comparison needs a B757F and at least 158 AWBs.")
     sys.path[:0] = [str(args.repo), str(args.repo / "tests")]
     with TemporaryDirectory(dir=args.scratch, prefix="dc06-benchmark-") as data:
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")

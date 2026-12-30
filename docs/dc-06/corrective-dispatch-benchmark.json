@@ -1,0 +1,3139 @@
+{
+  "bench-experimental-1000-B752F-A": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": false,
+    "ablation_arm": "A",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 1048.0856539979868,
+      "cpu_ms": 387.39581899999996,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 2400,
+    "first_gross_lbs": 2654,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "first_otto": {
+      "ms": 162.47101100088912,
+      "cpu_ms": 71.1269440000004,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 2400,
+    "otto_gross_lbs": 2654,
+    "supplemental_awbs": 0,
+    "supplemental_lbs": 0,
+    "process_peak_rss_kib": 157696,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 494.74,
+          "p95": 902.65
+        },
+        "cpu_ms": {
+          "median": 219.52,
+          "p95": 368.53
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 159.15,
+          "p95": 464.26
+        },
+        "cpu_ms": {
+          "median": 74.31,
+          "p95": 182.35
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 299.88,
+          "p95": 603.28
+        },
+        "cpu_ms": {
+          "median": 133.97,
+          "p95": 200.61
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 869.74,
+          "p95": 1602.2
+        },
+        "cpu_ms": {
+          "median": 317.24,
+          "p95": 593.44
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 330.42,
+          "p95": 703.82
+        },
+        "cpu_ms": {
+          "median": 95.27,
+          "p95": 149.52
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 199.89,
+          "p95": 385.53
+        },
+        "cpu_ms": {
+          "median": 41.19,
+          "p95": 73.68
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 167.45,
+          "p95": 416.05
+        },
+        "cpu_ms": {
+          "median": 41.78,
+          "p95": 61.2
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-experimental-1000-B752F-B-proxy": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": true,
+    "ablation_arm": "B-proxy",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 415.62860300109605,
+      "cpu_ms": 388.6990590000004,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 22598,
+    "first_gross_lbs": 25138,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 4,
+      "lbs": 22598.0
+    },
+    "first_otto": {
+      "ms": 63.1846289979876,
+      "cpu_ms": 63.1873220000001,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 22598,
+    "otto_gross_lbs": 25138,
+    "supplemental_awbs": 3,
+    "supplemental_lbs": 20198.0,
+    "process_peak_rss_kib": 153808,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 262.47,
+          "p95": 718.48
+        },
+        "cpu_ms": {
+          "median": 259.94,
+          "p95": 718.44
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 105.64,
+          "p95": 254.15
+        },
+        "cpu_ms": {
+          "median": 105.63,
+          "p95": 234.09
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 176.7,
+          "p95": 404.57
+        },
+        "cpu_ms": {
+          "median": 154.87,
+          "p95": 318.59
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 481.47,
+          "p95": 691.59
+        },
+        "cpu_ms": {
+          "median": 336.16,
+          "p95": 507.01
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 199.26,
+          "p95": 378.18
+        },
+        "cpu_ms": {
+          "median": 149.55,
+          "p95": 266.29
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 142.09,
+          "p95": 243.59
+        },
+        "cpu_ms": {
+          "median": 55.54,
+          "p95": 68.14
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 140.0,
+          "p95": 203.64
+        },
+        "cpu_ms": {
+          "median": 59.88,
+          "p95": 90.43
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-experimental-1000-B752F-B": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": true,
+    "ablation_arm": "B",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 3101.735465999809,
+      "cpu_ms": 1513.7171459999995,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 15802,
+    "first_gross_lbs": 17580,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 3,
+      "lbs": 15802.0
+    },
+    "first_otto": {
+      "ms": 630.4561249999097,
+      "cpu_ms": 237.25683199999992,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 15802,
+    "otto_gross_lbs": 17580,
+    "supplemental_awbs": 2,
+    "supplemental_lbs": 13402.0,
+    "process_peak_rss_kib": 154340,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 588.5,
+          "p95": 1060.72
+        },
+        "cpu_ms": {
+          "median": 448.07,
+          "p95": 857.52
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 196.57,
+          "p95": 505.91
+        },
+        "cpu_ms": {
+          "median": 163.63,
+          "p95": 437.7
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 242.46,
+          "p95": 733.01
+        },
+        "cpu_ms": {
+          "median": 183.36,
+          "p95": 576.62
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 524.99,
+          "p95": 875.64
+        },
+        "cpu_ms": {
+          "median": 335.46,
+          "p95": 591.88
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 287.03,
+          "p95": 600.1
+        },
+        "cpu_ms": {
+          "median": 157.02,
+          "p95": 278.87
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 173.34,
+          "p95": 426.68
+        },
+        "cpu_ms": {
+          "median": 60.26,
+          "p95": 122.03
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 168.1,
+          "p95": 320.28
+        },
+        "cpu_ms": {
+          "median": 58.17,
+          "p95": 132.83
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-experimental-1000-B752F-C": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": false,
+    "ablation_arm": "C",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 316.12649299859186,
+      "cpu_ms": 266.65767700000043,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 2400,
+    "first_gross_lbs": 2654,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "first_otto": {
+      "ms": 105.3471979976166,
+      "cpu_ms": 89.02883300000042,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 2400,
+    "otto_gross_lbs": 2654,
+    "supplemental_awbs": 0,
+    "supplemental_lbs": 0,
+    "process_peak_rss_kib": 156392,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 362.33,
+          "p95": 664.89
+        },
+        "cpu_ms": {
+          "median": 349.21,
+          "p95": 629.08
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 78.27,
+          "p95": 211.07
+        },
+        "cpu_ms": {
+          "median": 69.83,
+          "p95": 211.07
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 137.98,
+          "p95": 529.3
+        },
+        "cpu_ms": {
+          "median": 105.1,
+          "p95": 458.29
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 276.59,
+          "p95": 626.2
+        },
+        "cpu_ms": {
+          "median": 188.44,
+          "p95": 482.23
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 99.46,
+          "p95": 233.74
+        },
+        "cpu_ms": {
+          "median": 74.01,
+          "p95": 182.75
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 116.74,
+          "p95": 325.58
+        },
+        "cpu_ms": {
+          "median": 44.86,
+          "p95": 115.95
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 127.51,
+          "p95": 360.53
+        },
+        "cpu_ms": {
+          "median": 49.46,
+          "p95": 160.38
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-experimental-1000-B752F-D": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": true,
+    "ablation_arm": "D",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 604.3448729978991,
+      "cpu_ms": 575.6988359999999,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 15802,
+    "first_gross_lbs": 17580,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 3,
+      "lbs": 15802.0
+    },
+    "first_otto": {
+      "ms": 69.5827140007168,
+      "cpu_ms": 69.58724599999933,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 15802,
+    "otto_gross_lbs": 17580,
+    "supplemental_awbs": 2,
+    "supplemental_lbs": 13402.0,
+    "process_peak_rss_kib": 153980,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 221.18,
+          "p95": 380.88
+        },
+        "cpu_ms": {
+          "median": 221.03,
+          "p95": 380.86
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 88.66,
+          "p95": 276.66
+        },
+        "cpu_ms": {
+          "median": 88.66,
+          "p95": 276.64
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 176.65,
+          "p95": 481.83
+        },
+        "cpu_ms": {
+          "median": 158.77,
+          "p95": 457.35
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 348.4,
+          "p95": 843.03
+        },
+        "cpu_ms": {
+          "median": 280.35,
+          "p95": 708.04
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 181.53,
+          "p95": 456.13
+        },
+        "cpu_ms": {
+          "median": 140.55,
+          "p95": 352.39
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 123.57,
+          "p95": 363.52
+        },
+        "cpu_ms": {
+          "median": 56.56,
+          "p95": 114.99
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 216.28,
+          "p95": 351.88
+        },
+        "cpu_ms": {
+          "median": 82.97,
+          "p95": 132.27
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-final-1000-B763F-A": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": false,
+    "ablation_arm": null,
+    "aircraft": "B763F",
+    "capture_first": "otto",
+    "trace": false,
+    "first_human": {
+      "ms": 278.2605139982479,
+      "cpu_ms": 270.8446539999998,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 2400,
+    "first_gross_lbs": 2654,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "first_otto": {
+      "ms": 163.45385200111195,
+      "cpu_ms": 161.4570689999999,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 2400,
+    "otto_gross_lbs": 2654,
+    "supplemental_awbs": 0,
+    "supplemental_lbs": 0,
+    "process_peak_rss_kib": 159560,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 191.31,
+          "p95": 479.2
+        },
+        "cpu_ms": {
+          "median": 191.27,
+          "p95": 479.0
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 77.4,
+          "p95": 186.24
+        },
+        "cpu_ms": {
+          "median": 77.15,
+          "p95": 185.65
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 127.77,
+          "p95": 358.43
+        },
+        "cpu_ms": {
+          "median": 123.95,
+          "p95": 346.52
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 282.9,
+          "p95": 674.27
+        },
+        "cpu_ms": {
+          "median": 214.28,
+          "p95": 496.9
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 121.71,
+          "p95": 199.06
+        },
+        "cpu_ms": {
+          "median": 101.9,
+          "p95": 155.91
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 103.8,
+          "p95": 202.9
+        },
+        "cpu_ms": {
+          "median": 41.68,
+          "p95": 110.54
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 118.87,
+          "p95": 338.76
+        },
+        "cpu_ms": {
+          "median": 43.08,
+          "p95": 123.14
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-final-1000-B763F-B-proxy": {
+    "active_awbs": 1000,
+    "at_origin": 155,
+    "samples": 12,
+    "enabled": true,
+    "ablation_arm": "B-proxy",
+    "aircraft": "B763F",
+    "capture_first": "otto",
+    "trace": false,
+    "first_human": {
+      "ms": 263.1541060000018,
+      "cpu_ms": 240.3469389999997,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 33079,
+    "first_gross_lbs": 37143,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 4,
+      "lbs": 33079.0
+    },
+    "first_otto": {
+      "ms": 439.3962200010719,
+      "cpu_ms": 418.42781800000006,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 33079,
+    "otto_gross_lbs": 37143,
+    "supplemental_awbs": 3,
+    "supplemental_lbs": 30679.0,
+    "process_peak_rss_kib": 150368,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 178.82,
+          "p95": 400.55
+        },
+        "cpu_ms": {
+          "median": 178.53,
+          "p95": 399.95
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 71.47,
+          "p95": 162.61
+        },
+        "cpu_ms": {
+          "median": 71.27,
+          "p95": 158.69
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 113.28,
+          "p95": 241.72
+        },
+        "cpu_ms": {
+          "median": 107.58,
+          "p95": 233.21
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 492.86,
+          "p95": 1099.88
+        },
+        "cpu_ms": {
+          "median": 389.97,
+          "p95": 891.34
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 170.35,
+          "p95": 497.56
+        },
+        "cpu_ms": {
+          "median": 122.6,
+          "p95": 341.34
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 105.94,
+          "p95": 170.91
+        },
+        "cpu_ms": {
+          "median": 51.31,
+          "p95": 68.94
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 142.0,
+          "p95": 178.97
+        },
+        "cpu_ms": {
+          "median": 61.68,
+          "p95": 74.77
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-final-100000-B752F-A": {
+    "active_awbs": 100000,
+    "at_origin": 155,
+    "samples": 40,
+    "enabled": false,
+    "ablation_arm": null,
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 164.32178800096153,
+      "cpu_ms": 153.38057200000145,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 2400,
+    "first_gross_lbs": 2654,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "first_otto": {
+      "ms": 50.075705999915954,
+      "cpu_ms": 50.08050799999886,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 2400,
+    "otto_gross_lbs": 2654,
+    "supplemental_awbs": 0,
+    "supplemental_lbs": 0,
+    "process_peak_rss_kib": 191968,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 162.08,
+          "p95": 425.2
+        },
+        "cpu_ms": {
+          "median": 162.06,
+          "p95": 410.55
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 57.59,
+          "p95": 105.75
+        },
+        "cpu_ms": {
+          "median": 57.58,
+          "p95": 105.75
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 89.18,
+          "p95": 159.72
+        },
+        "cpu_ms": {
+          "median": 82.74,
+          "p95": 156.18
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 248.99,
+          "p95": 341.63
+        },
+        "cpu_ms": {
+          "median": 191.49,
+          "p95": 262.89
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 112.9,
+          "p95": 169.48
+        },
+        "cpu_ms": {
+          "median": 86.06,
+          "p95": 143.58
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 102.15,
+          "p95": 207.03
+        },
+        "cpu_ms": {
+          "median": 57.64,
+          "p95": 117.61
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 109.81,
+          "p95": 258.53
+        },
+        "cpu_ms": {
+          "median": 48.82,
+          "p95": 107.6
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-final-100000-B752F-B-proxy": {
+    "active_awbs": 100000,
+    "at_origin": 155,
+    "samples": 40,
+    "enabled": true,
+    "ablation_arm": "B-proxy",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 352.8207460003614,
+      "cpu_ms": 335.8199189999995,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 22598,
+    "first_gross_lbs": 25138,
+    "eligible_before": {
+      "awbs": 1,
+      "lbs": 2400.0
+    },
+    "eligible_after": {
+      "awbs": 4,
+      "lbs": 22598.0
+    },
+    "first_otto": {
+      "ms": 96.87565099739004,
+      "cpu_ms": 96.82928400000002,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 22598,
+    "otto_gross_lbs": 25138,
+    "supplemental_awbs": 3,
+    "supplemental_lbs": 20198.0,
+    "process_peak_rss_kib": 217796,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 181.39,
+          "p95": 386.08
+        },
+        "cpu_ms": {
+          "median": 181.36,
+          "p95": 371.75
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 67.99,
+          "p95": 110.58
+        },
+        "cpu_ms": {
+          "median": 67.96,
+          "p95": 110.58
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 121.79,
+          "p95": 262.4
+        },
+        "cpu_ms": {
+          "median": 116.0,
+          "p95": 253.5
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 252.29,
+          "p95": 327.64
+        },
+        "cpu_ms": {
+          "median": 195.96,
+          "p95": 258.81
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 119.49,
+          "p95": 152.8
+        },
+        "cpu_ms": {
+          "median": 97.04,
+          "p95": 125.72
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 123.48,
+          "p95": 220.14
+        },
+        "cpu_ms": {
+          "median": 59.26,
+          "p95": 107.58
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 132.63,
+          "p95": 250.97
+        },
+        "cpu_ms": {
+          "median": 61.05,
+          "p95": 120.85
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-final-fixed-100000-B752F-A": {
+    "active_awbs": 100000,
+    "at_origin": 158,
+    "samples": 30,
+    "fixed_load": true,
+    "enabled": false,
+    "ablation_arm": null,
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 212.2057999986282,
+      "cpu_ms": 207.98035299999995,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 22500,
+    "first_gross_lbs": 23770,
+    "eligible_before": {
+      "awbs": 4,
+      "lbs": 22500.0
+    },
+    "eligible_after": {
+      "awbs": 4,
+      "lbs": 22500.0
+    },
+    "first_otto": {
+      "ms": 22.045854999305448,
+      "cpu_ms": 22.04817999999964,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 22500,
+    "otto_gross_lbs": 23770,
+    "supplemental_awbs": 0,
+    "supplemental_lbs": 0,
+    "process_peak_rss_kib": 191756,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 147.39,
+          "p95": 260.44
+        },
+        "cpu_ms": {
+          "median": 147.39,
+          "p95": 255.28
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 21.07,
+          "p95": 46.59
+        },
+        "cpu_ms": {
+          "median": 21.08,
+          "p95": 46.59
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 96.44,
+          "p95": 190.94
+        },
+        "cpu_ms": {
+          "median": 88.43,
+          "p95": 189.73
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 199.12,
+          "p95": 363.03
+        },
+        "cpu_ms": {
+          "median": 172.74,
+          "p95": 299.38
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 54.19,
+          "p95": 96.89
+        },
+        "cpu_ms": {
+          "median": 41.6,
+          "p95": 88.44
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 88.27,
+          "p95": 134.41
+        },
+        "cpu_ms": {
+          "median": 53.96,
+          "p95": 92.42
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 58.21,
+          "p95": 227.96
+        },
+        "cpu_ms": {
+          "median": 37.94,
+          "p95": 116.56
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  },
+  "bench-final-fixed-100000-B752F-B-proxy": {
+    "active_awbs": 100000,
+    "at_origin": 158,
+    "samples": 30,
+    "fixed_load": true,
+    "enabled": true,
+    "ablation_arm": "B-proxy",
+    "aircraft": "B752F",
+    "capture_first": "human",
+    "trace": false,
+    "first_human": {
+      "ms": 205.13522699911846,
+      "cpu_ms": 196.994707,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "first_net_lbs": 22500,
+    "first_gross_lbs": 23770,
+    "eligible_before": {
+      "awbs": 4,
+      "lbs": 22500.0
+    },
+    "eligible_after": {
+      "awbs": 4,
+      "lbs": 22500.0
+    },
+    "first_otto": {
+      "ms": 26.85092799947597,
+      "cpu_ms": 26.85627700000026,
+      "statements": 0,
+      "writer_transactions": 0,
+      "writer_phase_ms": 0,
+      "writer_entry_ms": 0,
+      "automatic_selection_ms": 0,
+      "departure_capture_ms": 0
+    },
+    "otto_net_lbs": 22500,
+    "otto_gross_lbs": 23770,
+    "supplemental_awbs": 0,
+    "supplemental_lbs": 0,
+    "process_peak_rss_kib": 191920,
+    "timings": {
+      "human_loadsheet": {
+        "ms": {
+          "median": 156.89,
+          "p95": 230.67
+        },
+        "cpu_ms": {
+          "median": 156.89,
+          "p95": 230.65
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "otto_loadsheet": {
+        "ms": {
+          "median": 22.57,
+          "p95": 126.54
+        },
+        "cpu_ms": {
+          "median": 22.57,
+          "p95": 126.54
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "booking": {
+        "ms": {
+          "median": 96.07,
+          "p95": 219.25
+        },
+        "cpu_ms": {
+          "median": 90.01,
+          "p95": 205.71
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_human": {
+        "ms": {
+          "median": 193.55,
+          "p95": 321.66
+        },
+        "cpu_ms": {
+          "median": 177.68,
+          "p95": 299.89
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "concurrent_otto": {
+        "ms": {
+          "median": 57.05,
+          "p95": 98.76
+        },
+        "cpu_ms": {
+          "median": 42.83,
+          "p95": 70.48
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_live_concurrent": {
+        "ms": {
+          "median": 89.63,
+          "p95": 163.73
+        },
+        "cpu_ms": {
+          "median": 54.26,
+          "p95": 90.61
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      },
+      "acars_checkpoint_concurrent": {
+        "ms": {
+          "median": 67.47,
+          "p95": 128.01
+        },
+        "cpu_ms": {
+          "median": 42.33,
+          "p95": 81.48
+        },
+        "statements": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_transactions": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_phase_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "writer_entry_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "automatic_selection_ms": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "departure_capture_ms": {
+          "median": 0.0,
+          "p95": 0
+        }
+      }
+    }
+  }
+}
