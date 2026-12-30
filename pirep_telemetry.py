@@ -99,6 +99,11 @@ def decode(version, encoding, size, digest, payload):
     return raw.decode("utf-8")
 
 
+def serialize_detail(detail):
+    """Use compact JSON with the same values and SQLite/reader compatibility."""
+    return json.dumps(detail, separators=(",", ":"))
+
+
 def split_filing(detail):
     """Move known recorder fields out of a new ACARS report before its write lock."""
     telemetry = {key: detail[key] for key in detail if key in FIELDS}
