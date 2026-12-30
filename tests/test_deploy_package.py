@@ -36,7 +36,8 @@ def test_venv_folders_are_not_packaged():
 
 def test_program_files_and_reference_data_still_ship():
     for rel in ("app.py", "analysis.py", "static/app/01-core.js", "app_bundle.py", "acars_client/client.py", "acars_client/ui.html",
-                "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json", "data/cargo_markets.json"):
+                "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json",
+                "data/cargo_markets.json", "data/cargo_market_calibration.json"):
         assert _wanted(rel), rel
 
 
@@ -58,7 +59,8 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     result = subprocess.run(
         [sys.executable, "-c", """
 import hashlib
-import app, uld_load
+import app, cargo_markets, uld_load
+assert cargo_markets.potential_market("KCVG", "KSFO")["allocated_lbs_day"] > 0
 assert app.PUBLIC_MODE and uld_load.profile('MD11F')
 client = app.app.test_client()
 prefix = '/static/fleet/profiles/'
