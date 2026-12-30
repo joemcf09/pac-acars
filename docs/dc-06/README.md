@@ -1,6 +1,6 @@
-# DC-06 · Research-based cargo demand and commercial optimization
+# DC-06 · Departure-backed cargo generation
 
-**Draft. Keep Departure-backed cargo generation disabled.** The [corrective ablation](corrective-ablation.md) evaluates the narrowed draft. The [earlier combined-candidate replay](research-verification.md) and [calibration assessment](research.md) retain the original evidence and sources.
+**Draft. Keep Departure-backed cargo generation disabled.** The final report covers the matched 90-day verification for the narrowed draft. The earlier studies retain the model comparisons and calibration sources. [Final validation](final-validation.md) · [Corrective ablation](corrective-ablation.md) · [Combined-candidate replay](research-verification.md) · [Calibration assessment](research.md)
 
 ## Architecture and root cause
 
@@ -37,6 +37,7 @@ The current staging recommendation covers the feature-off smoke test in step 1. 
 
 ## Evidence
 
+- [Final network and operational validation](final-validation.md)
 - [Corrective ablation and readiness](corrective-ablation.md)
 - [Historical combined-candidate replay and verification report](research-verification.md)
 - [Calibration evidence](calibration-evidence.json.gz)

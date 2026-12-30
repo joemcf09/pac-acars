@@ -1,0 +1,44 @@
+{
+  "lane": "VHHH–RCTP",
+  "definition": "Observed completed onward flights and their unused gross payload with existing packing, between recorded unload and customer promise. Counts do not assert that a shipment passed every packing or handling constraint.",
+  "mixed_candidate": [
+    {
+      "seed": 1619,
+      "future_sector_count": 49,
+      "median_eligible_lbs": 89783.0,
+      "median_payload_allowance_lbs": 43900,
+      "median_gross_pct": 93.35,
+      "expired_spot_awbs": 38,
+      "classification": {
+        "all_observed_sectors_lacked_gross_room_for_addition": 32,
+        "some_observed_gross_room": 6
+      }
+    },
+    {
+      "seed": 231,
+      "future_sector_count": 46,
+      "median_eligible_lbs": 102428.0,
+      "median_payload_allowance_lbs": 43900.0,
+      "median_gross_pct": 92.05,
+      "expired_spot_awbs": 82,
+      "classification": {
+        "all_observed_sectors_lacked_gross_room_for_addition": 56,
+        "some_observed_gross_room": 25,
+        "no_observed_sector_before_promise": 1
+      }
+    },
+    {
+      "seed": 947,
+      "future_sector_count": 46,
+      "median_eligible_lbs": 95146.0,
+      "median_payload_allowance_lbs": 43900.0,
+      "median_gross_pct": 93.91,
+      "expired_spot_awbs": 88,
+      "classification": {
+        "some_observed_gross_room": 14,
+        "all_observed_sectors_lacked_gross_room_for_addition": 68,
+        "no_observed_sector_before_promise": 6
+      }
+    }
+  ]
+}

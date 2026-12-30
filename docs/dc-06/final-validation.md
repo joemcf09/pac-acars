@@ -29,7 +29,104 @@ The daily 747 uses the tracked VHHH–PANC–KCVG–PANC–VHHH programme. Ancho
 
 Commercial completions are economic arrival records in the period. Planned offers use the scheduled departure window and are reported separately because an operation can cross a period boundary. Empty commercial flights have zero net commercial weight. The network roster has no deliberate empty commercial requests. The controlled pilot fixture tests the explicit empty option, and the network audit reports positioning separately. Equipment tare is part of the gross payload equation. Dated and Basic sectors are classified against their actual timetable occurrences. Inventory age, on-hand freight and warehouse pressure are daily snapshots. Within each matched pair, mean occupancy includes the same union of warehouse stations across both arms and all three periods, with zero occupancy where a station has no freight that day. The independent warehouse dwell measure uses completed stays from intake or unloading to the next physical departure. It excludes continued custody through a technical stop and still-open stays. Final freight weight and shipments count their first final event once. Warehouse transfer arrivals exclude retained same-aircraft technical custody. Beyond-deadline inventory awaiting onward lift is reported as stranded at the cutoff.
 
+Network daily turnover measures final deliveries as a percentage of that day's delivered and waiting AWBs combined. Pacific station turnover uses physical departures per day divided by mean sampled on-hand AWBs. Revenue excludes ULD tare. Net and gross weight utilization use the same allowed gross payload denominator. Volume and occupied ULD positions are measured against compatible aircraft capacity.
+
 Recorded operating contribution is the finance report for the same UTC ledger window. Sector costs and fully allocated flight economics retain their own reconciliation basis. The fleet sensitivity shows modeled calendar ownership and dry-lease costs with embedded flight ownership removed. It also retains a separate road delivery cost estimate for existing road commitments. Each full period and each 30-day period gets its own treasury audit. The preceding 90-day combined-candidate and shorter corrective screening remain preserved as separate evidence.
+
+## Network replay results
+
+A → B denotes upstream → departure-backed. Net load in the per-seed tables is net freight divided by the total allowed gross payload over completed commercial sectors. The raw and audit archives also report the sector-level median and distribution. Each 30-day row is its own operating window.
+
+### Basic-dominant
+
+| Seed | Planned | Completed | Unintended empty | Maintenance holds | Median eligible lb | Net load | Final AWBs | On time | Contribution |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 231 | 3,024 → 3,024 | 2,334 → 2,334 | 30 → 21 | 152 → 152 | 99,144 → 100,215 | 49.98% → 50.68% | 13,429 → 13,769 | 79.63% → 79.34% | $40.19M → $43.91M |
+| 947 | 2,926 → 2,926 | 2,298 → 2,298 | 25 → 16 | 148 → 148 | 97,822 → 99,652 | 50.07% → 50.95% | 12,907 → 13,362 | 78.82% → 79.49% | $37.67M → $42.22M |
+| 1619 | 3,002 → 3,002 | 2,269 → 2,269 | 29 → 13 | 194 → 194 | 101,978 → 100,599 | 51.77% → 52.06% | 13,023 → 13,158 | 79.20% → 79.58% | $45.26M → $47.13M |
+
+| Seed | Measured days | Final AWBs | Expired | Transfer arrivals | Overdue on hand | End stock | Inventory age | Peak station occupancy | Contribution |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 231 | 1–30 | 4,915 → 5,074 | 2,404 → 2,378 | 607 → 549 | 97 → 104 | 700 → 710 | 37.2 h → 37.2 h | 89.27% → 89.58% | $13.89M → $14.93M |
+| 231 | 31–60 | 4,402 → 4,501 | 2,460 → 2,416 | 512 → 548 | 105 → 90 | 674 → 629 | 37.8 h → 38.5 h | 87.41% → 91.47% | $12.96M → $14.26M |
+| 231 | 61–90 | 4,112 → 4,194 | 2,460 → 2,346 | 500 → 484 | 113 → 111 | 670 → 646 | 39.2 h → 39.0 h | 86.36% → 86.47% | $13.35M → $14.72M |
+| 947 | 1–30 | 4,684 → 4,765 | 2,394 → 2,418 | 619 → 547 | 106 → 102 | 677 → 674 | 38.0 h → 37.8 h | 89.24% → 89.20% | $14.39M → $15.04M |
+| 947 | 31–60 | 4,254 → 4,433 | 2,320 → 2,357 | 569 → 541 | 90 → 95 | 634 → 638 | 38.5 h → 37.5 h | 88.29% → 89.99% | $12.52M → $14.43M |
+| 947 | 61–90 | 3,969 → 4,164 | 2,416 → 2,345 | 516 → 494 | 102 → 103 | 669 → 653 | 38.8 h → 38.8 h | 89.47% → 87.82% | $10.76M → $12.74M |
+| 1619 | 1–30 | 4,712 → 4,749 | 2,528 → 2,496 | 592 → 591 | 96 → 105 | 666 → 663 | 38.0 h → 38.5 h | 87.98% → 92.28% | $15.78M → $16.27M |
+| 1619 | 31–60 | 4,329 → 4,376 | 2,426 → 2,424 | 519 → 509 | 99 → 92 | 685 → 692 | 39.2 h → 38.2 h | 89.46% → 91.81% | $14.58M → $15.41M |
+| 1619 | 61–90 | 3,982 → 4,033 | 2,435 → 2,408 | 503 → 481 | 130 → 126 | 642 → 632 | 39.5 h → 39.0 h | 85.19% → 88.37% | $14.90M → $15.45M |
+
+### Mixed
+
+| Seed | Planned | Completed | Unintended empty | Maintenance holds | Median eligible lb | Net load | Final AWBs | On time | Contribution |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 231 | 3,024 → 3,024 | 2,482 → 2,482 | 35 → 10 | 152 → 152 | 96,648 → 102,312 | 49.16% → 50.94% | 14,918 → 15,404 | 82.24% → 83.33% | $38.21M → $46.01M |
+| 947 | 2,926 → 2,926 | 2,448 → 2,448 | 30 → 18 | 148 → 148 | 95,131 → 98,967 | 49.19% → 50.57% | 14,375 → 14,612 | 82.95% → 83.07% | $35.22M → $40.43M |
+| 1619 | 3,002 → 3,002 | 2,439 → 2,439 | 34 → 8 | 194 → 194 | 99,950 → 101,925 | 50.01% → 51.35% | 14,432 → 14,771 | 83.41% → 84.09% | $39.79M → $45.32M |
+
+| Seed | Measured days | Final AWBs | Expired | Transfer arrivals | Overdue on hand | End stock | Inventory age | Peak station occupancy | Contribution |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 231 | 1–30 | 5,365 → 5,583 | 2,436 → 2,389 | 753 → 875 | 97 → 110 | 687 → 705 | 36.5 h → 36.2 h | 90.39% → 91.20% | $13.38M → $16.45M |
+| 231 | 31–60 | 4,883 → 5,075 | 2,505 → 2,556 | 646 → 726 | 115 → 104 | 717 → 686 | 37.5 h → 37.5 h | 87.25% → 85.84% | $11.97M → $15.04M |
+| 231 | 61–90 | 4,670 → 4,746 | 2,682 → 2,687 | 601 → 766 | 115 → 124 | 729 → 718 | 38.8 h → 38.0 h | 86.27% → 86.31% | $12.86M → $14.52M |
+| 947 | 1–30 | 5,046 → 5,166 | 2,519 → 2,529 | 750 → 817 | 116 → 101 | 688 → 688 | 36.5 h → 37.2 h | 89.75% → 90.66% | $13.40M → $15.25M |
+| 947 | 31–60 | 4,784 → 4,866 | 2,686 → 2,654 | 711 → 827 | 103 → 96 | 695 → 683 | 38.2 h → 38.2 h | 88.86% → 86.52% | $11.49M → $12.95M |
+| 947 | 61–90 | 4,545 → 4,580 | 2,749 → 2,832 | 643 → 774 | 117 → 116 | 704 → 702 | 39.0 h → 39.0 h | 88.81% → 86.69% | $10.34M → $12.24M |
+| 1619 | 1–30 | 5,129 → 5,268 | 2,576 → 2,569 | 731 → 864 | 103 → 93 | 668 → 660 | 37.2 h → 37.0 h | 88.33% → 86.00% | $12.68M → $15.30M |
+| 1619 | 31–60 | 4,780 → 4,915 | 2,566 → 2,575 | 622 → 733 | 77 → 87 | 703 → 679 | 37.0 h → 37.0 h | 89.33% → 87.89% | $13.40M → $15.01M |
+| 1619 | 61–90 | 4,523 → 4,588 | 2,677 → 2,703 | 593 → 700 | 123 → 113 | 697 → 644 | 38.2 h → 39.2 h | 86.70% → 85.00% | $13.71M → $15.01M |
+
+### Roster totals and sustainability
+
+| Metric over three replications | Basic-dominant | Mixed |
+| --- | ---: | ---: |
+| Commercial sectors in both arms | 6,901 Basic | 2,487 Basic and 4,882 dated |
+| Unintended empty commercial sectors | 84 → 50 | 99 → 36 |
+| Direct maintenance holds in both arms | 494 | 494 |
+| Completed positioning sectors | 5 → 5 | 0 → 0 |
+| Net load factor, fleet payload-weighted | 50.59% → 51.22% | 49.45% → 50.95% |
+| Net load factor, mean across sectors | 58.70% → 59.13% | 57.95% → 58.84% |
+| Gross payload utilization | 54.97% → 55.67% | 53.76% → 55.39% |
+| Net load on closed two-sector duties, outbound | 44.67% → 45.36% | 43.04% → 45.49% |
+| Net load on closed two-sector duties, return | 57.02% → 57.64% | 56.08% → 56.59% |
+| Unique final deliveries | 39,359 → 40,289 | 43,725 → 44,787 |
+| Unique delivered freight | 361.06M → 367.84M lb | 388.89M → 395.81M lb |
+| Delivered by promise | 79.22% → 79.47% | 82.86% → 83.50% |
+| Organic intake | 60,807 → 60,678 AWBs | 66,941 → 66,176 AWBs |
+| Departure-backed intake | 0 → 758 AWBs | 0 → 1,907 AWBs |
+| All-source admitted net freight | 543.29M → 545.63M lb | 582.30M → 589.90M lb |
+| Expired AWBs | 21,843 → 21,588 | 23,396 → 23,494 |
+| Physical warehouse transfer arrivals | 4,937 → 4,744 | 6,050 → 7,082 |
+| AWBs with multiple transfers | 636 → 599 | 901 → 1,021 |
+| Overdue on hand at the cutoff | 345 → 340 | 355 → 353 |
+| Overdue after transfer at the cutoff | 73 → 71 | 67 → 78 |
+| Closing warehouse inventory | 1,981 → 1,931 AWBs | 2,130 → 2,064 AWBs |
+| Closing warehouse freight | 17.26M → 16.69M lb | 17.94M → 17.39M lb |
+| Recognized revenue | $559.82M → $570.38M | $600.77M → $620.11M |
+| Recorded operating expense | $436.70M → $437.13M | $487.55M → $488.35M |
+| Recorded operating contribution | $123.12M → $133.26M | $113.22M → $131.76M |
+| Modeled result with calendar ownership | $12.70M → $22.99M | $5.18M → $23.79M |
+| Modeled result with dry-lease calendar rent | −$12.91M → −$2.62M | −$20.44M → −$1.83M |
+| Existing road feeder cost sensitivity | $2.23M → $2.26M | $2.70M → $2.67M |
+| Profitable closed duties | 2,713 → 2,772 | 2,848 → 2,937 |
+
+The Basic roster completed 5,487 human and 1,414 Otto commercial sectors in each arm. The mixed roster completed 5,854 human and 1,515 Otto sectors in each arm. Basic logged 140 completed maintenance visits and 1,750 hours from induction to completion over the measured windows. Mixed logged 146 and 1,774 hours. These counts exclude open work orders at the cutoff. Each arm had the same maintenance outcomes in each pair. The archives distinguish direct maintenance holds from subsequent missed legs, which can follow a hold, unavailable tail or incomplete predecessor.
+
+Together the six paired replications completed 14,270 commercial sectors per arm. Operating contribution rose by $28.68M, or 12.1%. Unintended empty sectors fell from 183 to 86, unique final deliveries rose from 83,084 to 85,076, and on-time delivery improved from 81.14% to 81.59%. Final deliveries and contribution increased in all 18 matched 30-day windows. The candidate's organic intake was slightly lower in both rosters. It generated 758 Basic and 1,907 mixed departure-backed AWBs, with 4.53M and 12.66M lb captured out of 16.39M and 30.77M lb of modeled supplemental offers. The uncaptured opportunities total 11.86M and 18.11M lb respectively. Intake itself earns zero transport revenue. Existing custody and settlement records support the increase.
+
+| Roster | B advantage, days 1–30 | B advantage, days 31–60 | B advantage, days 61–90 |
+| --- | ---: | ---: | ---: |
+| Basic-dominant | +$2.18M, +277 final AWBs | +$4.05M, +325 final AWBs | +$3.91M, +328 final AWBs |
+| Mixed | +$7.55M, +477 final AWBs | +$6.13M, +409 final AWBs | +$4.86M, +176 final AWBs |
+
+The mixed uplift narrowed in each window and remained positive in the last 30 days. Mixed expiry changed by −44, +28 and +114 across the three windows, respectively. B delivered more on time in each mixed pair, while the final number of overdue transferred shipments rose by 11 across the roster. The Basic roster ended with 255 fewer expiries, and the final 30 days accounted for 212 of that reduction. Both rosters ended with less warehouse stock in every pair. Mean station occupancy over 90 days was 5.60%–5.78% in the Basic candidate and 5.75%–5.82% in the mixed candidate. Actual median warehouse dwell held at 41.5 hours in all Basic B replications and was 35.0–35.5 hours in mixed B, down from 37–38 hours in mixed A. The busiest sampled station reached 92.28% in Basic B and 91.20% in mixed B. Mean daily turnover improved in every seed, from 17.31%–17.63% to 17.54%–18.03% in Basic and from 18.30%–18.77% to 18.51%–19.35% in mixed.
+
+All 339 mixed departure-backed expiries occurred after transfer. The VHHH–RCTP onward lane accounted for 208. Seven had no completed onward flight in time, 156 had too little remaining gross payload on every observed timely sector, and 45 had some gross room on at least one sector. The gross room check does not establish ULD, cube, handling or prioritization compatibility. The lane's median payload allowance was 43,900 lb. Its median eligible pool was 89,783–102,428 lb across the three seeds and median gross utilization was 92.05%–93.91%. This is a localized onward capacity issue to observe in staging. The replay used the existing rules for air and road routing. [Onward capacity diagnosis](final-onward-capacity.json)
+
+The fleet sensitivities retain identical tail types and capital assumptions within each pair. Both network rosters still show a calendar dry-lease loss. Sector fuel, crew, maintenance, ownership, landing and navigation costs matched within each roster total. Recorded sector handling rose by $0.27M for Basic and $0.73M for mixed. The modeled road charges cover existing commitments. The audit includes revenue, margin, expense, road costs, net and gross loading, cube, ULD positions, distribution, completed duty economics, misses and inventory by seed and period.
+
+Each of the 12 independent ledgers reconciled over the full 90 days and the three separate 30-day windows. All 48 treasury differences were zero. The checks found zero duplicate final deliveries, duplicate flight movements, overlapping settlement coverage, settlements above frozen AWB value, finished AWBs with open reservations, inconsistent departure awards or repeated transfer stations. [Independent audits and configuration](final-network-audit.json.gz) · [Twelve replay archives and tail records](network-replays/)
 
 ## Dated-heavy sensitivity
 
