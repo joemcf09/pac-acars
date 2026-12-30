@@ -181,3 +181,79 @@ def test_oversized_rows_count_toward_inline_storage(tmp_path, monkeypatch):
     assert result["errors"]["oversized_inline"] == 2
     assert result["totals"]["inline_bytes"] == result["columns"]["detail"]
     assert result["totals"]["unclassified_bytes"] > 4096
+
+
+@pytest.mark.parametrize("layout", ("regular", "compact"))
+def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timezone
+    import time
+
+    import app as A
+    import otto
+    from flightgen import fly
+    from otto_fixtures import dispatch_body, policy, stock, submit
+    from tracker import FlightRecorder
+
+    owner, *_ = clients(A, tmp_path, monkeypatch)
+    if layout == "regular":
+        monkeypatch.setattr(telemetry, "serialize_detail", json.dumps)
+    with closing(A.db()) as con, con:
+        assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        con.execute("INSERT INTO airframes(reg,type,location,status) VALUES('NADM03A','B733F','KCVG','Booked')")
+    now = int(time.time())
+    frame, = stock(A, 1, now=now)
+    confirmation = policy(owner, True, 5)
+    departure = datetime.fromtimestamp(now+900, timezone.utc).isoformat()
+    flight, _, _ = submit(owner, confirmation, dispatch_body("PAC7001", frame, departure=departure))
+    assert otto.advance(A.db, A.app.logger, clock=lambda: now+900) == (1, 0)
+    with closing(A.db()) as con:
+        due = con.execute("SELECT in_at FROM otto_flights WHERE id=?", (flight,)).fetchone()[0]
+
+    mission = A.ROUTES["PAC1022"]
+    booking = {"mission":mission, "aircraft":"B733F", "ofp":None, "flight_number":"PAC1022",
+               "airframe":"NADM03A", "requested_at":time.time()}
+    recorder = FlightRecorder(booking)
+    runways = A.analysis.runways(Path(A.__file__).parent / "data")
+    for sample in fly("KCVG", runways["KCVG"][0][0], "KCLT", runways["KCLT"][0][0]):
+        recorder.update(sample)
+    A.save_booking(booking, "PAC0001")
+    monkeypatch.setitem(A.SESSIONS, "PAC0001", dict(A.SESSION_BLANK, recorder=recorder))
+    holding, requesting, release = Event(), Event(), Event()
+    effects = A.va.apply_pirep_effects
+
+    def hold_filing(*args, **kwargs):
+        result = effects(*args, **kwargs)
+        holding.set()
+        assert release.wait(5)
+        return result
+
+    def observed_db():
+        connection = A.db()
+        connection.set_trace_callback(lambda sql: requesting.set() if sql == "BEGIN IMMEDIATE" else None)
+        return connection
+
+    monkeypatch.setattr(A.va, "apply_pirep_effects", hold_filing)
+    metrics = {}
+    start = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        filed = pool.submit(owner.post, "/api/pirep", json={})
+        try:
+            assert holding.wait(5)
+            arrived = pool.submit(otto.advance, observed_db, A.app.logger, clock=lambda: due+120, metrics=metrics)
+            assert requesting.wait(5)
+            time.sleep(.035)
+        finally:
+            release.set()
+        response = filed.result(timeout=10)
+        filing_ms = (time.perf_counter()-start)*1000
+        assert response.status_code == 200, response.json
+        assert arrived.result(timeout=10) == (2, 0)
+    assert metrics["writer_wait_ms"] >= 25 and metrics["interruption"] is None
+    with closing(A.db()) as con:
+        assert con.execute("SELECT COUNT(*) FROM pireps WHERE booking_key=?", (str(booking["requested_at"]),)).fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM otto_audit WHERE flight_id=? AND event='completed'", (flight,)).fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM mx_movements WHERE flight_id=?", (flight,)).fetchone()[0] == 1
+        assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (frame[1],)).fetchone()[0] is None
+    print(f"{layout}: filing {filing_ms:.1f} ms, Otto writer wait {metrics['writer_wait_ms']} ms, "
+          f"Otto commit {metrics['commit_ms']} ms")
