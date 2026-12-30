@@ -1,6 +1,6 @@
 """Measure real stocking passes on a private, deterministic 24-hour catalogue fixture."""
 from argparse import ArgumentParser
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 import gzip
 import json
@@ -105,6 +105,8 @@ def run(args):
     commit = subprocess.check_output(["git", "-C", str(runtime), "rev-parse", "HEAD"], text=True).strip()
     if args.output.exists():
         raise ValueError("Choose a fresh result path.")
+    if args.reuse_fixed_legacy_plan and (args.network != "legacy" or args.days != 1):
+        raise ValueError("Fixed-plan reuse is for single-day, unchanged legacy publications only.")
     sys.path.insert(0, str(runtime))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="daily-validation-", dir=args.output.parent) as data:
@@ -116,7 +118,8 @@ def run(args):
             cargo_orders_enabled=False, departure_backed_cargo=False, ordinary_cargo_enabled=True,
             strategic_cargo_enabled=args.case in "DE")
         app.save_json(app.SETTINGS_PATH, settings)
-        with patch.object(app.time, "time", return_value=now) as clock:
+        with ExitStack() as stack:
+            clock = stack.enter_context(patch.object(app.time, "time", return_value=now))
             with closing(app.db()) as con, con:
                 config = configure(app, con, args, now)
                 routes = app.commercial_connectivity(con, now, days=1)
@@ -127,6 +130,9 @@ def run(args):
                              "references": getattr(market,"references",None), "factors": getattr(market,"factors",None)}
                             for market in markets.values()]
                 initial = seed_stock(app, con, args, routes, now)
+            if args.reuse_fixed_legacy_plan:
+                stack.enter_context(patch.object(app, "commercial_connectivity", return_value=routes))
+                stack.enter_context(patch.object(app.cargo_daily, "build", return_value=markets))
             ticks, reports = [], []
             duplicate_checks = []
             for day in range(args.days):
@@ -149,7 +155,8 @@ def run(args):
                     reports.append(snapshot(con, int(now//DAY)+day))
             report = dict(runtime_commit=commit, case=args.case, seed=args.seed, network=args.network,
                           fixture=args.fixture, start=now, expected_markets=expected, windows=ticks, days=reports,
-                          settings=config, initial_inventory=initial, duplicate_checks=duplicate_checks)
+                          settings=config, initial_inventory=initial, duplicate_checks=duplicate_checks,
+                          reused_fixed_publication=args.reuse_fixed_legacy_plan)
     with gzip.open(args.output, "xt") as out:
         json.dump(report, out, separators=(",", ":"))
 
@@ -163,5 +170,7 @@ if __name__ == "__main__":
     parser.add_argument("--network", choices=("legacy", "basic", "mixed"), default="legacy")
     parser.add_argument("--fixture", choices=("cold", "configured", "partial", "pressure", "reserved"), default="cold")
     parser.add_argument("--days", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--reuse-fixed-legacy-plan", action="store_true",
+                        help="Reuse an immutable catalogue plan without changing writer or generation limits.")
     parser.add_argument("--output", type=Path, required=True)
     run(parser.parse_args())

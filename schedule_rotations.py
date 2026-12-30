@@ -561,9 +561,10 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
         opportunities_data = []
         for legs, candidate in choices:
             allocation = commitment(legs, candidate)
-            assigned = allocation["aircraft"] if allocation else candidate["aircraft"][0] if candidate["asset"] else None
+            asset = allocation["asset"] if allocation else candidate.get("asset")
+            assigned = allocation["aircraft"] if allocation else candidate["aircraft"][0] if asset else None
             opportunities_data.append(dict(id=candidate["id"], day=legs[0]["service_day"], mode=candidate["mode"],
-                types=candidate["aircraft"], assigned=assigned, asset=allocation["asset"] if allocation else candidate["asset"],
+                types=candidate["aircraft"], assigned=assigned, asset=asset,
                 path=[r["destination"] for r in legs], sectors=[r["id"] for r in legs],
                 departure=legs[0]["dep"], allocation_state=candidate["instance_status"], published=candidate["published"]))
         commitments = {}

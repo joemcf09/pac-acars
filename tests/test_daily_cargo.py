@@ -47,6 +47,15 @@ def test_daily_without_history_and_one_click_fill():
             for mission, aircraft in sources.items():
                 preview = json_ok(pilot.post("/api/plan/loadsheet", json={"mission_id": mission, "aircraft": aircraft}))
                 assert preview["cargo_transfer_ids"], (mission, aircraft)
+            from otto_fixtures import policy
+
+            confirmation = policy(staff, True, 6)
+            with closing(A.db()) as con, con:
+                con.execute("INSERT INTO airframes(reg,type,location,status) VALUES('DC7A-FILL','B752F','MPTO','Available')")
+            otto = json_ok(staff.post("/api/staff/otto/loadsheet", headers={"X-Otto-Confirmation": confirmation},
+                json=dict(network="legacy", source_id="PAC2046", registration="DC7A-FILL", cargo_ids=None)))
+            assert otto["cargo_ids"]
+            assert otto["loadsheet"]["totals"]["loaded_payload_lbs"] > otto["loadsheet"]["totals"]["weight_lbs"]
             body = {"mission_id":"PAC1146", "aircraft":"B752F"}
             plan = json_ok(pilot.post("/api/plan/loadsheet", json=body))
             assert plan["cargo_transfer_ids"]

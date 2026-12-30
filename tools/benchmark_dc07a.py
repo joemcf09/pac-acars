@@ -1,6 +1,7 @@
 """Run the frozen DC-06 concurrency workload against the daily worker or upstream."""
 from argparse import ArgumentParser
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,10 @@ import time
 from unittest.mock import patch
 
 from replay_dc07a import BASELINE, DC06, ROOT
+
+
+CURRENT_MAIN = "e8ac39185b377913455a94ee450981a84295836a"
+PRIOR_DAILY = "0366cbd8842551484f29c0475620062a2ffb054a"
 
 
 def seed_terminal(con, count, now):
@@ -32,13 +37,47 @@ def seed_terminal(con, count, now):
             (event, event, stamp, status, details))
 
 
+def prepare_human_reports(app, count):
+    import auth
+    from flightgen import DATA, fly
+    from otto_fixtures import stock
+    from test_staff_schedules import PASSWORD, json_ok
+    from tracker import FlightRecorder
+
+    route = app.ROUTES["PAC1103"]
+    origin, destination = (route[key]["icao"] for key in ("origin", "destination"))
+    runways = json.loads((DATA / "runways.json").read_text())
+    fixtures = stock(app, count, now=time.time(), origin=origin, destination=destination, aircraft="B733F")
+    clients = []
+    for index, (tail, shipment, _) in enumerate(fixtures, start=300):
+        pilot = f"PAC{index:04d}"
+        with closing(app.db()) as con, con:
+            con.execute("INSERT INTO pilots(id,name,status,location) VALUES(?,?,'Active',?)", (pilot, pilot, origin))
+        auth._set_password(pilot, PASSWORD)
+        client = app.app.test_client()
+        json_ok(client.post("/api/auth/login", json=dict(pilot_id=pilot,password=PASSWORD)))
+        booked = json_ok(client.post("/api/booking", json=dict(mission_id=route["id"], aircraft="B733F",
+            airframe=tail, cargo_transfer_ids=[shipment], zone_ack=True)))
+        stamp = booked["requested_at"]
+        json_ok(client.post("/api/dispatch/sign", json=dict(requested_at=stamp, revision=app.releases.revision(booked),
+            reviewed=True, notoc=True)))
+        json_ok(client.post("/api/acars/app/start", json=dict(requested_at=stamp, source="MSFS")))
+        recording = FlightRecorder(booked)
+        for telemetry in fly(origin, runways[origin][0][0], destination, runways[destination][0][0], zfw=101_000):
+            recording.update(telemetry)
+        json_ok(client.post("/api/acars/app/complete", json=dict(record=recording.export(), requested_at=stamp, source="MSFS")))
+        clients.append(client)
+    return clients
+
+
 def run(args):
     runtime = args.checkout.resolve()
     reference = args.dc06_checkout.resolve()
     revision = lambda folder: subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=folder).strip()
     runtime_rev = revision(runtime)
-    if revision(reference) != DC06 or (args.arm == "A" and runtime_rev != BASELINE):
-        raise ValueError("Use the pinned DC-06 harness and the pinned upstream runtime for arm A.")
+    pinned = {"A": BASELINE, "U": CURRENT_MAIN, "P": PRIOR_DAILY}
+    if revision(reference) != DC06 or (args.arm in pinned and runtime_rev != pinned[args.arm]):
+        raise ValueError("Use the pinned DC-06 harness and the selected baseline checkout.")
     if args.samples < 1 or not 0 <= args.terminal <= 100000 or args.output.exists():
         raise ValueError("Choose positive samples, a valid terminal count and a fresh output path.")
     sys.path[:0] = [str(runtime), str(runtime / "tests"), str(reference / "tools")]
@@ -49,10 +88,14 @@ def run(args):
         import app
 
         save, warehouse, open_db, worker = app.save_json, workload.warehouse, app.db, app.stock_cargo_orders
-        trace, samples = threading.local(), []
+        trace, samples, stocking = threading.local(), [], []
+        human_reports, companion_measurements = [], []
+        if args.settlement_mix:
+            import bridge
+        wal = Path(data) / "logbook.db-wal"
 
         def save_settings(path, value, *pos, **kw):
-            if args.arm == "C" and path == app.SETTINGS_PATH and value.get("unified_persistent_cargo"):
+            if args.arm in ("C", "P") and path == app.SETTINGS_PATH and value.get("unified_persistent_cargo"):
                 value = value | {"simplified_daily_cargo": True, "unused_native_cargo_retention": bool(args.terminal)}
             return save(path, value, *pos, **kw)
 
@@ -63,6 +106,8 @@ def run(args):
             if args.terminal:
                 with closing(open_db()) as con, con:
                     seed_terminal(con, args.terminal, time.time())
+            if args.settlement_mix:
+                human_reports.extend(prepare_human_reports(app, (args.samples + 9)//10))
             return route, frame
 
         def statement(sql):
@@ -85,21 +130,65 @@ def run(args):
 
         def stock(**kw):
             trace.enabled, trace.begin = True, None
+            start, cpu = time.perf_counter(), time.thread_time()
+            companions = []
             try:
-                return worker(**kw)
+                if args.settlement_mix and len(stocking) % 10 == 0:
+                    client = human_reports.pop(0)
+                    companions = [pool.submit(measured, "pirep", client),
+                                  pool.submit(measured, "interline", len(stocking))]
+                result = worker(**kw)
+                stocking.append(dict(elapsed_ms=(time.perf_counter()-start)*1000,
+                    cpu_ms=(time.thread_time()-cpu)*1000, wal_bytes=wal.stat().st_size if wal.exists() else 0,
+                    result=result))
+                return result
             finally:
                 trace.enabled = False
+                companion_measurements.extend(future.result() for future in companions)
+
+        def measured(kind, fixture):
+            start, cpu = time.perf_counter(), time.thread_time()
+            try:
+                if kind == "pirep":
+                    response = fixture.post("/api/pirep", json={"remarks":"Synthetic concurrent cargo settlement"})
+                    payload = response.get_json() or {}
+                    result = dict(status=response.status_code, report=payload.get("id"), review=payload.get("review_status"),
+                                  error=payload.get("error"))
+                else:
+                    piece = dict(id=f"LOADING-FIXTURE-{fixture}", gateway="KSFO", dest="KCVG", lb=1000, pcs=10,
+                                 from_va="BENCH", description="Synthetic replacement parts")
+
+                    def call(method, path, _body=None):
+                        if method == "GET" and path.endswith("/waiting"):
+                            return {"shipments":[piece]}
+                        if method == "POST" and path.endswith("/claim"):
+                            return {"shipment":piece}
+                        raise AssertionError((method,path))
+
+                    with patch.object(bridge,"_call",call), closing(open_db()) as con:
+                        result = dict(taken=bridge.take_inbound(con))
+            except sqlite3.Error as exc:
+                result = dict(error=str(exc))
+            return dict(operation=kind, elapsed_ms=(time.perf_counter()-start)*1000,
+                        cpu_ms=(time.thread_time()-cpu)*1000, **result)
 
         args.active, args.enabled, args.aircraft = 100000, False, "B752F"
         args.operational_mix, args.fixed_load = True, True
         args.ablation_arm, args.trace, args.otto_first = None, False, False
-        with patch.object(app, "save_json", save_settings), patch.object(workload, "warehouse", stock_fixture), \
+        with (ThreadPoolExecutor(max_workers=2) if args.settlement_mix else nullcontext()) as pool, \
+                patch.object(app, "save_json", save_settings), patch.object(workload, "warehouse", stock_fixture), \
                 patch.object(app, "db", connect), patch.object(app, "stock_cargo_orders", stock):
             report = workload.run(app, args)
-        wal = Path(data) / "logbook.db-wal"
+        with closing(open_db()) as con:
+            generation = con.execute("""SELECT COUNT(*) awbs,COALESCE(SUM(gross_weight_lbs),0) pounds
+                FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND awb NOT LIKE '997-%' AND awb NOT LIKE '998-%'""").fetchone()
+            pages = {key: con.execute(f"PRAGMA {key}").fetchone()[0]
+                     for key in ("page_size", "page_count", "freelist_count")}
         report.update(arm=args.arm, runtime_commit=runtime_rev, fixture_commit=DC06,
                       terminal_awbs=args.terminal, journal=args.journal,
-                      stock_writer_samples=samples, wal_final_bytes=wal.stat().st_size if wal.exists() else 0)
+                      stock_writer_samples=samples, stock_worker_samples=stocking, warehouse_awbs=dict(generation), pages=pages,
+                      companion_operations=companion_measurements,
+                      wal_final_bytes=wal.stat().st_size if wal.exists() else 0)
     with args.output.open("x") as out:
         json.dump(report, out, indent=2)
         out.write("\n")
@@ -107,11 +196,12 @@ def run(args):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", choices=("A", "C"), required=True)
+    parser.add_argument("--arm", choices=("A", "U", "P", "C"), required=True)
     parser.add_argument("--checkout", type=Path, default=ROOT)
     parser.add_argument("--dc06-checkout", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=100)
     parser.add_argument("--terminal", type=int, default=50000)
     parser.add_argument("--journal", choices=("delete", "wal"), required=True)
+    parser.add_argument("--settlement-mix", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     run(parser.parse_args())
