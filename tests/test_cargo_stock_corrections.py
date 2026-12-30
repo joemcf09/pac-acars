@@ -21,9 +21,11 @@ def test_rollover_prefilter_keeps_legacy_receipt_authority(tmp_path, monkeypatch
     cases = (
         (json.dumps({"deadline": fresh}), old, False),
         (f'{{"deadline":{fresh},"deadline":{old}}}', old, True),
+        (f'{{"deadline":{fresh},"measurement":NaN}}', old, False),
         ("{invalid", old, True),
         (json.dumps({"deadline": False}), old, True),
         (json.dumps({"deadline": old}), old, True),
+        ("{}", fresh, False),
         ("{}", old, True),
         ("{}", None, False),
         (json.dumps({"deadline": old}), None, True),

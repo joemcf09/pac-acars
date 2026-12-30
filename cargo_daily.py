@@ -231,7 +231,7 @@ def target_for(config, period, route, lane, reference):
     return roll, direction, seasonal, factors, target
 
 
-def stock(con, origin, routes, now, *, destinations=None, accept=None):
+def stock(con, origin, routes, now, *, destinations=None, accept=None, separate_strategic=False):
     """Credit a shipment only to its final market at its current station."""
     ready, committed = defaultdict(float), defaultdict(float)
     rows = con.execute("""SELECT id,awb,booking_key,destination,status,gross_weight_lbs,pieces,data,
@@ -242,6 +242,9 @@ def stock(con, origin, routes, now, *, destinations=None, accept=None):
     for row in rows:
         item = dict(row)
         data = item["data"] = cargo_network.shipment_data(row["data"])
+        if separate_strategic and (data.get("origin") or {}).get("icao") == origin and (
+                data.get("generation_source") == "strategic_export" or isinstance(data.get("organic_export_path"), list)):
+            continue
         if data.get("non_commercial") or data.get("customer_ref") or cargo_manifest.problem(item):
             continue
         if not cargo_network.eligible_sector(routes, origin, row["destination"], row["destination"], data)[0]:
@@ -308,7 +311,10 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
                     data["unit_details"], lambda *_: gross, templates=templates, stored_item=item)
                     for code, (net, gross, source) in lane.capacities.items() if data["weight_lbs"] <= net)
 
-            inventory[origin] = stock(con, origin, routes, now, destinations=remaining_by_origin[origin], accept=usable)
+            separate_strategic = (settings.get(STRATEGIC, True) and config["overrides"].get(origin, {}).get("organic_export_additional")
+                                  and cargo_supply.export_target(config, origin, cargo_orders.HUBS))
+            inventory[origin] = stock(con, origin, routes, now, destinations=remaining_by_origin[origin],
+                                     accept=usable, separate_strategic=separate_strategic)
         ready, committed = inventory[origin]
         ready_lbs, committed_lbs = ready[destination], committed[destination]
         credited = ready_lbs + committed_lbs

@@ -88,6 +88,24 @@ def test_daily_without_history_and_one_click_fill():
                 assert con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0] == shipment_count
 
 
+def test_additional_exports_keep_their_own_stock_credit(tmp_path, monkeypatch):
+    import app as A
+    import cargo_daily
+    from otto_fixtures import stock
+
+    now = datetime(2026, 11, 10, 2, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(A, "DB_PATH", tmp_path / "additional-export.sqlite")
+    seeded = stock(A, 2, now=now, origin="ZSPD", destination="PANC")
+    route = A.ROUTES["PAC7005"]
+    with closing(A.db()) as con, con:
+        con.execute("""UPDATE cargo_shipments SET data=json_set(data,'$.generation_source','strategic_export',
+            '$.organic_export_path',json('["PANC"]')) WHERE id=?""", (seeded[0][1],))
+        ready, committed = cargo_daily.stock(con, "ZSPD", [route], now)
+        assert ready["PANC"] == 8000 and committed["PANC"] == 0
+        ordinary, committed = cargo_daily.stock(con, "ZSPD", [route], now, separate_strategic=True)
+        assert ordinary["PANC"] == 4000 and committed["PANC"] == 0
+
+
 def test_retention_is_atomic_and_protects_references():
     import sqlite3
 

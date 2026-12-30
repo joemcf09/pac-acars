@@ -1,0 +1,26 @@
+{
+  "awb": "901-10000012",
+  "path": [
+    "PANC",
+    "KORD"
+  ],
+  "weight_lbs": 9000.0,
+  "initial_loadsheet": {
+    "human_net_lbs": 9000,
+    "human_gross_lbs": 9530,
+    "otto_net_lbs": 9000,
+    "otto_gross_lbs": 9530
+  },
+  "arrival": {
+    "current_station": "PANC",
+    "status": "AT_STATION",
+    "awb": "901-10000012"
+  },
+  "onward_loadsheet": {
+    "human_net_lbs": 9000,
+    "human_gross_lbs": 9530,
+    "otto_net_lbs": 9000,
+    "otto_gross_lbs": 9530
+  },
+  "generated_in_window": 2
+}

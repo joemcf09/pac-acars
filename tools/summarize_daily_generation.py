@@ -48,7 +48,7 @@ def summarize(source):
             by_airport[origin].update(markets=1, visited=int(bool(stored)), target_lbs=target,
                 generated_lbs=generated, generated_awbs=stored.get("generated_awbs", 0),
                 initial_ready_lbs=ready, initial_committed_lbs=committed, credited_lbs=credited,
-                unfulfilled_lbs=unmet, under_90=int(ratio is not None and ratio<90 and unmet>=100))
+                unfulfilled_lbs=unmet, under_90=int(unmet * 10 > target and unmet >= 100))
         for row in state["strategic"]:
             by_airport[row["origin"]].update(strategic_lbs=row["pounds"], strategic_awbs=row["awbs"])
         totals = Counter()

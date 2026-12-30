@@ -54,6 +54,11 @@ async function staffCargoStock() {
       const worker = workerActivityLabel(data.worker.activity || data.worker.state);
       const attempt = data.last_attempt;
       const cycle = data.last_cycle;
+      const strategicRows = Object.entries(cycle?.strategic_allowances || {}).flatMap(([origin, source]) =>
+        Object.entries(source.distribution).filter(([, region]) => region.configured_pct > 0).map(([code, region]) => [
+          esc(origin), esc(snapshot.regions?.[code] || code), cargoLb(Math.round(region.allocated_lbs_day)),
+          cargoLb(Math.round(region.eligible_existing_lbs_day)), cargoLb(Math.round(Math.max(0, source.remaining_lbs[code] || 0))),
+          cargoLb(Math.round(region.queue_and_transfer_lbs_day))]));
       const stamp = value => esc(cargoClock(value));
       const heartbeatAge = data.worker.heartbeat_age_seconds;
       const stockCheck = data.worker.stocking || {};
@@ -72,11 +77,14 @@ async function staffCargoStock() {
           <small>${data.worker.current_task ? esc(data.worker.current_task) + " · " : ""}Last heartbeat ${stamp(data.worker.heartbeat_at)}
             ${heartbeatAge == null ? "" : " · " + fmt(Math.floor(heartbeatAge)) + " s ago"}</small></div>
         <div><span>Last successful stock</span><strong>${stamp(data.last_stocked)}</strong>
-          ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}</div>
+          ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}
+          ${cycle?.daily_markets_budget_deferred ? `<small>${fmt(cycle.daily_markets_budget_deferred)} markets deferred</small>` : ''}</div>
         <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong>
           ${checkAt && !["disabled","legacy"].includes(data.state) ? `<small>Next worker check ${stamp(checkAt)}</small>` : ""}
           ${stockCheck.state === "retry" && stockCheck.last_error ? `<small>${esc(stockCheck.last_error)}</small>` : ""}</div>
-        </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}`;
+        </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
+        ${strategicRows.length ? `<details><summary>Strategic allowances at last stock</summary>${cargoTable([
+          "Source", "Final region", "Allocated per day", "Credited stock", "Supplement remaining", "Queue and transfer pressure"], strategicRows)}</details>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
     } finally { stockHealthPending = false; }

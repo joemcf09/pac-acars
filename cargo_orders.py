@@ -388,8 +388,11 @@ def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None)
         AND s.reserved_booking_key IS NULL """ + clause + """
         )
         SELECT * FROM waiting WHERE (
-            SELECT CASE WHEN COUNT(*)=0 THEN CASE WHEN json_valid(waiting.data)
-                THEN json_type(waiting.data,'$.deadline') IS NULL ELSE 1 END
+            SELECT CASE WHEN COUNT(*)=0 THEN CASE
+                WHEN (waiting.receipt IS NULL OR json_valid(waiting.receipt)) AND json_valid(waiting.data) THEN (
+                    SELECT COUNT(*)=0 OR (COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now))
+                    FROM json_each(waiting.data) WHERE key='deadline'
+                ) ELSE 0 END
                 ELSE COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now) END
             FROM json_each(CASE WHEN json_valid(waiting.receipt) THEN waiting.receipt END)
             WHERE key='deadline'
@@ -768,7 +771,13 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             AND json_extract(s.data,'$.organic_export_path') IS NULL END
             GROUP BY s.origin,s.destination""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
             standard_received[row["origin"]][row["destination"]] = row["pounds"]
-    waiting = cargo_supply.waiting_by_sector(con)
+    if daily_mode:
+        queue_stations = set(sources)
+        for origin in sources:
+            queue_stations.update(network.export_gateways(config["overrides"][origin].get("organic_export_gateways", ())))
+        waiting = cargo_supply.waiting_by_sector(con, stations=queue_stations)
+    else:
+        waiting = cargo_supply.waiting_by_sector(con)
 
     result["organic_export_lbs"] = {}
     if daily_mode:

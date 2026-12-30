@@ -236,7 +236,7 @@ class Network:
 
     def _export_paths(self, origin, preferred):
         options = defaultdict(list)
-        gateways = self.gateways | EXPORT_GATEWAYS | set(preferred)
+        gateways = self.export_gateways(preferred)
         origin_region = self.regions.get(origin)
         origin_country = self.airports.get(origin, {}).get("country")
         priorities = {code: index for index, code in enumerate(preferred)}
@@ -267,6 +267,9 @@ class Network:
         if origin_region:
             follow(origin, (), {origin}, 0, ())
         return {final: sorted(options[final], key=lambda pair: pair[0]) for final in sorted(options)}
+
+    def export_gateways(self, preferred):
+        return self.gateways | EXPORT_GATEWAYS | set(preferred)
 
 
 @lru_cache(maxsize=6)
@@ -384,8 +387,10 @@ def profile_weight(market, fleet):
     return profile
 
 
-def waiting_by_sector(con):
+def waiting_by_sector(con, *, stations=None):
     """Count native orders waiting for the same physical outbound sector."""
+    station_filter = "" if stations is None else " AND current_station IN (SELECT value FROM json_each(?))"
+    params = () if stations is None else (json.dumps(sorted(stations)),)
     rows = con.execute("""SELECT current_station AS origin,
             CASE WHEN json_valid(data) THEN CASE
                 WHEN current_station=origin THEN COALESCE(
@@ -400,8 +405,8 @@ def waiting_by_sector(con):
             ELSE destination END AS onward,
             SUM(gross_weight_lbs) AS pounds
         FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
-            AND reserved_booking_key IS NULL AND booking_key LIKE 'ORDER:%'
-        GROUP BY current_station,onward""")
+            AND reserved_booking_key IS NULL AND booking_key LIKE 'ORDER:%'""" + station_filter + """
+        GROUP BY current_station,onward""", params)
     return {(row["origin"], row["onward"]): row["pounds"] for row in rows}
 
 
