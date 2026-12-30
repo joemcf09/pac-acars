@@ -834,7 +834,7 @@ document.addEventListener("click", e => {
 function planPayload(m, ac) {
   // the load sheet is the load: its total includes ticked transfer freight and leaves out units left behind
   const ls = typeof lsKey === "function" ? S.lsCache?.[lsKey(m)] : null;
-  if (ls && !ls.ferry && (m.charter ? m.aircraft[0] : S.aircraft) === ac && (m.scheduled_demand || Number(ls.totals?.weight_lbs) > 0)) return Number(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs);
+  if (ls && (m.charter ? m.aircraft[0] : S.aircraft) === ac) return Number(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs);
   const vc = S.volCap?.[volumeFitKey(m, ac)];
   return vc ? vc.lbs : Math.min(m.payload_lbs, S.fleet[ac]?.max_payload_lbs || m.payload_lbs);
 }
@@ -847,7 +847,7 @@ function simbriefUrl(m, ac, payload = planPayload(m, ac)) {
   const num = scheduledNumber(m).replace(/\D/g, "");
   const al = m.operator?.code || filingIcao();      // PAC flights are filed as PGI on the networks: PAC is Polar Air Cargo's code
   const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || pacAirframe(ac) || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
-    cargo: (payload / 1000).toFixed(m.unified_persistent_cargo ? 3 : 1), pax: "0", units: "LBS", callsign: al + num,
+    cargo: (payload / 1000).toFixed(3), pax: "0", units: "LBS", callsign: al + num,
     manualrmk: simbriefRemarks(m) });
   if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && tailTypes(ac).includes(a.type))) p.set("reg", S.airframe);
   if (S.extraFuel > 0) p.set("addedfuel", (S.extraFuel / 1000).toFixed(1));   // the pilot's discretionary extra fuel, in thousands of lb

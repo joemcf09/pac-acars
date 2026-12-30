@@ -13,7 +13,7 @@ import struct
 import time
 from dataclasses import dataclass, asdict
 
-KG_TO_LB = 2.20462
+KG_TO_LB = 2.20462262185
 M_TO_FT = 3.28084
 
 

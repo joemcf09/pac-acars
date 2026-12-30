@@ -442,7 +442,7 @@ class CenterTests(unittest.TestCase):
         source, destination = mission["origin"], mission["destination"]
         def airport_record(a):
             return {"icao_code": a["icao"], "pos_lat": str(a["lat"]), "pos_long": str(a["lon"])}
-        raw = {"origin": airport_record(source), "destination": airport_record(destination),
+        raw = {"params": {"units": "lbs"}, "origin": airport_record(source), "destination": airport_record(destination),
                "general": {"flight_number": "9911", "route": "WEBXP DCT", "initial_altitude": "31000", "cruise_tas": "445"},
                "navlog": {"fix": [{"ident": "WEBXP", "pos_lat": "40", "pos_long": "-83"},
                                   {"ident": "BADXP", "pos_lat": "39"}]}}
@@ -455,6 +455,7 @@ class CenterTests(unittest.TestCase):
         query = {"pilot_id": "PAC0001", "booking_at": booked.json["requested_at"]}
         path = "/api/staff/hoppie/flight-context"
         self.assertEqual(self.client.get(path, query_string=query).json["route"], "WEBXP DCT")
+        raw["weights"] = {"payload": booked.json["dispatch"]["weights"]["payload_lbs"]}
         raw["general"]["route"] = "NATIV DCT"
         raw["navlog"]["fix"][0]["ident"] = "NATIV"
         import auth

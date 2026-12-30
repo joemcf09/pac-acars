@@ -1,5 +1,5 @@
 """PAC ACARS 1.4.5: gear read from each leg (no false GEAR UP on the PMDG 737), speed only judged at 500 ft, the
-weight check before take-off (payload loaded twice), fuel checks against the OFP's own fuel at the nearest fix, and a
+weight check before take-off, fuel checks against the OFP's own fuel at the nearest fix, and a
 quieter printer (no repeated loadsheet summary, no "no last-minute changes" in cruise).
 
 Run from the PAC folder:   python tests/test_acars_145.py
@@ -90,9 +90,9 @@ ramp(w3, 131375 + 39000 + 23700, secs=10)
 check("not before the reading has held 30 s (the loader is still working)", not w3.status()["weight_alarm"])
 ramp(w3, 131375 + 39000 + 23700, secs=30)
 wa = w3.status()["weight_alarm"]
-check("Ray's double load: a banner with the cause", wa and wa["kind"] == "plan" and wa["over"] == 39000 and "loaded twice" in wa["text"], wa)
+check("a duplicate load that exceeds MZFW gets a structural warning", wa and wa["kind"] == "mzfw" and wa["over"] == 39000, wa)
 msgs = [m for m in w3.messages if "WEIGHT CHECK" in m["text"]]
-check("and once in the printer, as an uplink", len(msgs) == 1 and msgs[0]["kind"] == "ul" and "LOADED TWICE" in msgs[0]["text"], msgs)
+check("and once in the printer, as an uplink", len(msgs) == 1 and msgs[0]["kind"] == "ul" and "MAX ZERO FUEL WEIGHT" in msgs[0]["text"], msgs)
 ramp(w3, 131375 + 23700, secs=5)
 check("the banner clears once the extra payload is off", not w3.status()["weight_alarm"])
 w4 = tracker.FlightRecorder({**bk, "ofp": {**bk["ofp"], "zfw_lbs": None}})
