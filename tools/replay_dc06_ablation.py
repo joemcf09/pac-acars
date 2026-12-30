@@ -19,9 +19,10 @@ ARMS = {
     "B-proxy": (False, True),
 }
 KSFO_DUTIES = (
-    ("PAC1094", "PAC1093", "B752F", "0246", "02:00", 455),
-    ("PAC1094", "PAC1093", "B763F", "135", "03:00", 455),
+    ("PAC1094", "PAC1093", "B752F", "0246", "02:00", 480),
+    ("PAC1094", "PAC1093", "B763F", "135", "03:00", 480),
 )
+KSFO_CATALOGUE = {"PAC1094", "PAC1093", "PAC1022", "PAC1419", "PAC6059", "PAC1387", "PAC6015"}
 
 
 @contextmanager
@@ -77,7 +78,8 @@ def main():
         with ExitStack() as stack:
             options = dict(roster_scope=args.roster, soc_rotations=True)
             if args.roster == "ksfo-duty":
-                options.update(roster_scope="broad", soc_rotations=False)
+                options.update(roster_scope="catalogue-basic", soc_rotations=False)
+                stack.enter_context(patch.object(app, "ROUTES", {key: app.ROUTES[key] for key in KSFO_CATALOGUE}))
                 stack.enter_context(patch.object(replay.calibration, "ROTATIONS", KSFO_DUTIES))
                 stack.enter_context(patch.object(replay.calibration, "stage_timetable",
                                                  new=ksfo_timetable(replay.calibration.stage_timetable)))
@@ -87,6 +89,8 @@ def main():
                 options.update(departure_target=45 if departure else None, road_radius=0)
             report = replay.simulate(app, json.loads(replay.INPUT.read_text()), "balanced", "D",
                                      args.seed, args.warmup, args.days, 0, **options)
+        if args.roster == "ksfo-duty" and len(report["flights"]) != args.days * 2:
+            raise ValueError("The KSFO fixture did not complete both sectors of each daily duty.")
         with database.open("xb"), closing(sqlite3.connect(database)) as snapshot, \
                 closing(sqlite3.connect(app.DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as source:
             source.backup(snapshot)
