@@ -493,7 +493,7 @@ def register(app, g):
             label = dt.datetime.strptime(month, "%Y-%m").strftime("%B %Y")
             title, author = f"{LETTER_TITLE}{label}", (me[0] if me else "PAC") + ", CEO"
             prev = con.execute("SELECT discord_at FROM ceo_letters WHERE month=?", (month,)).fetchone()
-            con.execute("DELETE FROM news WHERE title=?", (title,))      # posting again replaces the letter, never a second copy
+            con.execute("DELETE FROM news WHERE title=? AND kind NOT IN ('update-feature','update-improvement')", (title,))
             con.execute("INSERT INTO news (time, kind, title, body, important, expires, author) VALUES (?,?,?,?,?,?,?)",
                         (time.time(), "letter", title, body, 1, None, author))
             to_discord = b.get("discord", not (prev and prev[0])) not in (False, "false", "0", "", None) and _bot_ready(g)

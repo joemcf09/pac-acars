@@ -14,6 +14,7 @@ from flask import jsonify, request, session
 
 import aircraft_fuel
 import aircraft_performance
+import acmi_fleet
 import auth
 import cargo_manifest
 import cargo_management
@@ -29,6 +30,7 @@ import otto_load
 import otto_navigation
 import otto_planning
 import otto_positioning as positioning
+import fleet_locations
 from otto_state import ACTIVE, HISTORY_TIME
 import schedule_basic
 import schedule_rotations
@@ -1085,7 +1087,9 @@ def schedule_candidates(con, context, network, now, *, origins=None, until=None)
 
 def schedules_for(con, context, network, args, now):
     fleet = context["schedule_fleet"]()
-    rows = schedule_candidates(con, context, network, now)
+    departure = args.get("dep", "").strip().upper()[:40]
+    rows = schedule_candidates(con, context, network, now,
+                               origins={departure} if departure and args.get("catalog") != "1" else None)
     if args.get("catalog") == "1":
         destinations = {}
         for row in rows:
@@ -1142,11 +1146,19 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     if not rows:
         return
     origins = encode(sorted({r["dep"] for r in rows}))
+    candidates = [dict(row) for row in con.execute(f"""SELECT * FROM airframes f
+        WHERE status='Available' AND asset_id IS NOT NULL AND location IN (SELECT value FROM json_each(?))
+        AND {acmi_fleet.ordinary_sql('f.asset_id')}
+        AND NOT EXISTS (SELECT 1 FROM soc_rotation_instance r WHERE r.asset=f.asset_id AND r.status IN ('active','review'))
+        AND NOT EXISTS (SELECT 1 FROM otto_flights o WHERE o.asset_id=f.asset_id AND {ACTIVE})
+        AND NOT EXISTS (SELECT 1 FROM bookings b WHERE json_valid(b.data) AND json_extract(b.data,'$.airframe')=f.reg)
+        """, (origins,))]
+    restrictions, checks = fleet_locations.maintenance_evidence(con, candidates, now, planning=True)
+    registry = maintenance_planning.facilities(con) if any(item[0] for item in checks.values()) else None
     frames = {}
-    for row in con.execute("""SELECT * FROM airframes WHERE status='Available' AND asset_id IS NOT NULL
-           AND location IN (SELECT value FROM json_each(?))""", (origins,)):
-        if not scheduled_aircraft.commitment_problem(con, row, now):
-            frames.setdefault(row["location"], []).append(dict(row))
+    for frame in candidates:
+        if not restrictions[frame["reg"]]:
+            frames.setdefault(frame["location"], []).append(frame)
     freight = {}
     held_ids, held_awbs = cargo_network.current_manifest_refs(con)
     for row in con.execute("""SELECT current_station,destination,SUM(gross_weight_lbs) weight,
@@ -1171,17 +1183,23 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
         freight.setdefault(row["current_station"], []).append((row["destination"], row["weight"], row["external"]))
     routes = context["scheduled_connectivity"](con)
     reach = {}
+    station_stock = {}
     rules = context["settings"]()
     for row in rows:
-        row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
-            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet, con=con)
-            for frame in frames.get(row["dep"], ()))
+        eligible = [frame["type"] for frame in frames.get(row["dep"], ()) if
+                    (not code_filter or frame["type"] == code_filter) and not scheduled_aircraft.operating_problem(
+                        frame, row["mission"], context, rules, estimate, fleet=fleet, con=con,
+                        maintenance_evidence=(*checks[frame["reg"]], registry), now=now)]
+        row["aircraft_count"] = len(eligible)
+        row["eligible_types"] = sorted(set(eligible))
         mission, unified = scheduled_cargo_offer(context, row["mission"], rules)
         if unified:
             key = (row["dep"], row["arr"], cargo_network.service_customer(row["mission"]))
             if key not in reach:
+                if row["dep"] not in station_stock:
+                    station_stock[row["dep"]] = otto_cargo.available_stock(con, row["dep"], now, (held_ids, held_awbs))
                 items = otto_cargo.shipments(con, row["dep"], row["arr"], routes, now,
-                                             otto_cargo.ALL_AVAILABLE, mission=mission)
+                                             otto_cargo.ALL_AVAILABLE, mission=mission, stock=station_stock[row["dep"]])
                 reach[key] = (sum(item["gross_weight_lbs"] for item in items),
                               sum(item["gross_weight_lbs"] for item in items if item["routing"]["route_compatible"]))
             row["station_freight_lbs"], row["freight_lbs"] = reach[key]
@@ -1261,6 +1279,18 @@ def live_plans(con, ids):
     return plans
 
 
+def operational_record(value):
+    """Remove commercial figures from nested inspection projections."""
+    if isinstance(value, list):
+        return [operational_record(item) for item in value]
+    if isinstance(value, dict):
+        financial = ("revenue", "profit", "cost", "contribution", "expense", "finance", "pricing",
+                     "break_even", "allocation_basis", "aircraft_allocation", "amount_cents", "tariff")
+        return {key: operational_record(item) for key, item in value.items()
+                if not any(term in key for term in financial)}
+    return value
+
+
 def register(app, context, clock=None):
     db = context["db"]
     clock = clock or (lambda: time.time())
@@ -1325,6 +1355,7 @@ def register(app, context, clock=None):
             config = policy(con)
             count = commitment_count(con)
             tab = request.args.get("tab")
+            money = OTTO_DISPATCH in grants or otto_priorities.can_see_finance(con, auth.session_pilot(con))
             filters = {key: request.args.get(key, "").strip()[:24] for key in ("status", "dep", "arr", "aircraft", "flight_number")}
             terms, values = ["1=1"], []
             for key, value in filters.items():
@@ -1356,6 +1387,8 @@ def register(app, context, clock=None):
                     history_terms, history_values, period = otto_history.filters(request.args, clock())
                 except (ValueError, OverflowError):
                     return jsonify(error="Choose a valid UTC period and dates for Flight History."), 400
+                if not money and request.args.get("result") == "revenue":
+                    return jsonify(error="Finance access is required for the revenue filter."), 403
                 terms.extend(history_terms)
                 values.extend(history_values)
             historical_fields = f""", {otto_history.RECOVERY} AS had_recovery,
@@ -1384,6 +1417,8 @@ def register(app, context, clock=None):
             if sort not in ("committed_at", "completed_at", "out_at", "in_at", "flight_number", "registration", "status", "payload_lbs", "contribution"):
                 sort = "committed_at"
             direction = "ASC" if request.args.get("dir", "asc" if tab == "active" else "desc") == "asc" else "DESC"
+            if not money and sort == "contribution":
+                sort = "completed_at"
             urgent = "(issue IS NOT NULL) DESC, " if tab == "active" else ""
             sort_expression = HISTORY_TIME if sort == "completed_at" else sort
             order = f" ORDER BY {urgent}{sort_expression} {direction},id {direction}"
@@ -1391,6 +1426,8 @@ def register(app, context, clock=None):
             if tab == "history":
                 where = ' AND '.join([*terms, f"NOT ({ACTIVE})"])
                 if request.args.get("format") == "csv":
+                    if not money:
+                        return jsonify(error="Finance access is required for the history export."), 403
                     return otto_history.export(db, listing + f" AND NOT ({ACTIVE})", order, values)
                 history = dict(otto_history.summary(con, where, values), period=period)
             order += " LIMIT ? OFFSET ?"
@@ -1401,13 +1438,17 @@ def register(app, context, clock=None):
                     f"SELECT COUNT(*) FROM otto_flights WHERE {' AND '.join(terms)} AND {condition}", values).fetchone()[0]
                 page = min(page, max(1, math.ceil(total / size)))
                 rows = con.execute(listing + f" AND {condition}" + order, (*values, size, (page-1)*size)).fetchall()
+            elif tab in ("dispatch", "fleet", "routings", "priorities", "rotations", "settings"):
+                rows, total = [], 0
             else:
                 rows = con.execute(listing + f" AND {ACTIVE}" + order, (*values, 100, 0)).fetchall()
                 if len(rows) < 100:
                     rows += con.execute(listing + f" AND NOT ({ACTIVE})" + order, (*values, 100-len(rows), 0)).fetchall()
                 total = len(rows)
+            flights = [dict(row) for row in rows]
             return jsonify(network=network, config=config, count=count, summary=summary, page=page, size=size,
-                           total=total, history=history, flights=[dict(row) for row in rows], can_dispatch=OTTO_DISPATCH in grants, now=clock(),
+                           total=total, history=history if money else None, flights=flights if money else operational_record(flights),
+                           can_view_finance=money, can_dispatch=OTTO_DISPATCH in grants, now=clock(),
                            can_manage_policy=OTTO_POLICY_PATH in grants,
                            confirmation=auth.ensure_website_csrf_scope()
                            if grants & {OTTO_DISPATCH, OTTO_EXPEDITE} else None)
@@ -1446,11 +1487,16 @@ def register(app, context, clock=None):
                 incomplete = bool((entitlement or {}).get("unresolved_awbs")
                                   or exceptions.get("unresolved") or exceptions.get("external_unresolved"))
                 settlement["finance"] = economics.expense_view(settlement, row["block_min"], incomplete=incomplete)
-            return jsonify(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,
+            money = OTTO_DISPATCH in grants or otto_priorities.can_see_finance(con, auth.session_pilot(con))
+            record = dict(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,
+                           can_view_finance=money,
                            settlement_entitlement=entitlement,
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=settlement)
+            if not money and settlement:
+                record["settlement"] = {key: settlement.get(key) for key in ("fuel_settlement", "modeled_arrival_fuel_lbs")}
+            return jsonify(record if money else {**operational_record(record), "can_view_finance": False})
 
     @app.get("/api/staff/otto/schedules")
     def staff_otto_schedules():
@@ -1467,6 +1513,29 @@ def register(app, context, clock=None):
         config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
         return warehouses.airport_capacities(con, config, (origin, destination), unified=cargo_orders.enabled(rules))
 
+    @app.get("/api/va/fleet-locations")
+    def pilot_fleet_locations():
+        with closing(db()) as con:
+            con.execute("BEGIN")
+            if not auth.session_pilot(con) or not auth.same_origin_browser_request(app):
+                return jsonify(error="Sign in as a pilot to see fleet locations."), 403
+            code = request.args.get("type", "")
+            if not code or code not in context["schedule_fleet"]():
+                return jsonify(error="Choose a fleet type."), 404
+            return jsonify(fleet_locations.snapshot(con, context, clock(), code=code)), 200, {
+                "Cache-Control": "private, no-store"}
+
+    @app.get("/api/staff/otto/fleet-locations")
+    def staff_otto_fleet_locations():
+        with closing(db()) as con:
+            con.execute("BEGIN")
+            actor, grants = access(con)
+            if not actor:
+                return jsonify(error="Otto inspection permission is required."), 403
+            result = fleet_locations.snapshot(con, context, clock(), staff=True)
+            return jsonify(**result, can_plan=OTTO_DISPATCH in grants and bool(policy(con)["enabled"])), 200, {
+                "Cache-Control": "private, no-store"}
+
     @app.get("/api/staff/otto/options")
     def staff_otto_options():
         with closing(db()) as con, con:
@@ -1477,6 +1546,10 @@ def register(app, context, clock=None):
             if not policy(con)["enabled"]:
                 return jsonify(error="Otto is disabled in Feature Management."), 409
             now = clock()
+            if request.args.get("origins") == "scheduled":
+                stations, ready = fleet_locations.origins(fleet_locations.snapshot(con, context, now, staff=True, scheduled=True))
+                ready_tails = [{key: row[key] for key in ("reg", "type", "location")} for row in ready]
+                return jsonify(aircraft=ready_tails, origins=stations), 200, {"Cache-Control": "private, no-store"}
             if request.args.get("network") == positioning.MODE:
                 reg, arrival = request.args.get("registration"), request.args.get("destination")
                 if reg or arrival:
@@ -1498,15 +1571,12 @@ def register(app, context, clock=None):
                                        volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(context["settings"]()) else None)
                     except ValueError as exc:
                         return jsonify(error=str(exc)), 409
-                frames = []
-                for row in con.execute("SELECT reg FROM airframes WHERE status='Available' ORDER BY reg"):
-                    try:
-                        frame, profile, _ = positioning.frame_for(con, row["reg"], context, now)
-                        positioning.airport(context, frame["location"], profile)
-                    except ValueError:
-                        continue
-                    frames.append({key: frame[key] for key in ("reg", "type", "location", "status")})
-                return jsonify(aircraft=frames, airport_zones=airport_zones(con, (frame["location"] for frame in frames)))
+                snapshot = fleet_locations.snapshot(con, context, now, staff=True)
+                stations, ready = fleet_locations.origins(snapshot)
+                frames = [{key: row[key] for key in ("reg", "type", "location", "status")} for row in ready]
+                zones = airport_zones(con, (station["icao"] for station in stations))
+                return jsonify(aircraft=frames, origins=stations, airport_zones=zones), 200, {
+                    "Cache-Control": "private, no-store"}
             try:
                 rules = context["settings"]()
                 network, _, mission, out, arrive, flight = source(con, request.args, context, now, rules)

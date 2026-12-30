@@ -1136,21 +1136,46 @@ function confirmZone(z, go) {
 }
 
 function cargoExclusionDetails(exclusions = []) {
-  const groups = new Map();
-  for (const item of exclusions) {
-    const kind = item.kind || "integrity";
-    const key = JSON.stringify([kind, item.reason]);
-    if (!groups.has(key)) groups.set(key, {kind, reason: item.reason, items: []});
-    groups.get(key).items.push(item);
-  }
-  const labels = {route: "not eligible for this route", restriction: "restricted on this flight", integrity: "need manifest review"};
-  return [...groups.values()].map(({kind, reason, items}) => {
-    const known = items.filter(item => Number.isFinite(item.gross_weight_lbs));
-    const pounds = known.reduce((sum, item) => sum + item.gross_weight_lbs, 0);
-    const weight = known.length ? ` · ${fmt(pounds)} lb${known.length < items.length ? " recorded" : ""}` : "";
-    const help = kind === "route" ? "Use a flight that can serve the AWB’s final destination or its valid onward connection."
-      : kind === "integrity" ? "Ask Staff to review the AWB and its recorded units before loading it." : "Check the AWB’s custody, security or service requirements.";
-    return `<details class="notice${kind === "integrity" ? " warn" : ""}"><summary>${items.length} ${items.length === 1 ? "AWB" : "AWBs"} ${labels[kind]}${weight}</summary>
-      <p>${esc(reason)} ${esc(help)}</p><ul>${items.map(item => `<li>${esc(item.awb)}${item.destination ? ` · final ${esc(item.destination)}` : ""}${Number.isFinite(item.gross_weight_lbs) ? ` · ${fmt(item.gross_weight_lbs)} lb` : ""}</li>`).join("")}</ul></details>`;
-  }).join("");
+  if (!exclusions?.length) return "";
+  const categories = {route:"Commercial routing incompatibility", connection:"Missing onward connection",
+    detour:"Excessive routing detour", custody:"Cargo custody restriction", loading:"Aircraft loading restriction",
+    contract:"Partner contractual restriction", integrity:"Manifest record needs review", restriction:"Cargo acceptance restriction"};
+  const weighed = exclusions.filter(item => Number.isFinite(item.gross_weight_lbs));
+  const pounds = weighed.reduce((sum, item) => sum + item.gross_weight_lbs, 0);
+  const count = `${fmt(exclusions.length)} excluded ${exclusions.length === 1 ? "AWB" : "AWBs"}`;
+  const weight = weighed.length ? ` · ${fmt(pounds)} lb${weighed.length < exclusions.length ? " recorded weight" : ""}` : "";
+  const pageSize = 10, pages = Math.ceil(exclusions.length / pageSize);
+  return `<details class="cargo-exclusions" data-excluded-freight>
+    <summary><strong>Freight not compatible with this route</strong><span>${count}${weight}</span>
+      <small>These shipments need a different onward service or must meet the listed restriction.</small></summary>
+    <div class="table-wrap cargo-excluded-table" tabindex="0" role="region" aria-label="Excluded freight">
+      <table class="staff-table"><thead><tr><th scope="col">AWB</th><th scope="col">Commodity</th>
+      <th scope="col">Final destination</th><th scope="col">Weight</th><th scope="col">Exclusion reason</th></tr></thead>
+      ${Array.from({length:pages}, (_, page) => `<tbody data-exclusion-page="${page + 1}" ${page ? "hidden" : ""}>${
+        exclusions.slice(page * pageSize, (page + 1) * pageSize).map(item => `<tr>
+          <th scope="row">${esc(item.awb)}</th><td>${esc(item.commodity || "—")}</td><td>${esc(item.destination || "—")}</td>
+          <td>${Number.isFinite(item.gross_weight_lbs) ? fmt(item.gross_weight_lbs) + " lb" : "—"}</td>
+          <td><strong>${esc(categories[item.category || item.kind] || categories.restriction)}</strong>
+            <small>${esc(item.reason || "")}</small></td></tr>`).join("")}</tbody>`).join("")}
+      </table></div>
+    ${pages > 1 ? `<div class="staff-table-pages" data-exclusion-pager>
+      <button type="button" class="btn ghost small" data-exclusion-step="-1" disabled>Previous excluded AWBs</button>
+      <span role="status">Page 1 of ${pages}</span>
+      <button type="button" class="btn ghost small" data-exclusion-step="1">Next excluded AWBs</button></div>` : ""}
+  </details>`;
 }
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-exclusion-step]");
+  if (!button) return;
+  const panel = button.closest("[data-excluded-freight]");
+  const pages = [...panel.querySelectorAll("[data-exclusion-page]")];
+  const page = pages.findIndex(body => !body.hidden) + Number(button.dataset.exclusionStep);
+  pages.forEach((body, index) => body.hidden = index !== page);
+  const pager = panel.querySelector("[data-exclusion-pager]");
+  pager.querySelector('[role="status"]').textContent = `Page ${page + 1} of ${pages.length}`;
+  const [previous, next] = pager.querySelectorAll("button");
+  previous.disabled = page === 0;
+  next.disabled = page === pages.length - 1;
+  if (button.disabled) (previous.disabled ? next : previous).focus();
+});

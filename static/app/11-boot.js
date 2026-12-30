@@ -33,12 +33,13 @@ function gcnm(a, b) {
   if (careerRoute) S.careerSection = location.hash.slice(1).split('/')[1];
   const staffRoute = staffPageRoute(location.hash.slice(1)) ? location.hash.slice(1) : null;
   const cargoRoute = location.hash.startsWith("#cargo?") ? location.hash.slice(1) : null;
-  const v = cargoRoute ? "cargo" : pm ? "pilots" : careerRoute ? "career" : staffRoute ? "staff" : location.hash.slice(1);
+  const crewRoute = location.hash === "#pilots/flight-log" ? "pilots/flight-log" : null;
+  const v = cargoRoute ? "cargo" : pm || crewRoute ? "pilots" : careerRoute ? "career" : staffRoute ? "staff" : location.hash.slice(1);
   initialCoreNavigation = true;
   try {
   if (!S.me && VIEWS.includes(v) && !PUBLIC_VIEWS.includes(v)) {  // a bookmark to a members' page: sign in, then go there
     show("home"); openSignIn(null, staffRoute || cargoRoute || v);
-  } else show(VIEWS.includes(v) && (S.me || PUBLIC_VIEWS.includes(v)) ? staffRoute || cargoRoute || v : (S.me ? "dashboard" : "home"));
+  } else show(VIEWS.includes(v) && (S.me || PUBLIC_VIEWS.includes(v)) ? staffRoute || cargoRoute || crewRoute || v : (S.me ? "dashboard" : "home"));
   } finally { initialCoreNavigation = false; }
 })();
 
@@ -148,7 +149,7 @@ function openSignIn(why = null, next = null) {
 async function afterSignedIn(pilot) {
   // reload with the full members' data, landing on the page the pilot was heading for
   const h = location.hash.slice(1);
-  const next = S.afterSignIn || ((h !== "home" && VIEWS.includes(h)) || /^pilots\/PAC\d{4}$/i.test(h) ? h : "dashboard");
+  const next = S.afterSignIn || ((h !== "home" && VIEWS.includes(h)) || /^pilots\/(PAC\d{4}|flight-log)$/i.test(h) ? h : "dashboard");
   location.hash = next ? "#" + next : "";
   location.reload();
 }

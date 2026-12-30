@@ -36,7 +36,7 @@ SAFE_READ = _rules("""
 /api/staff/hoppie/audit /api/staff/hoppie/stations /api/staff/lanes
 /api/staff/maintenance/<int:iid>/context
 /api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
-/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id> /api/staff/otto/priorities /api/staff/otto/rotations /api/staff/otto/routings /api/staff/otto/navigation
+/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id> /api/staff/otto/priorities /api/staff/otto/fleet-locations /api/staff/otto/rotations /api/staff/otto/routings /api/staff/otto/navigation
 /api/staff/notifications
 /api/staff/personnel/directory /api/staff/personnel/links /api/staff/personnel/record/<subject>
 /api/staff/personnel/record/<subject>/<section> /api/staff/personnel/record/<subject>/flights/<int:report_id>
@@ -64,6 +64,7 @@ REDACTED_READ = _rules("""
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
 /api/staff/fleet-types/economics
+/api/staff/site-updates
 /api/staff/mx
 /api/staff/mx/activation
 /api/staff/mx/aircraft/<asset>
@@ -320,6 +321,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/holiday-logos'),
     ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
+    ('POST', '/api/staff/site-updates'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
     ('POST', '/api/staff/pilots/<pid>/signin-link'),
     ('POST', '/api/staff/pra-pass'),

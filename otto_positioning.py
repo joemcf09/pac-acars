@@ -35,12 +35,10 @@ def frame_for(con, registration, context, now, *, held=False):
     if not frame or not frame["asset_id"] or frame["status"] not in ({"Available", "Booked"} if held else {"Available"}):
         raise ValueError("Choose an available company aircraft.")
     frame = dict(frame)
-    profile = context["FLEET"].get(frame["type"])
-    if not profile or profile.get("retired") or frame["ownership"] == "wet_lease":
-        raise ValueError("This aircraft is ineligible for company positioning.")
+    fleet = context["schedule_fleet"]() if "schedule_fleet" in context else context["FLEET"]
+    profile = positioning_profile(frame, fleet)
     if acmi_fleet.committed(con, frame["asset_id"]) or (not held and va.airframe_has_booking(con, reg)):
         raise ValueError("The aircraft has a protected assignment or competing commitment.")
-    performance_fields = ("min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs")
     ferry_offer = _reposition_mission(con, frame, now)
     if held and ferry_offer:
         raise ValueError("A ferry offer is holding this committed aircraft. Reconcile it before departure.")
@@ -54,11 +52,19 @@ def frame_for(con, registration, context, now, *, held=False):
           or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
           or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
         raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
+    return frame, profile, ferry_offer
+
+
+def positioning_profile(frame, fleet):
+    profile = fleet.get(frame["type"])
+    if not profile or profile.get("retired") or frame["ownership"] == "wet_lease":
+        raise ValueError("This aircraft is ineligible for company positioning.")
+    performance_fields = ("min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs")
     for field in performance_fields:
         value = profile.get(field)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
             raise ValueError("The fleet type lacks verified positioning performance or fuel data.")
-    return frame, profile, ferry_offer
+    return profile
 
 
 def airport(context, code, profile):
@@ -102,6 +108,8 @@ def route_distance(context, origin, destination):
 
 def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=()):
     frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
+    if body.get("origin") and body["origin"] != frame["location"]:
+        raise ValueError("The aircraft moved to another station. Refresh aircraft availability and choose its current origin.")
     rules = context["settings"]()
     origin = airport(context, frame["location"], profile)
     destination = airport(context, body.get("destination"), profile)

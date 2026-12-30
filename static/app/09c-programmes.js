@@ -16,12 +16,13 @@ async function staffProgrammes() {
     if (requested) { query = requested; status = ""; page = 1; }
     const models = [["tour", "Tours"], ["rotation", "Legacy Rotations"]];
     const mode = data.mode || S.scheduledMode;
-    const heading = mode === "soc" ? "Tours" : "Tours &amp; Rotations";
+    const heading = "Tours &amp; Rotations";
     const pageSize = 10;
     host.innerHTML = `<section class="panel programme-management staff-panel">
       <div class="staff-page-bar"><h2>${heading}</h2><div class="staff-actions" data-programme-actions></div></div>
-      <div role="tablist" aria-label="Programme types" class="ls-tabs programme-filters">${models.map(([key,label]) =>
+      <div class="programme-navigation"><div role="tablist" aria-label="Programme types" class="ls-tabs programme-filters">${models.map(([key,label]) =>
         `<button type="button" role="tab" data-programme-tab="${key}" aria-selected="${key === kind}">${label}</button>`).join("")}</div>
+        ${mode === "soc" ? '<a href="#staff/schedules?tab=rotations">SOC operational rotations</a>' : ""}</div>
       <dl class="programme-counts" data-programme-counts></dl>
       <div class="staff-filters programme-filters">
         <label>Status <select data-state><option value="">All statuses</option><option value="published">Published</option>
@@ -73,7 +74,7 @@ async function staffProgrammes() {
           <td>${route(row.legs)}<small class="staff-table-meta">${row.legs.length-1} sectors</small></td>
           <td class="mono">PAC${row.series+1}–${row.series + row.legs.length-1}</td>
           <td>${esc([...new Set(row.sector_details.flatMap(leg => leg.aircraft))].join(", ") || "Unavailable")}</td>
-          <td><span>${esc(row.state)}</span>${kind === "rotation" && row.published_revision ? `<small class="staff-table-meta">Otto ·
+          <td><span class="status-pill ${row.state === "published" ? "" : "off"}">${esc(row.state)}</span>${kind === "rotation" && row.published_revision ? `<small class="staff-table-meta">Otto ·
             ${currentReview(row) ? "Operating terms reviewed" : "Review required"}</small>` : ""}</td>
           <td><div class="staff-actions"><button class="btn ghost small" data-programme-inspect="${esc(row.id)}">Inspect</button>
             ${canEdit ? `<button class="btn ghost small" data-programme-edit="${esc(row.id)}">Edit / preview</button>` : ""}</div></td></tr>`).join("")}

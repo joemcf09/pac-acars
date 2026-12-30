@@ -36,7 +36,7 @@ def exercise(app, url, clock):
 
     def capture(page, label):
         if target:
-            page.screenshot(path=str(Path(target) / (label+".png")), full_page=True)
+            page.screenshot(path=str(Path(target) / (label + ".jpg")), type="jpeg", quality=82)
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.environ.get("PAC_CHROMIUM_EXECUTABLE"),
@@ -193,7 +193,10 @@ def exercise(app, url, clock):
             clock.return_value = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE registration=?", (tail,)).fetchone()[0]
         app.otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
         page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(card.get_by_text("Completed", exact=True)).to_be_visible()
+        expect(card.locator(".staff-page-bar").get_by_text("Completed", exact=True)).to_be_visible()
+        card.locator("[data-sector-flight]").last.click()
+        expect(page.locator("[data-details-dialog]").get_by_text("Recorded completion", exact=False)).to_be_visible()
+        page.keyboard.press("Escape")
         expect(card.get_by_text("Contribution", exact=True)).to_be_visible()
         capture(page, "rotation-settlement")
         if target:
@@ -203,8 +206,7 @@ def exercise(app, url, clock):
                 con.execute("UPDATE soc_operating_mode SET mode='legacy'")
             page.get_by_role("button", name="Dispatch Flight").click()
             page.get_by_label("Origin airport").fill("VHHH")
-            page.get_by_label("Flight number").fill("PAC7001")
-            page.get_by_role("button", name="Find scheduled flights").click()
+            page.get_by_role("option").filter(has_text="VHHH —").click()
             page.get_by_role("row").filter(has_text="PAC7001").get_by_role("button", name="Plan Flight").click()
             page.get_by_label("Aircraft", exact=True).select_option(new_tail)
             expect(page.get_by_label("Planning method")).to_have_value("auto")
