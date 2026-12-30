@@ -39,7 +39,7 @@ In the dated-heavy pair, operating contribution increased from $37.61M to $46.19
 
 ## Daily VHHH–PANC–KCVG 747-8F service
 
-The figures here are from the original frozen comparison. The same four cases are running against the reconciled revisions above.
+All four cases were repeated against the reconciled revisions. Their independent audits reproduced the original flight, maintenance, warehouse, delivery, financial and treasury results. The archive retains both sets of replay records with their exact runtime references.
 
 Each case scheduled 90 daily departures from VHHH. Two operating tails covered 88 round trips in each arm. At 03:00 UTC on 4 and 30 December, one tail was still committed in KCVG and the other could not take the duty from VHHH under the maintenance dispatch limits. The third tail covered exactly those two launches in both arms. Native maintenance completed eight visits and 60 hours of downtime with two tails, and nine visits and 78 hours with three. Each case recorded six release retries. The result supports two tails for most departures and a third to cover the full daily programme under the tested schedule and maintenance conditions.
 
