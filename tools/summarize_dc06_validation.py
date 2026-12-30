@@ -10,6 +10,7 @@ import sqlite3
 from statistics import mean, median
 
 from audit_dc06_replay_db import Period, audit
+from replay_dc06_validation import DAY, inventory_age
 from summarize_dc06_replay import compact, fleet_sensitivity, flight_metrics
 
 
@@ -111,6 +112,11 @@ def summarize(paths, *, days=90):
         key = run["roster_scope"], run["seed"]
         arm = run["arm"]
         database = path.with_suffix("").with_suffix(".db")
+        # The shared replay refreshes its final warehouse row after settling the
+        # last pending arrivals. Read the age at that exact close from the snapshot.
+        last = run["stock"]["daily"][-1]
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+            last.update(inventory_age(con, last["start"] + DAY))
         context = {name: run["validation"][name] for name in ("starting_fleet", "starting_inventory", "omitted_pilot_duties", "fixture")}
         if run["warmup_days"] != 14 or run["measured_days"] != days or not run["validation"]["maintenance_enabled"]:
             raise ValueError(f"{path} has a mismatched measurement or maintenance configuration.")

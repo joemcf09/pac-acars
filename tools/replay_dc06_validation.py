@@ -22,6 +22,14 @@ DAY = 86_400
 ACTOR = "PAC Validation Maintenance"
 
 
+def inventory_age(con, now):
+    rows = list(con.execute("""SELECT created_at, json_extract(data,'$.deadline') due
+        FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
+        AND COALESCE(json_extract(data,'$.non_commercial'),0)=0 ORDER BY created_at"""))
+    return dict(inventory_age_hours=round((now - rows[len(rows)//2][0]) / 3600, 2) if rows else None,
+                overdue_awbs=sum(due is not None and due < now for _, due in rows))
+
+
 class OperationalReplay:
     def __init__(self, seed, *, omit_human_duties=True):
         self.seed = seed
@@ -118,11 +126,7 @@ class OperationalReplay:
         return f"Maintenance: {reason}" if reason else None
 
     def checkpoint(self, con, record, now, day):
-        rows = list(con.execute("""SELECT created_at, json_extract(data,'$.deadline') due
-            FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
-            AND COALESCE(json_extract(data,'$.non_commercial'),0)=0 ORDER BY created_at"""))
-        record["inventory_age_hours"] = round((now - rows[len(rows)//2]["created_at"]) / 3600, 2) if rows else None
-        record["overdue_awbs"] = sum(row["due"] is not None and row["due"] < now for row in rows)
+        record.update(inventory_age(con, now))
         if day in (1, 30, 60, 90):
             print(f"measured day {day}: {record['waiting_awbs']} AWBs on hand", file=sys.stderr, flush=True)
 

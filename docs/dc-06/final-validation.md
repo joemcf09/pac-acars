@@ -35,6 +35,8 @@ All eight pilot cases were repeated on exact upstream and on the frozen candidat
 
 The Otto restart fixture examined the schedule and automatic option browser with zero AWB awards. It then loaded a genuine KCVG–KSFO plan, and a human preliminary loadsheet read the same four existing AWBs. Repeating the dispatch commitment returned the original operation. The feature was disabled while the flight was committed, before a different route was opened. No new award was created. A fresh worker process then ran departure, arrival and settlement, posted four AWB movements and four commercial effects, and found zero transitions on the final repeated poll.
 
+The supplementary global ring completed all 25 sectors in both arms. Its five-sector duty exercised commercial stops with 120-minute minimum turns. [Machine-readable pilot, Otto and ring evidence](final-controlled-workflows.json.gz)
+
 ## Release verification
 
 The isolated migration suite passed 34 checks. The synthetic deployment, broken-release recovery and explicit rollback suite passed all 19 checks after the isolated harness began polling the production health gate following a restart. The original fixed two-second harness probe had reported the server down before it finished starting under concurrent replay load. The same test's pilot-data query had succeeded. The correction changes only test readiness polling. The actual release scripts and service units are unchanged. The real-venv staging run reached its health gates and preserved the pilot-data sentinel through deployment and rollback. Its standalone `systemd-analyze verify` check could not create `/run/systemd` as the Cloud user. The static checks covering the actual systemd paths passed.
