@@ -6,7 +6,9 @@ The [expanded UX-04 operations and acceptance record](operations.md) includes Ot
 
 ## Fleet data and release integrity
 
-The catalogue uses the current PAC fleet definition and a grouped airframe count. Aircraft on order, in delivery, stored or retired are excluded from the active count. Historical types remain visible and retain simulator and livery references. Configured lower-deck equipment distinguishes narrowbody and widebody types in the stock catalogue. Custom types with no configured equipment remain visible under All.
+The catalogue reads current PAC aircraft definitions and a grouped airframe count when the page loads. All, Narrowbody and Widebody show types with at least one in-service airframe. In-flight, reserved and maintenance-restricted aircraft count toward the total. Aircraft on order, in delivery, stored or individually retired do not. Configured lower-deck equipment distinguishes narrowbody and widebody types in the stock catalogue. Active custom types without a configured layout appear under All.
+
+Catalogue-retired types and types classified as PAC Heritage appear exclusively under Heritage, including when they have zero active airframes. They retain their artwork, specifications and applicable liveries. Every catalogue filter sorts by configured maximum takeoff weight in ascending order, then by aircraft model name. Types without a configured weight appear last.
 
 Fleet Locations reads the airframe table, active human bookings, PAC ACARS position observations, Otto flights, rotations, commercial commitments and maintenance in one read transaction. An Otto flight recorded en route has no ground station. The recorded Otto arrival supplies the station during settlement. A human aircraft that has landed but whose movement has yet to be recorded displays unknown location. Stale airborne ACARS observations also display unknown until PAC has a current ground or flight record. The pilot endpoint returns registration, aircraft type, current station and coarse availability. Otto inspection adds operational restrictions and assignment references. Dispatch shortcuts still require the existing dispatch grant and feature flag.
 
@@ -75,6 +77,8 @@ The pilot booking succeeded, Otto received HTTP 409 for that same aircraft and t
 ## Owner staging acceptance
 
 - Confirm all 13 artwork originals are present in the website ZIP. Open the stock catalogue on desktop and mobile in both themes, check all filters, and verify the A332F code displays ICAO A333.
+- On isolated staging data, retire or remove the last in-service airframe of a regular type. Reload Fleet and confirm the type disappears from the active filters. Add a tail and confirm the type returns. Repeat with the only in-service tail reserved, in flight or in maintenance and verify the type stays visible.
+- Open Heritage and verify both a retired type with zero active airframes and an in-service PAC Heritage type appear there exclusively. Check weight order across all four filters and confirm a type with no configured MTOW appears after the weighted entries.
 - Compare active counts against Staff Airframes and verify payload, nominal range, ULD limits and livery links for a widebody and a narrowbody.
 - Sign in as a pilot. Open Fleet Locations from a type, filter by registration and station, refresh after a movement, and verify keyboard focus returns on Escape. Check that airborne and unknown locations display separately.
 - Sign in as Otto inspection Staff and then as a dispatcher. Compare station counts and assignment detail, confirm the observer cannot plan a release, and verify the dispatcher's shortcut preselects the intended aircraft or origin.

@@ -2219,7 +2219,8 @@ def serialize_aircraft(ac):
 
 
 def serialize_fleet():
-    return {code: serialize_aircraft(ac) for code, ac in programme_fleet().items()}
+    fleet = programme_fleet()
+    return {code: dict(serialize_aircraft(ac), division=fleet_division(code, fleet)) for code, ac in fleet.items()}
 
 
 def save_fleet_custom(code, edits):
@@ -2512,7 +2513,7 @@ def get_fleet():
     return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, cargo=cargo, stats=fleet_stats(),
                    liveries=liveries.listing(bool(auth.current())),
                    discord_invite=(va.site().get("discord_invite") or "").strip(),
-                   livery_max_mb=liveries.max_file_bytes() // (1024 * 1024))
+                   livery_max_mb=liveries.max_file_bytes() // (1024 * 1024)), 200, {"Cache-Control": "private, no-store"}
 
 
 @app.post("/api/fleet/<code>")
