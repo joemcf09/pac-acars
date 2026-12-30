@@ -1,0 +1,232 @@
+{
+  "regional": [
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 5,
+      "totals": {
+        "loaded_lower_lbs": 9970.802005,
+        "loaded_main_lbs": 16044.197995,
+        "loaded_payload_lbs": 26015,
+        "lower_lbs": 9970.802005,
+        "main_lbs": 14774.197995,
+        "pieces": 138,
+        "uld_tare_lbs": 1270,
+        "units": 7,
+        "weight_lbs": 24745
+      },
+      "metrics": {
+        "payload": 26015
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 4,
+      "totals": {
+        "loaded_lower_lbs": 10000,
+        "loaded_main_lbs": 6374,
+        "loaded_payload_lbs": 16374,
+        "lower_lbs": 10000,
+        "main_lbs": 5866,
+        "pieces": 65,
+        "uld_tare_lbs": 508,
+        "units": 4,
+        "weight_lbs": 15866
+      },
+      "metrics": {
+        "payload": 16374
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 8,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 31076,
+        "loaded_payload_lbs": 31076,
+        "lower_lbs": 0,
+        "main_lbs": 29044,
+        "pieces": 151,
+        "uld_tare_lbs": 2032,
+        "units": 8,
+        "weight_lbs": 29044
+      },
+      "metrics": {
+        "payload": 31076
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 4,
+      "totals": {
+        "loaded_lower_lbs": 9894.225609,
+        "loaded_main_lbs": 12790.774391,
+        "loaded_payload_lbs": 22685,
+        "lower_lbs": 9894.225609,
+        "main_lbs": 12028.774391,
+        "pieces": 125,
+        "uld_tare_lbs": 762,
+        "units": 5,
+        "weight_lbs": 21923
+      },
+      "metrics": {
+        "payload": 22685
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 10,
+      "totals": {
+        "loaded_lower_lbs": 9011,
+        "loaded_main_lbs": 33737,
+        "loaded_payload_lbs": 42748,
+        "lower_lbs": 9011,
+        "main_lbs": 29737,
+        "pieces": 187,
+        "uld_tare_lbs": 4000,
+        "units": 10,
+        "weight_lbs": 38748
+      },
+      "metrics": {
+        "payload": 42748
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 13,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 54530,
+        "loaded_payload_lbs": 54530,
+        "lower_lbs": 0,
+        "main_lbs": 51228,
+        "pieces": 254,
+        "uld_tare_lbs": 3302,
+        "units": 13,
+        "weight_lbs": 51228
+      },
+      "metrics": {
+        "payload": 54530
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 10,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 83071,
+        "loaded_payload_lbs": 83071,
+        "lower_lbs": 0,
+        "main_lbs": 78245,
+        "pieces": 426,
+        "uld_tare_lbs": 4826,
+        "units": 19,
+        "weight_lbs": 78245
+      },
+      "metrics": {
+        "payload": 83071
+      }
+    },
+    {
+      "path": "/api/staff/otto/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 4,
+      "totals": {
+        "loaded_lower_lbs": 10000,
+        "loaded_main_lbs": 6374,
+        "loaded_payload_lbs": 16374,
+        "lower_lbs": 10000,
+        "main_lbs": 5866,
+        "pieces": 65,
+        "uld_tare_lbs": 508,
+        "units": 4,
+        "weight_lbs": 15866
+      },
+      "metrics": {}
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 5,
+      "totals": {
+        "loaded_lower_lbs": 9970.802005,
+        "loaded_main_lbs": 16044.197995,
+        "loaded_payload_lbs": 26015,
+        "lower_lbs": 9970.802005,
+        "main_lbs": 14774.197995,
+        "pieces": 138,
+        "uld_tare_lbs": 1270,
+        "units": 7,
+        "weight_lbs": 24745
+      },
+      "metrics": {
+        "payload": 26015
+      }
+    },
+    {
+      "path": "/api/plan/loadsheet",
+      "request_envelope": {
+        "method": "POST"
+      },
+      "cargo_awbs": 5,
+      "totals": {
+        "loaded_lower_lbs": 9970.802005,
+        "loaded_main_lbs": 16044.197995,
+        "loaded_payload_lbs": 26015,
+        "lower_lbs": 9970.802005,
+        "main_lbs": 14774.197995,
+        "pieces": 138,
+        "uld_tare_lbs": 1270,
+        "units": 7,
+        "weight_lbs": 24745
+      },
+      "metrics": {
+        "payload": 26015
+      }
+    }
+  ],
+  "through": [
+    {
+      "path": "/api/staff/otto/rotations",
+      "payload": {
+        "achievable_lbs": 292900,
+        "constraint": "eligible supply",
+        "eligible_awbs": 29,
+        "eligible_lbs": 203050,
+        "new_lbs": 203050,
+        "reserved_awbs": 29,
+        "reserved_lbs": 203050,
+        "through_lbs": 0,
+        "unused_lbs": 89850,
+        "volume_pct": 78.8,
+        "weight_pct": 69.3
+      },
+      "totals": null,
+      "awbs": 29
+    }
+  ]
+}

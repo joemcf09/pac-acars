@@ -123,8 +123,11 @@ def run(args):
             with closing(app.db()) as con, con:
                 config = configure(app, con, args, now)
                 routes = app.commercial_connectivity(con, now, days=1)
-                markets = app.cargo_daily.build(con, routes, app.FLEET, config, now,
-                    lambda route, code: app.stock_payload_limit(route, code, con=con))
+                def original_payload(route, code):
+                    return app.stock_payload_limit(route, code, con=con)
+
+                payload = app.daily_stock_payload(con) if hasattr(app, "daily_stock_payload") else original_payload
+                markets = app.cargo_daily.build(con, routes, app.FLEET, config, now, payload)
                 expected = [{"origin": market.origin, "destination": market.destination, "target_lbs": market.target,
                              "reference_lbs": market.reference,
                              "references": getattr(market,"references",None), "factors": getattr(market,"factors",None)}

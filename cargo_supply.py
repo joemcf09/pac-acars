@@ -654,6 +654,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
         region_gap = max(0, offered - normal_by_region[region])
         share = min(region_gap, missing) / missing if missing else 0
         supplement, expected, before_origin = missing * share, 0, 0
+        blocked_at_transfer, blocked_in_queue = 0, 0
         shortfall[region] = supplement
         for market,demand,gap in gaps:
             if market.onward:
@@ -664,7 +665,11 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
             queue = math.prod(queue_pressure(leg, waiting.get((
                 leg["origin"]["icao"], leg["destination"]["icao"]), 0), fleet, 0, fields,
                 queue_load=queue_load) for leg in market.legs)
-            rate = gap * share * handling * queue
+            offered_rate = gap * share
+            after_transfer = offered_rate * handling
+            rate = after_transfer * queue
+            blocked_at_transfer += offered_rate - after_transfer
+            blocked_in_queue += after_transfer - rate
             if rate:
                 choices.append((market, demand, typical_weight(market, fleet), rate))
                 before_origin += rate
@@ -674,6 +679,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                                combined_lbs_day=normal_by_region[region]+supplement,
                                expected_supplemental_lbs_day=expected,
                                queue_and_transfer_lbs_day=max(0, supplement-before_origin),
+                               transfer_pressure_lbs_day=blocked_at_transfer, queue_pressure_lbs_day=blocked_in_queue,
                                uncaptured_lbs_day=max(0, budgets[region]-normal_by_region[region]-expected))
     return StrategicPlan(choices, shortfall, dict(
         configured_lbs_day=strategy["organic_export_lbs_day"], airport_lbs_day=target, standard_lbs_day=standard,

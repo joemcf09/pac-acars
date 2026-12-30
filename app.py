@@ -8837,6 +8837,20 @@ def daily_export_graph(routes, rules, config):
     return graph
 
 
+def daily_stock_payload(con):
+    """Use the same empty commercial-sector capacity for stocking and demand previews."""
+    @lru_cache(maxsize=None)
+    def station_payload(origin, destination, code):
+        return stock_payload_limit(dict(origin=AIRPORTS[origin], destination=AIRPORTS[destination]), code, con=con)
+
+    def payload(route, code):
+        if route.get("rotation_path"):
+            return rotations.path_payload(route, code, payload)
+        return station_payload(route["origin"]["icao"], route["destination"]["icao"], code)
+
+    return payload
+
+
 def stock_attempt():
     with _stock_attempt_lock:
         try:
@@ -8887,14 +8901,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             if designed:
                 publication = cargo_daily.publication_revision(con)
                 daily_routes = daily_stock_routes(con, planning_time, rules, identity)
-                @lru_cache(maxsize=None)
-                def station_payload(origin, destination, code):
-                    return stock_payload_limit(dict(origin=AIRPORTS[origin], destination=AIRPORTS[destination]), code, con=con)
-
-                def planned_payload(route, code):
-                    return rotations.path_payload(route, code, planned_payload) if route.get("rotation_path") else station_payload(
-                        route["origin"]["icao"], route["destination"]["icao"], code)
-
+                planned_payload = daily_stock_payload(con)
                 markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time, planned_payload)
                 export_graph = daily_export_graph(daily_routes, rules, planned_config)
                 daily_withdrawals = [row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, planning_time)

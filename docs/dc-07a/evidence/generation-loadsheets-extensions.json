@@ -1,0 +1,192 @@
+[
+  {
+    "mission": "PAC7001",
+    "origin": "VHHH",
+    "destination": "PANC",
+    "type": "B77F",
+    "human": {
+      "awbs": 25,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 169746,
+        "loaded_payload_lbs": 169746,
+        "lower_lbs": 0,
+        "main_lbs": 163121,
+        "pieces": 736,
+        "uld_tare_lbs": 6625,
+        "units": 25,
+        "weight_lbs": 163121
+      },
+      "volume": null,
+      "room": null
+    },
+    "otto": {
+      "awbs": 25,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 169746,
+        "loaded_payload_lbs": 169746,
+        "lower_lbs": 0,
+        "main_lbs": 163121,
+        "pieces": 736,
+        "uld_tare_lbs": 6625,
+        "units": 25,
+        "weight_lbs": 163121
+      },
+      "volume": null,
+      "room": 224900
+    }
+  },
+  {
+    "mission": "PAC7005",
+    "origin": "ZSPD",
+    "destination": "PANC",
+    "type": "B748F",
+    "human": {
+      "awbs": 13,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 112355,
+        "loaded_payload_lbs": 112355,
+        "lower_lbs": 0,
+        "main_lbs": 107585,
+        "pieces": 611,
+        "uld_tare_lbs": 4770,
+        "units": 18,
+        "weight_lbs": 107585
+      },
+      "volume": null,
+      "room": null
+    },
+    "otto": {
+      "awbs": 13,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 112355,
+        "loaded_payload_lbs": 112355,
+        "lower_lbs": 0,
+        "main_lbs": 107585,
+        "pieces": 611,
+        "uld_tare_lbs": 4770,
+        "units": 18,
+        "weight_lbs": 107585
+      },
+      "volume": null,
+      "room": 295000
+    }
+  },
+  {
+    "mission": "PAC1476",
+    "origin": "KONT",
+    "destination": "PANC",
+    "type": "B763F",
+    "human": {
+      "awbs": 13,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 110070,
+        "loaded_payload_lbs": 110070,
+        "lower_lbs": 0,
+        "main_lbs": 104736,
+        "pieces": 677,
+        "uld_tare_lbs": 5334,
+        "units": 21,
+        "weight_lbs": 104736
+      },
+      "volume": null,
+      "room": null
+    },
+    "otto": {
+      "awbs": 13,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 110070,
+        "loaded_payload_lbs": 110070,
+        "lower_lbs": 0,
+        "main_lbs": 104736,
+        "pieces": 677,
+        "uld_tare_lbs": 5334,
+        "units": 21,
+        "weight_lbs": 104736
+      },
+      "volume": null,
+      "room": 116000
+    }
+  },
+  {
+    "mission": "PAC4003",
+    "origin": "LIMC",
+    "destination": "EDDF",
+    "type": "B738F",
+    "human": {
+      "awbs": 7,
+      "totals": {
+        "loaded_lower_lbs": 4316,
+        "loaded_main_lbs": 22286,
+        "loaded_payload_lbs": 26602,
+        "lower_lbs": 4316,
+        "main_lbs": 19286,
+        "pieces": 131,
+        "uld_tare_lbs": 3000,
+        "units": 7,
+        "weight_lbs": 23602
+      },
+      "volume": null,
+      "room": null
+    },
+    "otto": {
+      "awbs": 7,
+      "totals": {
+        "loaded_lower_lbs": 4316,
+        "loaded_main_lbs": 22286,
+        "loaded_payload_lbs": 26602,
+        "lower_lbs": 4316,
+        "main_lbs": 19286,
+        "pieces": 131,
+        "uld_tare_lbs": 3000,
+        "units": 7,
+        "weight_lbs": 23602
+      },
+      "volume": null,
+      "room": 43900
+    }
+  },
+  {
+    "mission": "PAC3001",
+    "origin": "LIMC",
+    "destination": "KJFK",
+    "type": "MD11F",
+    "human": {
+      "awbs": 11,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 60494,
+        "loaded_payload_lbs": 60494,
+        "lower_lbs": 0,
+        "main_lbs": 56784,
+        "pieces": 264,
+        "uld_tare_lbs": 3710,
+        "units": 14,
+        "weight_lbs": 56784
+      },
+      "volume": null,
+      "room": null
+    },
+    "otto": {
+      "awbs": 11,
+      "totals": {
+        "loaded_lower_lbs": 0,
+        "loaded_main_lbs": 60494,
+        "loaded_payload_lbs": 60494,
+        "lower_lbs": 0,
+        "main_lbs": 56784,
+        "pieces": 264,
+        "uld_tare_lbs": 3710,
+        "units": 14,
+        "weight_lbs": 56784
+      },
+      "volume": null,
+      "room": 197500
+    }
+  }
+]

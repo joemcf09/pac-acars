@@ -1,0 +1,1321 @@
+{
+  "active_awbs": 100000,
+  "at_origin": 158,
+  "samples": 12,
+  "fixed_load": true,
+  "workload": {
+    "approved_releases": 20,
+    "applied_otto_transitions": 12,
+    "otto_failures": 0,
+    "stock_completed": 12,
+    "stock_attempts": 12,
+    "active_stock_ticks": 2
+  },
+  "enabled": false,
+  "ablation_arm": null,
+  "aircraft": "B752F",
+  "capture_first": "human",
+  "trace": false,
+  "first_human": {
+    "ms": 800.9781729997485,
+    "cpu_ms": 627.4464500000008,
+    "statements": 0,
+    "writer_transactions": 0,
+    "writer_phase_ms": 0,
+    "writer_entry_ms": 0,
+    "automatic_selection_ms": 0,
+    "departure_capture_ms": 0
+  },
+  "first_net_lbs": 22500,
+  "first_gross_lbs": 23770,
+  "eligible_before": {
+    "awbs": 4,
+    "lbs": 22500.0
+  },
+  "eligible_after": {
+    "awbs": 4,
+    "lbs": 22500.0
+  },
+  "first_otto": {
+    "ms": 120.15304499982449,
+    "cpu_ms": 100.37469099999896,
+    "statements": 0,
+    "writer_transactions": 0,
+    "writer_phase_ms": 0,
+    "writer_entry_ms": 0,
+    "automatic_selection_ms": 0,
+    "departure_capture_ms": 0
+  },
+  "otto_net_lbs": 22500,
+  "otto_gross_lbs": 23770,
+  "supplemental_awbs": 0,
+  "supplemental_lbs": 0,
+  "process_peak_rss_kib": 215652,
+  "database_busy_responses": {},
+  "timings": {
+    "human_loadsheet": {
+      "ms": {
+        "median": 1470.03,
+        "p95": 2354.93
+      },
+      "cpu_ms": {
+        "median": 601.14,
+        "p95": 659.69
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "otto_loadsheet": {
+      "ms": {
+        "median": 236.9,
+        "p95": 342.54
+      },
+      "cpu_ms": {
+        "median": 95.01,
+        "p95": 135.06
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "booking": {
+      "ms": {
+        "median": 1049.39,
+        "p95": 1542.34
+      },
+      "cpu_ms": {
+        "median": 422.61,
+        "p95": 482.84
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "concurrent_human": {
+      "ms": {
+        "median": 872.29,
+        "p95": 1992.44
+      },
+      "cpu_ms": {
+        "median": 591.97,
+        "p95": 768.07
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "concurrent_otto": {
+      "ms": {
+        "median": 235.57,
+        "p95": 349.74
+      },
+      "cpu_ms": {
+        "median": 99.96,
+        "p95": 124.59
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "acars_live_concurrent": {
+      "ms": {
+        "median": 445.62,
+        "p95": 582.37
+      },
+      "cpu_ms": {
+        "median": 113.48,
+        "p95": 169.23
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "acars_checkpoint_concurrent": {
+      "ms": {
+        "median": 314.03,
+        "p95": 845.14
+      },
+      "cpu_ms": {
+        "median": 91.3,
+        "p95": 143.91
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_human": {
+      "ms": {
+        "median": 2726.54,
+        "p95": 4067.73
+      },
+      "cpu_ms": {
+        "median": 584.81,
+        "p95": 760.74
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_otto": {
+      "ms": {
+        "median": 737.29,
+        "p95": 1173.54
+      },
+      "cpu_ms": {
+        "median": 106.58,
+        "p95": 136.52
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_live": {
+      "ms": {
+        "median": 869.36,
+        "p95": 1557.16
+      },
+      "cpu_ms": {
+        "median": 130.75,
+        "p95": 178.92
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_checkpoint": {
+      "ms": {
+        "median": 534.46,
+        "p95": 6413.13
+      },
+      "cpu_ms": {
+        "median": 102.2,
+        "p95": 145.92
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_booking": {
+      "ms": {
+        "median": 2360.96,
+        "p95": 8540.72
+      },
+      "cpu_ms": {
+        "median": 444.72,
+        "p95": 513.47
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_otto_worker": {
+      "ms": {
+        "median": 498.38,
+        "p95": 1450.43
+      },
+      "cpu_ms": {
+        "median": 61.89,
+        "p95": 125.54
+      },
+      "writer_wait_ms": {
+        "median": 0.0,
+        "p95": 97
+      },
+      "commit_ms": {
+        "median": 51.0,
+        "p95": 106
+      },
+      "max_transition_ms": {
+        "median": 288.0,
+        "p95": 1176
+      }
+    },
+    "mixed_otto_worker_active": {
+      "ms": {
+        "median": 498.38,
+        "p95": 1450.43
+      },
+      "cpu_ms": {
+        "median": 61.89,
+        "p95": 125.54
+      },
+      "writer_wait_ms": {
+        "median": 0.0,
+        "p95": 97
+      },
+      "commit_ms": {
+        "median": 51.0,
+        "p95": 106
+      },
+      "max_transition_ms": {
+        "median": 288.0,
+        "p95": 1176
+      }
+    },
+    "mixed_stock_worker": {
+      "ms": {
+        "median": 549.96,
+        "p95": 70045.84
+      },
+      "cpu_ms": {
+        "median": 85.76,
+        "p95": 37009.38
+      }
+    },
+    "mixed_active_stock_human": {
+      "ms": {
+        "median": 3897.54,
+        "p95": 4067.73
+      },
+      "cpu_ms": {
+        "median": 523.28,
+        "p95": 535.39
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_otto": {
+      "ms": {
+        "median": 1018.59,
+        "p95": 1112.3
+      },
+      "cpu_ms": {
+        "median": 118.36,
+        "p95": 130.76
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_live": {
+      "ms": {
+        "median": 1161.68,
+        "p95": 1247.59
+      },
+      "cpu_ms": {
+        "median": 154.29,
+        "p95": 158.48
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_checkpoint": {
+      "ms": {
+        "median": 3434.82,
+        "p95": 6413.13
+      },
+      "cpu_ms": {
+        "median": 91.47,
+        "p95": 106.25
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_booking": {
+      "ms": {
+        "median": 7425.73,
+        "p95": 8540.72
+      },
+      "cpu_ms": {
+        "median": 386.45,
+        "p95": 453.05
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_stock_worker": {
+      "ms": {
+        "median": 60947.81,
+        "p95": 70045.84
+      },
+      "cpu_ms": {
+        "median": 28412.07,
+        "p95": 37009.38
+      }
+    }
+  },
+  "arm": "C",
+  "runtime_commit": "3cc5f188d54f6fd72e406a0b97e56bc7281bf54f",
+  "fixture_commit": "1753d30b71152575cbe519228842c76f21a1ea1c",
+  "terminal_awbs": 50000,
+  "journal": "wal",
+  "stock_writer_samples": [
+    {
+      "wait_ms": 0.5354669992811978,
+      "hold_before_finish_ms": 8898.59085200078,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.28561200088006444,
+      "hold_before_finish_ms": 10892.035073999068,
+      "outcome": "COMMIT"
+    }
+  ],
+  "stock_worker_samples": [
+    {
+      "elapsed_ms": 70033.85869699923,
+      "cpu_ms": 37002.39813,
+      "wal_bytes": 0,
+      "result": {
+        "created": 229,
+        "withdrawn": 0,
+        "embargoed": [
+          "VHHH"
+        ],
+        "season": 0,
+        "stations_visited": 2,
+        "organic_export_lbs": {
+          "ZSPD": 5993
+        },
+        "strategic_allowances": {
+          "VHHH": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 0.0,
+              "EU": 15000.0,
+              "ME": 7499.999999999999,
+              "SA": 7500.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 150000,
+            "airport_lbs_day": 150000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 120000.0,
+                "allocated_lbs_day": 120000.0,
+                "eligible_existing_lbs_day": 988800.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 988800.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 15000.0,
+                "allocated_lbs_day": 15000.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 15000.0,
+                "combined_lbs_day": 15000.0,
+                "expected_supplemental_lbs_day": 0.0,
+                "queue_and_transfer_lbs_day": 13992.768595041322,
+                "uncaptured_lbs_day": 15000.0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 7499.999999999999,
+                "combined_lbs_day": 7499.999999999999,
+                "expected_supplemental_lbs_day": 0.0,
+                "queue_and_transfer_lbs_day": 6885.245901639343,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 7500.0,
+                "combined_lbs_day": 7500.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 7500.0,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "EDDP",
+              "KMIA",
+              "LIMC",
+              "OMDW",
+              "PANC",
+              "SBGR"
+            ],
+            "preferred_gateways": []
+          },
+          "ZSPD": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 100000.0,
+              "EU": 6507.0,
+              "ME": 6250.0,
+              "SA": 6250.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 125000,
+            "airport_lbs_day": 125000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0.4333384640599781,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 100000.0,
+                "allocated_lbs_day": 100000.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 100000.0,
+                "combined_lbs_day": 100000.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 100000.0,
+                "uncaptured_lbs_day": 100000.0
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 12500.0,
+                "allocated_lbs_day": 12500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 12500.0,
+                "combined_lbs_day": 12500.0,
+                "expected_supplemental_lbs_day": 356.00354099972935,
+                "queue_and_transfer_lbs_day": 11678.463094034378,
+                "uncaptured_lbs_day": 12143.996459000271
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 6250.0,
+                "combined_lbs_day": 6250.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 6250.0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 6250.0,
+                "combined_lbs_day": 6250.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 6250.0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "KMIA",
+              "LIMC",
+              "PANC",
+              "SBGR"
+            ],
+            "preferred_gateways": []
+          }
+        },
+        "daily_markets_visited": 622,
+        "daily_markets_budget_deferred": 456,
+        "retention": {
+          "Eligible": 32
+        }
+      }
+    },
+    {
+      "elapsed_ms": 428.5097420015518,
+      "cpu_ms": 108.03106200000201,
+      "wal_bytes": 152472,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 878.1108020011743,
+      "cpu_ms": 132.70149600000002,
+      "wal_bytes": 412032,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 370.15752399929625,
+      "cpu_ms": 49.82165800000005,
+      "wal_bytes": 626272,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 600.7171169985668,
+      "cpu_ms": 75.66478200000005,
+      "wal_bytes": 935272,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 686.3827739998669,
+      "cpu_ms": 101.96431299999986,
+      "wal_bytes": 1190712,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 677.9622150006617,
+      "cpu_ms": 84.40066000000002,
+      "wal_bytes": 1470872,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 448.3429209994938,
+      "cpu_ms": 73.29716600000013,
+      "wal_bytes": 1730432,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 358.4679479990882,
+      "cpu_ms": 86.84371500000054,
+      "wal_bytes": 1985872,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 291.0656479998579,
+      "cpu_ms": 46.8602370000002,
+      "wal_bytes": 2200112,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 51817.94148300105,
+      "cpu_ms": 19814.651763,
+      "wal_bytes": 4589712,
+      "result": {
+        "created": 50,
+        "withdrawn": 0,
+        "embargoed": [
+          "ZSPD"
+        ],
+        "season": 0,
+        "stations_visited": 2,
+        "organic_export_lbs": {
+          "VHHH": 4000
+        },
+        "strategic_allowances": {
+          "VHHH": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 0.0,
+              "EU": 0.0,
+              "ME": 3499.999999999999,
+              "SA": 7500.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 150000,
+            "airport_lbs_day": 150000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0.0037620476085126198,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 120000.0,
+                "allocated_lbs_day": 120000.0,
+                "eligible_existing_lbs_day": 988800.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 988800.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 15000.0,
+                "allocated_lbs_day": 15000.0,
+                "eligible_existing_lbs_day": 36000.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 36000.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 7499.999999999999,
+                "combined_lbs_day": 7499.999999999999,
+                "expected_supplemental_lbs_day": 2.3127341855610366,
+                "queue_and_transfer_lbs_day": 6885.245901639343,
+                "uncaptured_lbs_day": 7497.687265814439
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 7500.0,
+                "combined_lbs_day": 7500.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 7500.0,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "EDDP",
+              "KMIA",
+              "LIMC",
+              "OMDW",
+              "PANC",
+              "SBGR"
+            ],
+            "preferred_gateways": []
+          },
+          "ZSPD": {
+            "credited_lbs": {
+              "EU": 5993
+            },
+            "remaining_lbs": {
+              "NA": 15567.0,
+              "EU": -5993.0,
+              "ME": 6250.0,
+              "SA": 6250.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 125000,
+            "airport_lbs_day": 125000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 100000.0,
+                "allocated_lbs_day": 100000.0,
+                "eligible_existing_lbs_day": 84433.0,
+                "supplemental_lbs_day": 15567.0,
+                "combined_lbs_day": 100000.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 15567.0,
+                "uncaptured_lbs_day": 15567.0
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 12500.0,
+                "allocated_lbs_day": 12500.0,
+                "eligible_existing_lbs_day": 214374.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 214374.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 6250.0,
+                "combined_lbs_day": 6250.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 6250.0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 6250.0,
+                "combined_lbs_day": 6250.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 6250.0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "KMIA",
+              "LIMC",
+              "PANC",
+              "SBGR"
+            ],
+            "preferred_gateways": []
+          }
+        },
+        "daily_markets_visited": 584,
+        "daily_markets_budget_deferred": 482,
+        "retention": {
+          "Eligible": 32
+        }
+      }
+    },
+    {
+      "elapsed_ms": 498.9678859983542,
+      "cpu_ms": 61.49119299999839,
+      "wal_bytes": 4589712,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    }
+  ],
+  "warehouse_awbs": {
+    "awbs": 301,
+    "pounds": 1714500.0
+  },
+  "pages": {
+    "page_size": 4096,
+    "page_count": 49637,
+    "freelist_count": 4
+  },
+  "companion_operations": [
+    {
+      "operation": "pirep",
+      "elapsed_ms": 7175.965263999387,
+      "cpu_ms": 1823.2182850000002,
+      "status": 200,
+      "report": 1,
+      "review": "Accepted",
+      "error": null
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 1179.6975460001704,
+      "cpu_ms": 137.636363,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 9750.665061999825,
+      "cpu_ms": 1803.550371,
+      "status": 200,
+      "report": 2,
+      "review": "Accepted",
+      "error": null
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 1869.82474099932,
+      "cpu_ms": 75.12663199999992,
+      "taken": 1
+    }
+  ],
+  "owner_export_fixture": true,
+  "wal_final_bytes": 4589712
+}

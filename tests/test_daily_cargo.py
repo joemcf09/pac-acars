@@ -35,11 +35,19 @@ def test_daily_without_history_and_one_click_fill():
             "PAC1094": "B738F", "PAC1093": "B763F", "PAC7020": "B763F",
         }
         routes = {key: A.ROUTES[key] for key in sources}
+        routes["PAC1069"] = A.ROUTES["PAC1069"]
+        preview_path = "/api/staff/cargo-demand/preview"
+        preview_query = {"origin": "PANC", "destination": "PASC", "date": "2026-11-10"}
         with patch.object(A,"ROUTES", routes):
+            before_stock = json_ok(staff.get(preview_path, query_string=preview_query))["daily"]["market"]
+            assert before_stock["completion"] == "unvisited"
             for hour in range(5):
                 now.return_value = clock + hour * 3600
                 result = A.stock_cargo_orders(background=True)
                 assert result is not None
+            after_stock = json_ok(staff.get(preview_path, query_string=preview_query))["daily"]["market"]
+            assert before_stock["reference_lbs"] == after_stock["reference_lbs"]
+            assert before_stock["target_lbs"] == after_stock["target_lbs"]
             with closing(A.db()) as con:
                 rolls = dict(con.execute("SELECT destination,target_lbs FROM cargo_daily_markets WHERE origin='MPTO'"))
                 assert set(rolls) == {"KMIA", "SKBO", "SPJC", "MROC"}

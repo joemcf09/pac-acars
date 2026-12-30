@@ -646,7 +646,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if not stations:
         return result
     occupied = warehouses.admission_inventory(con)
-    waiting = cargo_supply.waiting_by_sector(con)
+    waiting = {} if daily_mode else cargo_supply.waiting_by_sector(con)
     if daily_mode:
         stations = [origin for origin in stations if cargo_supply.export_target(config, origin, HUBS)]
     if not stations:

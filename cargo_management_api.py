@@ -512,9 +512,9 @@ def register(app, context):
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 if cargo_daily.enabled(st):
                     record = cargo_daily.market_state(con, origin, destination, now)
-                    routes = [route for route in context["daily_stock_routes"](con, now, st,
-                        context["database_identity"](context["DB_PATH"]))
-                        if (route["origin"]["icao"], route["destination"]["icao"]) == (origin, destination)]
+                    published = context["daily_stock_routes"](con, now, st, context["database_identity"](context["DB_PATH"]))
+                    routes = [route for route in published
+                              if (route["origin"]["icao"], route["destination"]["icao"]) == (origin, destination)]
                     ready, committed = cargo_daily.stock(con, origin, routes, now, destinations={destination})
                     period = int(now//cargo_daily.DAY)
                     model = cargo_markets.DemandModel(draft["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
@@ -523,8 +523,14 @@ def register(app, context):
                     if routes:
                         route = routes[0]
                         if record is None:
-                            lane = cargo_daily.build(con, routes, context["FLEET"], config, now,
-                                lambda r, code: context["stock_payload_limit"](r, code, con=con)).get((origin, destination))
+                            def operations(route):
+                                return {(row["id"], sector) for row in route.get("rotation_opportunities", ())
+                                        for sector in row["sectors"]}
+
+                            shared = set().union(*(operations(route) for route in routes))
+                            scope = [route for route in published if route in routes or shared & operations(route)] if shared else routes
+                            lane = cargo_daily.build(con, scope, context["FLEET"], config, now,
+                                context["daily_stock_payload"](con)).get((origin, destination))
                             if lane is not None:
                                 record = dict(reference_lbs=lane.reference, roll=lane.roll,
                                     directional=lane.directional, seasonal=lane.seasonal, target_lbs=lane.target,
