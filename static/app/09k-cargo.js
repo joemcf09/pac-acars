@@ -616,10 +616,10 @@ async function staffCargoStock() {
               Local origin ${cargoNumber(view.factors.origin)}× · Final destination ${cargoNumber(view.factors.destination)}× ·
               Combined ${cargoNumber(view.combined_adjustment)}× · DC-02 regional participation ${cargoNumber(view.dc02.participation)}×.
               Seed rate before adjustments ${cargoLb(Math.round(view.before_lbs_day))} per day.</p>
-            ${cargoTable(["Routing / customer", "DC-02 / season", "Baseline / on-demand access / established lb/day", "Queue / transfer shed", "Shared lb/day"],
+            ${cargoTable(["Routing / customer", "DC-02 / season", "Baseline / established lb/day", "Queue / transfer shed", "Shared lb/day"],
               entries.map(r => [esc(`${r.path.join(" → ")} · ${r.commodity || "General"}${r.customer ? " · " + r.customer : ""}`),
                 esc(`${cargoNumber(r.demand.weight,3)} · Trade ${cargoNumber(r.demand.trade_factor)}× · Season ${cargoNumber(r.demand.seasonal_factor)}×`),
-                `${cargoNumber(r.baseline_lbs_day,0)} / ${cargoNumber(r.access_lbs_day,0)} / ${cargoNumber(r.profiled_lbs_day,0)}`,
+                `${cargoNumber(r.baseline_lbs_day,0)} / ${cargoNumber(r.profiled_lbs_day,0)}`,
                 `${cargoLb(r.queue_lbs)} queued · ${cargoNumber(r.queue_factor)}× / ${cargoNumber(r.transfer_shed_factor)}×`,
                 r.in_worker_portfolio ? (r.weight_ceiling_available ? cargoNumber(r.shared_lbs_day,0) : "No eligible payload room") : "Outside current tender portfolio"]))}
             ${entries.length ? "" : '<p>No compatible scheduled market is present in this network snapshot.</p>'}

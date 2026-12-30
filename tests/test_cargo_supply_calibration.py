@@ -172,8 +172,7 @@ def test_daily_availability_never_counts_as_established_service():
     incidental, _ = quote({}, frozenset())
     daily_rate, evidence = quote({}, graph.daily)
     dated = dict.fromkeys(graph.daily, 1)
-    assert daily_rate == 2 * incidental and evidence["profiled_lbs_day"] == 0
-    assert evidence["access_lbs_day"] == evidence["baseline_lbs_day"]
+    assert daily_rate == incidental and evidence["profiled_lbs_day"] == 0
     assert not graph.recurring
     assert quote(dated, graph.daily)[0] == quote(dated, frozenset())[0] > daily_rate
     assert all(s["daily_available"] and s["completed"] == s["published_per_day"] == s["effective_per_day"] == 0

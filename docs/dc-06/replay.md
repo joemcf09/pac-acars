@@ -2,7 +2,7 @@
 
 ## Staged sensitivity
 
-The first matched screen used seed 231, a one-day warm-up and a three-day measured window. It used the tracked catalogue and the existing representative roster, including published SOC technical-span examples. The starting databases were empty and initialized the same way. Each warm-up used its own model, so the measured window includes any resulting inventory differences. The tariff, operating cost, times, random seed and pilot and Otto activity were matched. These are controlled simulations, with no production operational snapshot.
+The initial calibration experiment combined departure capture with a small organic allowance for daily on-demand lanes. It used seed 231, a one-day warm-up and a three-day measured window. It used the tracked catalogue and the existing representative roster, including published SOC technical-span examples. The starting databases were empty and initialized the same way. Each warm-up used its own model, so the measured window includes any resulting inventory differences. The tariff, operating cost, times, random seed and pilot and Otto activity were matched. These are controlled simulations, with no production operational snapshot.
 
 | Case | Commercial flights | Empty commercial | Net freight ÷ gross allowance | Final AWBs delivered | AWBs expired | Recorded freight | Operating expenses | Contribution |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -13,7 +13,13 @@ The first matched screen used seed 231, a one-day warm-up and a three-day measur
 
 The denominator in this table is the replay's gross allowable payload. The numerator excludes tare. The [machine-readable replay](screening-replays.json.gz) records gross loaded payload, ULD tare, position and volume utilization independently. Contributions include completed positioning sectors. Average daily waiting inventory was 291.3 AWBs upstream and 295.3 at 45%. In the 45% run, the replay admitted 32 departure-backed AWBs totaling 107,822 lb and observed all 32 reach final delivery by the end of the measured window. The candidate generated those AWBs before loading and used the standard arrival and commercial settlement paths.
 
-45% is the recommended starting point for owner-approved staging. In this screen it removed as many empty commercial departures as 55% while admitting 24,432 lb less departure-backed freight. One short seed cannot establish long-run expiry, warehouse growth, treasury reconciliation or fleet-wide profitability. The preliminary sensitivity was run before the final onward and performance refinements.
+45% is the recommended starting point for owner-approved staging. In this screen it removed as many empty commercial departures as 55% while admitting 24,432 lb less departure-backed freight. One short seed cannot establish long-run expiry, warehouse growth, treasury reconciliation or fleet-wide profitability. This early sensitivity was run before the final onward and performance refinements. The final candidate keeps the original organic baseline, based on the catalogue checkpoint below.
+
+## Catalogue checkpoint and correction
+
+After 14 warm-up days, the first three measured days of the matched catalogue run had 109 commercial operations per case with one empty operation each. The first candidate increased final deliveries from 632 to 646, with 522 and 535 on time respectively. Treasury reconciliation had zero bridge difference in both cases. Expiries rose from 233 to 366. The candidate admitted 32 departure-backed AWBs, alongside 149 more organic AWBs than upstream. Every expiry in both cases was non-departure freight. The across-the-network organic allowance raised intake on open markets that lacked enough actual lift. DC-06 preserves the original organic baseline and captures the incremental freight at genuine departure planning.
+
+The [checkpoint data](catalogue-3day-checkpoint.json) records the matched period, income and treasury, and on-time, origin–destination and source counts. It precedes the organic correction and is not evidence of long-run acceptance.
 
 ## Controlled corridor planning
 
