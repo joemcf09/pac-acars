@@ -75,10 +75,18 @@ def test_departure_cargo_browser():
             link = dossier.locator("#sbPlan")
             expect(link).to_have_attribute("href", re.compile(r"cargo=[1-9]"))
             href = link.get_attribute("href")
-            loaded = context.request.post("/api/plan/loadsheet", data={"mission_id": "PAC1094", "aircraft": "B752F"}).json()
+            plan = {"mission_id": "PAC1094", "aircraft": "B752F"}
+            loaded = context.request.post("/api/plan/loadsheet", data=plan).json()
             assert loaded["totals"]["weight_lbs"] > 0
             assert loaded["loadsheet"]["payload"] > loaded["totals"]["weight_lbs"]
             assert float(parse_qs(urlparse(href).query)["cargo"][0]) == round(loaded["loadsheet"]["payload"] / 1000, 3)
+            page.reload()
+            expect(dossier.get_by_text("Draft restored on this device", exact=False)).to_be_visible(timeout=15000)
+            dossier.get_by_role("tab", name="Load sheet", exact=False).click()
+            expect(dossier.locator(".ls-transfer-breakdown")).to_have_text(radio_load, timeout=15000)
+            refreshed = context.request.post("/api/plan/loadsheet", data=plan).json()
+            assert refreshed["cargo_transfer_ids"] == loaded["cargo_transfer_ids"]
+            assert refreshed["loadsheet"]["payload"] == loaded["loadsheet"]["payload"]
     finally:
         server.shutdown()
         thread.join(timeout=5)

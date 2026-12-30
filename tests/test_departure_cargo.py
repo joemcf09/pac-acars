@@ -8,7 +8,7 @@ import time
 
 from otto_fixtures import policy, stock
 from test_soc_operations import setup, switch
-from test_staff_schedules import URL, json_ok
+from test_staff_schedules import PASSWORD, URL, json_ok
 
 
 def test_departure_planning_and_rollback():
@@ -74,26 +74,34 @@ def test_departure_planning_and_rollback():
     assert preview["departure"]["saved"]["supplemental_lbs"] > 0
     assert not batches()
 
-    go = Barrier(2)
+    go = Barrier(3)
 
-    def human():
-        go.wait()
-        return loads()
+    def human(client):
+        go.wait(timeout=8)
+        return loads(client)
 
     def otto():
-        go.wait()
+        go.wait(timeout=8)
         return json_ok(staff.post("/api/staff/otto/loadsheet", json=otto_plan,
                                   headers={"X-Otto-Confirmation": confirmation}))
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        human_result, otto_result = pool.submit(human), pool.submit(otto)
-        human_result, otto_result = human_result.result(), otto_result.result()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        requests = (pool.submit(human, pilot), pool.submit(human, other), pool.submit(otto))
+        human_result, other_result, otto_result = (request.result() for request in requests)
     batch, = batches()
     assert batch["awbs"] > 0
     assert batch["destination"] == destination
     assert {existing, feeder} <= set(human_result["cargo_transfer_ids"])
     assert otto_result["cargo_ids"]
+    assert set(other_result["cargo_transfer_ids"]) == set(human_result["cargo_transfer_ids"])
     assert loads()["cargo_transfer_ids"] == human_result["cargo_transfer_ids"]
+    assert A.load_booking("PAC0002") is None
+    assert A.load_booking("PAC0003") is None
+
+    # A new login has no state from the abandoned preliminary loadsheet.
+    resumed = A.app.test_client()
+    json_ok(resumed.post("/api/auth/login", json={"pilot_id": "PAC0002", "password": PASSWORD}))
+    assert loads(resumed)["cargo_transfer_ids"] == human_result["cargo_transfer_ids"]
     with closing(A.db()) as con:
         generated = list(con.execute("SELECT * FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo')=?",
                                      (batch["opportunity"],)))
@@ -104,7 +112,8 @@ def test_departure_planning_and_rollback():
         assert [tuple(row) for row in awards] == [(destination, batch["pounds"])]
         assert batch["offered_lbs"] >= batch["pounds"]
         assert batch["awbs"] <= batch["attempts"] <= D.MAX_TENDERS
-        assert all(row["booking_key"].startswith("ORDER:") and row["status"] == "AT_STATION" for row in generated)
+        assert all(row["booking_key"].startswith("ORDER:") and row["status"] == "AT_STATION"
+                   and row["reserved_booking_key"] is None for row in generated)
         assert con.execute("SELECT COUNT(*) FROM cargo_commercial_effects").fetchone()[0] == 0
         assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='ORDER_RECEIVED'").fetchone()[0] == len(generated) + 2
     assert loads(other, plan | dict(aircraft="B763F", airframe=frames["B763F"]))["cargo_transfer_ids"]

@@ -1,6 +1,6 @@
 """Independently audit the final DC-06 replay snapshots and publish 30-day trajectories."""
 from argparse import ArgumentParser
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import gzip
@@ -9,9 +9,9 @@ from pathlib import Path
 import sqlite3
 from statistics import mean, median
 
-from audit_dc06_replay_db import Period, audit
+from audit_dc06_replay_db import SOURCE, Period, audit
 from replay_dc06_validation import DAY, inventory_age
-from summarize_dc06_replay import compact, fleet_sensitivity, flight_metrics
+from summarize_dc06_replay import compact, fleet_sensitivity, flight_metrics, quantiles
 
 
 def integrity(database):
@@ -82,6 +82,56 @@ def inventory(daily):
                 mean_daily_turnover_pct=round(mean(100*r["delivered"]/max(1,r["waiting_awbs"]+r["delivered"]) for r in daily), 3))
 
 
+def warehouse_dwell(database, begin, end):
+    """Measure stays that ended on a flight, with admission and transfer clocks preserved."""
+    def summary(hours):
+        return dict(observed_stays=len(hours), mean_hours=round(mean(hours), 3) if hours else None,
+                    distribution_hours=quantiles(hours))
+
+    sources = defaultdict(list)
+    invalid = 0
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        durations = con.execute(f"""WITH events AS (
+            SELECT {SOURCE} source,m.event_type,m.event_time,m.from_station,m.to_station,m.pirep_id,m.details,
+                LAG(m.event_time) OVER history AS entered,
+                LAG(m.to_station) OVER history AS entry_station,
+                LAG(COALESCE(json_extract(m.details,'$.retained_aboard'),0)
+                    OR COALESCE(json_extract(m.details,'$.otto_routing.technical_stop'),0))
+                    OVER history AS continued_aboard
+            FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+            WHERE m.event_type IN ('ORDER_RECEIVED','INTERLINE_RECEIVED','FLIGHT_ARRIVAL') AND m.event_time<?
+                AND NOT COALESCE(json_extract(s.data,'$.non_commercial'),0)
+            WINDOW history AS (PARTITION BY m.shipment_id ORDER BY m.event_time,m.id)
+        )
+        SELECT e.source,COALESCE(f.out_at,e.event_time-p.block_min*60)-e.entered
+        FROM events e LEFT JOIN pireps p ON p.id=e.pirep_id
+        LEFT JOIN otto_flights f ON f.id=json_extract(e.details,'$.otto_id')
+        WHERE e.event_type='FLIGHT_ARRIVAL' AND COALESCE(f.out_at,e.event_time-p.block_min*60)>=?
+            AND COALESCE(f.out_at,e.event_time-p.block_min*60)<?
+            AND e.from_station=e.entry_station AND NOT e.continued_aboard""", (end + DAY, begin, end))
+        for source, seconds in durations:
+            if seconds >= 0:
+                sources[source].append(seconds/3600)
+            else:
+                invalid += 1
+    return summary([hours for values in sources.values() for hours in values]) | {
+        "by_source": {key: summary(values) for key, values in sorted(sources.items())},
+        "inconsistent_event_times": invalid,
+    }
+
+
+def loading(flights):
+    factors = [100*sum(s["gross_lbs"] for s in r["shipments"] if s["kind"] != "equipment")/r["room_lbs"]
+               for r in flights if r["room_lbs"]]
+    volume_capacity = sum(r["volume_room"] or 0 for r in flights)
+    cube = sum(r["cube"] for r in flights if r["volume_room"])
+    positions = sum(r["buildup"]["available_positions"] for r in flights)
+    occupied = sum(r["buildup"]["positions"] for r in flights)
+    return dict(mean_net_load_factor_pct=round(mean(factors), 3) if factors else None,
+                volume_pct=round(100*cube/volume_capacity, 3) if volume_capacity else None,
+                uld_position_pct=round(100*occupied/positions, 3) if positions else None)
+
+
 def period_result(run, database, first, days):
     daily = run["stock"]["daily"][first:first+days]
     start = datetime.fromtimestamp(daily[0]["start"], timezone.utc)
@@ -95,9 +145,10 @@ def period_result(run, database, first, days):
     hours = sum(row["block_min"] for row in commercial) / 60
     finance["per_commercial_sector"] = round(finance["operating_result"]/len(commercial), 2) if commercial else None
     finance["per_commercial_block_hour"] = round(finance["operating_result"]/hours, 2) if hours else None
-    stock = inventory(daily)
+    stock = inventory(daily) | {"observed_station_dwell": warehouse_dwell(database, begin_stamp, end_stamp)}
     selected = [row["available_lbs"] for row in commercial if row["activity"] != "technical_continue"]
     return dict(start=start.isoformat(), end=end.isoformat(), days=days, flights=flight_metrics(commercial),
+                loading=loading(commercial), positioning=flight_metrics([row for row in rows if row["activity"] == "positioning"]),
                 median_eligible_lbs=median(selected) if selected else None,
                 planned=planned_outcomes(run, begin_stamp, end_stamp), warehouse=stock, ledger=ledger,
                 recorded_sector_costs=costs(rows))
