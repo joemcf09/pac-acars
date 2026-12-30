@@ -14,7 +14,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
 
 import cargo_management
 import cargo_markets
@@ -201,7 +202,7 @@ def report_day(con, cubes, loaded, config=None):
 
 
 def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=(), extra_basic=(), sampled_basic=80,
-                    basic_only=False):
+                    basic_only=False, flexible_services=()):
     """Populate isolated, published SOC revisions and materialize their UTC calendar."""
     legacy = app.commercial_connectivity(con, first.timestamp())
     eligible = {row["id"]: row for row in legacy if row["aircraft"]}
@@ -219,7 +220,9 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=()
                    block=route["target_block_min"], types=types)
         # The Alaska 737-200 is available in Basic, outside Advanced's
         # eligible divisions. Its flown rotations provide the history signal.
-        dated = not basic_only and clock is not None and code != "B732F"
+        flexible = basic_only or (customer is None and isinstance(code, str)
+                                  and (route["id"], code) in flexible_services)
+        dated = not flexible and clock is not None and code != "B732F"
         if dated:
             leg["departure"] = clock
         doc = dict(name=route["title"], namespace="CAL", scheduling_model="advanced" if dated else "basic",

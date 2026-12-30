@@ -16,6 +16,11 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = "dc06-final-v1"
+MIXED_FIXTURE = "dc06-final-v2-mixed"
+# Keep both legs of representative regional, domestic trunk and international
+# duties flexible. Preserve their intended departure clocks and aircraft.
+MIXED_FLEXIBLE_OUTBOUND = frozenset(("PAC1022", "PAC1021", "PAC1469", "PAC3023", "PAC2016",
+                                     "PAC1143", "PAC6002", "PAC1251"))
 UPSTREAM = "35b7c43132968253a05f2667192aef1ad59b3480"
 CANDIDATE = "a9e9be2eb1d9a422b98acc610c114884320401a1"
 DAY = 86_400
@@ -31,12 +36,19 @@ def inventory_age(con, now):
 
 
 class OperationalReplay:
-    def __init__(self, seed, *, omit_human_duties=True):
+    def __init__(self, seed, *, omit_human_duties=True, mixed=False):
         self.seed = seed
         self.omit_human_duties = omit_human_duties
+        self.fixture = MIXED_FIXTURE if mixed else FIXTURE
         self.starting_fleet = []
         self.demands_skipped = []
         self.order_errors = []
+
+    def flexible_services(self, rotations):
+        if self.fixture == MIXED_FIXTURE:
+            return frozenset((route, code) for forward, reverse, code, *_ in rotations if forward in MIXED_FLEXIBLE_OUTBOUND
+                             for route in (forward, reverse))
+        return frozenset()
 
     def intentions(self, schedule, catalogue):
         """Vary whole pilot duties by seed while keeping both sectors and tail continuity."""
@@ -131,7 +143,7 @@ class OperationalReplay:
             print(f"measured day {day}: {record['waiting_awbs']} AWBs on hand", file=sys.stderr, flush=True)
 
     def result(self, con):
-        return dict(fixture=FIXTURE, starting_inventory=self.starting_inventory, starting_fleet=self.starting_fleet,
+        return dict(fixture=self.fixture, starting_inventory=self.starting_inventory, starting_fleet=self.starting_fleet,
                     omitted_pilot_duties=self.demands_skipped, maintenance_enabled=self.mx.enabled(con),
                     maintenance_program=self.mx.defaults(), facility_denials=self.order_errors,
                     work_orders=[dict(row) | {"data": json.loads(row["data"])} for row in con.execute(
@@ -140,12 +152,18 @@ class OperationalReplay:
                         FROM airframes WHERE reg IN (SELECT value FROM json_each(?)) ORDER BY reg""", (json.dumps(self.tails),))])
 
 
+def load_tool(name, filename):
+    spec = spec_from_file_location(name, ROOT / "tools" / filename)
+    module = module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def harness():
     # Both arms share this instrumentation while importing the selected checkout's application modules.
-    spec = spec_from_file_location("dc06_validation_harness", ROOT / "tools" / "cargo_sustainability.py")
-    replay = module_from_spec(spec)
-    sys.modules[spec.name] = replay
-    spec.loader.exec_module(replay)
+    replay = load_tool("dc06_validation_harness", "cargo_sustainability.py")
+    replay.calibration = load_tool("dc06_validation_calendar", "cargo_calibrate.py")
     return replay
 
 
@@ -157,6 +175,7 @@ def main():
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--warmup", type=int, default=14)
     parser.add_argument("--days", type=int, default=90)
+    parser.add_argument("--dated-heavy", action="store_true", help="Reproduce the original mostly dated sensitivity.")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -173,7 +192,7 @@ def main():
 
         assert Path(app.__file__).resolve().parent == args.checkout.resolve()
         replay = harness()
-        case = OperationalReplay(args.seed)
+        case = OperationalReplay(args.seed, mixed=args.roster == "catalogue" and not args.dated_heavy)
         report = replay.simulate(app, json.loads(replay.INPUT.read_text()), "balanced", "D", args.seed, args.warmup,
                                  args.days, 0, roster_scope=args.roster, soc_rotations=True,
                                  departure_target=45 if args.arm == "B" else None, road_radius=0, validation=case)

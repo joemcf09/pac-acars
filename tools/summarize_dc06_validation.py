@@ -10,7 +10,7 @@ import sqlite3
 from statistics import mean, median
 
 from audit_dc06_replay_db import SOURCE, Period, audit
-from replay_dc06_validation import CANDIDATE, DAY, FIXTURE, UPSTREAM, inventory_age
+from replay_dc06_validation import CANDIDATE, DAY, FIXTURE, MIXED_FIXTURE, UPSTREAM, inventory_age
 from summarize_dc06_replay import compact, fleet_sensitivity, flight_metrics, quantiles
 
 
@@ -70,14 +70,13 @@ def planned_outcomes(run, begin, end):
 
 
 def inventory(daily):
-    stations = set().union(*(day["stations"] for day in daily))
     occupancy = [item["occupancy"] for day in daily for item in day["stations"].values()]
     return dict(mean_on_hand_awbs=round(mean(r["waiting_awbs"] for r in daily), 2),
                 end_on_hand_awbs=daily[-1]["waiting_awbs"], end_on_hand_lbs=daily[-1]["waiting_lbs"],
                 end_overdue_awbs=daily[-1]["overdue_awbs"],
                 median_daily_inventory_age_hours=median(r["inventory_age_hours"] or 0 for r in daily),
                 end_inventory_age_hours=daily[-1]["inventory_age_hours"],
-                mean_station_occupancy_pct=round(100*sum(occupancy)/(len(stations)*len(daily)), 3),
+                mean_daily_occupancy_sum_pct=100*sum(occupancy)/len(daily),
                 peak_station_occupancy_pct=round(100*max(occupancy, default=0), 3),
                 mean_daily_turnover_pct=round(mean(100*r["delivered"]/max(1,r["waiting_awbs"]+r["delivered"]) for r in daily), 3))
 
@@ -172,13 +171,15 @@ def period_result(run, database, first, days):
                 recorded_sector_costs=costs(rows))
 
 
-def summarize(paths, *, days=90):
+def summarize(paths, *, days=90, dated_heavy=False):
     cohorts = {}
     fleet = {}
+    station_universe = defaultdict(set)
     for path in paths:
         with gzip.open(path, "rt") as source:
             run = json.load(source)
         key = run["roster_scope"], run["seed"]
+        station_universe[key].update(*(day["stations"] for day in run["stock"]["daily"]))
         arm = run["arm"]
         database = path.with_suffix("").with_suffix(".db")
         # The shared replay refreshes its final warehouse row after settling the
@@ -190,18 +191,25 @@ def summarize(paths, *, days=90):
         if run["warmup_days"] != 14 or run["measured_days"] != days or not run["validation"]["maintenance_enabled"]:
             raise ValueError(f"{path} has a mismatched measurement or maintenance configuration.")
         expected_commit, expected_target = {"A": (UPSTREAM, None), "B": (CANDIDATE, 45)}[arm]
+        expected_fixture = MIXED_FIXTURE if run["roster_scope"] == "catalogue" and not dated_heavy else FIXTURE
         if (run["runtime_commit"], run["departure_target"], run["control"], run["scenario"],
-                run["dc06_road_radius_nm"], context["fixture"]) != (expected_commit, expected_target, "D", "balanced", 0, FIXTURE):
+                run["dc06_road_radius_nm"], context["fixture"]) != (expected_commit, expected_target, "D", "balanced", 0, expected_fixture):
             raise ValueError(f"{path} differs from the frozen demand, control, or runtime inputs.")
-        if key in fleet and fleet[key] != (context, run["timetable"]):
-            raise ValueError(f"The paired starting state or intended work differs for {key}.")
-        fleet[key] = context, run["timetable"]
+        config = run["configuration"]
+        shared_config = config | {"fields": {name: value for name, value in config["fields"].items()
+                                              if name != "departure_target_pct"}}
+        paired_inputs = context, run["timetable"], shared_config
+        if key in fleet and fleet[key] != paired_inputs:
+            raise ValueError(f"The paired starting state, intended work, or shared configuration differs for {key}.")
+        fleet[key] = paired_inputs
         cases = cohorts.setdefault(key, {})
         if arm in cases:
             raise ValueError(f"Duplicate arm for {key}: {arm}")
         results = [period_result(run, database, first, min(days-first, 30)) for first in range(0, days, 30)]
         full = period_result(run, database, 0, days)
         groups = compact(run, database)
+        if expected_fixture == MIXED_FIXTURE and set(groups["by_availability"]) != {"on_demand_basic", "dated_advanced"}:
+            raise ValueError(f"{path} did not complete both Basic and dated commercial sectors.")
         for period in (full, *results):
             if period["ledger"]["treasury"]["bridge_difference"]:
                 raise ValueError(f"Treasury bridge difference in {path} at {period['end']}.")
@@ -210,15 +218,25 @@ def summarize(paths, *, days=90):
                           working_fleet=fleet_sensitivity(run), rotation_summary=run["rotation_summary"],
                           full_rotation_detail=run["rotations"], flight_groups=groups,
                           operating_context=context, maintenance=run["validation"], spot_awards=run.get("departure_market_awards"))
-    return [dict(roster=roster, seed=seed, arms=arms) for (roster, seed), arms in sorted(cohorts.items())]
+    results = []
+    for (roster, seed), arms in sorted(cohorts.items()):
+        stations = sorted(station_universe[(roster, seed)])
+        for arm in arms.values():
+            for period in (arm["full"], *arm["periods"]):
+                warehouse = period["warehouse"]
+                occupancy_sum = warehouse.pop("mean_daily_occupancy_sum_pct")
+                warehouse["mean_station_occupancy_pct"] = round(occupancy_sum/len(stations), 3) if stations else None
+        results.append(dict(roster=roster, seed=seed, warehouse_station_universe=stations, arms=arms))
+    return results
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("replay", type=Path, nargs="+")
     parser.add_argument("--days", type=int, default=90)
+    parser.add_argument("--dated-heavy", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.replay, days=args.days), indent=2, allow_nan=False))
+    print(json.dumps(summarize(args.replay, days=args.days, dated_heavy=args.dated_heavy), indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

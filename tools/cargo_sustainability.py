@@ -708,13 +708,14 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         settings = app.economic_rules(settings)
         if export_trial:
             active_rotations = export_trial.rotations(app, con, active_rotations, begin)
+        timetable_options = {"flexible_services": validation.flexible_services(active_rotations)} if validation else {}
         with con:
             published = calibration.stage_timetable(con,app,datetime.fromtimestamp(begin,UTC),
                          datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,
                          extra=(*EXTRA, *soc_rotation_replay.EXTRA) if soc_rotations else EXTRA,
                          extra_basic=extra_basic,
                          sampled_basic=None if full_catalogue else 12 if roster_scope=="representative" else 80,
-                         basic_only=roster_scope=="catalogue-basic")
+                         basic_only=roster_scope=="catalogue-basic", **timetable_options)
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
             if autonomy:
                 autonomy.publish(con, begin, end)
