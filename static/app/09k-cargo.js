@@ -144,7 +144,7 @@ async function staffCargoStock() {
     const removing = Object.keys(saved.overrides).some(code => !(code in draft.overrides));
     if (removing && !window.confirm("Remove the selected airport overrides and use inherited values?")) return;
     const strategyFields = ["organic_export_enabled", "organic_export_lbs_day",
-      "organic_export_gateways", "organic_export_apply_standard", "organic_export_redistribute"];
+      "organic_export_gateways", "organic_export_apply_standard", "organic_export_redistribute", "organic_export_additional"];
     const changedSources = Object.entries(draft.overrides).filter(([code, proposed]) => {
       const previous = saved.overrides[code] || {};
       const changedShare = snapshot.organic_export_regions.some(region =>
@@ -238,7 +238,10 @@ async function staffCargoStock() {
   }
 
   function fields(group) {
-    const selected = Object.entries(snapshot.fields).filter(([, spec]) => spec.group === group);
+    const selected = Object.entries(snapshot.fields).filter(([key, spec]) => snapshot.modes.daily
+      ? group === "general" ? spec.group === "daily" || key === "departure_target_pct"
+      : ["admission_pct", "shed_power", "season_pct"].includes(key)
+      : spec.group === group && spec.group !== "daily");
     const regionProposal = group === "general" && proposal?.setting === "participation" ? proposal : null;
     if (regionProposal) proposal = null;
     panel.innerHTML = `<h3>${group === "general" ? "General demand" : "Advanced demand and warehouse controls"}</h3>
@@ -383,6 +386,10 @@ async function staffCargoStock() {
           <details><summary>Advanced export settings</summary>
             <div class="staff-filters ops-filters">
               <label><input type="checkbox" name="organic_export_apply_standard" ${values.organic_export_apply_standard ? "checked" : ""} ${locked}> Apply distribution to standard native demand${help("Applies to new public freight originating here. Committed and dedicated freight keep their terms.")}</label>
+              <label>Export allowance <select name="organic_export_additional" ${locked}>
+                <option value="minimum">Minimum regional export target</option>
+                <option value="additional" ${values.organic_export_additional ? "selected" : ""}>Additional strategic exports</option>
+              </select></label>
               <label><input type="checkbox" name="organic_export_redistribute" ${values.organic_export_redistribute ? "checked" : ""} ${locked}> Redistribute unused regional allocations${help("Unused shares may move to eligible regions with a nonzero share.")}</label>
               <label>Preferred distribution gateways${help("Comma-separated ICAOs. PAC checks route and aircraft feasibility before using a preferred gateway.")}
                 <input name="organic_export_gateways" maxlength="40" placeholder="Automatic" value="${esc((values.organic_export_gateways || []).join(", "))}" ${locked}></label>
@@ -505,7 +512,8 @@ async function staffCargoStock() {
             organic_export_distribution:hasShares ? allocation : null, organic_export_gateways:gateways,
             organic_export_justification:f.organic_export_justification.value,
             organic_export_apply_standard:f.organic_export_apply_standard.checked,
-            organic_export_redistribute:f.organic_export_redistribute.checked});
+            organic_export_redistribute:f.organic_export_redistribute.checked,
+            organic_export_additional:f.organic_export_additional.value === "additional"});
         }
         if (next.origin_pct === 100 && next.dest_pct === 100 && next.admission_pct === null
             && next.capacity_lbs == null && next.intermediate_pressure_pct == null
@@ -563,8 +571,8 @@ async function staffCargoStock() {
   }
 
   function explorer() {
-    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. On-demand availability shows which markets PAC can reach. Established service uses dated departures and completions. Confirmed lift depends on dispatch and aircraft availability. This previews unified demand in either cargo mode.
-      The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.</p>
+    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">${snapshot.modes.daily ? "Review the saved UTC market roll and see how much warehouse freight is available now." : `Compare the saved profile with your draft. Route and service evidence use the current network. On-demand availability shows which markets PAC can reach. Established service uses dated departures and completions. Confirmed lift depends on dispatch and aircraft availability. This previews unified demand in either cargo mode.
+      The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.`}</p>
       <form data-demand-compare class="row cargo-inline">
       <label>Origin ICAO <input required name="origin" maxlength="4" value="${esc(explorerMarket[0])}"></label>
       <label>Final destination ICAO <input required name="destination" maxlength="4" value="${esc(explorerMarket[1])}"></label>
@@ -582,6 +590,16 @@ async function staffCargoStock() {
           ? await api(CARGO_STAFF + "/preview", {method:"POST", body:{...query, edits:{fields:draft.fields, participation:draft.participation, overrides:draft.overrides}}})
           : await api(CARGO_STAFF + "/preview?" + new URLSearchParams(query));
         if (!target.isConnected) return;
+        if (compared.daily) {
+          const view = compared.daily, roll = view.market;
+          target.innerHTML = `<h4>${esc(view.origin)} → ${esc(view.destination)}</h4>
+            <p>${cargoLb(view.available_lbs)} eligible stock · ${cargoLb(view.reserved_lbs)} reserved or held · ${cargoLb(view.admission_headroom_lbs)} warehouse headroom</p>
+            ${roll ? `<p>${cargoLb(roll.reference_lbs)} reference lift · ${cargoPct(roll.roll)} roll · ${fmt(roll.directional)}× directional · ${fmt(roll.seasonal)}× seasonal</p>
+              <p>${cargoLb(roll.target_lbs)} daily target · ${cargoLb(roll.generated_lbs)} admitted · ${cargoLb(roll.remaining_lbs)} remaining</p>
+              <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>` : "<p>The worker has not recorded a roll for this market today. Check the published service and stocking status.</p>"}
+            ${cargoTable(["Generation source","Received today"], Object.entries(view.intake).map(([name, lbs]) => [esc(name.replaceAll("_", " ")),cargoLb(lbs)]))}`;
+          return;
+        }
         const describe = (heading, view) => {
           const entries = view.routes;
           const strategic = view.strategic_export;

@@ -49,7 +49,9 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
                else context["rotation_mission"](con, source_id, now, owner(actor)))
     rules = context["settings"]()
     if not cargo_orders.enabled(rules):
-        raise ValueError("Operational Otto rotations require Unified Persistent Cargo.")
+        if not rotations.instance(con, plan["id"]):
+            raise ValueError("Operational Otto rotations require Unified Persistent Cargo.")
+        mission = cargo_orders.empty_offer(mission)
     frame = otto.aircraft(con, mission, registration, context, rules, now)
     route_id = options["preferred_routes"].get(str(step))
     inputs = dict(planning_method="preferred" if route_id else options["planning_method"],
@@ -209,7 +211,7 @@ def legacy_duty(con, context, plan, options, detail, actor, now):
         arrival = departure + round(block * 60)
         if detail["inventory"] and frame["ownership"] == "owned":
             residual = fuel["block"] - round(fuel["trip"] + fuel["taxi"])
-        frame = otto.positioning.project_airframe(con, frame, mission["destination"], airborne, arrival, context)
+        frame = otto.positioning.project_airframe(con, frame, mission["destination"]["icao"], airborne, arrival, context)
         if index + 1 < len(plan["sectors"]) and frame["status"] != "Available":
             raise ValueError(f"The assigned aircraft would need maintenance at {row['destination']} before continuing.")
     if cautions:

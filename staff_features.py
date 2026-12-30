@@ -11,6 +11,9 @@ from flask import jsonify, request, session
 import acmi
 import acmi_settings
 import auth
+import cargo_daily
+import cargo_retention
+import cargo_departures
 import cargo_demand
 import cargo_network
 import cargo_orders
@@ -41,6 +44,21 @@ FEATURES = (
             "Generates warehouse AWBs in the background and uses them to load new scheduled flights. "
             "Existing bookings and released flights retain their cargo.",
             cargo_orders.enabled, page="cargostock"),
+    Feature(cargo_daily.SETTING, "Simplified daily scheduled demand", "Cargo & Commercial",
+            "Use stable daily freight targets for published markets. Existing cargo and flights keep their commitments.",
+            cargo_daily.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_daily.ORDINARY, "Ordinary native freight generation", "Cargo & Commercial",
+            "Allow the selected ordinary native generator to replenish warehouse freight.",
+            lambda s: s.get(cargo_daily.ORDINARY, True) is True, page="cargostock"),
+    Feature(cargo_daily.STRATEGIC, "Strategic export generation", "Cargo & Commercial",
+            "Allow the configured airport export sources to generate freight.",
+            lambda s: s.get(cargo_daily.STRATEGIC, True) is True, page="cargostock"),
+    Feature(cargo_departures.SETTING, "Departure-backed cargo generation", "Cargo & Commercial",
+            "Generate supplementary native AWBs when committing an eligible commercial departure.",
+            cargo_departures.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_retention.SETTING, "Unused native AWB retention", "Cargo & Commercial",
+            "Compact positively identified unused native orders seven days after withdrawal.",
+            lambda s: s.get(cargo_retention.SETTING) is True, page="cargostock", requires=(cargo_orders.SETTING,)),
     Feature(commodity_catalog.SETTING, "Directional commodity assortment", "Cargo & Commercial",
             "Uses the versioned commodity catalogue for new native warehouse tenders.",
             commodity_catalog.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),

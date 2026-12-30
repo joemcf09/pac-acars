@@ -67,6 +67,9 @@ import acmi_numbers
 import acmi_operations
 import cargo_demand
 import cargo_management
+import cargo_daily
+import cargo_retention
+import cargo_departures
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import cargo_supply
 import cargo_tariffs
@@ -283,7 +286,8 @@ apply_divisions()
 DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
-                    **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
+                    **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False, cargo_daily.SETTING: False, cargo_daily.ORDINARY: True,
+                    cargo_daily.STRATEGIC: True, cargo_departures.SETTING: False, cargo_retention.SETTING: False,
                     commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
                     cargo_supply.ALLOCATION_SETTING: False, cargo_network.DISPATCH_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
@@ -604,6 +608,9 @@ def prepare_database(con, *, legacy_checkpoint=None):
             ON staff_role_audit (action, role_id, audit_id)""")
         transfers.migrate(con)
         cargo_network.migrate(con)
+        cargo_daily.migrate(con)
+        cargo_retention.migrate(con)
+        cargo_departures.migrate(con)
         cargo_revenue.migrate(con)
         cargo_reconciliation.migrate(con)
         cargo_integrity_bulk.migrate(con)
@@ -3338,7 +3345,8 @@ def bootstrap():
 
 
 STAFF_ONLY_SETTINGS = ("discord_webhook", "discord_departures", "discord_arrivals",  # changed through their own staff pages only
-                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING, cargo_orders.SETTING,
+                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING, cargo_orders.SETTING, cargo_daily.SETTING, cargo_daily.ORDINARY,
+                       cargo_daily.STRATEGIC, cargo_departures.SETTING, cargo_retention.SETTING,
                        "mail_from", "mail_from_name", "mail_reply_to", "smtp_host", "smtp_port", "smtp_security",
                        "smtp_user", "smtp_pass", "mail_auto_welcome", "mail_auto_decline")
 
@@ -3434,7 +3442,8 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
+    if set(b) & {cargo_orders.SETTING, cargo_daily.SETTING, cargo_daily.ORDINARY,
+                 cargo_daily.STRATEGIC, cargo_departures.SETTING, cargo_retention.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
                  cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
@@ -3825,7 +3834,11 @@ def create_booking():
     booking["dep_stand"] = va.assign_stand(m["origin"]["icao"], ac, fn, "dep", _reg)
     booking["arr_stand"] = va.assign_stand(m["destination"]["icao"], ac, fn, "arr", _reg)
     try:
-        commit_booking(booking, frame, rules, offer)
+        if (cargo_departures.enabled(rules) and body.get("cargo_transfer_ids") is None and not ofp
+                and not booking.get("reviewed_load_revision") and not booking.get("offload_units")):
+            commit_booking(booking, frame, rules, offer, supplement=True, selected=transfer_rows)
+        else:
+            commit_booking(booking, frame, rules, offer)
     except BookingStorageBusy:
         return jsonify(error="Booking could not start because the logbook is busy. Try again shortly.",
                        state="database_busy"), 503, {"Retry-After": "1"}
@@ -5058,7 +5071,7 @@ def persist_booking(con, booking, pid, *, new=False):
     return data
 
 
-def commit_booking(booking, frame, rules, offer=None):
+def commit_booking(booking, frame, rules, offer=None, *, supplement=False, selected=()):
     """Hold the same short write transaction for the tail, offer and booking."""
     pid = va.current_pilot_id()
     mission = booking["mission"]
@@ -5156,6 +5169,13 @@ def commit_booking(booking, frame, rules, offer=None):
             if table != "urgent" or not relief.event_key(current_offer):
                 con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
                             (pid, data, mission["id"]))
+        if supplement and cargo_departures.enabled(settings()):
+            added = cargo_departures.capture(con, globals(), mission, booking["aircraft"], booking["cargo_room_lbs"],
+                selected, now, pilot_id=pid, in_commit=True,
+                arrival_at=now + booking["dispatch"]["block_min"] * 60)
+            if added:
+                booking["dispatch"] = build_dispatch_with_transfers(booking, [*selected, *added])
+                shipments.enrich(booking["dispatch"])
         if rotation:
             plan = rotations.read_opportunity(con, rotation["id"], fleet, rotation_equipment(fleet))
             rotations.reserve(con, plan, rotation["index"], booking.get("asset_id"), equipment, pid,
@@ -6349,7 +6369,7 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
 
 
 def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None,
-                    arrival_at=None, check_manifest=None):
+                    arrival_at=None, check_manifest=None, initial=(), diagnostics=None):
     """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
@@ -6357,7 +6377,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                                                   now=now, release_fields=True, mission=mission)
     unload = (mission.get("soc_rotation") or {}).get("unload", dest)
     if not eligible:
-        return []
+        return list(initial)
     if cargo_network.revised_dispatch():
         if arrival_at is None:
             block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
@@ -6376,8 +6396,18 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                    physically_available_lbs=sum(slot[2] for slot in slots))
     buildup = dispatch.uses_buildup(booking)
     occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
-    selected, remaining = [], cargo_manifest.weight(room)
+    selected, remaining = list(initial), cargo_manifest.weight(room)
+    if selected:
+        existing = build_dispatch_with_transfers(booking, selected, room_lbs=room, captain=captain, packing_state=packing)
+        if check_manifest:
+            check_manifest(existing)
+        remaining -= cargo_manifest.weight(existing["totals" if packing.get("can_repack") else "weights"][
+            "weight_lbs" if packing.get("can_repack") else "payload_lbs"])
+        occupied = volume.consignment(existing)[1] if usable else 0
+    seen = {item["id"] for item in selected}
     for item in options:
+        if item["id"] in seen:
+            continue
         if ((not buildup and packing["positions"] == 0) or remaining <= 0
                 or (max_shipments is not None and len(selected) >= max_shipments)):
             break
@@ -6401,7 +6431,10 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                                                      captain=captain, packing_state=trial)
             if check_manifest:
                 check_manifest(manifest)
-        except ValueError:
+        except ValueError as exc:
+            if diagnostics is not None:
+                reason = getattr(exc, "reason", "Aircraft weight, ULD positions or cargo volume")
+                diagnostics[reason] = diagnostics.get(reason, 0) + 1
             continue
         selected.append(item)
         # A later trial may recover equipment tare by reusing or repacking positions.
@@ -6598,8 +6631,23 @@ def plan_loadsheet():
         reviewed = fake["performance_plan"]["fuel"]
         f = {**f, **dict(zip(("block", "trip", "taxi", "final_reserve"), (reviewed[key] for key in OFP_FUEL))),
              "est_block_min": b["ofp"].get("est_block_min") or f["est_block_min"]}
+    diagnostics = {}
     try:
         transfer_rows, transfer_weight = cargo_transfer_selection(b, m, ac_code, room=fake["cargo_room_lbs"])
+        if (b.get("fill_available") is True and m.get(cargo_orders.SETTING)
+                and not (m.get("soc_rotation") or {}).get("technical_origin")):
+            with closing(db()) as con:
+                blocked_fill = []
+                options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"],
+                    scheduled_connectivity(con), va.current_pilot_id(), release_fields=True, mission=m, blocked=blocked_fill)
+                before = len(transfer_rows)
+                transfer_rows = automatic_cargo(con, m, ac_code, room=fake["cargo_room_lbs"],
+                    pilot_id=va.current_pilot_id(), eligible=options, initial=transfer_rows,
+                    max_shipments=cargo_network.TRANSFER_LIMIT, diagnostics=diagnostics)
+                transfer_weight = cargo_manifest.total(item["gross_weight_lbs"] for item in transfer_rows)
+                diagnostics["added"] = len(transfer_rows) - before
+                diagnostics["remaining_eligible"] = len(options) - len(transfer_rows)
+                diagnostics["excluded"] = len(blocked_fill)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     if not m.get("soc_basic") and not cargo_orders.enabled(rules):
@@ -6680,6 +6728,9 @@ def plan_loadsheet():
                 "erg": paper["erg"], "ok": not fake["performance_plan"]["problem"] and all(c["ok"] for c in checks)
                 and (d.get("usable_cube") or {}).get("ok", True),
                 "dow_source": {"kind": "learned", "flights": learned["flights"], "mine": learned.get("mine", False)} if learned else {"kind": "estimate"}})
+    if b.get("fill_available") is True:
+        out["fill_result"] = diagnostics
+        out["chargeable_kg"] = round(sum((row.get("awb_doc") or {}).get("chg_kg") or 0 for row in d["shipments"]), 1)
     out["fuel_order"] = planning_fuel_order(m, ac_code, airframe, f["block"], rules=rules)
     if "ofp_block_fuel_lbs" in b:
         block = aircraft_fuel._quantity(b["ofp_block_fuel_lbs"], 1_000_000)
@@ -8621,7 +8672,7 @@ def release_idle_cargo(*, now=None):
         return None
 
 
-def commercial_connectivity(con, now):
+def commercial_connectivity(con, now, *, days=None):
     fleet = schedule_fleet()
     estimate = scheduled_aircraft.estimator(globals(), fleet)
     rules = settings()
@@ -8639,7 +8690,7 @@ def commercial_connectivity(con, now):
         routes = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
         config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
         offers = rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet),
-                                      days=config["fields"]["history_days"],
+                                      days=days or config["fields"]["history_days"],
                                       airport_allowed=cargo_orders.stock_airport_filter(con, rules, now))
     else:
         offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
@@ -8712,8 +8763,14 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             if not cargo_orders.due(con, planning_time, unified=unified, force=force):
                 return {"created": 0, "withdrawn": 0}
             planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+            designed = cargo_daily.enabled(rules)
+            markets = {}
+            if designed and rules.get(cargo_daily.ORDINARY, True):
+                daily_routes = commercial_connectivity(con, planning_time, days=1)
+                markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time,
+                                            lambda route, code: stock_payload_limit(route, code, con=con))
             reputation = None
-            if background:
+            if background and not designed:
                 try:
                     reputation = cargo_orders.lane_reputation(con, planning_time, unified, planned_config,
                                                               rotation_history=True)
@@ -8741,6 +8798,9 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 reputation = None
             else:
                 now = planning_time
+            if designed != cargo_daily.enabled(rules) or (designed and (
+                    config != planned_config or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY))):
+                return {"created": 0, "withdrawn": 0}
             _report_stock_attempt(identity, attempt, "running")
             if unified:
                 routes = commercial_connectivity(con, now)
@@ -8752,7 +8812,10 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 published = None
             payload_limit = (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                       payload_limit=payload_limit, published=published, config=config, reputation=reputation)
+                                       payload_limit=payload_limit, published=published, config=config, reputation=reputation,
+                                       daily_markets=markets)
+            if unified and rules.get(cargo_retention.SETTING) is True:
+                result["retention"] = cargo_retention.advance(con, now)
         _report_stock_attempt(identity, attempt, "success")
         return result
     except Exception:

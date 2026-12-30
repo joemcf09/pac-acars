@@ -37,7 +37,16 @@ class Field:
     group: str = "advanced"
 
 
+DEPARTURE_TARGET = "departure_target_pct"
+
 FIELDS = {
+    DEPARTURE_TARGET: Field("Target freight load factor", 45, 0, 100, "%",
+        "Share of estimated net lift considered when capturing freight for an eligible departure.", "general"),
+    "daily_domestic_pct": Field("Domestic base load factor", 45, 0, 100, "%", "Reference share on a daily domestic service.", "daily"),
+    "daily_international_pct": Field("International base load factor", 50, 0, 100, "%", "Reference share on a daily international service.", "daily"),
+    "daily_variation_pct": Field("Daily variation", 20, 0, 40, "points", "Symmetric variation in percentage points, seeded once per UTC day.", "daily"),
+    "daily_directional": Field("Directional adjustment", 1, 0, 1, "", "Set to 1 to apply the bounded regional direction profile.", "daily"),
+    "daily_seasonal": Field("Seasonal adjustment", 1, 0, 1, "", "Set to 1 to use the applicable seasonal uplift once.", "daily"),
     "global_pct": Field("Global demand", 100, 0, 250, "%", "Scales both native tender components. Zero pauses new native orders.", "general"),
     "hub_pct": Field("Hub demand", 100, 0, 1000, "%", "Scales tenders originating at PAC hubs. Standard is equivalent to the old hub setting of 6.", "general"),
     "station_pct": Field("Other-station demand", 100, 0, 1000, "%", "Scales tenders originating elsewhere. Standard is equivalent to the old station setting of 2.", "general"),
@@ -86,7 +95,8 @@ def current(con, settings, legacy):
         WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'
         ORDER BY audit_id DESC LIMIT 1""").fetchone()
     if row:
-        return json.loads(row["after_state"])["configuration"], str(row["audit_id"]), False
+        saved = json.loads(row["after_state"])["configuration"]
+        return dict(saved, fields=defaults() | saved["fields"]), str(row["audit_id"]), False
     state, invalid = inherited(settings, legacy)
     fingerprint = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
     return state, "inherited-" + fingerprint, invalid
@@ -128,7 +138,7 @@ def overrides(raw, airports):
                 "origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct",
                 "organic_export_enabled", "organic_export_lbs_day", "organic_export_distribution",
                 "organic_export_apply_standard", "organic_export_gateways", "organic_export_redistribute",
-                "organic_export_justification"}:
+                "organic_export_justification", "organic_export_additional"}:
             raise ValueError("Use an airport's canonical ICAO code and supported override fields.")
         origin = number(row.get("origin_pct", 100), 0, AIRPORT_MAX, "airport origin demand")
         dest = number(row.get("dest_pct", 100), 0, AIRPORT_MAX, "airport destination demand")
@@ -153,8 +163,8 @@ def overrides(raw, airports):
 
 
 def export_configuration(code, row, airports, reason):
-    enabled, standard, redistribute = switches = tuple(row.get(key, False) for key in
-        ("organic_export_enabled", "organic_export_apply_standard", "organic_export_redistribute"))
+    enabled, standard, redistribute, additional = switches = tuple(row.get(key, False) for key in
+        ("organic_export_enabled", "organic_export_apply_standard", "organic_export_redistribute", "organic_export_additional"))
     if any(type(value) is not bool for value in switches):
         raise ValueError("Choose on or off for strategic export controls.")
     target = number(row.get("organic_export_lbs_day", 0), 0, MAX_ORGANIC_EXPORT_LBS_DAY,
@@ -184,7 +194,7 @@ def export_configuration(code, row, airports, reason):
     return dict(organic_export_enabled=enabled, organic_export_lbs_day=target,
                 organic_export_distribution=distribution, organic_export_gateways=gateways,
                 organic_export_apply_standard=standard, organic_export_redistribute=redistribute,
-                organic_export_justification=justification)
+                organic_export_justification=justification, **({"organic_export_additional": True} if additional else {}))
 
 
 def proposed(state, edits, airports):
@@ -228,7 +238,7 @@ def change(state, body, airports):
         raise ValueError("Review and confirm the preset or reset.")
     elif action == "preset":
         profile = body.get("preset")
-        result = dict(state, fields=preset_fields(profile), profile=profile)
+        result = dict(state, fields=preset_fields(profile) | {key: state["fields"][key] for key in FIELDS if key.startswith("daily_") or key == DEPARTURE_TARGET}, profile=profile)
     elif action == "reset_regions":
         result = dict(state, participation=cargo_markets.NEUTRAL.copy())
     elif action == "reset_overrides":
@@ -262,7 +272,7 @@ def organic_export_target(override):
 def export_activation_changed(saved, proposed):
     """A delegate can prepare an inactive strategy or stop further supplemental generation."""
     keys = ("organic_export_lbs_day", "organic_export_distribution", "organic_export_gateways",
-            "organic_export_apply_standard", "organic_export_redistribute")
+            "organic_export_apply_standard", "organic_export_redistribute", "organic_export_additional")
     return any(organic_export_target(row) and (
         not organic_export_target(previous) or any(row.get(k) != previous.get(k) for k in keys)
     ) for code, row in proposed["overrides"].items() for previous in (saved["overrides"].get(code, {}),))

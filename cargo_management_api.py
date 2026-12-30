@@ -11,6 +11,9 @@ from flask import jsonify, request, session
 import auth
 import bridge
 import cargo_advice
+import cargo_daily
+import cargo_departures
+import cargo_retention
 import cargo_demand
 import cargo_intelligence as intelligence
 import cargo_management as management
@@ -277,6 +280,11 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
         GROUP BY origin,destination""", args).fetchall()
+    compact_at = dict(first=math.ceil(args["start"] / 86400), last=int(now // 86400))
+    compact_origin = con.execute("""SELECT origin,destination,SUM(shipments) awbs,SUM(pounds) lbs
+        FROM cargo_unused_native_daily WHERE generated_day>=:first AND generated_day<:last
+        GROUP BY origin,destination""", compact_at).fetchall()
+    endpoint = [*endpoint, *compact_origin]
     cities, regions = {}, {}
     for row in endpoint:
         for role in ("origin", "destination"):
@@ -296,6 +304,9 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
         GROUP BY m.event_type,m.to_station,m.status""", args).fetchall()
     deliveries = [r for r in movement if r["event_type"] == "FLIGHT_ARRIVAL" and (r["status"] or "").startswith("DELIVERED")]
     expiries = [r for r in movement if r["event_type"] == "ORDER_WITHDRAWN"]
+    expiries.extend(con.execute("""SELECT SUM(pounds) lbs,SUM(shipments) awbs,SUM(foregone_cents)/100.0 forfeited
+        FROM cargo_unused_native_daily WHERE withdrawn_day>=:first AND withdrawn_day<:last
+        GROUP BY withdrawn_day""", compact_at))
     administrative = [r for r in movement if r["event_type"] == "ORDER_ADMIN_WITHDRAWN"]
     manual = [r for r in movement if r["event_type"] == "ORDER_RECEIVED"]
     for row in movement:
@@ -406,7 +417,9 @@ def register(app, context):
                 return jsonify(error="Sign in on the PAC website."), 403
             st, legacy, (config, revision, invalid) = read(con)
             can_edit = can_manage(con, pilot)
-            modes = dict(unified=cargo_orders.enabled(st), rollover=st.get("cargo_intermediate_rollover_enabled") is True)
+            modes = dict(unified=cargo_orders.enabled(st), daily=cargo_daily.enabled(st),
+                         ordinary=st.get(cargo_daily.ORDINARY, True), strategic=st.get(cargo_daily.STRATEGIC, True),
+                         departure=cargo_departures.enabled(st), retention=st.get(cargo_retention.SETTING) is True, rollover=st.get("cargo_intermediate_rollover_enabled") is True)
             airport_rows = airport_metadata(con, config, config["overrides"], modes["unified"]) if config["overrides"] else {}
             return jsonify(configuration=config, revision=revision, invalid_profile=invalid, can_edit=can_edit,
                            can_manage_features=auth.scheduling_administrator(con,pilot), can_edit_legacy=can_edit,
@@ -492,6 +505,19 @@ def register(app, context):
                 now = time.time()
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 routes = context["commercial_connectivity"](con, now)
+                if cargo_daily.enabled(st):
+                    record = cargo_daily.market_state(con, origin, destination, now)
+                    ready, committed = cargo_daily.stock(con, origin, routes, now)
+                    occupied = warehouses.admission_inventory(con, origin)[origin][1]
+                    intake = dict(con.execute("""SELECT COALESCE(json_extract(m.details,'$.generation_source'),
+                            'historic_native') source, SUM(s.gross_weight_lbs) pounds
+                        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+                        WHERE m.event_type='ORDER_RECEIVED' AND m.event_time>=? AND s.origin=? AND s.destination=?
+                        GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
+                    return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record,
+                        available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
+                        admission_headroom_lbs=max(0, warehouses.capacity(origin, config) *
+                            warehouses.admission_fraction(origin, config) - occupied))), 200, PRIVATE
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
                 physical = warehouses.physical_inventory(con, conservative=occupied,
                     human_airborne=context["cargo_airborne_shipments"](con, now))

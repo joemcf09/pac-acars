@@ -19,6 +19,7 @@ import auth
 import cargo_manifest
 import cargo_management
 import cargo_network
+import cargo_departures
 import cargo_orders
 import cargo_revenue
 import company
@@ -688,6 +689,20 @@ def commit(con, body, actor, context, now):
     detail = prepare(con, body, context, now, actor)
     if detail["review"] != body.get("review"):
         raise ValueError("The dispatch changed. Refresh and review the current release.")
+    if (cargo_departures.enabled(context["settings"]()) and not detail.get("positioning")
+            and detail["loading_mode"] == "commercial" and not detail.get("ofp")
+            and body.get("cargo_ids") is None):
+        release = release_inputs(con, body, context, now)
+        added = cargo_departures.capture(con, context, release.mission, release.frame["type"], detail["room_lbs"],
+            release.selected, now, arrival_at=planned_arrival(detail, detail["schedule"]["out"] or now),
+            in_commit=True)
+        if added:
+            release.selected = [*release.selected, *(dict(item, routing=dict(classification="direct"
+                if item["destination"] == detail["report"]["arr"] else "onward", route_compatible=True)) for item in added)]
+            release.versions = otto_cargo.versions(release.selected)
+            release.payload = cargo_manifest.total(row["gross_weight_lbs"] for row in release.selected)
+            detail = prepare_release(con, body, context, now, actor, release)
+            detail["review"] = body["review"]
     booking = detail["booking"]
     itinerary = detail.get("positioning")
     ferry_offer = itinerary.get("ferry_offer") if itinerary else None

@@ -58,6 +58,7 @@ def migrate(con):
         status TEXT NOT NULL,
         details TEXT NOT NULL
     )""")
+    _notes_table(con)
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_shipments_station ON cargo_shipments(current_station, status)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_movements_shipment ON cargo_movements(shipment_id, event_time)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_movements_time ON cargo_movements(event_time)")
@@ -1309,7 +1310,6 @@ def _notes_table(con):
 
 def notes(con, shipment_ids):
     """{shipment_id: [note, ...]} oldest first, with the pilot's name."""
-    _notes_table(con)
     ids = list(shipment_ids)
     if not ids:
         return {}
