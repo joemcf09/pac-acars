@@ -413,8 +413,8 @@ def register(app, context):
         values = data.get("thresholds") if isinstance(data, dict) else None
         reason = data.get("reason") if isinstance(data, dict) else None
         if (not isinstance(values, dict) or values.keys() != cargo_recovery.LIMITS.keys()
-                or any(type(value) is not int or not lo <= value <= hi
-                       for key, (lo, hi) in cargo_recovery.LIMITS.items() for value in (values[key],))
+                or any(type(values[key]) is not int or not lo <= values[key] <= hi
+                       for key, (lo, hi) in cargo_recovery.LIMITS.items())
                 or not isinstance(reason, str) or not reason.strip() or len(reason) > 240):
             return jsonify(error="Enter all three thresholds within their displayed limits and provide a reason."), 400, PRIVATE
         with closing(database()) as con, con:

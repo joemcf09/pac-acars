@@ -756,7 +756,7 @@ async function loadCargo(route = location.hash.slice(1)) {
       station:station.value, q:search.value.trim(), destination:destination.value,
       sort:$("#cargoSort").value, availability:$("#cargoAvailability").value, page, size, station_counts:"1"});
     if ($("#cgoAll").checked) params.set("all", "1");
-    if (tab === "waiting" && $("#cargoCategory").value) params.set("category", $("#cargoCategory").value);
+    if (tab === "waiting") params.set("category", $("#cargoCategory").value);
     $("#cargoResults").textContent = "Loading cargo…";
     try {
       const result = await api(`/api/cargo/shipments?${params}`);

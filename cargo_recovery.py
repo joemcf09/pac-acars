@@ -124,22 +124,27 @@ def cte(con, routes, settings, now, *, pilot=None, station=None, selected=None, 
              AND x.state IN ('completed','diverted','released','pending_review') ORDER BY x.id LIMIT 1) AS channel,
             (SELECT x.state FROM cargo_discretionary_movements x WHERE x.shipment_id=s.id
              ORDER BY x.id DESC LIMIT 1) AS release_state,
-            EXISTS(SELECT 1 FROM lanes WHERE dep=s.current_station AND arr=s.destination
-               AND customer IN ('',COALESCE(json_extract(document0.value,'$.customer_ref'),''))) AS direct,
-            (SELECT a.arr FROM lanes a JOIN lanes b ON b.dep=a.arr AND b.arr=s.destination
-             WHERE a.dep=s.current_station AND a.arr NOT IN (s.origin,s.current_station,s.destination)
-             AND a.customer IN ('',COALESCE(json_extract(document0.value,'$.customer_ref'),''))
-             AND b.customer IN ('',COALESCE(json_extract(document0.value,'$.customer_ref'),''))
-             ORDER BY a.arr LIMIT 1) AS via,
+            COALESCE(json_extract(document0.value,'$.customer_ref'),'') AS customer,
             CASE WHEN json_extract(document0.value,'$.truck_from')=s.current_station THEN 1 ELSE 0 END AS road
         FROM scope JOIN cargo_shipments s ON s.id=scope.id
         JOIN json_each(json_array(CASE WHEN json_valid(s.data) THEN s.data ELSE '{{}}' END)) document0
         CROSS JOIN rules
         {filters}
+    ), markets AS MATERIALIZED (
+        SELECT DISTINCT current_station,destination,origin,customer FROM clocks
+    ), evidence AS MATERIALIZED (
+        SELECT m.*, EXISTS(SELECT 1 FROM lanes WHERE dep=m.current_station AND arr=m.destination
+               AND customer IN ('',m.customer)) AS direct,
+            (SELECT a.arr FROM lanes a JOIN lanes b ON b.dep=a.arr AND b.arr=m.destination
+             WHERE a.dep=m.current_station AND a.arr NOT IN (m.origin,m.current_station,m.destination)
+             AND a.customer IN ('',m.customer) AND b.customer IN ('',m.customer)
+             ORDER BY a.arr LIMIT 1) AS via
+        FROM markets m
     ), normalized AS (
-        SELECT *,CASE WHEN typeof(receipt_due) IN ('integer','real') AND receipt_due>0 AND receipt_due<253402300800
+        SELECT clocks.*,evidence.direct,evidence.via,
+            CASE WHEN typeof(receipt_due) IN ('integer','real') AND receipt_due>0 AND receipt_due<253402300800
                 THEN receipt_due WHEN typeof(data_due) IN ('integer','real') AND data_due>0 AND data_due<253402300800
-                THEN data_due END AS deadline FROM clocks
+                THEN data_due END AS deadline FROM clocks JOIN evidence USING(current_station,destination,origin,customer)
     ), derived AS (
         SELECT n.*, CASE WHEN deadline IS NULL THEN 'unknown' WHEN deadline<rules.now THEN 'overdue'
                    WHEN deadline<=rules.warning THEN 'due' ELSE 'current' END AS deadline_status,

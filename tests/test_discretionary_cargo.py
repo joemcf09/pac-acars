@@ -3,6 +3,7 @@
 from contextlib import closing
 from datetime import datetime, timezone
 import json
+import sqlite3
 import time
 
 import pytest
@@ -168,3 +169,43 @@ def test_competing_human_and_otto_claim_is_atomic(scenario):
         assert con.execute("SELECT COUNT(*) FROM cargo_discretionary_movements WHERE shipment_id=?",
                            (sid,)).fetchone()[0] == 1
         assert con.execute("SELECT status FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == "BOOKED"
+        with closing(sqlite3.connect(":memory:")) as restored:
+            restored.row_factory = sqlite3.Row
+            con.backup(restored)
+            for _ in range(2):
+                with restored:
+                    app.cargo_network.migrate(restored)
+            assert restored.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert restored.execute("SELECT state FROM cargo_discretionary_movements WHERE shipment_id=?",
+                                    (sid,)).fetchone()[0] == "released"
+
+
+def test_unscheduled_recovery_priority_is_read_only(scenario):
+    import cargo_discretionary as dc
+
+    app, staff, _, _, _ = scenario
+    now = time.time()
+    tail, sid, _ = stock(app, 1, now=now-60*3600, origin="KCVG", destination="KSEA", aircraft="MD11F",
+                         weight_lbs=3100)[0]
+    enable(staff, dc.RECOVERY)
+    with closing(app.db()) as con, con:
+        con.execute("UPDATE cargo_movements SET details=json_set(details,'$.deadline',?) WHERE shipment_id=?",
+                    (now-3600, sid))
+
+    def state():
+        with closing(app.db()) as con:
+            return (tuple(con.execute("SELECT status,reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()),
+                    con.execute("SELECT status FROM airframes WHERE reg=?", (tail,)).fetchone()[0],
+                    *(con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                      for table in ("otto_flights","cargo_movements","cargo_commercial_effects")))
+
+    before = state()
+    result = json_ok(staff.get("/api/staff/otto/priorities?dep=KCVG&arr=KSEA&type=MD11F&outcome=all"))
+    assert result["recovery"]["reviewed_awbs"] == 1
+    options = result["recovery"]["unscheduled"]
+    match = next((item for item in options if item["kind"] == "direct" and sid in item["cargo_ids"]), None)
+    assert match, options
+    with closing(app.db()) as con:
+        assert tuple(con.execute("SELECT type,location,status FROM airframes WHERE reg=?", (match["registration"],)).fetchone()) == (
+            "MD11F", "KCVG", "Available")
+    assert state() == before

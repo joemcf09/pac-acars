@@ -57,6 +57,6 @@ DC-FIN-01 remains the authority for commercial progress and final delivery. A di
 
 The observed and published network remains the routing authority. A published lane is routing evidence rather than a guarantee of an available departure or a fit. Partner and trucking recovery use existing published or recorded arrangements. Recommendations are bounded and can omit a workable option outside the search window, tail shortlist, or available routing data. Confirm route, custody and aircraft constraints at release.
 
-UX-04 is reviewed against its open branch and is not required for DC-05. Its Staff layout and navigation changes remain in that PR. The two PRs both touch Otto option payloads and views, which should be reconciled against the new upstream revision if UX-04 lands first.
+UX-04 is reviewed against its open branch and is not required for DC-05. Its Staff layout and navigation changes remain in that PR. A trial merge against UX-04 head `dec363a` reported conflicts in `app.py`, `cargo_network.py`, `otto_cargo.py`, `05-logbook.js`, `09m-otto-positioning.js`, and `09m-otto.js`. Reconcile those shared files against the new upstream revision if UX-04 lands first.
 
 See [verification](verification.md) for measured evidence and readiness.

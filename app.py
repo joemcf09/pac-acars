@@ -8927,7 +8927,8 @@ def cargo_shipments_api():
         source = " FROM cargo_shipments s "
         recovery_select = ""
         rules = settings() if view == "opportunities" else {}
-        recovery = view == "opportunities" and cargo_recovery.available(con, rules)
+        recovery_requested = "category" in request.args or request.args.get("sort") in ("urgency", "dwell", "destination", "onward")
+        recovery = view == "opportunities" and recovery_requested and cargo_recovery.available(con, rules)
         lanes = scheduled_connectivity(con) if view == "opportunities" else []
         if recovery:
             category = request.args.get("category", "")
@@ -8935,7 +8936,7 @@ def cargo_shipments_api():
                 return jsonify(error="Choose a freight category."), 400
             prefix, recovery_params = cargo_recovery.cte(con, lanes, rules, now, pilot=pilot_id)
             source += " JOIN recovery_rows r ON s.id=r.id "
-            if request.args.get("availability") != "all" or category:
+            if category or ("category" in request.args and request.args.get("availability") != "all"):
                 where.append("r.selectable")
             where.append(cargo_recovery.CATEGORIES[category])
             recovery_select = ",r.recovery_class,r.since,r.urgency,r.direct,r.via,r.road,r.selectable AS recovery_selectable"
