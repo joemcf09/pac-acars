@@ -89,7 +89,7 @@ def test_loaded_payload_precision():
 def test_import_sources_preserve_reviewed_offloads_and_booking(monkeypatch):
     _, pilot, *_ = setup(app)
     mission = dict(id="PAC9183", title="SB01 cargo", category="Express", priority="High", cargo="Regional freight",
-                   aircraft=["B738F"], origin=app.airport_obj("TNCC"), destination=app.airport_obj("KMIA"),
+                   aircraft=["B738F", "B732F"], origin=app.airport_obj("TNCC"), destination=app.airport_obj("KMIA"),
                    payload_lbs=13870, target_block_min=120)
     monkeypatch.setitem(app.MISSIONS, mission["id"], mission)
     context = dict(mission_id=mission["id"], aircraft="B738F", cargo_transfer_ids=[])
@@ -119,6 +119,10 @@ def test_import_sources_preserve_reviewed_offloads_and_booking(monkeypatch):
     assert stale.status_code == 409 and "load sheet changed" in stale.json["error"]
     wrong = pilot.post("/api/ofp/import", json=dict(context, raw=json.dumps(document(destination="KMIA"))))
     assert wrong.status_code == 409 and "required loaded payload" in wrong.json["error"]
+    wrong_aircraft = copy.deepcopy(doc)
+    wrong_aircraft["aircraft"]["icaocode"] = "B732"
+    result = json_ok(pilot.post("/api/ofp/import", json=dict(context, raw=xml(wrong_aircraft))))
+    assert result["aircraft"] == "B738F" and any("plan is for a B732" in error for error in result["errors"])
     booking = json_ok(pilot.post("/api/booking", json=dict(context, ofp=normalized[1], zone_ack=True)))
     assert booking["dispatch"]["weights"]["zfw_lbs"] == normalized[1]["zfw_lbs"]
     assert booking["dispatch"]["weights"]["payload_lbs"] == shown

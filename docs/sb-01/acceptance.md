@@ -22,7 +22,7 @@ The Fetch screenshot shows the original error from the loaded-payload check with
 
 | Commit | Confirmed behavior |
 | --- | --- |
-| `e0e2d68` | The first checked-in OFP parser treated absent or unexpected unit metadata as pounds and used a truncated kilogram factor. Explicit KG/KGS documents were already converted, so the tracked code does not establish a new blanket rejection of KG exports. |
+| `e0e2d68` | The first checked-in OFP parser treated absent or unexpected unit metadata as pounds and used a truncated kilogram factor. Explicit KG/KGS documents were already converted. Import also switched to another permitted aircraft type to match the OFP. In the controlled TNCC–MPTO reproduction, upstream switched the selected B738F to B732F with no error. The hotfix preserves the reviewed B738F and reports the conflicting type. The saved incident booking was unavailable to establish whether that switch occurred in service. |
 | `bb3c1a4` (#98) | Offloading after dispatch generation could subtract offloaded weight from OFP weights that already reflected the lighter load. The reviewed-load path now packs the reviewed cargo with its offloads before attaching the normalized OFP figures. |
 | `9016ff2` (#147) | The recorded plan took precedence in preflight, was labeled as the loadsheet, and excess simulator ZFW triggered a duplicate-load instruction. The same branch could mask the structural warning. Takeoff roll and OFF messages already read simulator gross weight directly. |
 | `fca6695` (#231) | Added the fixed 2 lb Unified Persistent Cargo gate, sent selected AWBs without the reviewed seed and offloads in both Generate and Fetch, and used net cargo in the booked-flight SimBrief handoff. |
