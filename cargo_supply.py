@@ -7,6 +7,7 @@ import math
 
 import cargo_demand
 import cargo_management
+import cargo_markets
 import cargo_network
 import schedule_operations
 from sim_sources import gc_distance_nm
@@ -494,15 +495,25 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
             profile_transport = baseline_transport = fields["road_pct"] / 100
         elif market.onward:
             baseline_transport, profile_transport = fields["connect_baseline_pct"] / 100, fields["connect_profile_pct"] / 100
-    baseline = baseline_rate * demand.weight * baseline_transport
+    background_weight = demand.weight
+    if model.research and not market.customer_ref:
+        allocated = cargo_markets.potential_market(origin, market.final)["allocated_lbs_day"]
+        if allocated is not None:
+            empirical = allocated * cargo_markets.calibration()["organic_share_per_baseline_lb"]
+            background_weight = empirical * demand.participation * demand.seasonal_factor
+            # Dated and flown service change this capture term, independent of the FAF estimate.
+            commercial = min(1, math.sqrt(empirical / .45)) * demand.participation * demand.seasonal_factor
+    baseline = baseline_rate * background_weight * baseline_transport
     profiled = profile_scale * profile_weight(market, fleet) * frequency * commercial
     profiled *= profile_transport
     queue = queue_pressure(market.first, waiting, fleet, first_frequency, fields, queue_load=queue_load)
     local = local_factor(origin, market.final, fields["anchorage_pct"] / 100 if fields else ANCHORAGE_LOCAL_FACTOR)
-    rate = (baseline + profiled) * local * quality * handling * queue * scale
+    before_pressure = (baseline + profiled) * local * quality * scale
+    rate = before_pressure * handling * queue
     if explain:
         return demand, rate, dict(baseline_lbs_day=baseline, profiled_lbs_day=profiled,
                                   queue_factor=queue, queue_lbs=waiting, transfer_shed_factor=handling,
+                                  estimated_pac_capture_lbs_day=before_pressure,
                                   intermediate=intermediate, intermediate_pressure_pct=pressure_pct,
                                   original_transfer_shed_factor=original_handling,
                                   reputation_factor=quality, local_endpoint_factor=local, evidence=evidence,
@@ -630,7 +641,13 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
         if not demand.participation or not final_pct or not local:
             continue
         routing = 1.4 if market.onward and not market.distribution else .8 if market.distribution else 1
-        weight = demand.destination.weight * demand.trade_factor * demand.seasonal_factor * routing
+        allocated = cargo_markets.potential_market(origin, market.final)["allocated_lbs_day"] if model.research else None
+        if allocated == 0:
+            continue
+        strength = demand.destination.weight * demand.trade_factor
+        if allocated is not None:
+            strength = allocated * cargo_markets.calibration()["organic_share_per_baseline_lb"]
+        weight = strength * demand.seasonal_factor * routing
         # An uplift can favor one endpoint within the region. It cannot enlarge the regional allocation.
         weight *= max(1, final_pct / 100)
         participation = min(1, final_pct / 100) * min(1, demand.participation) * local

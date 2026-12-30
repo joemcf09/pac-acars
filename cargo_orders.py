@@ -578,7 +578,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
 
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
-                                     season_factor=1 + fields["season_pct"] / 100)
+                                     season_factor=1 + fields["season_pct"] / 100,
+                                     research=cargo_markets.research_enabled(settings))
     result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
     if model.excluded or not fields["global_pct"]:
         return result
@@ -622,8 +623,14 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             frequencies = cargo_supply.shared_frequencies(choices)
         maximum = (strategic_tender_limit(choices, frequencies, budget, regional, visit_days, queue_load)
                    if organic else TENDERS_PER_ORIGIN)
-        expected = min(maximum, math.fsum(frequencies) * visit_days * pressure)
-        attempts = int(expected) + (randomizer.random() < expected % 1)
+        expected = math.fsum(frequencies) * visit_days * pressure
+        if model.research:
+            attempts, deferred = cargo_markets.arrival_attempts(randomizer, expected, maximum)
+            if deferred:
+                result["deferred_origin_visits"] = result.get("deferred_origin_visits", 0) + 1
+        else:
+            expected = min(maximum, expected)
+            attempts = int(expected) + (randomizer.random() < expected % 1)
         if not attempts:
             return budget
         for market, demand, target, _ in randomizer.choices(choices, weights=frequencies, k=attempts):

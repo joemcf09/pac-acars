@@ -43,7 +43,7 @@ FEATURES = (
             "Existing bookings and released flights retain their cargo.",
             cargo_orders.enabled, page="cargostock"),
     Feature(cargo_departures.SETTING, "Departure-backed cargo generation", "Cargo & Commercial",
-            "Allows eligible human and Otto flight planning to capture additional persistent warehouse AWBs.",
+            "Uses the calibrated market reference for cargo demand and allows eligible human and Otto planning to capture spot AWBs.",
             cargo_departures.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
     Feature(commodity_catalog.SETTING, "Directional commodity assortment", "Cargo & Commercial",
             "Uses the versioned commodity catalogue for new native warehouse tenders.",

@@ -1,6 +1,6 @@
 """Run matched daily Pacific 747-8F duties through the Otto rotation APIs."""
 from argparse import ArgumentParser
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 import json
 import os
@@ -18,7 +18,22 @@ from test_staff_schedules import json_ok
 HOUR = 3600
 DAY = 24 * HOUR
 start = datetime(2026, 12, 1, 3, tzinfo=timezone.utc).timestamp()
-routes = ("PAC7001", "PAC7008", "PAC1469", "PAC7014")
+PACIFIC = ("PAC7001", "PAC7008", "PAC1469", "PAC7014")
+RING = ("PAC1208", "PAC5001", "PAC6002", "PAC7001", "PAC7007")
+
+
+def programme(app, routes, ring):
+    import programme_seed
+
+    if not ring:
+        return nullcontext()
+    catalogue = [app.ROUTES[key] for key in routes]
+    original = programme_seed.rotations()
+    tailored = dict(original[0],
+                    name="Global ring replay",
+                    legs=[catalogue[0]["origin"]["icao"], *(row["destination"]["icao"] for row in catalogue)],
+                    cargo=[row["cargo"] for row in catalogue], types=["B748F"])
+    return patch.object(programme_seed, "rotations", return_value=[tailored, *original[1:]])
 
 
 
@@ -26,6 +41,7 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--ring", action="store_true", help="Test a commercial global ring from the tracked sectors.")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file.")
@@ -38,22 +54,27 @@ def main():
         import commodity_catalog
         import cargo_tariffs
 
+        routes = RING if args.ring else PACIFIC
+        home = A.ROUTES[routes[0]]["origin"]["icao"]
+        duty_days = range(0, 14, 3 if args.ring else 1)
         for active in (False, True):
             db = Path(directory) / f"747-{active}.db"
             with (patch.object(A, "DB_PATH", db), patch.object(A.time, "time", return_value=start) as clock,
-                  patch.object(A, "ROUTES", {key: A.ROUTES[key] for key in routes})):
+                  programme(A, routes, args.ring), patch.object(A, "ROUTES", {key: A.ROUTES[key] for key in routes})):
                 staff, _, _, _, _ = setup(A)
                 headers = enable(A, staff)
                 user_settings = A.settings() | {D.SETTING: active, commodity_catalog.SETTING: True, cargo_tariffs.SETTING: True}
                 catalogue = json_ok(staff.get(PROGRAMMES))
                 body = review_body("R1") | {"types": ["B748F"]}
+                if args.ring:
+                    body["stops"] = [dict(kind="commercial", minutes=120) for _ in routes[:-1]]
                 json_ok(staff.post(PROGRAMMES, headers={"X-Programme-CSRF": catalogue["csrf"]}, json=body))
                 with closing(A.db()) as con, con:
                     con.execute("UPDATE mx_control SET enabled=1")
                     aircraft = [row["reg"] for row in con.execute("SELECT reg FROM airframes WHERE type='B748F' ORDER BY reg LIMIT 3")]
                     assert len(aircraft) == 2, aircraft
-                    con.execute("""UPDATE airframes SET location='VHHH',status='Available',updated=?
-                        WHERE reg IN (?,?)""", (start, *aircraft))
+                    con.execute("""UPDATE airframes SET location=?,status='Available',updated=?
+                        WHERE reg IN (?,?)""", (home, start, *aircraft))
                 planned, misses, worker_cycles = [], [], []
                 min_turns = []
 
@@ -74,7 +95,7 @@ def main():
                             raise RuntimeError(f"Rotation worker failed to advance at {clock.return_value}")
 
                 with patch.object(A, "settings", return_value=user_settings):
-                    for day in range(14):
+                    for day in duty_days:
                         depart = start + day * DAY
                         advance(depart)
                         A.stock_cargo_orders(background=True)
@@ -120,7 +141,7 @@ def main():
                         min_turns.extend((b["out_at"]-a["in_at"])/60 for a,b in zip(p["legs"],p["legs"][1:]))
                     intake = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0),SUM(status LIKE 'DELIVERED%')
                         FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()
-                results.append(dict(enabled=active, days=14, duty=planned, no_dispatch=misses,
+                results.append(dict(enabled=active, days=14, route_ids=routes, intended_duties=len(duty_days), duty=planned, no_dispatch=misses,
                     departure_awbs=intake[0], departure_lbs=intake[1], delivered_departure_awbs=intake[2],
                     maintenance_enabled=True, available_tails=aircraft, minimum_turn_min=min(min_turns, default=None),
                     unused_tail_allocation_included=False, worker_cycles=worker_cycles))

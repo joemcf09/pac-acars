@@ -93,9 +93,9 @@ def stock_status(con, config, legacy, now, unified, attempt):
 
 
 def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
-               payload_limit=None, revised_allocation=False):
+               payload_limit=None, revised_allocation=False, research=False):
     fields = config["fields"]
-    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
+    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100, research=research)
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
@@ -185,6 +185,10 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
                 row["expected_supplemental_lbs_day"] for row in plan.report["distribution"].values())
     return dict(origin=origin, destination=destination, model=model.context(), factors=factors,
                 origin_inventory=origin_stock, strategic_export=strategic,
+                potential=cargo_markets.potential_market(origin, destination),
+                estimated_pac_capture_lbs_day=max((r["estimated_pac_capture_lbs_day"] for _, _, r in rows
+                                                   if r["in_worker_portfolio"]), default=0),
+                research_active=research,
                 schedule_independent=graph.schedule_independent, combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
                 origin_occupied_lbs=occupied.get(origin, (0, 0))[1], before_lbs_day=max(
                     (r["baseline_lbs_day"] + r["profiled_lbs_day"] for _, _, r in rows), default=0),
@@ -510,10 +514,15 @@ def register(app, context):
                         context["scheduled_connectivity"](con), now=now, release_fields=True, mission=offered)
                     selected = context["automatic_cargo"](con, offered, aircraft, room=room, now=now, eligible=stock,
                                                            max_shipments=cargo_network.TRANSFER_LIMIT)
+                    scheduled = (mission.get("soc") or {}).get("dep") or now
+                    arrival = max(scheduled, now) + (mission.get("target_block_min") or 0) * 60
+                    onward = cargo_departures.onward_services(con, context, mission, arrival)
+                    estimate = cargo_departures.estimate(con, offered, aircraft, context["FLEET"], room, selected, config, now,
+                                                         onward=onward)
                     departure = dict(enabled=cargo_departures.enabled(st), aircraft=aircraft, mission_id=mission_id,
-                        eligible_awbs=len(stock), eligible_lbs=round(sum(item["gross_weight_lbs"] for item in stock)),
-                        saved=cargo_departures.estimate(con, offered, aircraft, context["FLEET"], room, selected, config, now),
-                        proposed=cargo_departures.estimate(con, offered, aircraft, context["FLEET"], room, selected, draft, now))
+                        eligible_awbs=len(stock), eligible_lbs=round(sum(item["gross_weight_lbs"] for item in stock)), saved=estimate,
+                        proposed=estimate if draft == config else cargo_departures.estimate(
+                            con, offered, aircraft, context["FLEET"], room, selected, draft, now, onward=onward))
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
@@ -531,11 +540,14 @@ def register(app, context):
                     return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
                 revised_allocation = cargo_supply.allocation_enabled(st)
-                return jsonify(revision=revision, departure=departure,
-                    current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
-                                       physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation),
-                    proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
-                                        physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation)), 200, PRIVATE
+                research = cargo_markets.research_enabled(st)
+                saved = measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
+                                   physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation,
+                                   research=research)
+                proposed = saved if draft == config else measure_od(
+                    con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
+                    physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation, research=research)
+                return jsonify(revision=revision, departure=departure, current=saved, proposed=proposed), 200, PRIVATE
         except (TypeError, ValueError) as error:
             return jsonify(error=str(error)), 400
         except (sqlite3.Error, OSError):
@@ -592,7 +604,8 @@ def register(app, context):
                 def measure(draft, origin, final):
                     return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,
                                       physical=physical, payload_limit=payload_limit,
-                                      revised_allocation=cargo_supply.allocation_enabled(st))
+                                      revised_allocation=cargo_supply.allocation_enabled(st),
+                                      research=cargo_markets.research_enabled(st))
 
                 return jsonify(revision=revision,card=card,
                     forecast=cargo_advice.forecast(con,context,config,card,now,pilot["id"],measure)), 200, PRIVATE

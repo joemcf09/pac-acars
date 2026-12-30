@@ -54,9 +54,10 @@ def warehouse(app, count):
 
 def run(app, args):
     from test_soc_operations import setup
+    from test_staff_schedules import PASSWORD
     from otto_fixtures import policy
 
-    staff, pilot, _, _, _ = setup(app)
+    staff, pilot, telemetry_pilot, _, frames = setup(app)
     confirm = policy(staff, True, 10)
     rules = app.settings() | dict(unified_persistent_cargo=True, departure_backed_cargo=args.enabled)
     app.save_json(app.SETTINGS_PATH, rules)
@@ -143,6 +144,40 @@ def run(app, args):
                 h, o = pool.submit(human), pool.submit(otto)
                 groups["concurrent_human"].append(h.result()[1])
                 groups["concurrent_otto"].append(o.result()[1])
+    # Fly a separate booked aircraft while the first pilot and Otto plan freight.
+    second_plan = dict(mission_id="PAC1022", aircraft="B733F", airframe=frames[1],
+                       cargo_transfer_ids=[], zone_ack=True)
+    second, _ = request(telemetry_pilot, "POST", "/api/booking", body=second_plan)
+    requested = second["requested_at"]
+    request(telemetry_pilot, "POST", "/api/dispatch/sign", body=dict(
+        requested_at=requested, revision=app.releases.revision(second), reviewed=True, notoc=True))
+    client = app.app.test_client()
+    token, _ = request(client, "POST", "/api/auth/token", body={"pilot_id": "PAC0003", "password": PASSWORD})
+    authorization = {"Authorization": "Bearer " + token["token"]}
+    request(client, "POST", "/api/acars/app/start", body=dict(requested_at=requested, source="X-Plane"),
+            headers=authorization)
+
+    def telemetry():
+        _, live = request(client, "POST", "/api/acars/app/live", headers=authorization,
+                          body=dict(requested_at=requested, status=dict(phase="PREFLIGHT")))
+        _, checkpoint = request(client, "POST", "/api/acars/app/checkpoint", headers=authorization,
+                                body=dict(requested_at=requested, record=dict(phase="PREFLIGHT"), source="X-Plane"))
+        return live, checkpoint
+
+    if args.trace:
+        for _ in range(args.samples):
+            live, checkpoint = telemetry()
+            groups["acars_live"].append(live)
+            groups["acars_checkpoint"].append(checkpoint)
+    else:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for _ in range(args.samples):
+                h, o, a = pool.submit(human), pool.submit(otto), pool.submit(telemetry)
+                h.result()
+                o.result()
+                live, checkpoint = a.result()
+                groups["acars_live_concurrent"].append(live)
+                groups["acars_checkpoint_concurrent"].append(checkpoint)
     with closing(app.db()) as con:
         supplemental = con.execute("""SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0)
             FROM cargo_shipments WHERE json_extract(data,'$.departure_cargo') IS NOT NULL""").fetchone()

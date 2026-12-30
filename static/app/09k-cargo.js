@@ -605,8 +605,13 @@ async function staffCargoStock() {
             ${strategic.feasible_gateways ? `<p class="muted">Feasible gateways ${esc(strategic.feasible_gateways.join(", ") || "None")}
               · Preferences ${esc(strategic.preferred_gateways.join(", ") || "Automatic")}</p>` : ""}</details>` : "";
           const stock = row => `${cargoLb(row.capacity_lbs)} capacity · ${cargoPct(row.occupancy_pct)} occupied (${cargoLb(row.physical_lbs)} on hand) · ${cargoLb(row.admission_used_lbs)} counted for admission · ${cargoPct(row.admission_pct)} native ceiling · ${cargoLb(row.admission_headroom_lbs)} headroom`;
+          const market = view.potential;
+          const potential = market?.regional_lbs_day == null
+            ? "Directional trade and airport reference · absolute demand unavailable"
+            : `${weight(market.regional_lbs_day)}/day regional air market · ${weight(market.allocated_lbs_day)}/day allocated to this station pair · FAF 2022`;
           return `<h4>${heading} · ${esc(view.origin)} → ${esc(view.destination)}</h4>
-            <p>Organic demand ${cargoLb(Math.round(view.tender_lbs_day))} per day · ${cargoLb(Math.round(view.tender_lbs_week))} per week.
+            <p>Market reference · ${potential}. Estimated PAC capture before warehouse and queue pressure ${weight(view.estimated_pac_capture_lbs_day)}/day.</p>
+            <p>Expected organic intake ${cargoLb(Math.round(view.tender_lbs_day))} per day · ${cargoLb(Math.round(view.tender_lbs_week))} per week.
             Origin shed factor ${cargoNumber(view.origin_shed_factor)}× · Worker visit factor ${cargoNumber(view.worker_limit_factor)}× · Native admission ${cargoPct(view.origin_admission_pct)}.</p>
             ${view.origin_inventory ? `<p class="muted">${esc(view.origin)} · ${stock(view.origin_inventory)}</p>` : ""}
             ${exportDetail}
@@ -633,10 +638,11 @@ async function staffCargoStock() {
         const dep = compared.departure;
         const departure = dep ? `<h4>Departure-backed demand · ${esc(dep.aircraft)}</h4>
           <p>Feature ${dep.enabled ? "enabled" : "disabled"} · ${fmt(dep.eligible_awbs)} eligible warehouse AWBs · ${cargoLb(dep.eligible_lbs)}</p>
-          ${cargoTable(["Profile", "Estimated net lift", "Target net freight", "Existing loadable freight", "Potential supplement", "Already captured"],
+          ${cargoTable(["Profile", "Estimated net lift", "Target net freight", "Existing loadable freight", "Remaining spot opportunity", "Spot intake", "Uncaptured"],
             [["Saved", dep.saved], ...(snapshot.can_edit ? [["Proposed", dep.proposed]] : [])].map(([label, row]) =>
               [label, cargoLb(row.net_capacity_lbs), cargoLb(row.target_lbs), cargoLb(row.existing_loadable_lbs),
-                cargoLb(row.supplemental_lbs), `${fmt(row.generated_awbs)} AWBs · ${cargoLb(row.generated_lbs)}`]))}` : "";
+                cargoLb(row.supplemental_lbs), `${fmt(row.generated_awbs)} AWBs · ${cargoLb(row.generated_lbs)}`,
+                `${cargoLb(row.uncaptured_lbs)}${row.deferred ? " · attempt limit reached" : ""}`]))}` : "";
         target.innerHTML = departure + describe("Saved", compared.current) +
           (snapshot.can_edit ? describe("Proposed", compared.proposed) : "");
       } catch (error) { target.textContent = error.message; }

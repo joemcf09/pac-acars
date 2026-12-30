@@ -1,5 +1,7 @@
 # DC-06 replay and verification
 
+> This report records the earlier departure-capture implementation and remains a historical control. See the [revised research evaluation](research-verification.md) for results against the superseding requirement.
+
 ## Staged sensitivity
 
 The corrected screening used one warm-up day and three measured days. It used the tracked catalogue and the representative roster, including published SOC technical-span examples. The starting databases, tariffs, operating costs, times, random seeds and pilot and Otto activity were matched. The separate model warm-ups can produce different opening warehouse inventories.

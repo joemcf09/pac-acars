@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import heapq
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -193,9 +194,11 @@ def plan_limits(app, route, code):
     return app.stock_payload_limit(route, code), app.plan_estimate(route, code)["fuel"]
 
 
-def options(con, app, route, code, room, now, routes, *, final=None, next_room=None, onward_exports=False):
+def options(con, app, route, code, room, now, routes, *, final=None, next_room=None, onward_exports=False, road_radius=None):
     dep, arr = market(route)
     mission = cargo_orders.empty_offer(route)
+    if road_radius and final is None:
+        mission["departure_road_feeder"] = True
     if route.get("customer_ref"):
         mission["soc_basic"] = {"customer_ref": route["customer_ref"]}
     eligible = cargo_network.transfer_options(con, dep, arr, routes, now=now,
@@ -637,9 +640,33 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
                 missed_departures=missed, timetable=roster_manifest)
 
 
+def road_model(con, begin, end):
+    """Sensitivity cost for consolidated road freight, separate from the cash ledger."""
+    groups = {}
+    for row in con.execute("""SELECT m.event_time,m.to_station unload,s.destination,m.pirep_id,
+        COALESCE(m.pirep_id,json_extract(m.details,'$.otto_id'),m.flight_number) operation,
+        COUNT(*) awbs,SUM(s.gross_weight_lbs) pounds,
+        SUM(json_extract(m.details,'$.modeled_road_delivery_at') IS NOT NULL) dc06_awbs
+        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+        WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND m.event_time<?
+              AND json_extract(m.details,'$.trucked_from') IS NOT NULL
+        GROUP BY m.event_time,m.to_station,s.destination,operation""", (begin, end)):
+        distance = cargo_network.station_distance(row["unload"], row["destination"])
+        if distance is None:
+            continue
+        key = row["unload"], row["destination"]
+        result = groups.setdefault(key, dict(unload=key[0], destination=key[1], awbs=0, dc06_awbs=0, estimated_cost_usd=0))
+        road_miles = distance * 1.15078 * 1.25
+        trucks = max(1, math.ceil(row["pounds"] / 40_000))
+        result["awbs"] += row["awbs"]
+        result["dc06_awbs"] += row["dc06_awbs"]
+        result["estimated_cost_usd"] += road_miles * 2.26 * trucks
+    return dict(lanes=list(groups.values()), modeled_cost_usd=round(sum(row["estimated_cost_usd"] for row in groups.values()), 2))
+
+
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
              experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None,
-             soc_rotations=False, autonomy=None, departure_target=None):
+             soc_rotations=False, autonomy=None, departure_target=None, research_only=False, road_radius=None):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
     full_catalogue = roster_scope in ("catalogue", "catalogue-basic")
@@ -657,7 +684,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         edits = {"fields":edits["fields"] | {"admission_pct":72},
                  "overrides":edits["overrides"] | {"SCEL":{"capacity_lbs":55_000},
                    "NZAA":{"capacity_lbs":55_000},"EBLG":{"capacity_lbs":65_000}}}
-    if departure_target is not None:
+    if departure_target:
         edits["fields"] = edits["fields"] | {cargo_management.DEPARTURE_TARGET: departure_target}
     config = cargo_management.proposed(config,edits,app.AIRPORTS)
     now = begin
@@ -677,6 +704,10 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         stack.enter_context(patch.object(app,"settings",return_value=settings))
         stack.enter_context(patch.dict(cargo_network._ctx,partner=None,handoff=None))
         settings = app.economic_rules(settings)
+        if research_only:
+            stack.enter_context(patch.object(cargo_markets, "research_enabled", return_value=True))
+        if road_radius == 0:
+            stack.enter_context(patch.object(cargo_network, "road_feeder_alternative", return_value=False))
         if export_trial:
             active_rotations = export_trial.rotations(app, con, active_rotations, begin)
         with con:
@@ -871,7 +902,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                                        onward_exports=bool(export_trial))
                         elif not binding and item.activity!="positioning" and not (
                                 export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
-                            selected,offered=options(con,app,route,item.code,room,now,fixed_routes)
+                            selected,offered=options(con,app,route,item.code,room,now,fixed_routes, road_radius=road_radius)
                         if departure_target and item.activity not in ("positioning", "technical_continue"):
                             from cargo_departures import capture, routing
 
@@ -958,8 +989,17 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                               measured_ticks=len(timings),admitted=dict(accepted)),
                     **analysis(con,flights,inputs,start,end,daily,missed,
                                [asdict(d) for rows in schedule.values() for d in rows],rotation_count))
-        if departure_target is not None:
+        if departure_target or research_only or road_radius is not None:
             result["departure_target"] = departure_target
+            result["dc06_research_only"] = research_only
+            result["dc06_road_radius_nm"] = road_radius
+            if departure_target:
+                result["departure_market_awards"] = [dict(row) for row in con.execute("""SELECT origin,destination,
+                    COUNT(*) opportunities,SUM(offered_lbs) offered_lbs,SUM(pounds) accepted_lbs, SUM(awbs) awbs,
+                    SUM(offered_lbs-pounds) uncaptured_lbs,SUM(attempts) attempts,SUM(deferred) limited_batches
+                    FROM cargo_departure_opportunities WHERE captured_at>=? AND captured_at<?
+                    GROUP BY origin,destination ORDER BY origin,destination""", (start,end))]
+            result["dc06_road"] = road_model(con, start, end)
             result["timing"]["planning_seconds"] = planning_timings
             result["intake_by_source"] = {row["source"]: dict(
                 awbs=row["awbs"], lbs=row["lbs"], delivered=row["delivered"], expired=row["expired"])
@@ -1010,6 +1050,8 @@ def main():
     parser.add_argument("--roster",choices=("broad","representative","catalogue","catalogue-basic"),default="broad")
     parser.add_argument("--soc-rotations", action="store_true")
     parser.add_argument("--departure-target", choices=(0, 35, 45, 55), type=int)
+    parser.add_argument("--research-only", action="store_true")
+    parser.add_argument("--road-radius", choices=(0, 300), type=int)
     parser.add_argument("--strategic-export", choices=cargo_export_study.BANDS)
     parser.add_argument("--export-distribution", choices=cargo_export_study.DISTRIBUTION, default="diversified")
     parser.add_argument("--export-frequency", type=int, choices=(1, 2), default=1)
@@ -1046,7 +1088,8 @@ def main():
             result=simulate(app,inputs,args.demand,args.control,args.seed,warmup,measure,args.floor,
                             experiment=args.experiment,parameter=args.parameter,environment=args.environment,
                             roster_scope=args.roster,export_trial=export_trial,soc_rotations=args.soc_rotations,
-                            departure_target=args.departure_target)
+                            departure_target=args.departure_target, research_only=args.research_only,
+                            road_radius=args.road_radius)
     with TemporaryDirectory(prefix="cargo-result-",dir=args.output.resolve().parent) as staging:
         complete=Path(staging)/"result.json"
         with complete.open("w",encoding="utf-8") as file:

@@ -24,6 +24,7 @@ data/*
 !data/routes.json
 !data/cargo_demand.json
 !data/cargo_markets.json
+!data/cargo_market_calibration.json
 !data/commodities.json
 !data/commodity_valuations.json
 !data/commodity_import_expenses.json

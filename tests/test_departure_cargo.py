@@ -64,8 +64,12 @@ def test_departure_planning_and_rollback():
             json.dumps(json.loads(row["data"]) | {cargo_orders.SETTING: True}), feeder))
     preview_api = "/api/staff/cargo-demand/preview"
     preview = json_ok(staff.post(preview_api, json=dict(origin=origin, destination=destination,
-        date="2026-12-30", mission_id=route_id, aircraft="B752F")))["departure"]
-    assert preview["saved"]["supplemental_lbs"] > 0
+        date="2026-12-30", mission_id=route_id, aircraft="B752F")))
+    reference = preview["current"]["potential"]
+    assert reference["source"].startswith("faf6.0")
+    assert 0 < reference["allocated_lbs_day"] < reference["regional_lbs_day"]
+    assert preview["current"]["research_active"] is True
+    assert preview["departure"]["saved"]["supplemental_lbs"] > 0
     assert not batches()
 
     go = Barrier(2)
@@ -93,6 +97,11 @@ def test_departure_planning_and_rollback():
                                      (batch["opportunity"],)))
         assert len(generated) == batch["awbs"]
         assert sum(row["gross_weight_lbs"] for row in generated) == batch["pounds"]
+        awards = con.execute("SELECT destination,pounds FROM cargo_departure_market_awards WHERE opportunity=?",
+                             (batch["opportunity"],)).fetchall()
+        assert [tuple(row) for row in awards] == [(destination, batch["pounds"])]
+        assert batch["offered_lbs"] >= batch["pounds"]
+        assert batch["awbs"] <= batch["attempts"] <= D.MAX_TENDERS
         assert all(row["booking_key"].startswith("ORDER:") and row["status"] == "AT_STATION" for row in generated)
         assert con.execute("SELECT COUNT(*) FROM cargo_commercial_effects").fetchone()[0] == 0
         assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='ORDER_RECEIVED'").fetchone()[0] == len(generated) + 2

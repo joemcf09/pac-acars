@@ -5,6 +5,8 @@ import math
 import random
 import sqlite3
 
+from collections import defaultdict
+
 import cargo_demand
 import cargo_management
 import cargo_markets
@@ -20,7 +22,7 @@ import volume
 import warehouses
 
 
-SETTING = "departure_backed_cargo"
+SETTING = cargo_markets.DEPARTURE_SETTING
 DAY = 86400
 PLANNING_HORIZON = 18 * 3600
 MIN_SHORTFALL_LBS = 1000
@@ -41,9 +43,19 @@ def routing(mission, rules):
 def migrate(con):
     con.execute("""CREATE TABLE IF NOT EXISTS cargo_departure_opportunities (
         opportunity TEXT PRIMARY KEY, origin TEXT NOT NULL, destination TEXT NOT NULL,
-        captured_at REAL NOT NULL, pounds REAL NOT NULL, awbs INTEGER NOT NULL)""")
+        captured_at REAL NOT NULL, pounds REAL NOT NULL, awbs INTEGER NOT NULL,
+        offered_lbs REAL, attempts INTEGER, deferred INTEGER)""")
+    existing = {column[1] for column in con.execute("PRAGMA table_info(cargo_departure_opportunities)")}
+    for column, kind in (("offered_lbs", "REAL"), ("attempts", "INTEGER"), ("deferred", "INTEGER")):
+        if column not in existing:
+            con.execute(f"ALTER TABLE cargo_departure_opportunities ADD COLUMN {column} {kind}")
     con.execute("""CREATE INDEX IF NOT EXISTS cargo_departure_recent
         ON cargo_departure_opportunities(origin, captured_at, destination)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_departure_market_awards (
+        opportunity TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,
+        captured_at REAL NOT NULL, pounds REAL NOT NULL, PRIMARY KEY(opportunity,destination))""")
+    con.execute("""CREATE INDEX IF NOT EXISTS cargo_departure_market_recent
+        ON cargo_departure_market_awards(origin,captured_at,destination)""")
 
 
 def endpoints(mission):
@@ -96,7 +108,21 @@ def net_capacity(mission, code, fleet, room):
     return max(0, math.floor(net))
 
 
-def estimate(con, mission, code, fleet, room, selected, config, now):
+def market_strength(config, origin, destination, route, day):
+    fields = config["fields"]
+    demand = cargo_markets.DemandModel(config["participation"], day,
+                                      season_factor=1 + fields["season_pct"] / 100).lane(origin, destination, route)
+    scale = math.prod(cargo_management.market_adjustments(config, origin, destination, cargo_orders.HUBS).values())
+    allocated = cargo_markets.potential_market(origin, destination)["allocated_lbs_day"]
+    if allocated is None:
+        signal = demand.weight / .25
+    else:
+        signal = allocated / cargo_markets.calibration()["median_catalogue_lbs_day"]
+        signal *= demand.participation * demand.seasonal_factor
+    return min(1, math.sqrt(signal) * scale)
+
+
+def estimate(con, mission, code, fleet, room, selected, config, now, *, onward=()):
     origin, destination = endpoints(mission)
     capacity = net_capacity(mission, code, fleet, room)
     target = math.floor(capacity * config["fields"][cargo_management.DEPARTURE_TARGET] / 100)
@@ -104,33 +130,47 @@ def estimate(con, mission, code, fleet, room, selected, config, now):
     key = opportunity(mission, now)
     result = dict(net_capacity_lbs=capacity, target_lbs=target, existing_loadable_lbs=round(existing),
                   shortage_lbs=max(0, math.floor(target - existing)), supplemental_lbs=0,
-                  generated_lbs=0, generated_awbs=0)
+                  generated_lbs=0, generated_awbs=0, captured_reference_lbs=0,
+                  uncaptured_lbs=0, deferred=False, market_budgets={})
     if not key:
         return result
-    recorded = con.execute("SELECT pounds,awbs FROM cargo_departure_opportunities WHERE opportunity=?", (key,)).fetchone()
+    recorded = con.execute("SELECT pounds,awbs,offered_lbs,deferred FROM cargo_departure_opportunities WHERE opportunity=?", (key,)).fetchone()
     if recorded:
-        return dict(result, generated_lbs=round(recorded["pounds"]), generated_awbs=recorded["awbs"])
-    fields = config["fields"]
-    demand = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
-                                      season_factor=1 + fields["season_pct"] / 100).lane(origin, destination, mission)
-    scale = math.prod(cargo_management.market_adjustments(config, origin, destination, cargo_orders.HUBS).values())
-    # Public trade evidence bounds a prospective share of the aircraft. Recent
-    # generation and warehouse limits are shared across actors and departures.
-    opportunity_lbs = target * min(1, math.sqrt(demand.weight / .25) * scale)
+        return dict(result, generated_lbs=round(recorded["pounds"]), generated_awbs=recorded["awbs"],
+                    uncaptured_lbs=round((recorded["offered_lbs"] or recorded["pounds"]) - recorded["pounds"]),
+                    deferred=bool(recorded["deferred"]))
+    day = datetime.fromtimestamp(now, timezone.utc).date()
+    potentials = {destination: target * market_strength(config, origin, destination, mission, day)}
+    for route in onward:
+        final = route["destination"]["icao"]
+        potentials[final] = target * market_strength(config, origin, final, route, day) * config["fields"]["connect_profile_pct"] / 100
+    result["captured_reference_lbs"] = round(min(target, sum(potentials.values())))
     used = warehouses.admission_inventory(con, origin).get(origin, (0, 0))[1]
     cap = warehouses.capacity(origin, config)
     admission = cap * warehouses.admission_fraction(origin, config)
     recent = con.execute("""SELECT COALESCE(SUM(pounds),0) station_lbs,
-        COALESCE(SUM(CASE WHEN destination=? THEN pounds END),0) market_lbs,
         MAX(CASE WHEN destination=? AND opportunity LIKE '%:open:%' THEN captured_at END) open_at
         FROM cargo_departure_opportunities WHERE origin=? AND captured_at>?""",
-        (destination, destination, origin, now - DAY)).fetchone()
+        (destination, origin, now - DAY)).fetchone()
     if ":open:" in key and recent["open_at"] is not None:
         return result
-    pounds = max(0, math.floor(min(result["shortage_lbs"], opportunity_lbs * cargo_supply.pressure(origin, used, config),
-                                  admission - used, cap * STATION_DAILY_SHARE - recent["station_lbs"],
-                                  opportunity_lbs * 1.5 - recent["market_lbs"])))
-    return dict(result, supplemental_lbs=pounds if pounds >= MIN_SHORTFALL_LBS else 0)
+    by_final = defaultdict(float)
+    for row in con.execute("""SELECT destination,SUM(pounds) pounds FROM cargo_departure_market_awards
+        WHERE origin=? AND captured_at>? GROUP BY destination""", (origin, now - DAY)):
+        by_final[row["destination"]] += row["pounds"]
+    # Orders created before directional awards were available are credited to their saved unload.
+    for row in con.execute("""SELECT destination,SUM(pounds) pounds FROM cargo_departure_opportunities
+        WHERE origin=? AND captured_at>? AND offered_lbs IS NULL GROUP BY destination""", (origin, now - DAY)):
+        by_final[row["destination"]] += row["pounds"]
+    for item in selected:
+        if not item["data"].get("departure_cargo") and not item["data"].get("non_commercial"):
+            by_final[item["destination"]] += item["gross_weight_lbs"]
+    pressure = cargo_supply.pressure(origin, used, config)
+    budgets = {final: max(0, math.floor(min(potential * pressure, potential * 1.5 - by_final[final])))
+               for final, potential in potentials.items()}
+    pounds = max(0, math.floor(min(result["shortage_lbs"], sum(budgets.values()), admission - used,
+                                  cap * STATION_DAILY_SHARE - recent["station_lbs"])))
+    return dict(result, supplemental_lbs=pounds if pounds >= MIN_SHORTFALL_LBS else 0, market_budgets=budgets)
 
 
 def candidate_row(data, now):
@@ -175,7 +215,7 @@ def onward_services(con, context, mission, arrival_at):
     return [onward[final] for final in finals if final in onward]
 
 
-def tenders(con, context, mission, code, room, key, budget, now, rules, arrival_at):
+def tenders(con, context, mission, code, room, key, budget, budgets, now, rules, offered):
     """Prepare whole commercial tenders in memory using the normal AWB generator."""
     origin, destination = endpoints(mission)
     commercial = dict(mission, destination=context["AIRPORTS"][destination], aircraft=[code])
@@ -188,25 +228,39 @@ def tenders(con, context, mission, code, room, key, budget, now, rules, arrival_
     rng = random.Random(key)
     prepared = []
     remaining = budget
-    offered = onward_services(con, context, mission, arrival_at)
+    maximum, deferred = cargo_markets.arrival_attempts(rng, budget / nominal, MAX_TENDERS)
+    attempts = 0
+    routes = {row["destination"]["icao"]: row for row in offered}
+    by_final = defaultdict(float)
 
     def admit(shipment, units, onward):
         return not shipment.get("non_commercial") and (
             onward is None or cargo_orders.can_load_order(onward, context["FLEET"], pilot, now, shipment, units, None))
 
-    for attempt in range(MAX_TENDERS):
+    for attempt in range(maximum):
         if remaining < max(500, nominal * .3):
             break
+        attempts += 1
         # Vary tender size independently of the exact space left on the aircraft.
         weight = nominal * rng.uniform(.55, 1.65)
-        onward = offered[(attempt // 5) % len(offered)] if offered and attempt % 5 == 4 else None
+        choices = [(final, min(award - by_final[final], remaining)) for final, award in budgets.items()
+                   if award - by_final[final] >= max(500, nominal * .3)]
+        if not choices:
+            break
+        # The earliest feasible onward services were selected before sampling.
+        # An onward shipment uses its own commercial market budget.
+        final, final_budget = (rng.choices(choices, weights=[row[1] for row in choices])[0] if len(choices) > 1
+                               else choices[0])
+        count = len(prepared)
         cargo_orders.make_order(con, dict(commercial, payload_lbs=round(weight * rng.uniform(1.8, 2.7))),
-            context["FLEET"], pilot, rng, now, admission=admit, onward=onward, target_weight=weight, maximum_lbs=remaining,
+            context["FLEET"], pilot, rng, now, admission=admit, onward=routes.get(final), target_weight=weight, maximum_lbs=final_budget,
             commodity_mix=commodity_catalog.enabled(rules), revised_tariff=cargo_tariffs.enabled(rules),
             payload_limit=lambda route, kind: room, revised_allocation=True, prepared=prepared, departure=key)
-        if prepared:
-            remaining = budget - sum(data["weight_lbs"] for data, _ in prepared)
-    return prepared
+        if len(prepared) > count:
+            weight = prepared[-1][0]["weight_lbs"]
+            by_final[final] += weight
+            remaining -= weight
+    return prepared, attempts, deferred and attempts == maximum
 
 
 def capture(con, context, mission, code, room, selected, now, *, arrival_at=None, check_manifest=None,
@@ -224,14 +278,16 @@ def capture(con, context, mission, code, room, selected, now, *, arrival_at=None
         return override if override is not None else cargo_management.current(con, settings, cargo_orders.policy(settings))[0]
 
     config = configured(rules)
-    projection = estimate(con, mission, code, context["FLEET"], room, selected, config, now)
+    offered = onward_services(con, context, mission, arrival_at)
+    projection = estimate(con, mission, code, context["FLEET"], room, selected, config, now, onward=offered)
     budget = projection["supplemental_lbs"]
     if not budget:
         if (projection["generated_awbs"] and projection["shortage_lbs"] >= MIN_SHORTFALL_LBS
                 and not any(item["data"].get("departure_cargo") == key for item in selected)):
             return None
         return []
-    prepared = tenders(con, context, mission, code, room, key, budget, now, rules, arrival_at)
+    prepared, attempts, deferred = tenders(con, context, mission, code, room, key, budget, projection["market_budgets"],
+                                           now, rules, offered)
     if prepared:
         candidates = [candidate_row(data, now) for data, _ in prepared
                       if arrival_at is None or data["deadline"] >= arrival_at]
@@ -253,17 +309,25 @@ def capture(con, context, mission, code, room, selected, now, *, arrival_at=None
                 return []
             if con.execute("SELECT 1 FROM cargo_departure_opportunities WHERE opportunity=?", (key,)).fetchone():
                 return None  # another request admitted the batch while this one was packing
-            budget = estimate(con, mission, code, context["FLEET"], room, selected, config, now)["supplemental_lbs"]
-            lbs, admitted = 0, []
+            current_projection = estimate(con, mission, code, context["FLEET"], room, selected, config, now, onward=offered)
+            budget = current_projection["supplemental_lbs"]
+            lbs, admitted, awards = 0, [], defaultdict(float)
             for data, receipt in prepared:
-                if lbs + data["weight_lbs"] > budget:
+                final = data["destination"]["icao"]
+                weight = data["weight_lbs"]
+                if lbs + weight > budget or awards[final] + weight > current_projection["market_budgets"].get(final, 0):
                     continue
                 cargo_orders.receive_order(con, origin, data, receipt, now, revised_tariff=cargo_tariffs.enabled(rules))
-                lbs += data["weight_lbs"]
+                lbs += weight
+                awards[final] += weight
                 admitted.append(candidate_row(data, now))
             if budget:
-                con.execute("INSERT INTO cargo_departure_opportunities VALUES (?,?,?,?,?,?)",
-                            (key, origin, destination, now, lbs, len(admitted)))
+                con.execute("""INSERT INTO cargo_departure_opportunities
+                    (opportunity,origin,destination,captured_at,pounds,awbs,offered_lbs,attempts,deferred)
+                    VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (key, origin, destination, now, lbs, len(admitted), budget, attempts, deferred))
+                con.executemany("INSERT INTO cargo_departure_market_awards VALUES (?,?,?,?,?)",
+                                ((key, origin, final, now, weight) for final, weight in awards.items() if weight))
             return admitted
     except sqlite3.OperationalError as error:
         if getattr(error, "sqlite_errorcode", 0) & 255 not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
