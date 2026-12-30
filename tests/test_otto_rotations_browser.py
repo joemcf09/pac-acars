@@ -194,9 +194,22 @@ def exercise(app, url, clock):
         app.otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
         page.get_by_role("button", name="Refresh", exact=True).click()
         expect(card.locator(".staff-page-bar").get_by_text("Completed", exact=True)).to_be_visible()
-        card.locator("[data-sector-flight]").last.click()
-        expect(page.locator("[data-details-dialog]").get_by_text("Recorded completion", exact=False)).to_be_visible()
-        page.keyboard.press("Escape")
+        sector_links = card.locator("[data-sector-flight]")
+        expect(sector_links).to_have_count(2)
+        for i, filed in enumerate(("DCT FIRST", "DCT SECOND")):
+            flight_id = sector_links.nth(i).get_attribute("data-sector-flight")
+            with app.db() as con:
+                stored = json.loads(con.execute("SELECT detail FROM otto_flights WHERE id=?", (flight_id,)).fetchone()[0])
+                stored["nav_plan"] = {**(stored.get("nav_plan") or {}), "route": filed}
+                con.execute("UPDATE otto_flights SET detail=? WHERE id=?", (json.dumps(stored), flight_id))
+            sector_links.nth(i).click()
+            detail = page.locator("[data-details-dialog]")
+            expect(detail.get_by_text("Recorded completion", exact=False)).to_be_visible()
+            detail.get_by_role("tab", name="Routing").click()
+            expect(detail.locator("[data-filed-route]")).to_have_text(filed)
+            expect(detail.get_by_text("Itinerary sector", exact=True).locator("..")).to_contain_text(f"{i + 1} of 2")
+            page.keyboard.press("Escape")
+            expect(sector_links.nth(i)).to_be_focused()
         expect(card.get_by_text("Contribution", exact=True)).to_be_visible()
         capture(page, "rotation-settlement")
         if target:

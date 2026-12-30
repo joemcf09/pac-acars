@@ -10,8 +10,9 @@ const ottoNetwork = network => network === "positioning" ? "OTTO — POSITIONING
 function ottoDeadline(deadline, now, stamp) {
   if (deadline == null) return '<span class="muted">No known deadline</span>';
   const hours = (deadline-now)/3600, duration = aviation.block(Math.ceil(Math.abs(hours)*60));
-  const label = hours < 0 ? `${duration} overdue` : hours <= 24 ? `Due in ${duration}` : `On time · ${duration} remaining`;
-  return `${stamp(deadline)}<small class="${hours < 0 ? "otto-overdue" : hours <= 24 ? "otto-due" : ""}">${label}</small>`;
+  const label = hours < 0 ? `${duration} overdue` : hours <= 24 ? `Due in ${duration}` : `On time · ${duration}`;
+  return `${stamp(deadline)}<small class="${hours < 0 ? "otto-overdue" : hours <= 24 ? "otto-due" : ""}"${hours > 24 ?
+    ` title="${duration} remaining"` : ""}>${label}</small>`;
 }
 const ottoLoad = (mode, network) => mode === "positioning" ? "Empty positioning" :
   network === "positioning" ? "Unscheduled Cargo" : "Commercial cargo";
@@ -22,8 +23,11 @@ const ottoMoney = (n, digits = 0) => n == null ? "—" : new Intl.NumberFormat("
 const ottoPost = (url, token, body) => api(url, {
   method: "POST", headers: {"Content-Type": "application/json", "X-Otto-Confirmation": token}, body
 });
-const ottoDefinition = fields => `<dl class="otto-facts">${fields.map(([label, value]) =>
-  `<div><dt>${esc(label)}</dt><dd>${esc(value ?? "—")}</dd></div>`).join("")}</dl>`;
+const ottoDefinition = fields => fields.length ? `<dl class="otto-facts">${fields.map(([label, value, wide]) =>
+  `<div${wide ? ' class="otto-fact-wide"' : ""}><dt>${esc(label)}</dt><dd>${esc(value ?? "—")}</dd></div>`).join("")}</dl>` : "";
+const ottoPlanningMethod = method => ({simbrief:"SimBrief OFP", preferred:"Preferred routing",
+  estimated:"PAC Estimated Flight Plan"})[method] || method;
+const ottoScheduleNetwork = network => network === "positioning" ? "Unscheduled" : ottoNetwork(network);
 const ottoCostNames = {
   fuel: "Fuel", maintenance: "Maintenance", crew: "Crew", landing: "Landing", handling: "Handling",
   navigation: "Navigation", lease: "Lease", ownership: "Ownership"
@@ -175,61 +179,59 @@ function ottoWarehouseSpace(warehouses) {
       `${ottoPounds(row.capacity_lbs)} capacity · ${row.occupancy_pct}% occupied · ${ottoPounds(row.admission_headroom_lbs)} native headroom`]))}</details>`;
 }
 
-function ottoReview(r, showTimes = true) {
-  const stamp = aviation.stamp;
-  const planning = {simbrief:"SimBrief OFP", preferred:"Preferred routing", estimated:"PAC Estimated Flight Plan"}[r.planning_method];
-  const routing = `    ${ottoDefinition([["Flight", `${r.flight_number} · ${r.origin} → ${r.destination}`],
-      ["Schedule network", r.schedule.network === "positioning" ? "Unscheduled" : ottoNetwork(r.schedule.network)], ["Aircraft", `${r.registration} · ${r.aircraft}`],
-      ["Load", ottoLoad(r.loading_mode, r.schedule.network)], ["Planning method", planning],
-      ["Route", r.plan?.route || r.origin + " → " + r.destination],
-      ["Route distance", r.distance_nm == null ? null : fmt(Math.round(r.distance_nm)) + " nm"],
-      ["Modeled block", aviation.block(r.block_min)], ["Modeled airborne", aviation.block(r.flight_min)],
-      ...(r.planning_method === "simbrief" ? [["OFP identifier", r.plan?.identity], ["Generated", stamp(r.plan?.generated)]] : []),
-      ...(r.plan?.provenance ? [["Source", r.plan.provenance]] : []),
-      ...(showTimes ? [["Planned departure", stamp(r.planned_out)],
-        ["Departure local", ottoLocalTime(r.planned_out, r.airport_zones?.[r.origin])],
-        ["Estimated arrival", stamp(r.planned_in)],
-        ["Arrival local", ottoLocalTime(r.planned_in, r.airport_zones?.[r.destination],
-          aviation.zoned(r.planned_out, r.airport_zones?.[r.origin])?.day)]] : [])])}
-    ${ottoRangeAdvisory(r.range_advisory, r.planning_method === "simbrief")}
-    ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
-`;
-  const load = `    <h4>Payload and fuel plan</h4>
+function ottoPlanningAdvisories(r) {
+  return `${ottoRangeAdvisory(r.range_advisory, r.planning_method === "simbrief")}
+    ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}`;
+}
+
+function ottoReviewLoad(r) {
+  return `<h4>Payload and fuel plan</h4>
     ${ottoDefinition([["Commercial freight", ottoPounds(r.payload_lbs)],
       ...(r.loadsheet?.cargo_weights ? [["ULD tare", ottoPounds(r.loadsheet.cargo_weights.uld_tare_lbs)],
         ["Loaded payload", ottoPounds(r.loadsheet.cargo_weights.loaded_payload_lbs)]] : []),
       ["Maximum payload", ottoPounds(r.room_lbs)],
       ["Payload utilization", r.room_lbs ? Math.round(100*(r.loadsheet?.cargo_weights?.loaded_payload_lbs ?? r.payload_lbs)/r.room_lbs) + "%" : "—"],
       ...(r.available_volume_m3 ? [["Volume utilization", Math.round(100*r.volume_m3/r.available_volume_m3) + "%"]] : []),
-      ["Fuel onboard", r.onboard_fuel_lbs == null ? r.fuel_reason || "Unavailable" : ottoPounds(r.onboard_fuel_lbs)],
+      ["Fuel onboard", r.onboard_fuel_lbs == null ? r.fuel_reason || "Unavailable" : ottoPounds(r.onboard_fuel_lbs),
+        r.onboard_fuel_lbs == null && !!r.fuel_reason],
       ["Estimated uplift", r.uplift_lbs == null ? "Unavailable" : ottoPounds(r.uplift_lbs)],
       ["Planned block fuel", ottoPounds(r.fuel.block)], ["Modeled fuel consumption", ottoPounds(r.fuel_used_lbs)],
       ...(r.payload_reconciliation ? [["Eligible supply", ottoPounds(r.payload_reconciliation.eligible_lbs)],
         ["Reserved payload", ottoPounds(r.payload_reconciliation.reserved_lbs)],
         ["Through payload", ottoPounds(r.payload_reconciliation.through_lbs)],
         ["Unused capacity", ottoPounds(r.payload_reconciliation.unused_lbs)],
-        ["Allocation result", r.payload_reconciliation.constraint]] : [])])}
-    ${ottoFrozenLoad(r.loadsheet)}
-`;
-  const finance = `    <h4>Financial estimate</h4>
+        ["Allocation result", r.payload_reconciliation.constraint, true]] : [])])}
+    ${ottoFrozenLoad(r.loadsheet)}`;
+}
+
+function ottoReviewFinance(r) {
+  return `<h4>Financial estimate</h4>
     ${ottoEntitlementNotice(r)}
-    ${ottoDefinition([["Calculation", r.pricing], ...ottoFinancialRows(r.finance),
-      ...(r.cargo_revenue?.interline_revenue_cents == null ? [] :
-        [["Internal Interline revenue", ottoMoney(r.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-      ...ottoBreakEvenRows(r.break_even)])}
-    ${r.finance?.incomplete ? '<p class="notice">Commercial entitlement is incomplete. Contribution is unavailable until it is resolved.</p>' : ""}
-    ${r.break_even ? `<p class="muted">${esc(r.break_even.payload_reason)} Allocation basis: ${esc(r.break_even.allocation_basis)}.</p>` : ""}
-    <details><summary>Itemized operating expenses</summary>
-      ${ottoDefinition(Object.entries(r.costs || {}).map(([key, value]) =>
-        [ottoCostNames[key] || key.replaceAll("_", " "), ottoMoney(value)]))}</details>
-    ${r.break_even?.fully_allocated_profit < 0 ? '<p class="notice">Estimated expenses exceed revenue.</p>' : ""}
-    ${r.zero_reason ? `<p class="muted">${esc(r.zero_reason)}</p>` : ""}
-    ${ottoShipmentRevenue(r.shipments)}
-`;
-  if (!showTimes) return {routing, load, finance};
+    ${ottoFinanceBrief(r.finance, {positioning:r.loading_mode === "positioning", breakEven:r.break_even,
+      pricing:r.pricing, cargo:r.cargo_revenue, costs:r.costs})}
+    ${r.loading_mode !== "positioning" && r.break_even?.fully_allocated_profit < 0 ? '<p class="notice">Estimated expenses exceed revenue.</p>' : ""}
+    ${r.loading_mode !== "positioning" && r.zero_reason ? `<p class="muted">${esc(r.zero_reason)}</p>` : ""}
+    ${ottoShipmentRevenue(r.shipments)}`;
+}
+
+function ottoReview(r) {
+  const stamp = aviation.stamp;
+  const routing = `${ottoDefinition([["Flight", `${r.flight_number} · ${r.origin} → ${r.destination}`],
+      ["Schedule network", ottoScheduleNetwork(r.schedule.network)], ["Aircraft", `${r.registration} · ${r.aircraft}`],
+      ["Load", ottoLoad(r.loading_mode, r.schedule.network)], ["Planning method", ottoPlanningMethod(r.planning_method)],
+      ["Route distance", r.distance_nm == null ? null : fmt(Math.round(r.distance_nm)) + " nm"],
+      ["Modeled block", aviation.block(r.block_min)], ["Modeled airborne", aviation.block(r.flight_min)],
+      ...(r.planning_method === "simbrief" ? [["OFP identifier", r.plan?.identity], ["Generated", stamp(r.plan?.generated)]] : []),
+      ...(r.plan?.provenance ? [["Source", r.plan.provenance]] : []),
+      ["Planned departure", stamp(r.planned_out)],
+      ["Departure local", ottoLocalTime(r.planned_out, r.airport_zones?.[r.origin])],
+      ["Estimated arrival", stamp(r.planned_in)],
+      ["Arrival local", ottoLocalTime(r.planned_in, r.airport_zones?.[r.destination],
+        aviation.zoned(r.planned_out, r.airport_zones?.[r.origin])?.day)]])}
+    ${ottoPlanningAdvisories(r)}`;
   return `<div class="otto-review otto-release-sections">
-    <section><h4>Flight, schedule and route</h4>${routing}</section>
-    <section>${load}</section><section>${finance}</section>
+    <section><h4>Flight, schedule and route</h4>${ottoRoutePanel(r.plan?.route)}${routing}</section>
+    <section>${ottoReviewLoad(r)}</section><section>${ottoReviewFinance(r)}</section>
   </div>`;
 }
 
@@ -560,90 +562,50 @@ async function staffOtto() {
         ...(data.can_dispatch && t.issue ? [["retry", "Retry settlement"]] : []),
         ...(record.can_expedite ? [["expedite", "Expedite Arrival"]] : [])
       ];
-      const review = ottoReview(r, false);
+      const route = typeof r.plan?.route === "string" && r.plan.route.trim() ? r.plan.route : "";
       const departure = t.departed_at || t.out_at, arrival = t.arrived_at || t.in_at;
-      const local = (value, code) => ottoLocalTime(value, r.airport_zones?.[code]);
-      const utilization = (label, value, limit) => limit && Number.isFinite(value) ?
-        `<div class="otto-detail-util"><label>${label} <b>${Math.round(100*value/limit)}%</b>
-          <progress max="${limit}" value="${value}"></progress></label></div>` : "";
       const sections = {
-        Overview: `${ottoDefinition([["Commercial freight", ottoPounds(r.payload_lbs)],
-          ["Gross payload", ottoPounds(r.loadsheet?.cargo_weights?.loaded_payload_lbs ?? r.payload_lbs)],
-          ["Planned block fuel", ottoPounds(r.fuel?.block)], ["Modeled airborne", aviation.block(r.flight_min)],
-          ["Planning method", r.planning_method], ["Schedule network", ottoNetwork(r.schedule.network)]])}
-          <p>Dispatched by ${staffPilotLink(t.actor, {at:t.committed_at})}</p>
-          ${utilization("Payload utilization", r.loadsheet?.cargo_weights?.loaded_payload_lbs ?? r.payload_lbs, r.room_lbs)}
-          ${utilization("Volume utilization", r.volume_m3, r.available_volume_m3)}
-          ${t.issue ? `<p class="notice">${esc(t.issue)}</p>` : ""}`,
-        "Load & Fuel": `${review.load}
-          ${ottoDefinition([["Modeled fuel after airborne burn", r.fuel?.block == null || r.fuel_used_lbs == null ? null :
-            ottoPounds(Math.max(0, r.fuel.block - r.fuel_used_lbs))],
-            ["Settled fuel method", record.settlement?.fuel_settlement?.method],
-            ["Recorded arrival fuel", ottoPounds(record.settlement?.modeled_arrival_fuel_lbs)]])}
-        ${record.movements?.length ? `<details class="ops-details"><summary>Recorded cargo movements</summary>
-          <ul>${record.movements.map(item => `<li>${trackAwb(item.awb)} · ${esc(item.from_station)} → ${esc(item.to_station)} ·
-            ${esc(item.status.replaceAll("_", " ").toLowerCase())} · ${esc(stamp(item.event_time))}</li>`).join("")}</ul></details>` : ""}
-`,
-        Routing: `${review.routing}${r.positioning ? `<p>Sector ${r.positioning.sequence} of ${r.positioning.sectors.length}</p>
-          ${ottoItinerary(r.positioning, r.airport_zones, false)}` : ""}
-          ${r.plan?.route ? '<button type="button" class="btn ghost small" data-copy-flight-route>Copy route</button><output data-copy-result></output>' : ""}`,
-        ...(record.can_view_finance ? {Finance: record.status === "Completed" || record.settlement ?
-          `        <h4>Settlement</h4>${ottoEntitlementNotice(record.settlement_entitlement)}
-        ${record.status === "Completed" && r.loading_mode === "commercial" && !record.settlement_entitlement ? "<p>Retained AWB entitlement coverage is unavailable.</p>" : ""}
-        ${record.settlement ? ottoDefinition([
-          ...ottoFinancialRows(record.settlement.finance, "Recognized"),
-          ...(record.settlement.cargo_revenue?.interline_revenue_cents == null ? [] :
-            [["Internal Interline revenue", ottoMoney(record.settlement.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-          ["Fuel method", record.settlement.fuel_settlement?.method],
-          ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
-        ]) : `<p>${record.status === "Cancelled" ? "Release cancelled."
-          : record.status === "Completed" ? "No retained settlement breakdown for this flight." : "Settlement pending."}</p>`}
-        ${ottoShipmentRevenue((record.settlement?.cargo_revenue?.shipments || []).flatMap(result => {
-          const shipment = r.shipments.find(item => item.shipment_id === result.shipment_id);
-          return shipment ? [{...shipment, sector_revenue: result}] : [];
-        }), true)}
-        ${record.settlement?.costs ? `<details class="ops-details"><summary>Settled operating expenses</summary>
-          ${ottoDefinition(Object.entries(record.settlement.costs).map(([key,value]) => [ottoCostNames[key] || key, ottoMoney(value,2)]))}</details>` : ""}
-` : review.finance} : {}),
-        History: `${ottoDefinition([["Planned departure", stamp(t.out_at)], ["Recorded departure", stamp(t.departed_at)],
-          ["Estimated arrival", stamp(t.in_at)], ["Recorded arrival", stamp(t.arrived_at)], ["Settlement completed", stamp(t.completed_at)],
-          ...(t.expedited_at ? [["Expedited arrival requested", stamp(t.expedited_at)], ["Reason", t.expedite_reason]] : [])])}
-          ${t.expedited_by ? `<p>Expedited by ${staffPilotLink(t.expedited_by, {at:t.expedited_at})}</p>` : ""}
-                <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}
-          ${item.actor ? " · " + staffPilotLink(item.actor, {at:item.occurred_at}) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
-        <details><summary>Release identifiers</summary><p>${esc(record.id)} · ${esc(r.schedule.id)}</p></details>`
+        Overview: ottoDetailOverview(record),
+        "Load & Fuel": ottoDetailLoad(record),
+        Routing: ottoDetailRouting(record, route),
+        ...(record.can_view_finance ? {Finance:ottoDetailFinance(record)} : {}),
+        History: ottoDetailHistory(record)
       };
+      dialog.style.removeProperty("--otto-record-height");
       dialog.innerHTML = `<header class="otto-flight-heading">
-          <div class="staff-page-bar"><h3 id="ottoDialogTitle">${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h3>
-            <span class="otto-status">${esc(record.status)}${t.expedited_at ? " · Expedited arrival" : ""}</span></div>
-          <div class="otto-flight-subtitle">Otto · ${esc(r.registration)} · ${esc(r.aircraft)} · ${esc(ottoLoad(r.loading_mode, r.schedule.network))}
-            · ${r.distance_nm == null ? "—" : fmt(r.distance_nm) + " nm"} · ${aviation.block(r.block_min)} modeled block</div>
-          ${ottoDefinition([[t.departed_at ? "Recorded departure" : "Planned departure", `${stamp(departure)} · ${local(departure, r.origin)}`],
-            [t.arrived_at ? "Recorded arrival" : "Estimated arrival", `${stamp(arrival)} · ${local(arrival, r.destination)}`]])}
+          <div class="otto-flight-title"><div><p>Otto · ${esc(r.flight_number)}</p>
+            <h3 id="ottoDialogTitle" aria-label="${esc(r.flight_number)} · ${esc(r.origin)} to ${esc(r.destination)}">
+              ${esc(r.origin)} <span aria-hidden="true">→</span> ${esc(r.destination)}</h3></div>
+            <span class="otto-status">${esc(({Committed:"Awaiting departure", Settling:"Settlement pending"})[record.status] || record.status)}${t.expedited_at ? " · Expedited arrival" : ""}</span></div>
+          <div class="otto-flight-subtitle"><span>${esc(r.registration)} · ${esc(r.aircraft)}</span>
+            <span>${esc(ottoLoad(r.loading_mode, r.schedule.network))}</span>
+            <span>${r.distance_nm == null ? "Distance unavailable" : fmt(r.distance_nm) + " nm"} · ${aviation.block(r.block_min)} modeled block</span></div>
+          <dl class="otto-facts otto-time-facts">
+            ${ottoTimeFact(t.departed_at ? "Recorded departure" : "Planned departure", departure, r.airport_zones?.[r.origin])}
+            ${ottoTimeFact(t.arrived_at ? "Recorded arrival" : "Estimated arrival", arrival, r.airport_zones?.[r.destination])}</dl>
           <div class="otto-flight-progress" data-detail-progress>
             ${record.status !== "Cancelled" ? '<progress max="100" value="0" aria-label="Modeled flight progress"></progress>' : ""}
             <small data-detail-phase></small>
           </div>
         </header>
         <div class="otto-tabs otto-detail-tabs" role="tablist" aria-label="Flight details">${Object.keys(sections).map((name, index) =>
-          `<button class="btn ghost small" type="button" role="tab" id="otto-detail-tab-${index}" aria-controls="otto-detail-panel-${index}" data-detail-tab>${name}</button>`).join("")}</div>
+          `<button type="button" role="tab" id="otto-detail-tab-${index}" aria-controls="otto-detail-panel-${index}" data-detail-tab>${name}</button>`).join("")}</div>
         <div data-detail-content>
           <form class="staff-form otto-action" data-action-form hidden></form>
           ${Object.values(sections).map((body, index) => `<section role="tabpanel" id="otto-detail-panel-${index}"
             aria-labelledby="otto-detail-tab-${index}" tabindex="0">${body}</section>`).join("")}
         </div>
         <footer class="otto-flight-footer"><p data-historical-routing-status role="status"></p>
-          ${actions.map(([value,label]) => `<button type="button" class="btn ghost small" data-flight-action="${value}">${label}</button>`).join("")}
-          ${data.can_dispatch && r.planning_method === "simbrief" ? '<button type="button" class="btn ghost small" data-historical-routing>Save as Preferred Routing</button>' : ""}
+          <div class="otto-modal-actions">${actions.map(([value,label]) => `<button type="button" class="btn ghost small" data-flight-action="${value}">${label}</button>`).join("")}
+          ${data.can_dispatch && r.planning_method === "simbrief" ? '<button type="button" class="btn ghost small" data-historical-routing>Save as Preferred Routing</button>' : ""}</div>
           <button type="button" class="btn ghost small" data-close autofocus>Close</button>
         </footer>`;
       ottoWireDetailTabs(dialog);
       const copy = dialog.querySelector("[data-copy-flight-route]");
       if (copy) copy.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(r.plan.route);
-          dialog.querySelector("[data-copy-result]").textContent = "Route copied.";
-        } catch { dialog.querySelector("[data-copy-result]").textContent = "Select the route text to copy it."; }
+        const result = dialog.querySelector("[data-copy-result]");
+        result.textContent = await ottoCopyFiledRoute(route, dialog.querySelector("[data-filed-route]")) ?
+          "Route copied." : "Route selected. Copy it using your browser.";
       };
       updateRecordProgress = () => {
         const at = now(), progress = ottoModeledProgress(record.status, t, at);
@@ -687,6 +649,7 @@ async function staffOtto() {
             form.querySelector("[role=status]").textContent = error.message;
           } finally { event.submitter.disabled = false; }
         };
+        dialog.querySelector("[data-detail-content]").scrollTop = 0;
         form.elements.reason.focus();
       });
       const routingButton = dialog.querySelector("[data-historical-routing]");
@@ -695,6 +658,10 @@ async function staffOtto() {
         {origin:r.origin,destination:r.destination,type:r.aircraft,flight_id:flight.id},
         searchAirports,post,() => active() && dialog.open && state.tab===selectedTab);
       dialog.showModal();
+      // Hold the Overview's initial height so the header and footer do not jump between tabs.
+      if (!matchMedia("(max-width: 650px)").matches) {
+        dialog.style.setProperty("--otto-record-height", Math.ceil(dialog.getBoundingClientRect().height) + "px");
+      }
     } catch (error) { viewError(error); }
   }
 
@@ -767,10 +734,10 @@ async function staffOtto() {
           <p role="status" data-origin-status></p>
           <div data-positioning-aircraft></div><dl class="otto-airport-times" data-airport-times hidden></dl>
           <div data-range-advisory></div>
+          <aside class="otto-release-summary" data-release-summary></aside>
           <div data-positioning-cargo hidden></div>
           <div class="staff-actions"><button class="btn">Plan positioning route</button></div>
-          <p role="status" data-positioning-status></p><div data-positioning-plan></div></div>
-          <aside class="otto-release-summary" data-release-summary></aside></form>`;
+          <p role="status" data-positioning-status></p><div data-positioning-plan></div></div></form>`;
         wireDispatchMode();
         updateAirportClock = wireOttoPositioning(work.querySelector("form"), positioningFleet, searchAirports,
                                                  post, finishDispatch, now, positioningSelection);
@@ -870,8 +837,8 @@ async function staffOtto() {
       }
       if (!active() || attempt !== version) return;
       work.innerHTML = `<form class="staff-form otto-release otto-dispatch-grid"><div class="otto-dispatch-body">
-        <div class="staff-page-bar"><div><h3>${esc(choices.flight)} · ${esc(source.dep)} → ${esc(source.arr)}</h3>
-          <span class="muted">Release planning</span></div><button type="button" class="btn ghost small" data-back>Back to scheduled flights</button></div>
+        <div class="staff-page-bar otto-configuration-head"><div><p class="muted">${esc(ottoNetwork(network))} · ${esc(choices.flight)}</p>
+          <h3>${esc(source.dep)} → ${esc(source.arr)}</h3></div><button type="button" class="btn ghost small" data-back>Back to scheduled flights</button></div>
         <div class="otto-config-grid">
           ${choices.scheduled_out ? `<p class="otto-published-time"><b>Published UTC</b><br>
               ${stamp(choices.scheduled_out)} → ${stamp(choices.scheduled_in)}</p>`
@@ -902,6 +869,7 @@ async function staffOtto() {
         <div data-range-advisory></div>
         <div data-positioning hidden><label class="otto-check"><input type="checkbox" name="confirm_empty">
           Confirm empty positioning with zero cargo</label></div>
+        <aside class="otto-release-summary" data-release-summary></aside>
         <section class="otto-loading" aria-label="Cargo loading">
           <div class="ls-tabs" role="tablist" aria-label="Cargo loading views">
             ${[["selection","Cargo Selection"],["limits","Load &amp; Limits"],["manifest","Cargo Manifest"]].map(([id,label], index) =>
@@ -937,10 +905,11 @@ async function staffOtto() {
         </section>
         <p role="status" data-prepare-status></p>
 
-        <div class="staff-actions"><button class="btn" data-preview disabled>Review release</button></div><div data-review></div></div>
-        <aside class="otto-release-summary" data-release-summary></aside></form>`;
+        <div class="otto-release-actions"><p data-release-readiness></p>
+          <button class="btn" data-preview disabled>Review release</button></div><div data-review></div></div></form>`;
       const form = work.querySelector("form"), review = form.querySelector("[data-review]");
       const prepareStatus = form.querySelector("[data-prepare-status]"), preview = form.querySelector("[data-preview]");
+      const readiness = form.querySelector("[data-release-readiness]");
       const cargo = form.querySelector("[data-cargo]");
       const sb = form.querySelector("[data-simbrief]"), planStatus = sb.querySelector("[data-ofp-status]");
       const zone = form.querySelector("[data-zone]"), ack = form.querySelector("[data-ack]");
@@ -1097,9 +1066,10 @@ async function staffOtto() {
           automatic.title = committedPlan ? "Changing cargo requires a new OFP. Allocate before importing." : "";
         }
         const totals = picker.measure(), currentLoad = loadState === "valid" ? packed : null;
+        readiness.textContent = `${fmt(totals.count)} selected AWBs · ${ottoPounds(totals.pounds)} · ${preview.disabled ? "Awaiting required release inputs" : "Ready for review"}`;
         ottoReleaseSummary(summaryHost, {
           route:`${source.dep} → ${source.arr}`, aircraft:frame ? `${frame.reg} · ${frame.type}` : null,
-          count:totals.count, pounds:totals.pounds, cubic:currentLoad?.volume_m3 ?? (totals.knownVolume ? totals.cubic : null),
+          eligible:picker.eligible, count:totals.count, pounds:totals.pounds, cubic:currentLoad?.volume_m3 ?? (totals.knownVolume ? totals.cubic : null),
           room:currentLoad?.room_lbs ?? loadError?.data?.loading?.room_lbs ?? inputPlan?.room_lbs,
           volume:currentLoad?.available_volume_m3 ?? plan?.volume_m3,
           load:currentLoad, loadState, loadError,

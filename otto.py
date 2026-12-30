@@ -1467,6 +1467,7 @@ def register(app, context, clock=None):
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
             detail = json.loads(row["detail"])
+            rotation = detail["booking"].get("mission", {}).get("soc_rotation") or {}
             manifest_ids = [item["shipment_id"] for item in detail["booking"]["dispatch"].get("shipments", ())
                             if item.get("shipment_id")]
             movements = [dict(r) for r in con.execute("""SELECT s.awb,m.from_station,m.to_station,m.event_time,m.status
@@ -1494,6 +1495,8 @@ def register(app, context, clock=None):
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=settlement)
+            if isinstance(rotation.get("index"), int):
+                record["rotation_sector"] = {"number": rotation["index"] + 1, "count": rotation.get("count")}
             if not money and settlement:
                 record["settlement"] = {key: settlement.get(key) for key in ("fuel_settlement", "modeled_arrival_fuel_lbs")}
             return jsonify(record if money else {**operational_record(record), "can_view_finance": False})

@@ -55,6 +55,7 @@ def exercise(A, browser, origin, pilot):
         direct_awb.check()
         scope.select_option("all")
         expect(extra_awb).to_be_visible()
+        page.get_by_text("More cargo filters", exact=True).click()
         source = page.get_by_label("Cargo source")
         source.select_option("interline")
         expect(extra_awb).to_be_visible()
