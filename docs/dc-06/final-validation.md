@@ -9,7 +9,7 @@
 | Validation fixture | `dc06-final-v1` |
 | Measured network window | 10 November 2026 UTC through 7 February 2027 UTC, 14 warm-up days and 90 measured days |
 | Replications | Seeds 231, 947 and 1619, paired in the Basic and mixed rosters |
-| Demand | Shared upstream balanced background policy, existing directional model and strategic export configuration |
+| Demand | Shared upstream balanced background policy and existing directional model. The tracked network profile sets no strategic airport targets. |
 | Dispatch | Unified Persistent Cargo and ULD volume loading on, B uses the existing 45% spot target, both arms use existing routing |
 | Economics | The existing DC-04 commodity and tariff controls are enabled in both arms, with common $3.25/gal network fixture fuel and tracked fleet cost profiles |
 | Starting stock | Fresh isolated database and empty commercial inventory, followed by matched warm-up and the runner's fixed weekly synthetic Bridge intake |
@@ -29,6 +29,30 @@ Commercial completions are economic arrival records in the period. Planned offer
 
 Recorded operating contribution is the finance report for the same UTC ledger window. Sector costs and fully allocated flight economics retain their own reconciliation basis. The fleet sensitivity shows modeled calendar ownership and dry-lease costs with embedded flight ownership removed. It also retains a separate road delivery cost estimate for existing road commitments. Each full period and each 30-day period gets its own treasury audit. The preceding 90-day combined-candidate and shorter corrective screening remain preserved as separate evidence.
 
+## Daily VHHH–PANC–KCVG 747-8F service
+
+Each case scheduled 90 daily departures from VHHH. Two operating tails covered 88 round trips in each arm. At 03:00 UTC on 4 and 30 December, one tail was still committed in KCVG and the other could not take the duty from VHHH under the maintenance dispatch limits. The third tail covered exactly those two launches in both arms. Native maintenance completed eight visits and 60 hours of downtime with two tails, and nine visits and 78 hours with three. Each case recorded six release retries. The result supports two tails for most departures and a third to cover the full daily programme under the tested schedule and maintenance conditions.
+
+| Arm and fleet | Complete round trips | Sectors | Profitable round trips | Revenue | Flight costs | Recorded rotation contribution | Calendar ownership result | Dry-lease result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A, two tails | 88 | 352 | 0 | $0.12M | $60.82M | −$60.70M | −$56.16M | −$56.01M |
+| B, two tails | 88 | 352 | 78 | $73.90M | $62.70M | $11.20M | $15.74M | $15.89M |
+| A, three tails | 90 | 360 | 0 | $0.12M | $62.20M | −$62.08M | −$60.19M | −$59.97M |
+| B, three tails | 90 | 360 | 80 | $75.55M | $64.12M | $11.42M | $13.31M | $13.53M |
+
+The 90-day modeled capital or rent per tail is $2.88M owned or $2.81M dry-leased, including the reserve. Calendar figures replace the recorded sector ownership charge with these fleet-wide costs. The underlying operating, inventory and custody records are from the isolated synthetic service. The operating comparison follows all 90 launch windows to complete settlement. The treasury audit still closes at the measured UTC cutoff.
+
+With three tails, B carried 8.82M net lb on VHHH–PANC at 33.47% of payload allowance and kept it aboard for PANC–KCVG, where utilization was 33.23%. The return carried 8.85M net lb at 33.33% utilization on both sectors, again with continuous custody at PANC. At the measured cutoff, B had 1,061 unique final deliveries to KCVG and 1,095 to VHHH. All 2,156 were on time, and 11 AWBs expired. A had five final deliveries, all on time, and 12 expiries. The financial and custody audit reconciled all four cases and found zero duplicate movements or overlapping settlement effects.
+
+| Station | A mean AWBs, three tails | B mean AWBs, three tails | A warehouse departures | B warehouse departures | B last sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| VHHH | 0.12 | 11.90 | 2 | 1,061 | 105,795 lb |
+| PANC | 0.36 | 0.37 | 0 | 0 | 0 lb |
+| KCVG | 0.12 | 0.08 | 3 | 1,095 | 0 lb |
+| KLAX | 0.00 | 0.00 | 0 | 0 | 0 lb |
+
+The three-tail B turnover ratio was 0.99 warehouse departures per day per AWB in sampled inventory at VHHH. At KCVG it was 156.43 because many intake and loading events occurred between snapshots and average on-hand stock was 0.08 AWBs. No duty freight entered a warehouse at PANC. KLAX had no eligible B747-8F connector in the tracked catalogue. [Four replay records and independent audits](final-pacific-validation.json.gz)
+
 ## Controlled operational verification
 
 The pilot fixture used the real loadsheet, booking, ACARS start and completion, PIREP, custody and settlement APIs. It exercised cold KSFO, stocked KLAX, thin KSEA, KMIA with an existing KFLL road commitment, a manual JFK selection, a CLT feeder, an EDDP international flight and a deliberate empty KSFO flight. Freight remained bounded, eligible existing cargo loaded first, and manual and empty choices were honored. A cold KSFO plan loaded 31,898 lb of freight and passed 35,200 lb of gross payload. The stocked KLAX plan loaded 62,400 lb with zero new award. Every chosen AWB moved once, re-filing was rejected, and all eight PIREPs settled on filing under an ordinary pilot account. Filing uses net freight for the commercial calculation. Loaded gross payload includes equipment tare, as checked by the Chromium SimBrief handoff test.
@@ -42,6 +66,8 @@ The Otto restart fixture examined the schedule and automatic option browser with
 The KCVG–KSFO regression holds two pilots and an Otto loadsheet on the same request barrier. It checks that the pilots see the same shipment IDs, one award is recorded, and capture creates no booking, reservation or financial effect. A fresh login recovers the abandoned loadsheet from the warehouse. The same test verifies aircraft reselection, booking cancellation and recreation, and migration from the legacy listing to SOC Basic without a second opportunity. The Chromium scenario repeats the same load after a browser refresh and checks the shipment IDs and gross payload.
 
 The supplementary global ring completed all 25 sectors in both arms. Its five-sector duty exercised commercial stops with 120-minute minimum turns. [Machine-readable pilot, Otto and ring evidence](final-controlled-workflows.json.gz)
+
+A separate two-day matched check used the tracked DC-04F moderate strategic export fixture with one warm-up day. The production export worker admitted the same three strategic AWBs and 6,247 lb in each arm, with 3,440 lb from VHHH and 2,807 lb from RKSI. B also admitted nine departure-backed AWBs through the ordinary path. Both arms completed 38 commercial sectors and reconciled the treasury. The strategic freight remained in inventory at the short cutoff. The 90-day network totals report zero strategic AWBs because the shared network profile has no strategic targets. [DC-04F strategic fixture](../dc-04/strategic-export-results.md)
 
 ## Owner staging and rollback checklist
 
@@ -67,3 +93,11 @@ python tools/summarize_dc06_validation.py /path/to/scratch/catalogue-*.json.gz
 ```
 
 Keep each isolated SQLite snapshot beside its replay archive when reproducing the audit. The published archive contains synthetic replay and audit records. Raw SQLite snapshots contain test sessions and are kept outside Git. Run `tools/replay_dc06_pacific.py` with the relevant arm and pinned checkout, with `--reserve` to add one modeled reserve tail in that scenario. The 90 measured daily duties are attributed by their scheduled launch and followed beyond the measured ledger cutoff for complete rotation settlement. The recorded ledger audit stays at the measured cutoff.
+
+Run the performance fixture in a quiet execution environment. Use `--operational-mix` to include concurrent planning, ACARS, booking, approved Otto activity and native stocking. Add `--fixed-load` for the four-AWB comparison and `--enabled` for the candidate. Run `--trace` separately to measure the first capture and SQLite statements. Use `--otto-first` to assign the first capture to Otto.
+
+```sh
+python tools/benchmark_departure_cargo.py --repo /path/to/candidate \
+  --active 100000 --samples 100 --fixed-load --operational-mix --enabled \
+  --scratch /path/to/scratch --output /path/to/scratch/performance-100k-fixed-B.json
+```

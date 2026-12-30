@@ -52,6 +52,32 @@ def transfer_audit(con, begin, end, snapshot_at_end):
 
 
 
+def departure_expiry_audit(con, begin, end):
+    """Find whether an expired through shipment had subsequent observed lift before its promise."""
+    return [dict(row) for row in con.execute("""WITH expired AS MATERIALIZED (
+        SELECT s.id,s.origin,s.destination,e.from_station AS station,json_extract(s.data,'$.deadline') AS deadline,
+            e.from_station=s.origin AS at_origin,MAX(m.event_time) AS unloaded_at
+        FROM cargo_movements e JOIN cargo_shipments s ON s.id=e.shipment_id
+        LEFT JOIN cargo_movements m ON e.from_station=m.to_station AND m.shipment_id=s.id
+            AND m.event_type='FLIGHT_ARRIVAL' AND m.status='AT_STATION' AND m.event_time<=e.event_time
+            AND NOT COALESCE(json_extract(m.details,'$.retained_aboard'),0)
+            AND NOT COALESCE(json_extract(m.details,'$.otto_routing.technical_stop'),0)
+        WHERE e.event_type='ORDER_WITHDRAWN' AND e.event_time>=? AND e.event_time<?
+            AND json_extract(s.data,'$.departure_cargo') IS NOT NULL GROUP BY s.id
+    ), observable AS (
+        SELECT e.*,
+            CASE WHEN e.at_origin OR e.unloaded_at IS NULL THEN NULL ELSE
+                EXISTS(SELECT 1 FROM pireps p WHERE p.dep=e.station AND p.arr=e.destination
+                    AND p.filed_at-p.block_min*60>=e.unloaded_at AND p.filed_at<=e.deadline)
+                OR EXISTS(SELECT 1 FROM otto_flights f WHERE f.dep=e.station AND f.arr=e.destination
+                    AND f.out_at>=e.unloaded_at AND f.arrived_at<=e.deadline AND f.status='Completed')
+            END AS observed_onward_lift
+        FROM expired e
+    )
+    SELECT origin,station,destination,at_origin,observed_onward_lift,COUNT(*) AS awbs
+    FROM observable GROUP BY 1,2,3,4,5 ORDER BY awbs DESC,origin,station,destination""", (begin,end))]
+
+
 def audit(path, period):
     begin, end = period.start.timestamp(), period.end.timestamp()
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as con, con:
@@ -86,6 +112,7 @@ def audit(path, period):
         keys = ("flights","revenue","operating_expense","operating_result","operating_margin","treasury_movement")
         return dict(delivered_unique=count, delivered_on_time=on_time, on_time_pct=round(100*on_time/count, 3) if count else None,
                     expired_unique=sum(expired.values()), expired_by_source=expired,
+                    departure_expiry_lanes=departure_expiry_audit(con, begin, end) if expired.get("departure") else [],
                     origin_intake=intake, delivered_markets=delivered,
                     income={key: summary["metrics"][key] for key in keys}, treasury=summary["treasury"],
                     road_sensitivity=road_model(con, begin, end, distance_between=airport_distance),
