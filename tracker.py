@@ -654,7 +654,7 @@ class FlightRecorder:
         active = self.db.check("weight_alarm", alarm is not None, t, 30)
         if alarm is None:
             self.weight_alarm = None
-            if pending_warning and s.weights_available:
+            if pending_warning and getattr(s, "weights_available", True):
                 reference = {"mzfw": info.get("mzfw_lbs"), "mtow": info.get("mtow_lbs")}.get(pending_warning, plan_zfw)
                 if reference:
                     self.pending_weight_warning = None
