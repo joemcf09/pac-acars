@@ -18,11 +18,13 @@ Expired unused native records can be compacted in a bounded maintenance transact
 4. Roll back at Feature Management by reverting the daily-generation selector to the former ordinary engine, or pause ordinary generation while diagnosing. Existing reservations, revenues and technical cargo remain recorded. Pause optional generation and retention separately. For a package rollback, preserve the database and verified backup. Test its restoration in isolation before considering an owner-approved restore at the target host.
 5. After acceptance, observe 14–30 days of ordinary operations. Record pilot feedback, empty flights, final deliveries, warehouse pressure, expiries, treasury, Otto economics and database growth. Leave optional departure supplementation off during the initial period.
 
+For target-host acceptance, review `systemctl status` and the effective unit files for `pac`, `pac-discord` and `pac-missions.timer`. Confirm the installed release, data path and Python environment. Inspect the `pac` and `pac-missions` journals across restart and two stocking windows. Check `/up`, reservation state and worker health before restoring staging traffic after rehearsal. Use the existing ADM-03 capture and restore commands with writers stopped for the backup. Verify the restored database and shared files in a private directory before any separately authorized cutover.
+
 ## Validation and supersession
 
 The new branch starts from upstream `a494a22bb4ad70fde1e4d939e24161356eb25b90` with SB-01 and ADM-03. DC-07 legacy disablement remains **NO-GO**. The retirement candidate leaves the earlier organic engine available only as the explicit compatibility path. No research-based organic recalibration is active. The validated departure module comes from the immutable DC-06 head. Final evidence remains in its original branch. [DC-06 final validation](https://github.com/joemcf09/pac-acars/blob/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06/final-validation.md) · [Performance](https://github.com/joemcf09/pac-acars/blob/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06/final-performance.md) · [Machine-readable evidence](https://github.com/joemcf09/pac-acars/tree/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06) · [Hosted checks](https://github.com/joemcf09/pac-acars/actions/runs/52839522118)
 
-[Validation design and acceptance gates](validation-plan.md). PR #268 remains a draft and supersession requires owner approval after DC-07A passes its gates.
+[Validation design and acceptance gates](validation-plan.md) · [Validation results and recommendations](validation-results.md). PR #268 remains a draft and supersession requires owner approval after DC-07A passes its gates.
 
 **Isolated browser workflows**
 

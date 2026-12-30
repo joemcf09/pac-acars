@@ -26,7 +26,10 @@ def test_daily_without_history_and_one_click_fill():
         staff, pilot, *_ = setup(A, volumetric_loading=True)
         switch(staff, cargo_orders.SETTING, True)
         switch(staff, cargo_daily.SETTING, True)
-        sources = ("PAC1146", "PAC2046", "PAC2051", "PAC2048", "PAC1094")
+        sources = {
+            "PAC1146": "B752F", "PAC2046": "B752F", "PAC2051": "B752F", "PAC2048": "B752F",
+            "PAC1094": "B738F", "PAC1093": "B763F", "PAC7020": "B763F",
+        }
         routes = {key: A.ROUTES[key] for key in sources}
         with patch.object(A,"ROUTES", routes):
             for hour in range(5):
@@ -41,6 +44,9 @@ def test_daily_without_history_and_one_click_fill():
                     ORDER BY origin,destination""")))
                 shipment_count = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
                 assert shipment_count > 0
+            for mission, aircraft in sources.items():
+                preview = json_ok(pilot.post("/api/plan/loadsheet", json={"mission_id": mission, "aircraft": aircraft}))
+                assert preview["cargo_transfer_ids"], (mission, aircraft)
             body = {"mission_id":"PAC1146", "aircraft":"B752F"}
             plan = json_ok(pilot.post("/api/plan/loadsheet", json=body))
             assert plan["cargo_transfer_ids"]

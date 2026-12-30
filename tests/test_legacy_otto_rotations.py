@@ -98,6 +98,27 @@ def test_pacific_duty_custody_cutover_and_conversion():
         invalid["stops"][1]["kind"] = ""
         assert staff.post(PROGRAMMES, headers=pheaders, json=invalid).status_code == 400
         json_ok(staff.post(PROGRAMMES, headers=pheaders, json=review_body("R1")))
+        with patch.object(A, "settings", return_value=A.settings() | {"simplified_daily_cargo": True}), \
+                closing(A.db()) as con:
+            projected = [item for item in A.commercial_connectivity(con, at, days=1)
+                         if item.get("id", "").startswith("ROT-LANE:R1:")]
+            assert {(item["origin"]["icao"], item["destination"]["icao"]) for item in projected} == {
+                ("VHHH", "KCVG"), ("KCVG", "VHHH"),
+            }
+            assert all([sector["destination"]["icao"] for sector in item["rotation_path"]][0] == "PANC"
+                       for item in projected)
+            rules = A.settings()
+            config = A.cargo_management.current(con, rules, A.cargo_orders.policy(rules))[0]
+            supply = A.cargo_daily.build(con, projected, A.FLEET, config, at,
+                lambda route, code: A.stock_payload_limit(route, code, con=con))
+            assert set(supply) == {("VHHH", "KCVG"), ("KCVG", "VHHH")}
+            con.execute("BEGIN IMMEDIATE")
+            A.cargo_daily.replenish(con, supply, projected, A.FLEET,
+                {"id": A.cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}, rules, config, at)
+            assert {tuple(row) for row in con.execute("SELECT DISTINCT origin,destination FROM cargo_shipments")} == {
+                ("VHHH", "KCVG"), ("KCVG", "VHHH"),
+            }
+            con.rollback()
         open_mapping = json_ok(staff.post(URL + "/rotation", headers=sheaders, json=convert))
         options = open_mapping["mappings"][0]["choices"]
         assert len(options) == 3 and "review" not in open_mapping

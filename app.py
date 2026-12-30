@@ -57,6 +57,7 @@ import cargo_reconciliation
 import cargo_integrity_bulk
 import cargo_network
 import cargo_revenue
+import legacy_otto_rotations
 import fleet_economics
 import fleet_locations
 import staff_roles
@@ -8698,6 +8699,8 @@ def commercial_connectivity(con, now, *, days=None):
         offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
                       scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
                   for route in ROUTES.values() if cargo_orders.scheduled(route)]
+        if days == 1 and cargo_daily.enabled(rules):
+            offers = legacy_otto_rotations.cargo_routes(con, globals(), offers, now)
     offers = cargo_orders.airspace_eligible_routes(con, offers, rules, now)
     if cargo_supply.availability_enabled(rules):
         return [dict(offer, **{cargo_supply.AVAILABILITY_SETTING: True}) for offer in offers]

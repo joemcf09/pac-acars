@@ -209,8 +209,13 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
     """Follow each accepted export AWB once, using its original commercial endpoints."""
     configured = {code: strategy for code, strategy in config["overrides"].items()
                   if strategy.get("organic_export_distribution") and (station is None or code == station)}
-    if not configured and station is None:
-        # The receipt event remains available after the last strategy is removed.
+    compacted = con.execute("""SELECT origin,destination,SUM(pounds) generated_lbs,SUM(pounds) supplemental_lbs,
+        0 transported_lbs,0 delivered_lbs,SUM(pounds) expired_lbs,0 administrative_withdrawn_lbs,0 outstanding_lbs
+        FROM cargo_unused_native_daily WHERE source='strategic_export' AND generated_day>=:first AND generated_day<:last
+        AND (:station IS NULL OR origin=:station) GROUP BY origin,destination""", dict(
+            first=ceil(start/86400), last=int(end//86400), station=station)).fetchall()
+    if not configured and station is None and not compacted:
+        # Retain evidence after the last strategy is removed.
         receipt = con.execute("""SELECT 1 FROM cargo_movements WHERE event_type='ORDER_RECEIVED'
             AND event_time>=? AND event_time<? AND
             CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL
@@ -245,7 +250,7 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
     fields = ("generated_lbs", "supplemental_lbs", "transported_lbs", "delivered_lbs", "expired_lbs",
               "administrative_withdrawn_lbs", "outstanding_lbs")
     history, totals = {}, {}
-    for row in rows:
+    for row in (*rows, *compacted):
         final_region = cargo_demand.market_region(row["destination"])
         if final_region is None:
             continue
