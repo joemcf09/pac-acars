@@ -67,7 +67,10 @@ def main():
     start = datetime.fromisoformat(args.start).replace(tzinfo=timezone.utc)
     end = start + timedelta(days=args.days)
     period = Period(start, end, end, "DC-06 isolated financial audit")
-    report = {path.stem: audit(path, period) for path in args.database}
+    labels = [path.parent.name if path.stem == "logbook" else path.stem for path in args.database]
+    if len(set(labels)) != len(labels):
+        parser.error("Use uniquely named replay databases or directories.")
+    report = {label: audit(path, period) for label, path in zip(labels, args.database)}
     print(json.dumps({"start":start.isoformat(),"end":end.isoformat(),"runs":report}, indent=2, allow_nan=False))
 
 

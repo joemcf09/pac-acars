@@ -1,0 +1,2922 @@
+{
+  "start": "2026-11-10T00:00:00+00:00",
+  "end": "2026-11-13T00:00:00+00:00",
+  "runs": {
+    "A-231": {
+      "delivered_unique": 632,
+      "delivered_on_time": 522,
+      "on_time_pct": 82.595,
+      "expired_unique": 233,
+      "origin_intake": [
+        {
+          "source": "organic",
+          "awbs": 858,
+          "net_lbs": 7437845.0
+        }
+      ],
+      "delivered_markets": [
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "EGSS",
+          "unique_final_awbs": 3,
+          "on_time": 2,
+          "net_freight_lbs": 43633.0,
+          "mean_dwell_hours": 55.18333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "KBOS",
+          "unique_final_awbs": 8,
+          "on_time": 4,
+          "net_freight_lbs": 102609.0,
+          "mean_dwell_hours": 75.22083333333333
+        },
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "KEWR",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 28394.0,
+          "mean_dwell_hours": 98.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "KPHL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14278.0,
+          "mean_dwell_hours": 60.53333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KBOS",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 3905.0,
+          "mean_dwell_hours": 47.06666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KBWI",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 6970.0,
+          "mean_dwell_hours": 104.56666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 3570.0,
+          "mean_dwell_hours": 39.93333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KEWR",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 4871.0,
+          "mean_dwell_hours": 60.06666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KIAD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 8340.0,
+          "mean_dwell_hours": 57.56666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KJFK",
+          "unique_final_awbs": 6,
+          "on_time": 3,
+          "net_freight_lbs": 54290.0,
+          "mean_dwell_hours": 56.65
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KMIA",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 4960.0,
+          "mean_dwell_hours": 93.1
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KPHL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 17758.0,
+          "mean_dwell_hours": 62.56666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 1830.0,
+          "mean_dwell_hours": 25.516666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KBNA",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 37158.0,
+          "mean_dwell_hours": 41.18333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KCVG",
+          "unique_final_awbs": 14,
+          "on_time": 14,
+          "net_freight_lbs": 74480.0,
+          "mean_dwell_hours": 39.195238095238096
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KDTW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 17800.0,
+          "mean_dwell_hours": 43.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KIND",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 6285.0,
+          "mean_dwell_hours": 40.266666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KJFK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9093.0,
+          "mean_dwell_hours": 41.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KLAX",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 5875.0,
+          "mean_dwell_hours": 35.18333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 1907.0,
+          "mean_dwell_hours": 22.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KMIA",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 36749.0,
+          "mean_dwell_hours": 49.599999999999994
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KSDF",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 14409.0,
+          "mean_dwell_hours": 43.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "LIMC",
+          "unique_final_awbs": 9,
+          "on_time": 8,
+          "net_freight_lbs": 61356.0,
+          "mean_dwell_hours": 26.06111111111111
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "OMDW",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 14055.0,
+          "mean_dwell_hours": 101.96666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "BIKF",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 12992.0,
+          "mean_dwell_hours": 20.683333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KBNA",
+          "unique_final_awbs": 3,
+          "on_time": 2,
+          "net_freight_lbs": 20181.0,
+          "mean_dwell_hours": 81.13333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KCVG",
+          "unique_final_awbs": 28,
+          "on_time": 27,
+          "net_freight_lbs": 167085.0,
+          "mean_dwell_hours": 57.02619047619048
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KDTW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 1510.0,
+          "mean_dwell_hours": 76.13333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KILN",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 27782.0,
+          "mean_dwell_hours": 67.50833333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KIND",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 34495.0,
+          "mean_dwell_hours": 70.03333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9390.0,
+          "mean_dwell_hours": 44.63333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KMIA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 11708.0,
+          "mean_dwell_hours": 69.6
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KSTL",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 24173.0,
+          "mean_dwell_hours": 67.88333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KCVG",
+          "unique_final_awbs": 10,
+          "on_time": 7,
+          "net_freight_lbs": 62059.0,
+          "mean_dwell_hours": 86.76666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KDTW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6274.0,
+          "mean_dwell_hours": 51.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KIND",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 18621.0,
+          "mean_dwell_hours": 71.68333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KJFK",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 5911.0,
+          "mean_dwell_hours": 117.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KLAX",
+          "unique_final_awbs": 2,
+          "on_time": 0,
+          "net_freight_lbs": 13798.0,
+          "mean_dwell_hours": 117.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 5215.0,
+          "mean_dwell_hours": 76.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KSDF",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 11972.0,
+          "mean_dwell_hours": 65.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6780.0,
+          "mean_dwell_hours": 107.51666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KBOS",
+          "destination": "BIKF",
+          "unique_final_awbs": 8,
+          "on_time": 3,
+          "net_freight_lbs": 104765.0,
+          "mean_dwell_hours": 74.09583333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KCVG",
+          "unique_final_awbs": 7,
+          "on_time": 4,
+          "net_freight_lbs": 45394.0,
+          "mean_dwell_hours": 73.64761904761905
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KLCK",
+          "unique_final_awbs": 2,
+          "on_time": 0,
+          "net_freight_lbs": 14417.0,
+          "mean_dwell_hours": 61.18333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KORD",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 7148.0,
+          "mean_dwell_hours": 68.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KSDF",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7565.0,
+          "mean_dwell_hours": 43.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 5765.0,
+          "mean_dwell_hours": 87.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "EDDP",
+          "unique_final_awbs": 8,
+          "on_time": 6,
+          "net_freight_lbs": 63409.0,
+          "mean_dwell_hours": 35.329166666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "EGSS",
+          "unique_final_awbs": 26,
+          "on_time": 11,
+          "net_freight_lbs": 156722.0,
+          "mean_dwell_hours": 49.42179487179487
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KATL",
+          "unique_final_awbs": 9,
+          "on_time": 7,
+          "net_freight_lbs": 56591.0,
+          "mean_dwell_hours": 38.57222222222222
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KBOS",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 17628.0,
+          "mean_dwell_hours": 47.68333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KCLT",
+          "unique_final_awbs": 16,
+          "on_time": 14,
+          "net_freight_lbs": 100167.0,
+          "mean_dwell_hours": 41.90208333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KEWR",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7117.0,
+          "mean_dwell_hours": 68.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KJFK",
+          "unique_final_awbs": 7,
+          "on_time": 6,
+          "net_freight_lbs": 53964.0,
+          "mean_dwell_hours": 40.36190476190476
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KLAS",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11107.0,
+          "mean_dwell_hours": 28.433333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KLAX",
+          "unique_final_awbs": 11,
+          "on_time": 11,
+          "net_freight_lbs": 142686.0,
+          "mean_dwell_hours": 22.524242424242424
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KMIA",
+          "unique_final_awbs": 11,
+          "on_time": 11,
+          "net_freight_lbs": 163955.0,
+          "mean_dwell_hours": 31.963636363636365
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KORD",
+          "unique_final_awbs": 9,
+          "on_time": 1,
+          "net_freight_lbs": 56877.0,
+          "mean_dwell_hours": 55.72777777777778
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KPHL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7790.0,
+          "mean_dwell_hours": 42.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KRDU",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7367.0,
+          "mean_dwell_hours": 42.93333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KSAN",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 15326.0,
+          "mean_dwell_hours": 49.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "PABE",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6963.0,
+          "mean_dwell_hours": 44.61666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "PAFA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 5580.0,
+          "mean_dwell_hours": 47.28333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "PANC",
+          "unique_final_awbs": 12,
+          "on_time": 12,
+          "net_freight_lbs": 75184.0,
+          "mean_dwell_hours": 16.158333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "RJAA",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 13051.0,
+          "mean_dwell_hours": 29.433333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "EDDF",
+          "unique_final_awbs": 12,
+          "on_time": 11,
+          "net_freight_lbs": 67081.0,
+          "mean_dwell_hours": 42.233333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KATL",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 18040.0,
+          "mean_dwell_hours": 98.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KCVG",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 80586.0,
+          "mean_dwell_hours": 22.333333333333336
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KILN",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7687.0,
+          "mean_dwell_hours": 49.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KIND",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7019.0,
+          "mean_dwell_hours": 44.93333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KLAX",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 16277.0,
+          "mean_dwell_hours": 79.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KMIA",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 42548.0,
+          "mean_dwell_hours": 18.466666666666665
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KRFD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7251.0,
+          "mean_dwell_hours": 20.933333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KSDF",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 25618.0,
+          "mean_dwell_hours": 35.1
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KSTL",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 15442.0,
+          "mean_dwell_hours": 47.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "MROC",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 7167.0,
+          "mean_dwell_hours": 119.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "SBKP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 12972.0,
+          "mean_dwell_hours": 65.26666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 15020.0,
+          "mean_dwell_hours": 108.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KBNA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13154.0,
+          "mean_dwell_hours": 22.433333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KCVG",
+          "unique_final_awbs": 14,
+          "on_time": 14,
+          "net_freight_lbs": 185591.0,
+          "mean_dwell_hours": 25.46904761904762
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KDTW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14313.0,
+          "mean_dwell_hours": 41.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KIND",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14770.0,
+          "mean_dwell_hours": 69.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KJFK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11094.0,
+          "mean_dwell_hours": 65.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14429.0,
+          "mean_dwell_hours": 48.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KORD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14741.0,
+          "mean_dwell_hours": 107.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KRFD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11810.0,
+          "mean_dwell_hours": 64.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11071.0,
+          "mean_dwell_hours": 22.433333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KBWI",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11747.0,
+          "mean_dwell_hours": 106.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KCVG",
+          "unique_final_awbs": 11,
+          "on_time": 11,
+          "net_freight_lbs": 165250.0,
+          "mean_dwell_hours": 27.463636363636365
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KEWR",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13961.0,
+          "mean_dwell_hours": 89.86666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KIND",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 31135.0,
+          "mean_dwell_hours": 34.6
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KJFK",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 32324.0,
+          "mean_dwell_hours": 63.61666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KLAX",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13129.0,
+          "mean_dwell_hours": 39.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KRFD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13066.0,
+          "mean_dwell_hours": 45.6
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "MROC",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 17172.0,
+          "mean_dwell_hours": 71.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "SBKP",
+          "unique_final_awbs": 7,
+          "on_time": 6,
+          "net_freight_lbs": 69220.0,
+          "mean_dwell_hours": 32.83809523809524
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "SKBO",
+          "unique_final_awbs": 7,
+          "on_time": 7,
+          "net_freight_lbs": 50428.0,
+          "mean_dwell_hours": 23.754761904761903
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "SPJC",
+          "unique_final_awbs": 21,
+          "on_time": 21,
+          "net_freight_lbs": 219220.0,
+          "mean_dwell_hours": 36.46666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KCVG",
+          "unique_final_awbs": 5,
+          "on_time": 4,
+          "net_freight_lbs": 34295.0,
+          "mean_dwell_hours": 69.08333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KILN",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 5723.0,
+          "mean_dwell_hours": 118.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KLAX",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 5384.0,
+          "mean_dwell_hours": 91.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KMIA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6048.0,
+          "mean_dwell_hours": 74.1
+        },
+        {
+          "source": "organic",
+          "origin": "KSEA",
+          "destination": "PABE",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 11640.0,
+          "mean_dwell_hours": 97.11666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KSEA",
+          "destination": "VHHH",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 19157.0,
+          "mean_dwell_hours": 64.7
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "EDDP",
+          "unique_final_awbs": 7,
+          "on_time": 7,
+          "net_freight_lbs": 40350.0,
+          "mean_dwell_hours": 42.5452380952381
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "OMDW",
+          "unique_final_awbs": 9,
+          "on_time": 8,
+          "net_freight_lbs": 87520.0,
+          "mean_dwell_hours": 67.66111111111111
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "VHHH",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 19338.0,
+          "mean_dwell_hours": 80.13333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "ZSPD",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 7295.0,
+          "mean_dwell_hours": 31.083333333333336
+        },
+        {
+          "source": "organic",
+          "origin": "MROC",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 14390.0,
+          "mean_dwell_hours": 88.6
+        },
+        {
+          "source": "organic",
+          "origin": "MROC",
+          "destination": "KMIA",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 36411.0,
+          "mean_dwell_hours": 47.233333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "EDDP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 10833.0,
+          "mean_dwell_hours": 65.11666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "KLAX",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 960.0,
+          "mean_dwell_hours": 99.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "LIMC",
+          "unique_final_awbs": 14,
+          "on_time": 14,
+          "net_freight_lbs": 120643.0,
+          "mean_dwell_hours": 50.93095238095238
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "VHHH",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 42635.0,
+          "mean_dwell_hours": 31.93333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PABE",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 5483.0,
+          "mean_dwell_hours": 84.53333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PABE",
+          "destination": "PANC",
+          "unique_final_awbs": 8,
+          "on_time": 4,
+          "net_freight_lbs": 40854.0,
+          "mean_dwell_hours": 72.92916666666666
+        },
+        {
+          "source": "organic",
+          "origin": "PAFA",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 5819.0,
+          "mean_dwell_hours": 100.03333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PAFA",
+          "destination": "PANC",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 9927.0,
+          "mean_dwell_hours": 72.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KBNA",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 36396.0,
+          "mean_dwell_hours": 26.333333333333332
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KCVG",
+          "unique_final_awbs": 18,
+          "on_time": 18,
+          "net_freight_lbs": 137508.0,
+          "mean_dwell_hours": 26.200000000000003
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KDTW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6300.0,
+          "mean_dwell_hours": 26.033333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KILN",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 3960.0,
+          "mean_dwell_hours": 55.03333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KIND",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 11657.0,
+          "mean_dwell_hours": 44.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KJFK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6340.0,
+          "mean_dwell_hours": 47.93333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KMIA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 16770.0,
+          "mean_dwell_hours": 63.099999999999994
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KSDF",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 8920.0,
+          "mean_dwell_hours": 45.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4320.0,
+          "mean_dwell_hours": 29.033333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "PABE",
+          "unique_final_awbs": 9,
+          "on_time": 9,
+          "net_freight_lbs": 43788.0,
+          "mean_dwell_hours": 29.727777777777778
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "PAFA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 14067.0,
+          "mean_dwell_hours": 85.03333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "RJAA",
+          "unique_final_awbs": 8,
+          "on_time": 8,
+          "net_freight_lbs": 59721.0,
+          "mean_dwell_hours": 34.454166666666666
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "VHHH",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4740.0,
+          "mean_dwell_hours": 53.2
+        },
+        {
+          "source": "organic",
+          "origin": "RCTP",
+          "destination": "VHHH",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 30048.0,
+          "mean_dwell_hours": 30.266666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "RCTP",
+          "destination": "WSSS",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11356.0,
+          "mean_dwell_hours": 58.35
+        },
+        {
+          "source": "organic",
+          "origin": "RJAA",
+          "destination": "KCVG",
+          "unique_final_awbs": 7,
+          "on_time": 5,
+          "net_freight_lbs": 54721.0,
+          "mean_dwell_hours": 77.81904761904762
+        },
+        {
+          "source": "organic",
+          "origin": "RJAA",
+          "destination": "PANC",
+          "unique_final_awbs": 8,
+          "on_time": 7,
+          "net_freight_lbs": 61859.0,
+          "mean_dwell_hours": 55.57083333333333
+        },
+        {
+          "source": "organic",
+          "origin": "SBKP",
+          "destination": "KCVG",
+          "unique_final_awbs": 2,
+          "on_time": 0,
+          "net_freight_lbs": 31163.0,
+          "mean_dwell_hours": 105.85
+        },
+        {
+          "source": "organic",
+          "origin": "SBKP",
+          "destination": "KMCO",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 7050.0,
+          "mean_dwell_hours": 65.76666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "SBKP",
+          "destination": "KMIA",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 39650.0,
+          "mean_dwell_hours": 70.86666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "SKBO",
+          "destination": "KMIA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 37960.0,
+          "mean_dwell_hours": 46.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "SPJC",
+          "destination": "KMCO",
+          "unique_final_awbs": 4,
+          "on_time": 2,
+          "net_freight_lbs": 65319.0,
+          "mean_dwell_hours": 91.50833333333334
+        },
+        {
+          "source": "organic",
+          "origin": "SPJC",
+          "destination": "KMIA",
+          "unique_final_awbs": 14,
+          "on_time": 8,
+          "net_freight_lbs": 164703.0,
+          "mean_dwell_hours": 74.31190476190477
+        },
+        {
+          "source": "organic",
+          "origin": "SPJC",
+          "destination": "KTPA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9360.0,
+          "mean_dwell_hours": 69.13333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "KCVG",
+          "unique_final_awbs": 7,
+          "on_time": 2,
+          "net_freight_lbs": 43490.0,
+          "mean_dwell_hours": 94.31904761904762
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 16293.0,
+          "mean_dwell_hours": 24.533333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "KSEA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 790.0,
+          "mean_dwell_hours": 64.55
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "LIMC",
+          "unique_final_awbs": 3,
+          "on_time": 0,
+          "net_freight_lbs": 42805.0,
+          "mean_dwell_hours": 118.21666666666665
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "OMDW",
+          "unique_final_awbs": 11,
+          "on_time": 11,
+          "net_freight_lbs": 78591.0,
+          "mean_dwell_hours": 53.45151515151515
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "PANC",
+          "unique_final_awbs": 7,
+          "on_time": 7,
+          "net_freight_lbs": 15544.0,
+          "mean_dwell_hours": 31.771428571428572
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "RCTP",
+          "unique_final_awbs": 5,
+          "on_time": 4,
+          "net_freight_lbs": 34456.0,
+          "mean_dwell_hours": 70.36666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "WSSS",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 99233.0,
+          "mean_dwell_hours": 18.45
+        },
+        {
+          "source": "organic",
+          "origin": "WSSS",
+          "destination": "VHHH",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 59310.0,
+          "mean_dwell_hours": 11.725
+        },
+        {
+          "source": "organic",
+          "origin": "ZSPD",
+          "destination": "EDDP",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 2054.0,
+          "mean_dwell_hours": 100.61666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "ZSPD",
+          "destination": "LIMC",
+          "unique_final_awbs": 11,
+          "on_time": 8,
+          "net_freight_lbs": 56483.0,
+          "mean_dwell_hours": 75.24242424242424
+        }
+      ],
+      "income": {
+        "flights": 109,
+        "revenue": 8275356.0,
+        "operating_expense": 6870811.4,
+        "operating_result": 1404544.6,
+        "operating_margin": 16.9726,
+        "treasury_movement": 1404544.6
+      },
+      "treasury": {
+        "starting_capital": 0,
+        "opening": 4132443.7,
+        "closing": 5536988.3,
+        "period_movement": 1404544.6,
+        "current_legacy_treasury": 34627616.0,
+        "outside_as_of": 29090627.7,
+        "undated": 0,
+        "bridge_difference": 0.0,
+        "reserve_months": 0.0806,
+        "source_coverage": [
+          {
+            "source": "human",
+            "before": 3468772.0,
+            "movement": 1479015.0,
+            "all_time": 29339680.0,
+            "first_at": 1793071860.0,
+            "last_at": 1799567760.0,
+            "outside_as_of": 24391893.0,
+            "undated": 0
+          },
+          {
+            "source": "otto",
+            "before": 1133950.0,
+            "movement": 48939.0,
+            "all_time": 8077895.0,
+            "first_at": 1793078220.0,
+            "last_at": 1799558160.0,
+            "outside_as_of": 6895006.0,
+            "undated": 0
+          },
+          {
+            "source": "wallet",
+            "before": -470278.3,
+            "movement": -123409.4,
+            "all_time": -2789959.0,
+            "first_at": 1793086200.0,
+            "last_at": 1799568000.0,
+            "outside_as_of": -2196271.3,
+            "undated": 0
+          }
+        ]
+      }
+    },
+    "D45-231": {
+      "delivered_unique": 574,
+      "delivered_on_time": 466,
+      "on_time_pct": 81.185,
+      "expired_unique": 254,
+      "origin_intake": [
+        {
+          "source": "departure",
+          "awbs": 19,
+          "net_lbs": 111523.0
+        },
+        {
+          "source": "organic",
+          "awbs": 809,
+          "net_lbs": 6894782.0
+        }
+      ],
+      "delivered_markets": [
+        {
+          "source": "departure",
+          "origin": "KCVG",
+          "destination": "EDDP",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 3322.0,
+          "mean_dwell_hours": 9.016666666666667
+        },
+        {
+          "source": "departure",
+          "origin": "KCVG",
+          "destination": "RJAA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 5040.0,
+          "mean_dwell_hours": 16.266666666666666
+        },
+        {
+          "source": "departure",
+          "origin": "LIMC",
+          "destination": "EDDP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9399.0,
+          "mean_dwell_hours": 1.6166666666666667
+        },
+        {
+          "source": "departure",
+          "origin": "LIMC",
+          "destination": "OMDW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 2470.0,
+          "mean_dwell_hours": 6.216666666666667
+        },
+        {
+          "source": "departure",
+          "origin": "OMDW",
+          "destination": "EDDP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4051.0,
+          "mean_dwell_hours": 14.616666666666667
+        },
+        {
+          "source": "departure",
+          "origin": "OMDW",
+          "destination": "RCTP",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 17433.0,
+          "mean_dwell_hours": 63.766666666666666
+        },
+        {
+          "source": "departure",
+          "origin": "OMDW",
+          "destination": "WSSS",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 32239.0,
+          "mean_dwell_hours": 44.35
+        },
+        {
+          "source": "departure",
+          "origin": "PANC",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14830.0,
+          "mean_dwell_hours": 59.516666666666666
+        },
+        {
+          "source": "departure",
+          "origin": "PANC",
+          "destination": "WSSS",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 33077.0,
+          "mean_dwell_hours": 38.05
+        },
+        {
+          "source": "departure",
+          "origin": "VHHH",
+          "destination": "EGSS",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 10870.0,
+          "mean_dwell_hours": 33.63333333333333
+        },
+        {
+          "source": "departure",
+          "origin": "VHHH",
+          "destination": "PANC",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4940.0,
+          "mean_dwell_hours": 28.033333333333335
+        },
+        {
+          "source": "departure",
+          "origin": "WSSS",
+          "destination": "PANC",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7537.0,
+          "mean_dwell_hours": 20.7
+        },
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "EGSS",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 45731.0,
+          "mean_dwell_hours": 42.85
+        },
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "KBOS",
+          "unique_final_awbs": 9,
+          "on_time": 3,
+          "net_freight_lbs": 113568.0,
+          "mean_dwell_hours": 92.53333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "BIKF",
+          "destination": "KJFK",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 22768.0,
+          "mean_dwell_hours": 102.03333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KBOS",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 14694.0,
+          "mean_dwell_hours": 81.06666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 11426.0,
+          "mean_dwell_hours": 92.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KEWR",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 14750.0,
+          "mean_dwell_hours": 75.81666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KIAD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 12185.0,
+          "mean_dwell_hours": 78.56666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KJFK",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 48201.0,
+          "mean_dwell_hours": 51.81666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KMIA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9040.0,
+          "mean_dwell_hours": 67.1
+        },
+        {
+          "source": "organic",
+          "origin": "EDDF",
+          "destination": "KPHL",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 11530.0,
+          "mean_dwell_hours": 39.31666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KCVG",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 78045.0,
+          "mean_dwell_hours": 35.61666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KDTW",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 3071.0,
+          "mean_dwell_hours": 40.266666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KIND",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 8650.0,
+          "mean_dwell_hours": 43.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KJFK",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 11960.0,
+          "mean_dwell_hours": 46.68333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KLAX",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 24419.0,
+          "mean_dwell_hours": 50.68333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 8940.0,
+          "mean_dwell_hours": 43.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KMIA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 13023.0,
+          "mean_dwell_hours": 27.1
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KORD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 8970.0,
+          "mean_dwell_hours": 49.28333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KSDF",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 26130.0,
+          "mean_dwell_hours": 36.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 8920.0,
+          "mean_dwell_hours": 43.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "EDDP",
+          "destination": "LIMC",
+          "unique_final_awbs": 9,
+          "on_time": 9,
+          "net_freight_lbs": 64141.0,
+          "mean_dwell_hours": 27.172222222222224
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "BIKF",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4026.0,
+          "mean_dwell_hours": 10.016666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7980.0,
+          "mean_dwell_hours": 70.51666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KBNA",
+          "unique_final_awbs": 3,
+          "on_time": 2,
+          "net_freight_lbs": 22680.0,
+          "mean_dwell_hours": 70.96666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KCVG",
+          "unique_final_awbs": 22,
+          "on_time": 16,
+          "net_freight_lbs": 162357.0,
+          "mean_dwell_hours": 70.2469696969697
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KDTW",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 2970.0,
+          "mean_dwell_hours": 78.88333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KILN",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 1136.0,
+          "mean_dwell_hours": 75.13333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KIND",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 23225.0,
+          "mean_dwell_hours": 63.46666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KLCK",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 9579.0,
+          "mean_dwell_hours": 52.13333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KMIA",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 8484.0,
+          "mean_dwell_hours": 124.6
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KRFD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14264.0,
+          "mean_dwell_hours": 34.13333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KSDF",
+          "unique_final_awbs": 2,
+          "on_time": 1,
+          "net_freight_lbs": 9989.0,
+          "mean_dwell_hours": 73.63333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "EGSS",
+          "destination": "KSTL",
+          "unique_final_awbs": 3,
+          "on_time": 1,
+          "net_freight_lbs": 25752.0,
+          "mean_dwell_hours": 82.96666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KCVG",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 10027.0,
+          "mean_dwell_hours": 17.516666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KDTW",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4914.0,
+          "mean_dwell_hours": 24.516666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KIND",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6264.0,
+          "mean_dwell_hours": 60.516666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KJFK",
+          "unique_final_awbs": 6,
+          "on_time": 3,
+          "net_freight_lbs": 33569.0,
+          "mean_dwell_hours": 92.68333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KLAX",
+          "unique_final_awbs": 6,
+          "on_time": 4,
+          "net_freight_lbs": 33952.0,
+          "mean_dwell_hours": 75.51666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KORD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4904.0,
+          "mean_dwell_hours": 42.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KATL",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4899.0,
+          "mean_dwell_hours": 48.016666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KBOS",
+          "destination": "BIKF",
+          "unique_final_awbs": 8,
+          "on_time": 6,
+          "net_freight_lbs": 101560.0,
+          "mean_dwell_hours": 49.90833333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "EDDP",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 5487.0,
+          "mean_dwell_hours": 97.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KCVG",
+          "unique_final_awbs": 14,
+          "on_time": 13,
+          "net_freight_lbs": 88367.0,
+          "mean_dwell_hours": 57.04047619047619
+        },
+        {
+          "source": "organic",
+          "origin": "KCLT",
+          "destination": "KILN",
+          "unique_final_awbs": 3,
+          "on_time": 2,
+          "net_freight_lbs": 17015.0,
+          "mean_dwell_hours": 39.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "EDDP",
+          "unique_final_awbs": 10,
+          "on_time": 4,
+          "net_freight_lbs": 76161.0,
+          "mean_dwell_hours": 54.36666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "EGSS",
+          "unique_final_awbs": 20,
+          "on_time": 9,
+          "net_freight_lbs": 165470.0,
+          "mean_dwell_hours": 47.68333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KCLT",
+          "unique_final_awbs": 12,
+          "on_time": 7,
+          "net_freight_lbs": 77520.0,
+          "mean_dwell_hours": 58.39166666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KEWR",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9474.0,
+          "mean_dwell_hours": 18.433333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KJFK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9857.0,
+          "mean_dwell_hours": 10.933333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KLAX",
+          "unique_final_awbs": 8,
+          "on_time": 8,
+          "net_freight_lbs": 90243.0,
+          "mean_dwell_hours": 18.120833333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KMIA",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 63932.0,
+          "mean_dwell_hours": 21.225
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KONT",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 12361.0,
+          "mean_dwell_hours": 18.933333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KORD",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 35605.0,
+          "mean_dwell_hours": 19.883333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KPHL",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 23767.0,
+          "mean_dwell_hours": 14.766666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "KRDU",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 13257.0,
+          "mean_dwell_hours": 53.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "MROC",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 16017.0,
+          "mean_dwell_hours": 87.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "RJAA",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 32109.0,
+          "mean_dwell_hours": 22.933333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "SKBO",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 22312.0,
+          "mean_dwell_hours": 44.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KCVG",
+          "destination": "VHHH",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 24481.0,
+          "mean_dwell_hours": 28.450000000000003
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "EDDF",
+          "unique_final_awbs": 10,
+          "on_time": 8,
+          "net_freight_lbs": 80467.0,
+          "mean_dwell_hours": 49.66666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6851.0,
+          "mean_dwell_hours": 35.516666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KBNA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7110.0,
+          "mean_dwell_hours": 20.933333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KCVG",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 79101.0,
+          "mean_dwell_hours": 29.48333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KLAX",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 41735.0,
+          "mean_dwell_hours": 53.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KMCO",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 9104.0,
+          "mean_dwell_hours": 27.866666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KMIA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7881.0,
+          "mean_dwell_hours": 6.866666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "KORD",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 17563.0,
+          "mean_dwell_hours": 63.28333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KJFK",
+          "destination": "SPJC",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 17150.0,
+          "mean_dwell_hours": 66.63333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14247.0,
+          "mean_dwell_hours": 92.51666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KBNA",
+          "unique_final_awbs": 6,
+          "on_time": 6,
+          "net_freight_lbs": 83911.0,
+          "mean_dwell_hours": 21.683333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13474.0,
+          "mean_dwell_hours": 22.433333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KDTW",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 26298.0,
+          "mean_dwell_hours": 24.183333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KIND",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 26374.0,
+          "mean_dwell_hours": 19.933333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KJFK",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 39448.0,
+          "mean_dwell_hours": 42.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KLAX",
+          "destination": "KMIA",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 49719.0,
+          "mean_dwell_hours": 33.35
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KBOS",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11893.0,
+          "mean_dwell_hours": 55.43333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KCVG",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 65346.0,
+          "mean_dwell_hours": 18.35
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KIND",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 14907.0,
+          "mean_dwell_hours": 22.6
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KJFK",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 28698.0,
+          "mean_dwell_hours": 71.61666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KLAX",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 49219.0,
+          "mean_dwell_hours": 49.26666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KSDF",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13596.0,
+          "mean_dwell_hours": 19.6
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "KSTL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 16465.0,
+          "mean_dwell_hours": 22.6
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "MROC",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 15987.0,
+          "mean_dwell_hours": 77.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "SBKP",
+          "unique_final_awbs": 15,
+          "on_time": 12,
+          "net_freight_lbs": 98490.0,
+          "mean_dwell_hours": 51.36666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "SKBO",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 21415.0,
+          "mean_dwell_hours": 41.01666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "KMIA",
+          "destination": "SPJC",
+          "unique_final_awbs": 25,
+          "on_time": 24,
+          "net_freight_lbs": 254121.0,
+          "mean_dwell_hours": 36.373333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KATL",
+          "unique_final_awbs": 3,
+          "on_time": 0,
+          "net_freight_lbs": 20354.0,
+          "mean_dwell_hours": 103.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KBNA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6263.0,
+          "mean_dwell_hours": 62.28333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "KLCK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 7599.0,
+          "mean_dwell_hours": 74.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KORD",
+          "destination": "PANC",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 7672.0,
+          "mean_dwell_hours": 136.03333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KSEA",
+          "destination": "PAFA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 8230.0,
+          "mean_dwell_hours": 91.53333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "KSEA",
+          "destination": "PANC",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 19176.0,
+          "mean_dwell_hours": 34.3
+        },
+        {
+          "source": "organic",
+          "origin": "KSEA",
+          "destination": "VHHH",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 17586.0,
+          "mean_dwell_hours": 80.7
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "EDDP",
+          "unique_final_awbs": 6,
+          "on_time": 4,
+          "net_freight_lbs": 25055.0,
+          "mean_dwell_hours": 52.36666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "OMDW",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 86926.0,
+          "mean_dwell_hours": 52.06666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "VHHH",
+          "unique_final_awbs": 2,
+          "on_time": 0,
+          "net_freight_lbs": 16310.0,
+          "mean_dwell_hours": 98.38333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "LIMC",
+          "destination": "ZSPD",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 10620.0,
+          "mean_dwell_hours": 38.833333333333336
+        },
+        {
+          "source": "organic",
+          "origin": "MROC",
+          "destination": "KMCO",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 16866.0,
+          "mean_dwell_hours": 40.93333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "MROC",
+          "destination": "KMIA",
+          "unique_final_awbs": 3,
+          "on_time": 0,
+          "net_freight_lbs": 17650.0,
+          "mean_dwell_hours": 93.26666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "MROC",
+          "destination": "KTPA",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 3770.0,
+          "mean_dwell_hours": 129.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "EDDP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 6126.0,
+          "mean_dwell_hours": 44.11666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "KLAX",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 17030.0,
+          "mean_dwell_hours": 99.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "LIMC",
+          "unique_final_awbs": 14,
+          "on_time": 14,
+          "net_freight_lbs": 119052.0,
+          "mean_dwell_hours": 44.14523809523809
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "RCTP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 11491.0,
+          "mean_dwell_hours": 30.266666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "OMDW",
+          "destination": "VHHH",
+          "unique_final_awbs": 7,
+          "on_time": 7,
+          "net_freight_lbs": 39034.0,
+          "mean_dwell_hours": 38.77619047619048
+        },
+        {
+          "source": "organic",
+          "origin": "PABE",
+          "destination": "PANC",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 51856.0,
+          "mean_dwell_hours": 56.46666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "PABE",
+          "destination": "RJAA",
+          "unique_final_awbs": 2,
+          "on_time": 0,
+          "net_freight_lbs": 11077.0,
+          "mean_dwell_hours": 131.01666666666668
+        },
+        {
+          "source": "organic",
+          "origin": "PAFA",
+          "destination": "PABE",
+          "unique_final_awbs": 2,
+          "on_time": 0,
+          "net_freight_lbs": 10680.0,
+          "mean_dwell_hours": 99.86666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "PAFA",
+          "destination": "PANC",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 8779.0,
+          "mean_dwell_hours": 41.28333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PAFA",
+          "destination": "RJAA",
+          "unique_final_awbs": 1,
+          "on_time": 0,
+          "net_freight_lbs": 8863.0,
+          "mean_dwell_hours": 110.26666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KATL",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 4040.0,
+          "mean_dwell_hours": 28.516666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KCVG",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 11100.0,
+          "mean_dwell_hours": 19.533333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KIND",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 25644.0,
+          "mean_dwell_hours": 26.283333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KMIA",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 24139.0,
+          "mean_dwell_hours": 35.4
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KPDX",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 3110.0,
+          "mean_dwell_hours": 8.05
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KSDF",
+          "unique_final_awbs": 6,
+          "on_time": 6,
+          "net_freight_lbs": 40254.0,
+          "mean_dwell_hours": 17.2
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "KSTL",
+          "unique_final_awbs": 4,
+          "on_time": 4,
+          "net_freight_lbs": 19200.0,
+          "mean_dwell_hours": 21.533333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "PABE",
+          "unique_final_awbs": 6,
+          "on_time": 6,
+          "net_freight_lbs": 29771.0,
+          "mean_dwell_hours": 19.283333333333335
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "PAFA",
+          "unique_final_awbs": 4,
+          "on_time": 3,
+          "net_freight_lbs": 13317.0,
+          "mean_dwell_hours": 71.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "RJAA",
+          "unique_final_awbs": 11,
+          "on_time": 9,
+          "net_freight_lbs": 82674.0,
+          "mean_dwell_hours": 44.53939393939394
+        },
+        {
+          "source": "organic",
+          "origin": "PANC",
+          "destination": "VHHH",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 24425.0,
+          "mean_dwell_hours": 21.2
+        },
+        {
+          "source": "organic",
+          "origin": "RCTP",
+          "destination": "PANC",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 18914.0,
+          "mean_dwell_hours": 100.2
+        },
+        {
+          "source": "organic",
+          "origin": "RCTP",
+          "destination": "VHHH",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13454.0,
+          "mean_dwell_hours": 40.766666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "RCTP",
+          "destination": "WSSS",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 30466.0,
+          "mean_dwell_hours": 75.1
+        },
+        {
+          "source": "organic",
+          "origin": "RJAA",
+          "destination": "KCVG",
+          "unique_final_awbs": 16,
+          "on_time": 7,
+          "net_freight_lbs": 127021.0,
+          "mean_dwell_hours": 101.31458333333333
+        },
+        {
+          "source": "organic",
+          "origin": "RJAA",
+          "destination": "PANC",
+          "unique_final_awbs": 6,
+          "on_time": 6,
+          "net_freight_lbs": 51152.0,
+          "mean_dwell_hours": 54.800000000000004
+        },
+        {
+          "source": "organic",
+          "origin": "SBKP",
+          "destination": "KMIA",
+          "unique_final_awbs": 9,
+          "on_time": 7,
+          "net_freight_lbs": 61962.0,
+          "mean_dwell_hours": 67.43333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "SKBO",
+          "destination": "KCVG",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 13324.0,
+          "mean_dwell_hours": 41.1
+        },
+        {
+          "source": "organic",
+          "origin": "SKBO",
+          "destination": "KMIA",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 36851.0,
+          "mean_dwell_hours": 57.18333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "SPJC",
+          "destination": "KMCO",
+          "unique_final_awbs": 3,
+          "on_time": 1,
+          "net_freight_lbs": 40015.0,
+          "mean_dwell_hours": 81.63333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "SPJC",
+          "destination": "KMIA",
+          "unique_final_awbs": 10,
+          "on_time": 4,
+          "net_freight_lbs": 149498.0,
+          "mean_dwell_hours": 79.78333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "KCVG",
+          "unique_final_awbs": 8,
+          "on_time": 6,
+          "net_freight_lbs": 62666.0,
+          "mean_dwell_hours": 67.84583333333333
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "KOAK",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 1040.0,
+          "mean_dwell_hours": 83.93333333333334
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "KSEA",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 18530.0,
+          "mean_dwell_hours": 59.55
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "LIMC",
+          "unique_final_awbs": 4,
+          "on_time": 3,
+          "net_freight_lbs": 33782.0,
+          "mean_dwell_hours": 81.84166666666667
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "OMDW",
+          "unique_final_awbs": 10,
+          "on_time": 10,
+          "net_freight_lbs": 38149.0,
+          "mean_dwell_hours": 36.28333333333333
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "PABE",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 8000.0,
+          "mean_dwell_hours": 51.11666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "PANC",
+          "unique_final_awbs": 5,
+          "on_time": 5,
+          "net_freight_lbs": 45277.0,
+          "mean_dwell_hours": 35.2
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "RCTP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 2360.0,
+          "mean_dwell_hours": 7.766666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "VHHH",
+          "destination": "WSSS",
+          "unique_final_awbs": 3,
+          "on_time": 3,
+          "net_freight_lbs": 31255.0,
+          "mean_dwell_hours": 18.01666666666667
+        },
+        {
+          "source": "organic",
+          "origin": "WSSS",
+          "destination": "RCTP",
+          "unique_final_awbs": 1,
+          "on_time": 1,
+          "net_freight_lbs": 16302.0,
+          "mean_dwell_hours": 55.766666666666666
+        },
+        {
+          "source": "organic",
+          "origin": "WSSS",
+          "destination": "VHHH",
+          "unique_final_awbs": 2,
+          "on_time": 2,
+          "net_freight_lbs": 31395.0,
+          "mean_dwell_hours": 14.600000000000001
+        },
+        {
+          "source": "organic",
+          "origin": "ZSPD",
+          "destination": "LIMC",
+          "unique_final_awbs": 11,
+          "on_time": 5,
+          "net_freight_lbs": 89499.0,
+          "mean_dwell_hours": 81.96969696969697
+        }
+      ],
+      "income": {
+        "flights": 109,
+        "revenue": 8239307.0,
+        "operating_expense": 6864957.5,
+        "operating_result": 1374349.5,
+        "operating_margin": 16.6804,
+        "treasury_movement": 1374349.5
+      },
+      "treasury": {
+        "starting_capital": 0,
+        "opening": 3819553.75,
+        "closing": 5193903.25,
+        "period_movement": 1374349.5,
+        "current_legacy_treasury": 5410989.05,
+        "outside_as_of": 217085.8,
+        "undated": 0,
+        "bridge_difference": 0.0,
+        "reserve_months": 0.0757,
+        "source_coverage": [
+          {
+            "source": "human",
+            "before": 3491093.0,
+            "movement": 1423337.0,
+            "all_time": 5016527.0,
+            "first_at": 1793071860.0,
+            "last_at": 1794556560.0,
+            "outside_as_of": 102097.0,
+            "undated": 0
+          },
+          {
+            "source": "otto",
+            "before": 755842.0,
+            "movement": 61835.0,
+            "all_time": 938223.0,
+            "first_at": 1793078220.0,
+            "last_at": 1794551160.0,
+            "outside_as_of": 120546.0,
+            "undated": 0
+          },
+          {
+            "source": "wallet",
+            "before": -427381.25,
+            "movement": -110822.5,
+            "all_time": -543760.95,
+            "first_at": 1793082600.0,
+            "last_at": 1794556800.0,
+            "outside_as_of": -5557.2,
+            "undated": 0
+          }
+        ]
+      }
+    }
+  },
+  "verification": {
+    "warmup_days": 14,
+    "measured_days_in_this_checkpoint": 3,
+    "roster": "catalogue",
+    "seed": 231,
+    "status": "checkpoint within an incomplete 90-day matched replay"
+  }
+}

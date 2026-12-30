@@ -71,6 +71,20 @@ In this roster, C and D45 carried the same freight and recorded the same result.
 
 Observed FAF commodity flows are especially sparse for PANC–KCVG and KCVG–PANC. Domestic air/truck-air estimates allocate approximately 2 and 5 lb/day to those airport pairs. T-100 enplaned dedicated-carrier freight is much larger, approximately 305 million and 66 million lb annually, and can include hub and connecting traffic. In B, recognized revenue on those two physical sectors fell from $1.82 million to $0.28 million. Departures and rate tables stayed matched. This explains much of the overall revenue reduction and identifies the commercial mix and supply of eligible freight as binding limits. A dedicated-sector volume estimate would misclassify a potentially large amount of connecting traffic as local origin demand if substituted into the FAF table. Spot partially recovers deliveries and contribution. Increasing the spot reference to 55% exceeds the initial domestic utilization objective in this screen and still trails upstream contribution and deliveries.
 
+## First full-catalogue checkpoint
+
+This audit uses the first three measured days after the complete 14-day warm-up for seed 231. Both arms recorded 109 flights against the matched tracked catalogue. It is one interim window and has no 90-day or multi-seed interpretation.
+
+| Outcome | Upstream A | Research D45 |
+| --- | ---: | ---: |
+| Unique final AWBs | 632 | 574 |
+| On-time final deliveries | 82.60% | 81.19% |
+| Unique expired AWBs | 233 | 254 |
+| Operating result | $1,404,545 | $1,374,350 |
+| Treasury bridge difference | $0.00 | $0.00 |
+
+The destination-level audit counts each first final delivery once. It uses the finance snapshot directly and retains treasury reconciliation separately from modeled road-cost sensitivities. [Checkpoint audit](research-catalogue-checkpoint.json)
+
 ## Performance and packaging
 
 The API fixture has 1,000 or 100,000 active AWBs across the network, with 155 at KCVG. It opens separate sessions for human planning, Otto planning and ACARS telemetry on a second aircraft. The larger repeat used 40 matched samples per arm after caching route-level road eligibility within each warehouse search. Here are the 100,000 AWB repeat results in milliseconds.
