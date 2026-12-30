@@ -17,8 +17,10 @@ import cargo_network
 import cargo_supply
 import cargo_tariffs
 import commodity_catalog
+import dispatch
 import schedule_operations
 import cargo_orders
+import volume
 import warehouses
 
 SETTING = "simplified_daily_cargo"
@@ -156,12 +158,13 @@ def build(con, routes, fleet, config, now, payload_limit):
         for key, identity, codes, physical, assigned, departure in opportunities(route, day, services, assignments):
             info = groups[origin, destination].setdefault(key, (route, lane, {}, set(), assigned, departure))
             reference_route = dict(route, rotation_path=physical, rotation_paths=[physical]) if "rotation_path" in route else route
+            densities = [(leg, volume.mission_density(leg, pool=dispatch.warehouse_commodity_pool(leg))) for leg in physical]
             for code in sorted(codes & set(physical[0]["aircraft"])):
                 if code in fleet and not fleet[code].get("retired"):
                     gross = cargo_orders.order_capacity(reference_route, code, fleet, payload_limit)
                     if gross > 0:
-                        net = min(cargo_departures.net_capacity(leg, code, fleet, gross)
-                                  for leg in (reference_route.get("rotation_path") or [reference_route]))
+                        net = min(cargo_departures.net_capacity(leg, code, fleet, gross, density=density)
+                                  for leg, density in densities)
                         if net > 0:
                             previous = info[2].get(code)
                             if previous is None or net > previous[0]:

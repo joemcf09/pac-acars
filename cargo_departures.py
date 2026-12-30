@@ -96,7 +96,7 @@ def calibrated_net_room(code):
     return net, net / gross_room if gross_room else 0
 
 
-def net_capacity(mission, code, fleet, room):
+def net_capacity(mission, code, fleet, room, *, density=None):
     """Estimate full-net lift with the configured positions, tare and modeled cube."""
     booking = dict(mission=cargo_orders.empty_offer(mission), aircraft=code)
     if dispatch.uses_buildup(booking):
@@ -106,7 +106,7 @@ def net_capacity(mission, code, fleet, room):
         # Legacy manifests retain their existing modeled loaded-weight convention.
         net = room
     if cube := volume.effective_capacity_m3(fleet[code]):
-        net = min(net, cube * volume.mission_density(mission) * uld_load.KG_TO_LB)
+        net = min(net, cube * (density if density is not None else volume.mission_density(mission)) * uld_load.KG_TO_LB)
     return max(0, math.floor(net))
 
 

@@ -70,6 +70,20 @@ def prepare_human_reports(app, count):
     return clients
 
 
+def configure_export_sources(app, con):
+    import cargo_management
+    from validate_daily_generation import EXPORTS
+
+    rules = app.settings()
+    config, _, _ = cargo_management.current(con, rules, app.cargo_orders.policy(rules))
+    for airport in ("VHHH", "ZSPD"):
+        capacity, pounds, destination_pct = EXPORTS[airport]
+        config["overrides"][airport] = dict(capacity_lbs=capacity, origin_pct=175, dest_pct=destination_pct,
+            organic_export_enabled=True, organic_export_lbs_day=pounds, organic_export_additional=False,
+            organic_export_distribution={"NA":80,"EU":10,"ME":5,"SA":5,"AS":0,"AF":0,"OC":0})
+    cargo_management.persist(con, "PAC0001", config, config, "save", "Isolated export performance fixture")
+
+
 def run(args):
     runtime = args.checkout.resolve()
     reference = args.dc06_checkout.resolve()
@@ -106,6 +120,9 @@ def run(args):
             if args.terminal:
                 with closing(open_db()) as con, con:
                     seed_terminal(con, args.terminal, time.time())
+            if args.owner_export_fixture:
+                with closing(open_db()) as con, con:
+                    configure_export_sources(app, con)
             if args.settlement_mix:
                 human_reports.extend(prepare_human_reports(app, (args.samples + 9)//10))
             return route, frame
@@ -187,7 +204,7 @@ def run(args):
         report.update(arm=args.arm, runtime_commit=runtime_rev, fixture_commit=DC06,
                       terminal_awbs=args.terminal, journal=args.journal,
                       stock_writer_samples=samples, stock_worker_samples=stocking, warehouse_awbs=dict(generation), pages=pages,
-                      companion_operations=companion_measurements,
+                      companion_operations=companion_measurements, owner_export_fixture=args.owner_export_fixture,
                       wal_final_bytes=wal.stat().st_size if wal.exists() else 0)
     with args.output.open("x") as out:
         json.dump(report, out, indent=2)
@@ -203,5 +220,6 @@ if __name__ == "__main__":
     parser.add_argument("--terminal", type=int, default=50000)
     parser.add_argument("--journal", choices=("delete", "wal"), required=True)
     parser.add_argument("--settlement-mix", action="store_true")
+    parser.add_argument("--owner-export-fixture", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     run(parser.parse_args())

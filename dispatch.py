@@ -458,12 +458,27 @@ def generate(booking, fleet, pilot, now=None):
     return group.add_onward(d, booking)
 
 
+@lru_cache(maxsize=2048)
+def _warehouse_pool(cargo, category, profile, catalogued):
+    pool = pool_for(cargo, category, {"commodity_profile": profile, "commodity_catalogue_version": catalogued})
+    return tuple((contents, tuple(codes), dg, *other) for contents, codes, dg, *other in pool)
+
+
+def warehouse_commodity_pool(mission):
+    from cargo_themes import theme_key
+
+    cargo, category = mission.get("cargo", ""), mission.get("category", "")
+    if theme_key(mission):
+        return pool_for(cargo, category, mission)
+    return _warehouse_pool(cargo, category, mission.get("commodity_profile"), bool(mission.get("commodity_catalogue_version")))
+
+
 def warehouse_tender(mission, code, aircraft, weight, seed, now):
     """Build a single warehouse consignment with the normal commodity and AWB inputs."""
     import shipments
 
     rng = random.Random(seed)
-    pool = pool_for(mission.get("cargo", ""), mission.get("category", ""), mission)
+    pool = warehouse_commodity_pool(mission)
     contents, codes, dg, *_ = pool[0] if rng.random() < .65 else rng.choice(pool)
     if dg or set(codes) - uld_load.LOOSE_CODES:
         density = (mission.get("cargo_density") or {}).get("kg_m3") or shipments._goods(contents)[3]

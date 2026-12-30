@@ -6122,7 +6122,7 @@ def suggest_alternate(dest, min_ft):
     return {"icao": icao, "name": a["name"], "city": a.get("city"), "distance_nm": round(d), "rwy_ft": a.get("rwy_ft")}
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=8192)
 def scheduled_alternate_nm(icao, lat, lon, min_ft):
     alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft)
     return alternate["distance_nm"] if alternate else 150
@@ -8883,6 +8883,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             daily_work = None
             export_graph = None
             publication = None
+            daily_withdrawals = None
             if designed:
                 publication = cargo_daily.publication_revision(con)
                 daily_routes = daily_stock_routes(con, planning_time, rules, identity)
@@ -8896,6 +8897,13 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
 
                 markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time, planned_payload)
                 export_graph = daily_export_graph(daily_routes, rules, planned_config)
+                daily_withdrawals = [row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, planning_time)
+                    if disposition == "origin" or disposition == "intermediate" and rules.get("cargo_intermediate_rollover_enabled", True)]
+                if export_graph is not None:
+                    try:
+                        cargo_orders.accounts.refresh(con, planning_time)
+                    except (sqlite3.Error, ValueError, TypeError):
+                        app.logger.exception("Could not refresh shipper accounts for strategic generation")
                 if daily_ordinary:
                     pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
                     daily_work = cargo_daily.plan_batch(con, markets, daily_routes, FLEET, pilot, rules, planned_config, planning_time)
@@ -8947,7 +8955,8 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                              (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None)
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
                                        payload_limit=payload_limit, published=published, config=config, reputation=reputation,
-                                       daily_markets=markets, daily_work=daily_work, daily_network=export_graph)
+                                       daily_markets=markets, daily_work=daily_work, daily_network=export_graph,
+                                       daily_withdrawals=daily_withdrawals)
             if unified and rules.get(cargo_retention.SETTING) is True:
                 result["retention"] = cargo_retention.advance(con, now)
         _report_stock_attempt(identity, attempt, "success")

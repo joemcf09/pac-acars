@@ -370,9 +370,11 @@ _INTERMEDIATE_SERVICES = {"GENERAL", "EXPRESS", "PRIORITY"}
 _INTERMEDIATE_SHC = {"GEN", "EAP", "EAW", "XPS"}
 
 
-def rollover_candidates(con, now, *, intermediate_only=False):
+def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None):
     """Yield qualifying orders with current, separately protected intermediate custody."""
     clause = "AND s.current_station!=s.origin" if intermediate_only else ""
+    if shipment_ids is not None:
+        clause += " AND s.id IN (SELECT value FROM json_each(:shipments))"
     # Skip fresh orders using the narrow receipt. Legacy, malformed and ambiguous
     # receipts still go through the existing Python deadline and custody checks.
     rows = con.execute("""WITH waiting AS (
@@ -389,7 +391,8 @@ def rollover_candidates(con, now, *, intermediate_only=False):
             SELECT COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now)
             FROM json_each(CASE WHEN json_valid(waiting.receipt) THEN waiting.receipt END)
             WHERE key='deadline'
-        ) IS NOT TRUE""", {"limit": cargo_network.DEADLINE_LIMIT, "grace": ROLLOVER_GRACE_S, "now": now})
+        ) IS NOT TRUE""", {"limit": cargo_network.DEADLINE_LIMIT, "grace": ROLLOVER_GRACE_S, "now": now,
+                            "shipments": json.dumps(shipment_ids) if shipment_ids is not None else None})
     manifests = None
     bridge_table = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone())
     pireps = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pireps'").fetchone())
@@ -449,10 +452,14 @@ def intermediate_rollover_report(con, now):
     return out
 
 
-def withdraw_stale(con, now, *, intermediate_enabled=True):
+def withdraw_stale(con, now, *, intermediate_enabled=True, shipment_ids=None, writer_deadline=None):
     """Use the original promise and grace. New intermediate custody requires an accepted arrival."""
     gone, commercial, lost, onward = 0, 0, 0, 0
-    for row, data, deadline, disposition in rollover_candidates(con, now):
+    if shipment_ids == []:
+        return gone
+    for row, data, deadline, disposition in rollover_candidates(con, now, shipment_ids=shipment_ids):
+        if writer_deadline is not None and time.monotonic() >= writer_deadline:
+            break
         if disposition == "intermediate":
             if not intermediate_enabled or onward >= INTERMEDIATE_BATCH:
                 continue
@@ -886,7 +893,7 @@ def airspace_eligible_routes(con, routes, settings, now):
 
 
 def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,
-         reputation=None, daily_markets=None, daily_work=None, daily_network=None):
+         reputation=None, daily_markets=None, daily_work=None, daily_network=None, daily_withdrawals=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
     pol = policy(st, config)
@@ -898,7 +905,9 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         con.execute("BEGIN IMMEDIATE")
     if not due(con, now, unified=unified, force=force):
         return out
-    out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
+    intermediate = st.get("cargo_intermediate_rollover_enabled", True) is True
+    if daily_withdrawals is None:
+        out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=intermediate)
     routes = airspace_eligible_routes(con, routes, st, now)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
@@ -908,7 +917,8 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         from cargo_daily import enabled as daily_enabled
 
         reps = {} if daily_enabled(st) else lane_reputation(con, now, unified, config) if reputation is None else reputation
-        accounts.refresh(con, now)
+        if daily_withdrawals is None:
+            accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking
         print("lane reputation:", e)
         reps = {}
@@ -925,6 +935,9 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         if cargo_daily.enabled(st):
             out["daily_markets_visited"] = daily["markets_visited"]
             out["daily_markets_budget_deferred"] = daily.get("markets_budget_deferred", 0)
+        if daily_withdrawals is not None:
+            out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=intermediate,
+                shipment_ids=daily_withdrawals, writer_deadline=time.monotonic()+1)
         _record_stock(con, now, unified, out)
         return out
     out["embargoed"] = []
