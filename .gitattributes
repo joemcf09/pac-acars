@@ -9,3 +9,6 @@ static/academy/pac-sample-*.pdf binary
 
 # systemd units are read on the Linux server too
 *.service text eol=lf
+
+# The shared Planning API contract is pinned to its original bytes.
+contracts/pac-planning/v1/openapi.json -text

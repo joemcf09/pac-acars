@@ -275,6 +275,12 @@ def gatekeeper():
     """Runs before every request."""
     import company
     path, method = request.path, request.method
+    if request.blueprint == "planning_api":
+        return None  # the dedicated service credential is checked by the Planning API
+    if path.startswith("/api/"):
+        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "bearer" and bearer.startswith("pacp_"):
+            return jsonify(error="Planning credentials are only accepted by the Planning API."), 401
     # Public handbook rules contain no pilot records or credentials.
     if path == "/api/va/config" and method == "GET":
         return None
@@ -296,7 +302,7 @@ def gatekeeper():
     # These readers check the active web session and current grants inside their own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
     if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
-                             "database_maintenance"):
+                             "database_maintenance", "planning_admin"):
         return None
     p = current()
     if not p:

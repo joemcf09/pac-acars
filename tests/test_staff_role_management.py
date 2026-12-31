@@ -336,6 +336,14 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(not observer_access.observer_read_allowed(path, method)
                and company.capability_for(path, method) is None for method, path in database_maintenance_routes)
     staff_routes -= database_maintenance_routes
+    planning = "/api/staff/planning-api"
+    planning_routes = {("GET", planning), ("GET", planning + "/contract"), ("POST", planning),
+                       ("PATCH", planning + "/config"), ("PATCH", planning + "/keys/<key_id>"),
+                       ("POST", planning + "/keys/<key_id>/<action>")}
+    assert planning_routes <= staff_routes
+    assert all(not observer_access.observer_read_allowed(path, method)
+               and company.capability_for(path, method) is None for method, path in planning_routes)
+    staff_routes -= planning_routes
     fleet_economics_routes = {
         ("GET", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "privileged_read"),
         ("POST", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "mutation"),

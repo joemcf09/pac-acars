@@ -979,7 +979,7 @@ function staffSite() {
     <td><input name="end" aria-label="End date (optional)" type="date" value="${esc(end || "")}"></td>
     <td><button class="btn ghost small" type="button" data-holiday-remove>Remove</button></td>
   </tr>`;
-  $("#staffBody").innerHTML = `${S.me?.staff ? '<div class="staff-page-bar"><h2>Site &amp; Rules</h2><a class="btn ghost small" href="#staff/site?section=updates">Manage What’s New articles</a></div>' : ""}
+  $("#staffBody").innerHTML = `${S.me?.staff ? '<div class="staff-page-bar"><h2>Site &amp; Rules</h2><div class="row"><a class="btn ghost small" href="#staff/planning-api">Planning API</a><a class="btn ghost small" href="#staff/site?section=updates">Manage What’s New articles</a></div></div>' : ""}
     <section class="panel" style="padding:4px 20px 14px;margin-bottom:18px">
       <h2 id="holidayThemeHeading" style="padding:14px 0 0">Holiday themes</h2>
       <details class="holiday-logo-manager">

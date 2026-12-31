@@ -94,6 +94,7 @@ function staffWorkspaceEntries() {
     general("fuel", "finance", "Fuel Economy", staffFuel),
     general("shopadmin", "finance", "Shop Management", staffShop),
     general("site", "admin", "Site & Rules", staffSite, true, () => hasGeneralStaff() || !!S.me?.staff_ceo),
+    general("planning-api", "admin", "Planning API", staffPlanningApi, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     general("backups", "admin", "Backups", staffBackups, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     general("features", "admin", "Feature Management", staffFeatureManagement, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     general("reports", "admin", "Problem Reports", staffProblemReports),
