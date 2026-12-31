@@ -311,10 +311,11 @@ def process(con, row, runtime, clock, planning, committing, stop):
                 now = clock()
                 with budget(con, COMMIT_SECONDS), group.partner_snapshot(partners):
                     result = authoritative(con, row, body, planning_context, now, plan)
+                    finished = clock()
                     con.execute("""UPDATE otto_dispatch_queue SET state='released',owner=NULL,result=?,issue=NULL,
                         updated_at=?,finished_at=?,commit_ms=commit_ms+? WHERE id=?""",
-                        (result, now, now, (time.monotonic()-commit_started)*1000, row["id"]))
-                    queue.event(con, row["id"], None, "released", now, result=result)
+                        (result, finished, finished, (time.monotonic()-commit_started)*1000, row["id"]))
+                    queue.event(con, row["id"], None, "released", finished, result=result)
     except (StalePlan, Paused, ValueError, otto_load.LoadError, dispatch.PackingError, sqlite3.Error) as error:
         if isinstance(error, sqlite3.Error) and not queue.busy(error) and not isinstance(error, sqlite3.IntegrityError):
             runtime.app.logger.exception("Otto queue database operation failed")
