@@ -94,14 +94,14 @@ def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_l
             Random(f"orders|{cycle // cargo_orders.TICK_S}"), cycle, payload_limit, {}, settings=rules,
             daily_markets=markets, daily_network=graph, admission_plan=plan, requirements_only=requirements_only)
 
-    def project(batch):
-        plan = Allocation(dict(occupancy), occupancy)
+    def project(batch, shared_opening):
+        plan = Allocation(dict(occupancy), shared_opening)
         for market, _, _, _, tenders, *_ in batch:
             for data, _ in tenders:
                 plan.add_ordinary(market.origin, data)
         return plan
 
-    opening_strategy = strategy_for(project([]), requirements_only=True)
+    opening_strategy = strategy_for(project([], {}), requirements_only=True)
     curve = warehouse_pressure.active_curve(config)
     reports, ordinary_budget = {}, {}
     for origin, report in opening_strategy.get("strategic_allowances", {}).items():
@@ -126,7 +126,8 @@ def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_l
         if deferred:
             held[index] = deferred
 
-    plan = project(initial)
+    shared_opening = {origin: occupancy.get(origin, (0, 0)) for origin in ordinary_budget}
+    plan = project(initial, shared_opening)
     strategy = strategy_for(plan)
     initial_pounds = Counter({origin: plan.occupancy.get(origin, (0, 0))[1] - occupancy.get(origin, (0, 0))[1]
                               for origin in reports})
@@ -148,7 +149,7 @@ def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_l
         if more:
             final[index] = work_with_tenders(rows[index], row[4] + more, still_held)
     if any(released.values()):
-        plan = project(final)
+        plan = project(final, shared_opening)
         strategy = strategy_for(plan)
 
     actual_strategic = Counter()

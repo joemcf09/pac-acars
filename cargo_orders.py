@@ -826,8 +826,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if daily_mode:
         result["strategic_allowances"] = {}
     for origin, (target, ordinary, reference) in sources.items():
-        opening = admission_plan.opening if admission_plan is not None else None
-        opening_lbs = opening.get(origin, (0, 0))[1] if opening is not None else None
+        opening = admission_plan.opening.get(origin) if admission_plan is not None else None
+        opening_lbs = opening[1] if opening is not None else None
         pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1]
                                          if opening_lbs is None else opening_lbs, config)
         budget = target - sum(credited[origin].values())
