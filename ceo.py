@@ -38,10 +38,11 @@ def migrate(con):
         status TEXT DEFAULT 'pending', decided_by TEXT, decided_at REAL, decide_note TEXT)""")
 
 
-def adjustments(con, now=None):
+def adjustments(con, now=None, *, prepared=False):
     """{shipper: extra standing} from CEO visits and complaint responses that are still in effect."""
     now = now or time.time()
-    migrate(con)
+    if not prepared:
+        migrate(con)
     out = {}
     for s, d in con.execute("SELECT shipper, delta FROM account_adjust WHERE until>?", (now,)):
         out[s] = out.get(s, 0) + d

@@ -620,6 +620,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         cargo_network.migrate(con)
         warehouses.migrate(con)
         cargo_daily.migrate(con)
+        cargo_admission.migrate(con)
         cargo_retention.migrate(con)
         cargo_departures.migrate(con)
         cargo_revenue.migrate(con)
@@ -7452,21 +7453,27 @@ def _thin(track, n=160):
 def live_flights(member=True, *, booking_keys=False):
     """Everyone flying for PAC right now, from what their PAC ACARS reports."""
     now, out = time.time(), []
-    names = {}
-    try:
-        with db() as con:
-            names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM pilots")}
-    except Exception:
-        pass
+    reporting = {}
     for pid, sess in list(SESSIONS.items()):
-        st = sess.get("remote_status") or {}
-        live = st.get("live") or {}
-        if not sess.get("remote") or now - (sess.get("remote_seen") or 0) > LIVE_STALE_S or live.get("lat") is None:
-            continue
-        b = load_booking(pid) or {}
+        remote, seen = sess.get("remote"), sess.get("remote_seen") or 0
+        status = sess.get("remote_status") or {}
+        position = status.get("live") or {}
+        if remote and now - seen <= LIVE_STALE_S and position.get("lat") is not None:
+            reporting[pid] = remote, seen, status, position
+    if not reporting:
+        return []
+    with closing(db()) as con:
+        rows = con.execute("""SELECT current.value AS pilot_id, b.data, b.requested_at, p.name
+            FROM json_each(?) AS current
+            LEFT JOIN bookings b ON b.pilot_id=current.value
+            LEFT JOIN pilots p ON ? AND p.id=current.value""", (json.dumps(list(reporting)), member)).fetchall()
+    for row in rows:
+        pid = row["pilot_id"]
+        remote, seen, st, live = reporting[pid]
+        b = BookingSnapshot(row) if row["data"] is not None else {}
         m = b.get("mission") or {}
         ac = FLEET.get(b.get("aircraft"), {})
-        f = {"flight": b.get("flight_number") or (sess.get("remote") or {}).get("flight") or "", "aircraft": ac.get("icao") or b.get("aircraft") or "",
+        f = {"flight": b.get("flight_number") or remote.get("flight") or "", "aircraft": ac.get("icao") or b.get("aircraft") or "",
              "aircraft_name": ac.get("name", ""), "dep": (m.get("origin") or {}).get("icao"), "arr": (m.get("destination") or {}).get("icao"),
              "lat": round(live["lat"], 4), "lon": round(live["lon"], 4), "alt_ft": round(live.get("alt_ft") or 0),
              "gs": round(live.get("gs") or 0), "hdg": round(live.get("hdg") or 0), "on_ground": bool(live.get("on_ground")),
@@ -7476,9 +7483,9 @@ def live_flights(member=True, *, booking_keys=False):
         if dest:
             f["arr_pos"] = [dest["lat"], dest["lon"]]
         if member:
-            f.update(pilot_id=pid, pilot=names.get(pid, pid), reg=b.get("airframe"), mission=m.get("title", ""),
+            f.update(pilot_id=pid, pilot=row["name"] if row["name"] is not None else pid, reg=b.get("airframe"), mission=m.get("title", ""),
                      cargo=m.get("cargo", ""))
-        if booking_keys and b.get("requested_at") == sess["remote"].get("requested_at") and b.get("requested_at"):
+        if booking_keys and b.get("requested_at") == remote.get("requested_at") and b.get("requested_at"):
             f["booking_at"] = b["requested_at"]
         out.append(f)
     return sorted(out, key=lambda x: x["flight"])
@@ -8881,12 +8888,15 @@ def daily_export_graph(routes, rules, config):
     return graph
 
 
-def daily_stock_payload(con, *, fleet_snapshot=None):
+def daily_stock_payload(con, *, fleet_snapshot=None, observe_weight=None):
     """Use the same empty commercial-sector capacity for stocking and demand previews."""
+    def read_weight(source, code):
+        value = _learned_dow(code, "", con=source, profile=fleet_snapshot[code], fresh=True)
+        return round(value["dow"], -2) if value else None
+
     @lru_cache(maxsize=None)
     def dry_weight(code):
-        value = _learned_dow(code, "", con=con, profile=fleet_snapshot[code], fresh=True)
-        return round(value["dow"], -2) if value else None
+        return observe_weight(read_weight, code) if observe_weight is not None else read_weight(con, code)
 
     @lru_cache(maxsize=None)
     def station_payload(origin, destination, code):

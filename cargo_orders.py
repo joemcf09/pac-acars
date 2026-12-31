@@ -309,9 +309,9 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
     return made
 
 
-def receive_order(con, origin, data, receipt, now, *, revised_tariff=False):
+def receive_order(con, origin, data, receipt, now, *, revised_tariff=False, awb=None):
     """Persist an accepted tender with its permanent AWB and intake event."""
-    awb = cargo_network._next_awb(con, set())
+    awb = awb or cargo_network._next_awb(con, set())
     source = data["cargo_source_awb"]
     sid = data["shipment_id"]
     cargo_network._rewrite_awbs(data, {source: awb})
@@ -659,7 +659,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     stations = sorted(network.edges)
     if not stations:
         return result
-    occupied = (dict(admission_plan.occupancy) if admission_plan is not None else warehouses.admission_inventory(con))
+    occupied = (admission_plan.strategic_occupancy() if admission_plan is not None
+                else warehouses.admission_inventory(con))
     waiting = {} if daily_mode else cargo_supply.waiting_by_sector(con)
     if daily_mode:
         stations = [origin for origin in stations if cargo_supply.export_target(config, origin, HUBS)]
@@ -810,6 +811,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         queue_stations = set(sources)
         for origin in sources:
             queue_stations.update(network.export_gateways(config["overrides"][origin].get("organic_export_gateways", ())))
+        if admission_plan is not None:
+            admission_plan.dependencies.update(queue_stations)
         waiting = cargo_supply.waiting_by_sector(con, stations=queue_stations)
     else:
         waiting = cargo_supply.waiting_by_sector(con)

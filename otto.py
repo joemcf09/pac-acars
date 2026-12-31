@@ -33,7 +33,7 @@ import otto_planning
 import otto_queue
 import otto_positioning as positioning
 import fleet_locations
-from otto_state import ACTIVE, HISTORY_TIME
+from otto_state import ACTIVE, HISTORY_TIME, LIVE, LIVE_GROUND
 import schedule_basic
 import schedule_rotations
 import schedule_calendar
@@ -1256,7 +1256,7 @@ def live_descriptors(con, airports, member):
                  json_extract(detail,'$.nav_plan.method') AS nav_method,
                  json_array_length(detail,'$.nav_plan.points') AS nav_points,
                  json_extract(detail,'$.booking.mission.soc_rotation') AS rotation FROM otto_flights
-                 WHERE {ACTIVE} AND status IN ('Enroute','Settling') ORDER BY id"""):
+                 WHERE {LIVE} ORDER BY id"""):
         origin, destination = airports.get(row["dep"]), airports.get(row["arr"])
         if origin and destination:
             item = dict(id=row["id"], flight=row["flight_number"], aircraft=row["aircraft"],
@@ -1278,10 +1278,10 @@ def live_descriptors(con, airports, member):
                 item.update(reg=row["registration"], payload_lbs=row["payload_lbs"])
             out.append(item)
     if member:
-        ground = con.execute("""SELECT j.instance,j.status,j.sector,j.next_at,i.plan,i.aircraft,a.reg
+        ground = con.execute(f"""SELECT j.instance,j.status,j.sector,j.next_at,i.plan,i.aircraft,a.reg
             FROM otto_rotation_dispatch j JOIN soc_rotation_instance i ON i.id=j.instance
-            JOIN airframes a ON a.asset_id=i.asset WHERE j.flight IS NULL AND j.status IN ('ground','hold')
-            AND j.sector>0 ORDER BY j.updated DESC LIMIT 100""")
+            JOIN airframes a ON a.asset_id=i.asset WHERE {LIVE_GROUND}
+            ORDER BY j.updated DESC LIMIT 100""")
         for row in ground:
             plan = json.loads(row["plan"])
             sector = plan["sectors"][row["sector"]]
@@ -1301,7 +1301,7 @@ def live_plans(con, ids):
     if not ids:
         return {}
     active = con.execute(f"""SELECT id,COALESCE(json_extract(detail,'$.ofp'),json_extract(detail,'$.nav_plan')) geometry FROM otto_flights
-        WHERE {ACTIVE} AND status IN ('Enroute','Settling') AND (planning_method='simbrief' OR json_extract(detail,'$.nav_plan') IS NOT NULL)
+        WHERE {LIVE} AND (planning_method='simbrief' OR json_extract(detail,'$.nav_plan') IS NOT NULL)
         AND id IN (SELECT value FROM json_each(?))""", (encode(ids),))
     plans = {}
     for row in active:

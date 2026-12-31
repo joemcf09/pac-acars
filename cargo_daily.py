@@ -91,17 +91,22 @@ def publication(con, day):
     return services
 
 
-def flexible_assignments(con, period):
+def flexible_assignments(con, period, sources=None):
     start, end = period*DAY, (period+1)*DAY
     assigned = defaultdict(list)
-    for row in con.execute("""SELECT 'human:'||pilot_id||':'||requested_at AS id,
+    query = """SELECT 'human:'||pilot_id||':'||requested_at AS id,
         COALESCE(json_extract(data,'$.mission.soc_basic.service'),json_extract(data,'$.mission.id')) source,
         json_extract(data,'$.aircraft') aircraft,NULL dep FROM bookings
         WHERE requested_at>=? AND requested_at<? AND json_extract(data,'$.airframe') IS NOT NULL
           AND json_extract(data,'$.mission.soc') IS NULL AND json_extract(data,'$.mission.soc_rotation') IS NULL
         UNION ALL SELECT 'otto:'||id,source_id,aircraft,out_at FROM otto_flights
         WHERE out_at>=? AND out_at<? AND loading_mode='commercial' AND network='legacy'
-          AND status IN ('Committed','Enroute','Settling','Completed')""", (start,end,start,end)):
+          AND status IN ('Committed','Enroute','Settling','Completed')"""
+    args = (start, end, start, end)
+    if sources is not None:
+        query = f"SELECT * FROM ({query}) WHERE source IN (SELECT value FROM json_each(?))"
+        args += (json.dumps(sorted(sources)),)
+    for row in con.execute(query, args):
         assigned[row["source"]].append(row)
     return assigned
 
@@ -145,7 +150,12 @@ def build(con, routes, fleet, config, now, payload_limit):
     period = int(now // DAY)
     date = datetime.fromtimestamp(period * DAY, timezone.utc).date()
     day = date.isoformat()
-    services, assignments = publication(con, day), flexible_assignments(con, period)
+    sources = {(route.get("soc_basic") or {}).get("service") or route["id"] for route in routes
+               if (route.get("soc_basic") or route.get("cargo_legacy_available"))
+               and "rotation_opportunities" not in route and cargo_orders.scheduled(route)
+               and not route.get("customer_ref") and not route.get("contract_id")
+               and cargo_supply.public_export_route(route)}
+    services, assignments = publication(con, day), flexible_assignments(con, period, sources)
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], date, season_factor=1 + fields["season_pct"] / 100)
     groups = defaultdict(dict)
@@ -283,11 +293,11 @@ def queue_reference(markets):
     return load
 
 
-def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, snapshot=None, requirements=None):
+def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, snapshot=None, requirements=None, selected=None):
     """Prepare whole tenders; a shared snapshot plans the complete bounded market window."""
     period = int(now // DAY)
     inventory, templates, batch = {}, {}, []
-    selected = eligible_rows(con, markets, period)
+    selected = eligible_rows(con, markets, period) if selected is None else selected
     occupied = dict(snapshot) if snapshot is not None else warehouses.admission_inventory(con) if selected else {}
     curve = warehouse_pressure.active_curve(config)
     opening_pressure = {}
@@ -421,7 +431,7 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, sna
     return batch, len(selected)
 
 
-def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work=None, snapshot=None, check_writer=None):
+def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work=None, snapshot=None, check_writer=None, awbs=None):
     period = int(now // DAY)
     batch, queued = work if work is not None else plan_batch(con, markets, routes, fleet, pilot, settings, config, now)
     start = time.monotonic()
@@ -476,7 +486,8 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
             if occupancy[origin]+weight > ceiling:
                 reason = "Warehouse admission limit"
                 continue
-            cargo_orders.receive_order(con, origin, data, receipt, now, revised_tariff=cargo_tariffs.enabled(settings))
+            cargo_orders.receive_order(con, origin, data, receipt, now, revised_tariff=cargo_tariffs.enabled(settings),
+                                       **({"awb": next(awbs)} if awbs is not None else {}))
             occupancy[origin] += weight
             admitted += weight
             count += 1

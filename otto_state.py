@@ -1,6 +1,8 @@
 """Durable Staff-directed system flight records shared by dispatch and reporting."""
 
 ACTIVE = "status IN ('Committed','Enroute','Settling')"
+LIVE = "status IN ('Enroute','Settling')"
+LIVE_GROUND = "j.flight IS NULL AND j.status IN ('ground','hold') AND j.sector>0"
 HISTORY_TIME = "COALESCE(completed_at,committed_at)"
 SOC_HELD = "network='soc' AND status!='Cancelled'"
 
@@ -25,6 +27,7 @@ def migrate(con):
     con.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS otto_held_sector ON otto_flights(source_id)
         WHERE {SOC_HELD}""")
     con.execute(f"""CREATE INDEX IF NOT EXISTS otto_due ON otto_flights(next_at,id) WHERE {ACTIVE}""")
+    con.execute(f"""CREATE INDEX IF NOT EXISTS otto_live_order ON otto_flights(id) WHERE {LIVE}""")
     con.execute("""CREATE INDEX IF NOT EXISTS otto_history ON otto_flights(completed_at,id)
         WHERE status='Completed'""")
     con.execute(f"""CREATE INDEX IF NOT EXISTS otto_history_period ON otto_flights({HISTORY_TIME} DESC,id DESC)
@@ -61,6 +64,8 @@ def migrate(con):
         next_at REAL, issue TEXT, caution TEXT, updated REAL NOT NULL, UNIQUE(actor,request_key))""")
     con.execute("""CREATE INDEX IF NOT EXISTS otto_rotation_due ON otto_rotation_dispatch(next_at,instance)
         WHERE status='ground'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS otto_live_ground_order ON otto_rotation_dispatch(updated DESC)
+        WHERE flight IS NULL AND status IN ('ground','hold') AND sector>0""")
     con.execute("""CREATE TABLE IF NOT EXISTS otto_preferred_route(
         id TEXT PRIMARY KEY, origin TEXT NOT NULL, destination TEXT NOT NULL,
         types TEXT NOT NULL CHECK(json_valid(types)), data TEXT NOT NULL CHECK(json_valid(data)),

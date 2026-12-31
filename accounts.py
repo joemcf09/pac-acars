@@ -22,7 +22,7 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None):
+def compute(con, now=None, *, prepared=False):
     """{shipper name: {...}} for shippers with at least one finished shipment in the window."""
     now = now or time.time()
     rows = con.execute("""SELECT s.shipper, s.status, COUNT(*) n, MAX(s.updated_at) last FROM cargo_shipments s
@@ -39,7 +39,7 @@ def compute(con, now=None):
         a["last"] = max(a["last"], r["last"] or 0)
     try:
         import ceo
-        adj = ceo.adjustments(con, now)
+        adj = ceo.adjustments(con, now, prepared=prepared)
     except Exception:
         adj = {}
     for a in out.values():
@@ -113,8 +113,8 @@ def flight_effect(con, pirep_id, now=None):
     return sorted(out.values(), key=lambda e: (e["change"], e["shipper"]))
 
 
-def refresh(con, now=None):
-    _cache.update(at=time.time(), accounts=compute(con, now))
+def refresh(con, now=None, *, prepared=False):
+    _cache.update(at=time.time(), accounts=compute(con, now, prepared=prepared))
     return _cache["accounts"]
 
 

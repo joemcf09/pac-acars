@@ -69,7 +69,7 @@ def test_only_whole_awbs_consume_released_capacity():
     assert fit(held, 720) == (held, [], 0)
 
 
-def test_delayed_work_retries_to_the_same_whole_awbs(stock_fixture, monkeypatch):
+def test_interrupted_checkpoint_resumes_without_duplicate_awbs(stock_fixture, monkeypatch):
     import cargo_admission
     app = stock_fixture
     initial = ledger(app)
@@ -91,7 +91,10 @@ def test_delayed_work_retries_to_the_same_whole_awbs(stock_fixture, monkeypatch)
             monkeypatch.setattr(app.cargo_daily, "PLAN_ELAPSED_S", 0)
             with pytest.raises(Interrupt):
                 cargo_admission.stock(app)
-        assert ledger(app) == initial
+        assert ledger(app) == results[0]
+        assert len(ledger(app)) > len(initial)
+        with closing(app.db()) as con:
+            assert con.execute("SELECT COUNT(*) FROM cargo_stock_batches").fetchone()[0] > 0
         assert app.cargo_orders._record_stock is original
         answer = cargo_admission.stock(app)
         assert answer["created"] > 0
@@ -99,6 +102,8 @@ def test_delayed_work_retries_to_the_same_whole_awbs(stock_fixture, monkeypatch)
             assert budget["ordinary_initial_lbs"] + budget["strategic_initial_lbs"] <= budget["capacity_lbs"], source
             assert budget["ordinary_admitted_lbs"] + budget["strategic_admitted_lbs"] <= budget["capacity_lbs"], source
         assert ledger(app) == results[0]
+        with closing(app.db()) as con:
+            assert con.execute("SELECT COUNT(*) FROM cargo_stock_batches").fetchone()[0] == 0
         assert cargo_admission.stock(app) == {"created": 0, "withdrawn": 0}
 
 
@@ -110,14 +115,14 @@ def test_snapshot_change_replans_before_admission(stock_fixture):
     def change(stage, _):
         attempts.append(stage)
         if stage == "admission" and attempts.count(stage) == 1:
-            with closing(app.db()) as con, con:
-                con.execute("UPDATE cargo_shipments SET status='HELD_AT_STATION'")
+            from otto_fixtures import stock
+            stock(app, 1, now=NOW-300, origin="VHHH", destination="PANC", weight_lbs=8000)
 
     with patch.object(time, "time", return_value=NOW):
         result = cargo_admission.stock(app, change)
     assert "retry" in attempts and attempts.count("admission") == 2
     assert result["created"] > 0
-    assert sum(row[3] == "HELD_AT_STATION" for row in ledger(app)) == 1
+    assert result["scoped_replans"] == 1 and result["discarded_plans"] == 0
 
 
 def test_crashed_child_rolls_back_and_next_process_owns_the_window(stock_fixture):

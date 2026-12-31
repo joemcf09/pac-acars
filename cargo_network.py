@@ -537,6 +537,31 @@ def _next_awb(con, reserved):
             return awb
 
 
+def reserve_awbs(con, count):
+    """Reserve a bounded set of numbers in the caller's authoritative write transaction."""
+    if not count:
+        return iter(())
+    con.execute("CREATE TABLE IF NOT EXISTS cargo_awb_sequence (id INTEGER PRIMARY KEY CHECK(id=1), next_serial INTEGER NOT NULL)")
+    con.execute("INSERT OR IGNORE INTO cargo_awb_sequence (id, next_serial) VALUES (1, 1000000)")
+    serial = int(con.execute("SELECT next_serial FROM cargo_awb_sequence WHERE id=1").fetchone()[0])
+    reserved = []
+    while len(reserved) < count:
+        stop = min(serial + max(64, count - len(reserved)), 10_000_000)
+        if serial >= stop:
+            raise RuntimeError("The PAC air waybill number range is exhausted.")
+        candidates = [f"901-{number:07d}{number % 7}" for number in range(serial, stop)]
+        used = {row[0] for row in con.execute("""SELECT awb FROM cargo_shipments
+            WHERE awb IN (SELECT value FROM json_each(?))""", (json.dumps(candidates),))}
+        for awb in candidates:
+            serial += 1
+            if awb not in used:
+                reserved.append(awb)
+                if len(reserved) == count:
+                    break
+    con.execute("UPDATE cargo_awb_sequence SET next_serial=? WHERE id=1", (serial,))
+    return iter(reserved)
+
+
 def _rewrite_awbs(value, replacements):
     if not replacements:
         return value
