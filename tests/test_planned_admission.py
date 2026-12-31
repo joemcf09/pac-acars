@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -125,7 +126,65 @@ def test_snapshot_change_replans_before_admission(stock_fixture):
     assert result["scoped_replans"] == 1 and result["discarded_plans"] == 0
 
 
-def test_crashed_child_rolls_back_and_next_process_owns_the_window(stock_fixture):
+
+def test_unrelated_commits_preserve_the_stock_snapshot(stock_fixture):
+    import cargo_admission
+    from otto_fixtures import stock
+
+    app = stock_fixture
+    stages = []
+
+    def compete(stage, _):
+        stages.append(stage)
+        if stage != "admission" or stages.count(stage) != 1:
+            return
+        with closing(app.db()) as con, con:
+            pid = "PAC0909"
+            con.execute("INSERT INTO pilots(id,name,status) VALUES (?,?,'Active')", (pid, "Unrelated pilot"))
+            con.execute("INSERT INTO bookings(pilot_id,requested_at,data) VALUES (?,?,?)",
+                        (pid, NOW, json.dumps({"airframe": "TEST", "mission": {"id": "off-network-charter"}})))
+            assert app.acars_checkpoints.save(con, pid, {"requested_at": NOW, "record": {"phase": "Climb"}})
+            con.execute("INSERT INTO pireps(filed_at,aircraft,demo,detail) VALUES (?,'B77F',0,'{}')", (NOW,))
+            app.va.add_tx(pid, "test", 1, "Unrelated test ledger posting", con=con)
+            con.execute("INSERT OR REPLACE INTO bridge_meta VALUES ('unused-benchmark-key','local')")
+        # This station is outside the ordinary origins and all strategic queues.
+        stock(app, 1, now=NOW, origin="ZZZZ", destination="ZZZY", weight_lbs=8000)
+
+    with patch.object(time, "time", return_value=NOW):
+        result = cargo_admission.stock(app, compete)
+    assert result["created"] > 0
+    assert result["dependency_reads"] > 0
+    assert result["discarded_plans"] == result["scoped_replans"] == 0
+    assert stages.count("planning") == 1
+    assert stages[-1] == "checkpoint"
+
+
+def test_authoritative_validation_and_admission_share_the_writer(stock_fixture, monkeypatch):
+    import cargo_admission
+
+    app = stock_fixture
+    apply = cargo_admission.apply_group
+    attempted = []
+
+    def compete(con, *args):
+        with closing(sqlite3.connect(app.DB_PATH, timeout=0)) as other:
+            with pytest.raises(sqlite3.OperationalError) as busy:
+                other.execute("BEGIN IMMEDIATE")
+            assert busy.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        attempted.append(True)
+        apply(con, *args)
+
+    monkeypatch.setattr(cargo_admission, "apply_group", compete)
+    with patch.object(time, "time", return_value=NOW):
+        result = cargo_admission.stock(app)
+    assert len(attempted) == result["committed_batches"]
+    with closing(app.db()) as con:
+        count, distinct = con.execute("SELECT count(*), count(DISTINCT awb) FROM cargo_shipments").fetchone()
+        assert count == distinct
+
+
+@pytest.mark.parametrize("phase", ["receipt", "published_batch", "checkpoint"])
+def test_crashed_child_rolls_back_and_next_process_owns_the_window(stock_fixture, phase):
     app = stock_fixture
     initial = ledger(app)
     bootstrap = """import os, sys
@@ -135,12 +194,21 @@ with redirect_stdout(sys.stderr):
 app.ROUTES = {key: app.ROUTES[key] for key in ("PAC7001", "PAC7003", "PAC1022")}
 sys.argv.append('--clocked')
 """
-    program = bootstrap + """
-original = app.cargo_orders.receive_order
-def terminate(*args, **kwargs):
-    original(*args, **kwargs)
-    os._exit(127)
-app.cargo_orders.receive_order = terminate
+    program = bootstrap + f"\nphase = {phase!r}\n" + """
+if phase == "published_batch":
+    original = cargo_worker.save_health
+    def terminate(*args, **kwargs):
+        original(*args, **kwargs)
+        if args[1].get("stage") == "batch_committed":
+            os._exit(127)
+    cargo_worker.save_health = terminate
+else:
+    name = "receive_order" if phase == "receipt" else "_record_stock"
+    original = getattr(app.cargo_orders, name)
+    def terminate(*args, **kwargs):
+        original(*args, **kwargs)
+        os._exit(127)
+    setattr(app.cargo_orders, name, terminate)
 raise SystemExit(cargo_worker.main())
 """
     env = os.environ | {"PAC_CARGO_WORKER": "dedicated", "PAC_DATA_DIR": str(app.DATA)}
@@ -148,11 +216,19 @@ raise SystemExit(cargo_worker.main())
     failed = subprocess.run([sys.executable, "-c", program], input=f"{NOW}\n", capture_output=True,
                             env=env, cwd=cwd, text=True, timeout=40)
     assert failed.returncode == 127, failed.stderr
-    assert ledger(app) == initial
+    interrupted = ledger(app)
+    if phase == "receipt":
+        assert interrupted == initial
+    else:
+        assert len(interrupted) > len(initial)
+        with closing(app.db()) as con:
+            assert con.execute("SELECT COUNT(*) FROM cargo_stock_batches").fetchone()[0] > 0
     recovered = subprocess.run([sys.executable, "-c", bootstrap + "raise SystemExit(cargo_worker.main())"],
                                input=f"{NOW}\n{NOW}\n",
                                capture_output=True, env=env, cwd=cwd, text=True, timeout=40, check=True)
     first, duplicate = map(json.loads, recovered.stdout.splitlines())
     assert first["created"] > 0
     assert duplicate == {"created": 0, "withdrawn": 0}
-    assert len(ledger(app)) - len(initial) == first["created"]
+    final = ledger(app)
+    assert len(final) - len(initial) == first["created"]
+    assert set(interrupted) <= set(final)

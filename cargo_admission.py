@@ -490,8 +490,8 @@ def apply_group(con, plan, origins, strategic, batch, check):
         raise StalePlan("Authoritative ordinary admission bounds changed")
     # Scoped occupancy was checked before admission. Use actual accepted ordinary
     # weights to advance it, avoiding a second network-wide query under the writer.
-    actual = {origin: pounds for origin, (_, pounds) in plan.occupancy.items()
-              if origin in plan.allocation.dependencies} if exports else {}
+    actual = {origin: plan.occupancy.get(origin, (0, 0))[1]
+              for origin in plan.allocation.dependencies} if exports else {}
     for row in rows:
         origin = row[0].origin
         if origin in actual:
