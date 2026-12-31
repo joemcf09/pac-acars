@@ -2,6 +2,7 @@ async function databaseMaintenance(root) {
   const url = "/api/staff/database-maintenance";
   const actions = {
     analyze: ["Analyze historical PIREPs", "ANALYZE"],
+    pirep_audit: ["Analyze PIREP storage", "ANALYZE PIREP STORAGE"],
     preview: ["Preview telemetry migration", "PREVIEW"],
     backup: ["Create and verify a maintenance backup", "BACK UP"],
     start: ["Start historical migration", "START MIGRATION"],
@@ -16,7 +17,7 @@ async function databaseMaintenance(root) {
     cancelled: "Cancelled", migrating: "Migration interrupted", restored: "Re-inlined",
     restoring: "Offline rollback in progress", "not started": "Not started"};
   const titles = {analyze: "Historical analysis", preview: "Migration preview", backup: "Verified backup",
-    migration: "Historical migration", compaction: "Compaction"};
+    migration: "Historical migration", compaction: "Compaction", pirep_audit: "PIREP storage analysis"};
   const when = value => value ? new Date(value * 1000).toLocaleString() : "Unavailable";
   const bytes = backupBytes;
   const count = value => Number(value || 0).toLocaleString();
@@ -64,6 +65,7 @@ async function databaseMaintenance(root) {
         ["Physical SQLite files", bytes(s.physical)], ["Available filesystem space", bytes(s.free)],
         ["Last successful verified backup", esc(when(report.verified_at))],
       ])}
+      <p class="muted">Live storage sampled ${esc(when(s.sampled_at))}.</p>
       ${s.free < s.backup_required ? '<p role="alert">Low storage for a verified backup.</p>' : ""}
       <h4>Historical PIREP telemetry</h4>
       <p>${esc(states[migrationStatus] || migrationStatus)} · ${count(m.separated)} separated records</p>
@@ -80,19 +82,28 @@ async function databaseMaintenance(root) {
         ${run?.state === "running" ? button("pause") : ""}
       </div>
       ${jobs.analyze?.state === "complete" ? `<p>${count(jobs.analyze.details.processed)} records without separated telemetry ·
-        ${bytes(jobs.analyze.details.before_bytes)} inline detail.</p>` : ""}
+        ${bytes(jobs.analyze.details.before_bytes)} inline detail · analyzed ${esc(when(jobs.analyze.updated))}.</p>` : ""}
       ${preview?.state === "complete" ? `<p>Previewed ${count(preview.details.processed)} records ·
-        ${count(preview.details.candidates)} eligible · ${count(preview.details.skipped)} would be skipped.</p>` : ""}
+        ${count(preview.details.candidates)} eligible · ${count(preview.details.skipped)} would be skipped ·
+        previewed ${esc(when(preview.updated))}.</p>` : ""}
       ${jobs.backup?.state === "complete" ? `<p>Verified maintenance archive · ${bytes(jobs.backup.details.bytes)} ·
-        ${duration(jobs.backup.details.elapsed)}.</p>` : ""}
+        ${duration(jobs.backup.details.elapsed)} · verified ${esc(when(jobs.backup.updated))}.</p>` : ""}
       ${Object.entries(jobs).filter(([, job]) => job && (["running", "pausing", "interrupted", "failed"].includes(job.state)))
         .map(([key, job]) => `<p>${titles[key]} · ${states[job.state]}
           ${job.details.processed ? " · " + count(job.details.processed) + " records processed" : ""}
           ${job.details.message ? " · " + esc(job.details.message) : ""}</p>`).join("")}
+      ${run?.details.storage_before && run.details.storage_after ? `<details><summary>Storage across this migration</summary>
+        ${cargoTable(["Measurement", "Main file", "Active pages", "Reusable pages"], [
+          ["Before · " + esc(when(run.details.storage_before.measured_at)), bytes(run.details.storage_before.main_bytes),
+            count(run.details.storage_before.active_pages), count(run.details.storage_before.reusable_pages)],
+          ["After · " + esc(when(run.details.storage_after.measured_at)), bytes(run.details.storage_after.main_bytes),
+            count(run.details.storage_after.active_pages), count(run.details.storage_after.reusable_pages)],
+        ])}</details>` : ""}
       ${report.skipped.length ? `<h4>Skipped records</h4>
         ${cargoTable(["PIREP", "Reason"], report.skipped.map(entry => [count(entry.pirep_id), esc(entry.reason)]))}
         ${cursor ? '<button type="button" class="btn ghost small" data-skip-first>First page</button>' : ""}
         ${report.next ? '<button type="button" class="btn ghost small" data-skip-next>Next page</button>' : ""}` : ""}
+      ${pirepStorageAnalysis(report.pirep_analysis, jobs.pirep_audit, button("pirep_audit", blocked))}
       <h4>SQLite compaction</h4>
       <p>Estimated recoverable disk space ${bytes(s.recoverable)} · Required free space ${bytes(s.compact_required)}.</p>
       ${s.free < s.compact_required ? '<p role="alert">Low storage for compaction.</p>' : ""}
@@ -106,6 +117,7 @@ async function databaseMaintenance(root) {
       ${history.length ? cargoTable(["When", "Administrator", "Operation", "Result"], history.map(item =>
         [esc(when(item.at)), esc(item.actor), esc(titles[item.kind] || item.kind), esc(states[item.event] || item.event)]))
         : "<p>No maintenance activity yet.</p>"}`;
+    bindPirepStorageFields(output, report.pirep_analysis);
   }
 
   async function refresh() {
@@ -139,6 +151,9 @@ async function databaseMaintenance(root) {
       <label>Window starts (local time) <input name="starts" type="datetime-local" required></label>
       <label>Window length <select name="minutes"><option>30</option><option>60</option><option>120</option><option>180</option></select> minutes</label>
       <label>Type APPROVE COMPACTION <input name="phrase" autocomplete="off" required pattern="APPROVE COMPACTION"></label>` :
+      action === "pirep_audit" ? `<p>The scan runs once and saves its results. Add deployment dates in UTC to compare older and newer cohorts.</p>
+        <label>FIN-03A deployed <input type="date" name="fin03a"></label>
+        <label>ULD consolidation deployed <input type="date" name="uld"></label>` :
       action === "start" ? "<p>Migrate the reviewed historical records using the verified maintenance backup.</p>" : "";
     dialog.showModal();
   };
@@ -150,6 +165,10 @@ async function databaseMaintenance(root) {
       body.starts = new Date(form.elements.starts.value).getTime() / 1000;
       body.ends = body.starts + 60 * Number(form.elements.minutes.value);
       body.confirm = form.elements.phrase.value;
+    }
+    if (action === "pirep_audit") {
+      body.fin03a = form.elements.fin03a.value;
+      body.uld = form.elements.uld.value;
     }
     if (action === "pause") body.started = report.jobs.migration.started;
     dialog.close();

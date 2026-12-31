@@ -287,7 +287,8 @@ def test_dbstat_fallback_is_explicit():
             pass
 
         def execute(self, statement):
-            raise sqlite3.OperationalError("no such table: dbstat")
+            if statement != "BEGIN":
+                raise sqlite3.OperationalError("no such table: dbstat")
 
         def close(self):
             pass

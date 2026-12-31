@@ -8045,7 +8045,7 @@ def file_pirep():
                            p["aircraft"], p["registration"], p["dep"], p["arr"], p["planned_arr"], p["block_min"],
                            p["flight_min"], p["distance_nm"], p["fuel_used_lbs"], p["payload_lbs"], p["landing_rate"],
                            p["landing_g"], p["score"], p["grade"], p["status"], p["points"], int(p["demo"]),
-                           p["source"], remarks, json.dumps(detail),
+                           p["source"], remarks, pirep_telemetry.serialize_detail(detail),
                            va.current_pilot_id(), p["review_status"], json.dumps(p["flags"]), p["bonus_points"], p.get("airframe"),
                            p["economics"]["revenue"], p["economics"]["total_cost"], p["economics"]["profit"], booking_key, asset_id))
         filed = con.execute("SELECT id FROM pireps WHERE pilot_id=? AND booking_key=?",
@@ -8088,7 +8088,7 @@ def file_pirep():
                     p["economics"] = {**p["economics"], "cargo_provisional": True,
                         "cargo_revenue": cargo_revenue.unposted(p["economics"]["cargo_revenue"], "pending_review")}
                     detail["economics"] = p["economics"]
-                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(detail), pid))
+                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (pirep_telemetry.serialize_detail(detail), pid))
                 else:
                     p["economics"] = cargo_revenue.settle_pirep(con, pid, detail, p["review_status"] == "Accepted")
                     p["pay"] = detail["pay"]
@@ -8119,9 +8119,10 @@ def file_pirep():
             if p.get("debrief") is not None:
                 p["debrief"]["accounts"] = accounts.flight_effect(con, pid)
                 stored = json.loads(con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()[0] or "{}")
-                if isinstance(stored.get("debrief"), dict):   # only the one key changes (a filing retry keeps the first record)
-                    stored["debrief"]["accounts"] = p["debrief"]["accounts"]
-                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(stored), pid))
+                debrief = stored.get("debrief")
+                if isinstance(debrief, dict) and ("accounts" not in debrief or debrief["accounts"] != p["debrief"]["accounts"]):
+                    debrief["accounts"] = p["debrief"]["accounts"]
+                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (pirep_telemetry.serialize_detail(stored), pid))
         except Exception as e:
             app.logger.exception("debrief accounts: %s", e)
         if p.get("conflict_note") and con.execute("SELECT review_note FROM pireps WHERE id=?", (pid,)).fetchone()[0] is None:
@@ -9946,7 +9947,7 @@ fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AI
 import diagnostic_backups
 diagnostic_backups.register(app, globals())
 import database_maintenance_api
-database_maintenance_api.register(app, lambda: Path(DB_PATH).resolve(), last_verified_backup)
+database_maintenance_api.register(app, lambda: Path(DB_PATH).resolve(), last_verified_backup, lambda: BACKUP_DIR)
 import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 import json
+import pirep_telemetry
 import math
 import time
 
@@ -737,7 +738,7 @@ def settle_pirep(con, pirep_id, detail, accepted):
         pay["profit_share"] = profit_share
     detail["economics"] = financial
     con.execute("UPDATE pireps SET revenue=?,profit=?,detail=? WHERE id=?",
-                (financial["revenue"], financial["profit"], json.dumps(detail), pirep_id))
+                (financial["revenue"], financial["profit"], pirep_telemetry.serialize_detail(detail), pirep_id))
     # The ordinary pay routine handles first payment and its durable retry.
     # Staff re-review reconciles an already-paid profit share in this transaction.
     wallet = con.execute("""SELECT COUNT(CASE WHEN kind='flight_pay' THEN 1 END) hours,

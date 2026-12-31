@@ -1661,7 +1661,7 @@ async function staffBackups() {
       ["Shared memory", backupBytes(files["-shm"].bytes), backupBytes(files["-shm"].allocated_bytes)],
       ["Rollback journal", backupBytes(files["-journal"].bytes), backupBytes(files["-journal"].allocated_bytes)],
     ];
-    box.innerHTML = `<h3>Database storage</h3>${cargoTable(["File", "Logical size", "Allocated size"], rows)}
+    box.innerHTML = `<h3>Database storage</h3><p class="muted">Sampled ${esc(at(report.sampled_at))}.</p>${cargoTable(["File", "Logical size", "Allocated size"], rows)}
       <p>${fmt(pages.page_count)} pages at ${backupBytes(pages.page_size)} each · ${backupBytes(report.used_page_bytes)}
         used · ${fmt(pages.freelist_count)} reusable pages (${backupBytes(report.reusable_bytes)}) ·
         ${backupBytes(report.free_filesystem_bytes)} filesystem space available</p>
@@ -1740,7 +1740,7 @@ async function staffBackups() {
         const draw = (key, direction) => {
           const sorted = [...report.objects].sort((a,b) => direction * (typeof a[key] === "number" && typeof b[key] === "number"
             ? a[key] - b[key] : String(a[key] ?? "").localeCompare(String(b[key] ?? ""))));
-          output.innerHTML = `<h3>Database objects</h3><p>Object sizes include allocated index pages. Unassigned pages
+          output.innerHTML = `<h3>Database objects</h3><p class="muted">Captured ${esc(at(report.sampled_at))}.</p><p>Object sizes include allocated index pages. Unassigned pages
             account for ${backupBytes(report.unclassified_bytes)}. Record counts are shown for small tables.</p>
             <p>${Object.entries(report.grouped).map(([area, bytes]) => esc(area) + " · " + backupBytes(bytes)).join(" · ")}</p>` +
             cargoTable(columns.map(([name]) => name),

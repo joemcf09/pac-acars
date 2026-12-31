@@ -1,8 +1,11 @@
 """Website-only controls for the durable database maintenance workflow."""
 
 from contextlib import closing
+from datetime import date, datetime, time as clock_time, timezone
 import hmac
+from pathlib import Path
 import sqlite3
+import tempfile
 from threading import Thread
 import time
 from uuid import uuid4
@@ -11,13 +14,16 @@ from flask import Blueprint, jsonify, request, session
 
 import auth
 import database_maintenance as maintenance
+from diagnostic_backups import online_snapshot
+import pirep_storage_audit as storage_audit
 from maintenance_lock import Busy, hold, workspace
 
 BASE = "/api/staff/database-maintenance"
 PRIVATE = {"Cache-Control": "private, no-store"}
-KINDS = ("analyze", "preview", "backup", "migration", "compaction")
+KINDS = ("analyze", "preview", "backup", "migration", "compaction", "pirep_audit")
 ACTIONS = {
     "analyze": "ANALYZE",
+    "pirep_audit": "ANALYZE PIREP STORAGE",
     "preview": "PREVIEW",
     "backup": "BACK UP",
     "start": "START MIGRATION",
@@ -28,7 +34,7 @@ ACTIONS = {
 }
 
 
-def register(app, database, legacy_verified):
+def register(app, database, legacy_verified, backup_dir):
     bp = Blueprint("database_maintenance", __name__, url_prefix=BASE)
 
     def fail(message, code):
@@ -64,8 +70,11 @@ def register(app, database, legacy_verified):
             return fail("Invalid skipped-record cursor.", 400)
         try:
             with closing(maintenance.control(db)) as control, closing(maintenance.connect(db, readonly=True)) as con:
+                con.execute("BEGIN")
+                sampled_at = time.time()
                 state = maintenance.migration(con)
-                storage = maintenance.storage(con, db)
+                storage = maintenance.storage(con, db) | {"sampled_at": sampled_at}
+                analysis = maintenance.job(control, "pirep_audit_result")
                 jobs = {kind: maintenance.job(control, kind) for kind in KINDS}
                 try:
                     with hold(db):
@@ -103,13 +112,47 @@ def register(app, database, legacy_verified):
                     if work:
                         for key in ("digest", "identity", "rollback", "name", "backup"):
                             work["details"].pop(key, None)
-            return jsonify(storage=storage, migration=state, jobs=jobs, skipped=skips[:50],
+            return jsonify(storage=storage, migration=state, jobs=jobs,
+                           pirep_analysis=analysis["details"] if analysis else None, skipped=skips[:50],
                            next=skips[49]["pirep_id"] if len(skips) > 50 else None, history=history,
                            backup_ready=backup_ready, migration_backup_ready=bool(migration_backup_ready),
                            verified_at=verified,
                            confirmation=auth.ensure_website_csrf_scope()), 200, PRIVATE
         except (OSError, sqlite3.Error):
             return fail("Database maintenance details are temporarily unavailable.", 503)
+
+    def migration_storage(con, db):
+        # Capture page PRAGMAs inside one read view. The main file is sampled adjacent to it.
+        with con:
+            con.execute("BEGIN")
+            return storage_audit.measure_pages(con) | {
+                "main_bytes": db.stat().st_size, "measured_at": time.time(),
+            }
+
+    def analyze_pireps(db, control, pid, cuts):
+        deadline = time.monotonic() + 240
+        folder = workspace(db)
+        with tempfile.TemporaryDirectory(prefix="pirep-audit-", dir=folder) as temporary:
+            snapshot = Path(temporary) / "logbook.db"
+            source_files = storage_audit.file_sizes(db)
+            source_measured_at = time.time()
+            captured_at, _ = online_snapshot(db, snapshot, deadline)
+
+            def progress(done, total):
+                with control:
+                    maintenance.record(control, "pirep_audit", "running", pid,
+                                       dict(processed=done, total=total), audit=False)
+
+            result = storage_audit.audit(snapshot, cuts=cuts, deadline=deadline, progress=progress)
+        result.update(captured_at=captured_at, source_files=source_files, source_measured_at=source_measured_at)
+        try:
+            result["backup_inventory"] = storage_audit.backup_groups(backup_dir(), folder)
+        except (OSError, TimeoutError):
+            result["backup_inventory"] = None
+        result["backup_measured_at"] = time.time()
+        with control:
+            maintenance.record(control, "pirep_audit_result", "complete", pid, result, audit=False)
+        return dict(processed=result["totals"].get("scanned", 0), total=result["total"])
 
     def worker(lock, db, pid, kind, details, authorize_job):
         try:
@@ -121,6 +164,9 @@ def register(app, database, legacy_verified):
                     if kind in ("analyze", "preview"):
                         details = maintenance.scan(con, control, db, kind, pid, authorize_job)
                         state = "complete"
+                    elif kind == "pirep_audit":
+                        details = analyze_pireps(db, control, pid, details["cuts"])
+                        state = "complete"
                     elif kind == "backup":
                         started = time.monotonic()
                         details = maintenance.archive_snapshot(con, db, maintenance.storage(con, db)["allocated"],
@@ -131,6 +177,7 @@ def register(app, database, legacy_verified):
                         state = "complete"
                     else:
                         state = maintenance.migrate(con, control, db, pid, details, authorize_job)
+                        details["storage_after"] = migration_storage(con, db)
                 except Exception as exc:
                     app.logger.warning("Database maintenance %s stopped", kind, exc_info=True)
                     details = details | {"message": str(exc) if isinstance(exc, maintenance.Rejected)
@@ -213,6 +260,18 @@ def register(app, database, legacy_verified):
 
                 kind = "migration" if action in ("start", "resume") else action
                 details = {}
+                if kind == "pirep_audit":
+                    cuts = {}
+                    for key, label in (("fin03a", "FIN-03A"), ("uld", "ULD consolidation")):
+                        value = body.get(key)
+                        if value:
+                            if not isinstance(value, str) or len(value) != 10:
+                                return fail("Enter deployment dates in YYYY-MM-DD format.", 400)
+                            try:
+                                cuts[label] = datetime.combine(date.fromisoformat(value), clock_time(), timezone.utc).timestamp()
+                            except ValueError:
+                                return fail("Enter valid deployment dates.", 400)
+                    details["cuts"] = cuts
                 if kind == "migration":
                     maintenance.require_online(db, exclusive_change=True)
                     old = maintenance.job(control, kind)
@@ -244,6 +303,8 @@ def register(app, database, legacy_verified):
                     if saved["verified_at"] < (maintenance.job(control, "preview") or {}).get("updated", 0):
                         raise maintenance.Rejected("Verify a backup after reviewing this migration preview.")
                     maintenance.headroom(db, maintenance.RESERVE + maintenance.BATCH * maintenance.telemetry.MAX_BYTES)
+                    if "storage_before" not in details:
+                        details["storage_before"] = migration_storage(con, db)
 
                 with control:
                     maintenance.record(control, kind, "running", pid, details, start=action != "resume")

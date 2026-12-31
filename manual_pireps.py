@@ -2,6 +2,8 @@
 deliver its booked cargo, move the aircraft and pilot to the arrival airport and close the booking."""
 import base64, binascii, json, re, time
 from datetime import datetime, timezone
+import pirep_telemetry
+
 from flask import request, jsonify, Response
 
 import acmi_fleet
@@ -81,7 +83,7 @@ def review(va, report_id, body):
                     return jsonify(error="The rotation sector no longer matches its booking."), 409
                 d['manual']['completed'] = completed
         con.execute('UPDATE pireps SET review_status=?,review_note=?,reviewed_at=?,detail=? WHERE id=?',
-                    ('Accepted' if action=='accept' else 'Rejected',note,time.time(),json.dumps(d),report_id))
+                    ('Accepted' if action=='accept' else 'Rejected',note,time.time(),pirep_telemetry.serialize_detail(d),report_id))
         if action == 'reject' and (d.get('soc') or d.get('soc_rotation')):
             con.execute("UPDATE pireps SET booking_key=NULL WHERE id=?", (report_id,))
     return jsonify(ok=True)
@@ -272,7 +274,7 @@ def register(app, va):
                 d=json.loads(r['detail'] or '{}');out=(d.get('manual') or {}).get('departed') or (d.get('oooi') or {}).get('out')
                 if out and abs(float(out)-start)<1800: return jsonify(error='A report already exists for this flight. Ask staff to review it.'),409
             detail={'manual':{'departed':start,'submitted':now,'reason':reason,'evidence_note':evidence_note,'has_screenshot':bool(image)},'oooi':{},'breakdown':[]}
-            data=dict(filed_at=now,mission_id='MANUAL',mission_title='Manual flight report',category='Manual',flight_number=flight,aircraft=aircraft,registration=tail,airframe=tail,asset_id=frame['asset_id'],dep=dep,arr=arr,planned_arr=arr,block_min=minutes,flight_min=None,distance_nm=None,fuel_used_lbs=None,payload_lbs=0,landing_rate=None,landing_g=None,score=None,grade='Unscored',status='Manual',points=0,demo=0,source='Manual',remarks=reason,detail=json.dumps(detail),pilot_id=pid,review_status='Pending',flags=json.dumps(['Manual report: no ACARS telemetry. Staff review required.']),bonus_points=0,revenue=None,cost=None,profit=None)
+            data=dict(filed_at=now,mission_id='MANUAL',mission_title='Manual flight report',category='Manual',flight_number=flight,aircraft=aircraft,registration=tail,airframe=tail,asset_id=frame['asset_id'],dep=dep,arr=arr,planned_arr=arr,block_min=minutes,flight_min=None,distance_nm=None,fuel_used_lbs=None,payload_lbs=0,landing_rate=None,landing_g=None,score=None,grade='Unscored',status='Manual',points=0,demo=0,source='Manual',remarks=reason,detail=pirep_telemetry.serialize_detail(detail),pilot_id=pid,review_status='Pending',flags=json.dumps(['Manual report: no ACARS telemetry. Staff review required.']),bonus_points=0,revenue=None,cost=None,profit=None)
             held = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
             booking = json.loads(held[0]) if held else {}
             mission = booking.get("mission") or {}
@@ -290,7 +292,7 @@ def register(app, va):
                     return jsonify(error="A report already exists for this dated flight."),409
                 detail["soc"] = sector
                 data.update(mission_id=mission["id"], mission_title=mission["title"],
-                            detail=json.dumps(detail), booking_key=key)
+                            detail=pirep_telemetry.serialize_detail(detail), booking_key=key)
             elif (basic := mission.get("soc_basic")) and match == (
                     booking["flight_number"], mission["origin"]["icao"], mission["destination"]["icao"],
                     booking["aircraft"], booking.get("airframe")):
@@ -301,7 +303,7 @@ def register(app, va):
                     return jsonify(error="A report already exists for this Basic booking."),409
                 detail["soc_basic"] = basic
                 data.update(mission_id=mission["id"], mission_title=mission["title"],
-                            detail=json.dumps(detail), booking_key=key)
+                            detail=pirep_telemetry.serialize_detail(detail), booking_key=key)
             elif not (booking and not sector and match == (
                     booking["flight_number"], mission["origin"]["icao"], mission["destination"]["icao"],
                     booking["aircraft"], booking.get("airframe"))):
@@ -317,7 +319,7 @@ def register(app, va):
                     and match[:4] == (booking.get("flight_number"), (mission.get("origin") or {}).get("icao"),
                                       (mission.get("destination") or {}).get("icao"), booking.get("aircraft"))):
                 detail["manual"]["booking_at"] = booking["requested_at"]
-                data["detail"] = json.dumps(detail)
+                data["detail"] = pirep_telemetry.serialize_detail(detail)
             keys=list(data);cur=con.execute('INSERT INTO pireps ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',list(data.values()));rid=cur.lastrowid
             if image: con.execute('INSERT INTO manual_pirep_evidence VALUES (?,?,?)',(rid,mime,image))
         return jsonify(ok=True,id=rid),201
