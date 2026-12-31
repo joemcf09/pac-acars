@@ -54,6 +54,13 @@ with A.db() as con:
 check("the track is thinned for the map", 2 < len(f["track"]) <= 170 and f["track"][-1] == [track[-1][0], track[-1][1]], len(f["track"]))
 check("the destination is given for the line to it", f.get("arr_pos") and len(f["arr_pos"]) == 2)
 
+# Each visible flight keeps its own elapsed time since the last report.
+A.SESSIONS["PAC0001"] = {**A.SESSIONS["PAC0002"], "remote": {"flight": "PAC5678"}, "remote_seen": time.time()-45}
+last_reports = {flight["flight"]: flight["seen"] for flight in pilot.get("/api/live").get_json()["flights"]}
+check("each flight displays its own position age", abs(last_reports["PAC5678"]-last_reports["PAC4321"]-45) <= 2,
+      last_reports)
+A.SESSIONS.pop("PAC0001")
+
 print("Visitors")
 check("hidden from visitors by default", guest.get("/api/live").status_code == 401)
 check("pilots can't make it public", pilot.post("/api/settings", json={"live_map_public": True}).status_code == 403)

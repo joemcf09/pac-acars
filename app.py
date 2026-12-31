@@ -7478,7 +7478,7 @@ def live_flights(member=True, *, booking_keys=False):
              "lat": round(live["lat"], 4), "lon": round(live["lon"], 4), "alt_ft": round(live.get("alt_ft") or 0),
              "gs": round(live.get("gs") or 0), "hdg": round(live.get("hdg") or 0), "on_ground": bool(live.get("on_ground")),
              "phase": st.get("phase"), "phase_label": st.get("phase_label") or "", "dtg_nm": st.get("dtg_nm"),
-             "track": _thin(st.get("track")), "seen": round(now - (sess.get("remote_seen") or now))}
+             "track": _thin(st.get("track")), "seen": round(now - (seen or now))}
         dest = AIRPORTS.get(f["arr"] or "")
         if dest:
             f["arr_pos"] = [dest["lat"], dest["lon"]]
