@@ -19,6 +19,12 @@ LEVELS = ((100, "Full"), (85, "Congested"), (60, "Busy"), (0, "Normal"))
 PHYSICAL_STATES = "'AT_STATION','HELD_AT_STATION','BOOKED','AWAITING_PARTNER'"
 
 
+def migrate(con):
+    con.execute(f"""CREATE INDEX IF NOT EXISTS idx_warehouse_physical_stock
+        ON cargo_shipments(current_station, reserved_booking_key, gross_weight_lbs)
+        WHERE status IN ({PHYSICAL_STATES})""")
+
+
 def capacity(station, config=None):
     override = config["overrides"].get(station, {}).get("capacity_lbs") if config else None
     return override if override is not None else HUBS.get(station, STATION_LBS)

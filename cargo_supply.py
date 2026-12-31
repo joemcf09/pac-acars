@@ -709,7 +709,8 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                 before_origin += rate
                 expected += rate * shed
         details[region] = dict(configured_pct=pct, nominal_lbs_day=nominal[region], allocated_lbs_day=budgets[region],
-                               eligible_existing_lbs_day=normal_by_region[region], supplemental_lbs_day=supplement,
+                               eligible_target_lbs_day=offered, eligible_existing_lbs_day=normal_by_region[region],
+                               supplemental_lbs_day=supplement,
                                combined_lbs_day=normal_by_region[region]+supplement,
                                expected_supplemental_lbs_day=expected,
                                **({"origin_pressure_lbs_day": before_origin-expected}

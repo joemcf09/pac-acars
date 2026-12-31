@@ -71,14 +71,19 @@ def profile(code, configuration=None):
 
 
 def group_limits(layout, equipment):
+    return _group_limits(layout["gross_limit_lbs"], layout["usable_m3"], layout["equipment"][0], equipment)
+
+
+@lru_cache(maxsize=1024)
+def _group_limits(position_gross, cube, primary_equipment, equipment):
+    """Reuse scalar limits derived from the shipped equipment catalogue."""
     specification = REFERENCE["equipment"][equipment]
     gross_limit = specification["max_gross_kg"]
-    gross = min(layout["gross_limit_lbs"], math.floor(gross_limit * KG_TO_LB)) if gross_limit else layout["gross_limit_lbs"]
+    gross = min(position_gross, math.floor(gross_limit * KG_TO_LB)) if gross_limit else position_gross
     tare = round((specification["tare_kg"] or 0) * KG_TO_LB)
-    cube = layout["usable_m3"]
     # A narrower pallet in a wide hold is still limited by its own footprint.
     base = specification["base_in"]
-    reference_base = REFERENCE["equipment"][layout["equipment"][0]]["base_in"]
+    reference_base = REFERENCE["equipment"][primary_equipment]["base_in"]
     if base and reference_base:
         cube *= min(1, math.prod(base) / math.prod(reference_base))
     if specification["usable_m3"]:

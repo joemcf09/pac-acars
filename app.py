@@ -614,6 +614,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
             ON staff_role_audit (action, role_id, audit_id)""")
         transfers.migrate(con)
         cargo_network.migrate(con)
+        warehouses.migrate(con)
         cargo_daily.migrate(con)
         cargo_retention.migrate(con)
         cargo_departures.migrate(con)

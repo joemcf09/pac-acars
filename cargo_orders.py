@@ -13,7 +13,7 @@ timetable worker runs stocking. Legacy stocking follows the existing cargo page 
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import json
 import math
@@ -681,18 +681,27 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         for market, demand, target, _ in draws:
             ref = market.customer_ref
             region = demand.destination.region
+            outcome = tender_outcomes[region] if tender_outcomes is not None else None
             if ref and ref not in customers:
                 customers[ref] = schedule_planning.customer(con, ref)
+
+            def reject(reason):
+                if outcome is not None:
+                    outcome["rejected"][reason] += 1
+                return False
 
             def admit(shipment, units, onward):
                 nonlocal count, lbs, budget
                 weight = shipment["weight_lbs"]
-                if organic and (shipment.get("non_commercial") or weight > budget or weight > regional.get(region, 0)):
-                    return False
-                if lbs + weight > cap or not all(can_load_order(leg, fleet, pilot, now, shipment, units, load_limit,
-                                                               templates=templates)
-                                                  for leg in market.legs):
-                    return False
+                if organic and shipment.get("non_commercial"):
+                    return reject("Non-commercial equipment")
+                if organic and (weight > budget or weight > regional.get(region, 0)):
+                    return reject("Remaining allowance cannot fit AWB")
+                if lbs + weight > cap:
+                    return reject("Origin warehouse cannot fit AWB")
+                if not all(can_load_order(leg, fleet, pilot, now, shipment, units, load_limit, templates=templates)
+                           for leg in market.legs):
+                    return reject("Sector packing or payload")
                 if organic:
                     budget -= weight
                     regional[region] -= weight
@@ -704,15 +713,27 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             individual = daily_mode and organic
             maximum_lbs = min(budget, regional.get(region, 0), cap-lbs) if individual else None
             if individual and maximum_lbs < cargo_daily.MIN_WHOLE_AWB_LBS:
+                reject("Headroom or allowance below whole-AWB minimum")
                 continue
+            before = lbs
+            prior_rejections = sum(outcome["rejected"].values()) if outcome is not None else 0
             made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, randomizer, now,
                                           customers.get(ref), admit, settings=settings, organic_export=organic,
                                           strategic_native=strategic_native, payload_limit=load_limit,
                                           individual=individual, maximum_lbs=maximum_lbs)
-            if tender_outcomes is not None:
-                outcome = tender_outcomes[region]
+            if outcome is not None:
                 outcome["attempts"] += 1
                 outcome["accepted_awbs"] += len(made)
+                admitted = lbs - before
+                outcome["admitted_lbs"] += admitted
+                if admitted:
+                    # The stock transaction owns this queue snapshot. Later strategic sources
+                    # may use this same sector as a connecting leg.
+                    first = market.first["destination"]["icao"]
+                    sector = origin, first
+                    waiting[sector] = waiting.get(sector, 0) + admitted
+                elif sum(outcome["rejected"].values()) == prior_rejections:
+                    reject("Tender preparation yielded no whole AWB")
             result["created"] += len(made)
             result["season"] += len(made) if seasonal else 0
         return budget
@@ -814,7 +835,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         if curve:
             regional = {region: max(0, detail["expected_supplemental_lbs_day"] - credited[origin].get(region, 0))
                         for region, detail in plan.report["distribution"].items()}
-        outcomes = defaultdict(lambda: {"attempts": 0, "accepted_awbs": 0}) if daily_mode else None
+        outcomes = defaultdict(lambda: {"attempts": 0, "accepted_awbs": 0, "admitted_lbs": 0,
+                                       "rejected": Counter()}) if daily_mode else None
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
         if eligible and pressure > 0 and budget > 0:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")
@@ -826,6 +848,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             ceiling = warehouses.native_ceiling(origin, config, curve)
             result["strategic_allowances"][origin] = dict(credited_lbs=credited[origin], remaining_lbs=regional,
                 already_on_hand_lbs=carryover[origin], outcomes=outcomes,
+                mode="additional" if config["overrides"][origin].get("organic_export_additional") else "floor",
                 origin_headroom_lbs=max(0, ceiling-occupied.get(origin, (0, 0))[1]), **plan.report)
     return result
 

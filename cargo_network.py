@@ -72,6 +72,8 @@ def migrate(con):
                   ON cargo_movements(shipment_id,id) WHERE event_type='FLIGHT_ARRIVAL'""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_receipt_report_period
                   ON cargo_movements(event_time,shipment_id) WHERE event_type='ORDER_RECEIVED'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_receipt_first
+                  ON cargo_movements(shipment_id,event_time) WHERE event_type='ORDER_RECEIVED'""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_delivery_report_period
                   ON cargo_movements(event_time,shipment_id,pirep_id)
                   WHERE event_type='FLIGHT_ARRIVAL' AND status IN ('DELIVERED','DELIVERED_LATE')""")
@@ -315,20 +317,24 @@ def automatic_progress(item, origin, destination):
 
 def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, release_fields=False):
     """Station inventory before applying a flight's routing policy."""
-    chosen = "" if shipment_ids is None else "AND id IN (SELECT value FROM json_each(?))"
-    args = [str(origin or "").upper(), now, pilot_id or ""]
+    source = "cargo_shipments"
+    args = []
     if shipment_ids is not None:
+        # For a reviewed manifest, look up the exact rows before applying the
+        # live station, availability and claim filters.
+        source = """(SELECT DISTINCT value FROM json_each(?)) AS wanted
+                    CROSS JOIN cargo_shipments ON cargo_shipments.id=wanted.value"""
         args.append(json.dumps(shipment_ids))
-    args.extend((pilot_id or "", now))
+    args.extend((str(origin or "").upper(), now, pilot_id or "", pilot_id or "", now))
     receipt = """, CASE WHEN booking_key LIKE 'ORDER:%' THEN (
         SELECT details FROM cargo_movements WHERE shipment_id=cargo_shipments.id AND event_type='ORDER_RECEIVED'
         ORDER BY event_time,id LIMIT 1) END AS receipt""" if release_fields else ""
     return con.execute(f"""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
         commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, source_awb, security_status,
         updated_at, handling {receipt}
-        FROM cargo_shipments
+        FROM {source}
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
-          AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?) {chosen}
+          AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?)
         ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", args).fetchall()
 
 
@@ -481,10 +487,12 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
     validate_transfer_ids(shipment_ids)
     if booking_key:
         allowed = {}
+        rows = {row["id"]: row for row in con.execute("""SELECT id, awb, origin, destination, current_station,
+            status, shipper, consignee, commodity, pieces, gross_weight_lbs, reserved_booking_key,
+            data, booking_key, source_awb, security_status FROM cargo_shipments
+            WHERE id IN (SELECT value FROM json_each(?))""", (json.dumps(shipment_ids),))}
         for shipment_id in shipment_ids:
-            row = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-                commodity, pieces, gross_weight_lbs, reserved_booking_key, data, booking_key, source_awb, security_status
-                FROM cargo_shipments WHERE id=?""", (shipment_id,)).fetchone()
+            row = rows.get(shipment_id)
             if (not row or row["current_station"] != str(origin or "").upper() or row["status"] != "BOOKED"
                     or row["reserved_booking_key"] != booking_key):
                 raise ValueError(f"Transfer shipment {shipment_id} is no longer reserved on this flight.")

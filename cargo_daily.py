@@ -294,10 +294,11 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
     remaining_by_origin = defaultdict(set)
     for market, _ in selected:
         remaining_by_origin[market.origin].add(market.destination)
-    start, cpu = time.monotonic(), time.process_time()
+    start, cpu = time.monotonic(), time.thread_time()
 
     def time_left():
-        return time.monotonic()-start < PLAN_ELAPSED_S and time.process_time()-cpu < PLAN_CPU_S
+        # Foreground loadsheets and settlement must not consume the stocker's CPU budget.
+        return time.monotonic()-start < PLAN_ELAPSED_S and time.thread_time()-cpu < PLAN_CPU_S
 
     for market, previous in selected:
         if not time_left():
