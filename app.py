@@ -579,6 +579,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         manual_pireps.migrate(con)
         import auth
         auth.migrate(con)
+        import planning_credentials
+        planning_credentials.migrate(con)
         import fleet_market
         fleet_market.migrate(con)
         import academy_content
@@ -9797,6 +9799,8 @@ import diagnostic_backups
 diagnostic_backups.register(app, globals())
 import database_maintenance_api
 database_maintenance_api.register(app, lambda: Path(DB_PATH).resolve(), last_verified_backup, lambda: BACKUP_DIR)
+import planning_api
+planning_api_service = planning_api.register(app, lambda: DB_PATH, globals())
 import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))

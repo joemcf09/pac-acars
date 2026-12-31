@@ -2827,6 +2827,48 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .staff-feature p { margin: 4px 0; }
 .staff-feature-workflow, .staff-otto-feature { margin-top: 14px; }
 .staff-feature-group summary { cursor: pointer; font-weight: 700; }
+[data-planning-admin] .planning-onboarding {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 20px;
+  row-gap: 6px;
+}
+[data-planning-admin] .planning-onboarding dt { font-weight: 700; }
+[data-planning-admin] .planning-onboarding dd { margin: 0; overflow-wrap: anywhere; }
+[data-planning-admin] dialog {
+  width: min(36rem, calc(100% - 32px));
+  max-height: 88dvh;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--white);
+}
+[data-planning-admin] dialog :is(input:not([type=checkbox]), textarea) { width: 100%; }
+[data-planning-admin] dialog .row { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  [data-planning-admin] .planning-onboarding { grid-template-columns: 1fr; }
+  [data-planning-admin] .planning-onboarding dd { margin-bottom: 8px; }
+  [data-planning-key-list] { overflow: visible; max-height: none; }
+  [data-planning-key-list] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-planning-key-list] :is(table, tbody) { display: block; }
+  [data-planning-key-list] tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  [data-planning-key-list] td { padding: 6px 4px; border: 0; overflow-wrap: anywhere; }
+  [data-planning-key-list] td:nth-child(n+3) { grid-column: 1 / -1; }
+  [data-planning-key-list] .row { flex-wrap: wrap; }
+}
+
 .staff-feature-feedback:empty { display: none; }
 .staff-feature-dialog { width: min(460px, calc(100% - 28px)); padding: 20px; max-height: 90dvh;
   color: var(--ink); background: var(--card); border: 1px solid var(--line); }
