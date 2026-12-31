@@ -119,12 +119,17 @@ def aog_pool(cargo):
         [("Aircraft spares", ["AOG"], None)]
 
 
+@lru_cache(maxsize=1024)
+def _keyword_pattern(key):
+    wildcard = key.endswith("*")
+    prefix = key[:-1] if wildcard else key
+    return re.compile(r"(?<![a-z])" + re.escape(prefix) + ("" if wildcard else r"(s|es)?(?![a-z])"))
+
+
 def keyword_hit(key, text):
     """A keyword matches whole words only (plurals allowed): "tent" is not in "content", "hospital" not in "hospitality".
     A trailing * matches the start of a word ("pharma*" finds "pharmaceuticals")."""
-    if key.endswith("*"):
-        return re.search(r"(?<![a-z])" + re.escape(key[:-1]), text) is not None
-    return re.search(r"(?<![a-z])" + re.escape(key) + r"(s|es)?(?![a-z])", text) is not None
+    return _keyword_pattern(key).search(text) is not None
 
 
 _LEAD_IN = re.compile(r"^(with|for|in|on|under|from|to|of|a|an|the|loaded|staged|bound)\b", re.I)
@@ -659,6 +664,16 @@ def uses_buildup(booking):
     return (mission.get("unified_persistent_cargo") is True and not mission.get("contract")
             and not rotation.get("technical_origin") and aircraft in uld_load.REFERENCE["aircraft"]
             and uld_load.mode.get() != "baseline")
+
+
+def copy_empty_transfer_sheet(template):
+    """Copy the working fields of an empty sheet for an unsaved packing trial."""
+    if template["positions"] or template["shipments"] or template["dg"] or template.get("onward"):
+        return deepcopy(template)
+    result = dict(template, positions=[], shipments=[], dg=[], weights=dict(template["weights"]))
+    if template.get("load_control"):
+        result["load_control"] = dict(template["load_control"])
+    return result
 
 
 def attach_transfers(d, shipments, booking, *, packing_state=None):

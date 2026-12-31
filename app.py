@@ -6112,6 +6112,15 @@ def pick_runway(icao, min_ft, wx):
 
 
 def suggest_alternate(dest, min_ft, *, nearby=None):
+    if nearby is None and AIRPORTS is _ALTERNATE_AIRPORTS:
+        match = next(((d, icao) for _, d, icao, runway in _scheduled_alternates(dest["icao"], dest["lat"], dest["lon"])
+                      if runway >= min_ft), None)
+        if match is None:
+            return None
+        d, icao = match
+        airport = AIRPORTS[icao]
+        return {"icao": icao, "name": airport["name"], "city": airport.get("city"),
+                "distance_nm": round(d), "rwy_ft": airport.get("rwy_ft")}
     cands = []
     for icao, a in AIRPORTS.items() if nearby is None else nearby:
         if icao == dest["icao"] or (a.get("rwy_ft") or 0) < min_ft or a.get("size") not in ("L", "M"):
@@ -6127,16 +6136,27 @@ def suggest_alternate(dest, min_ft, *, nearby=None):
     return {"icao": icao, "name": a["name"], "city": a.get("city"), "distance_nm": round(d), "rwy_ft": a.get("rwy_ft")}
 
 
-@lru_cache(maxsize=8192)
+@lru_cache(maxsize=4096)
+def _scheduled_alternates(icao, lat, lon):
+    """Reuse immutable geometry across equipment with different runway requirements."""
+    latitude = math.floor(lat)
+    candidates = []
+    for band in range(latitude - 5, latitude + 6):
+        for key, airport in _ALTERNATES_BY_LATITUDE.get(band, ()):
+            if key == icao or airport.get("size") not in ("L", "M") or abs(airport["lat"] - lat) > 4.2:
+                continue
+            distance = gc_distance_nm(lat, lon, airport["lat"], airport["lon"])
+            if aircraft_performance.MIN_ALTERNATE_NM <= distance <= 250:
+                candidates.append((airport["size"] != "L", distance, key, airport.get("rwy_ft") or 0))
+    return tuple(sorted(candidates))
+
+
 def scheduled_alternate_nm(icao, lat, lon, min_ft):
-    nearby = None
-    if AIRPORTS is _ALTERNATE_AIRPORTS:
-        # Every airport within the 4.2-degree latitude check falls in these bins.
-        latitude = math.floor(lat)
-        nearby = (record for band in range(latitude - 5, latitude + 6)
-                  for record in _ALTERNATES_BY_LATITUDE.get(band, ()))
-    alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft, nearby=nearby)
-    return alternate["distance_nm"] if alternate else 150
+    if AIRPORTS is not _ALTERNATE_AIRPORTS:
+        alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft)
+        return alternate["distance_nm"] if alternate else 150
+    return next((round(distance) for _, distance, _, runway in _scheduled_alternates(icao, lat, lon)
+                 if runway >= min_ft), 150)
 
 
 def scheduled_payload_limit(route, code):

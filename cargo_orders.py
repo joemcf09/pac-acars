@@ -14,7 +14,6 @@ timetable worker runs stocking. Legacy stocking follows the existing cargo page 
 from __future__ import annotations
 
 from collections import defaultdict
-from copy import deepcopy
 from datetime import datetime, timezone
 import json
 import math
@@ -535,7 +534,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, 
                 key = (route["id"], route["origin"]["icao"], route["destination"]["icao"], code, ceiling)
                 if key not in templates:
                     templates[key] = dispatch.generate(booking, fleet, pilot)
-                sheet = deepcopy(templates[key])
+                sheet = dispatch.copy_empty_transfer_sheet(templates[key])
             dispatch.attach_transfers(sheet, [item], booking)
         except ValueError:
             continue

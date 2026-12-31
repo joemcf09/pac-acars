@@ -235,11 +235,12 @@ def target_for(config, period, route, lane, reference):
 def stock(con, origin, routes, now, *, destinations=None, accept=None, separate_strategic=False):
     """Credit a shipment only to its final market at its current station."""
     ready, committed = defaultdict(float), defaultdict(float)
-    rows = con.execute("""SELECT id,awb,booking_key,destination,status,gross_weight_lbs,pieces,data,
+    destination_filter = "" if destinations is None else "AND destination IN (SELECT value FROM json_each(?))"
+    args = (origin,) if destinations is None else (origin, json.dumps(sorted(destinations)))
+    rows = con.execute(f"""SELECT id,awb,booking_key,destination,status,gross_weight_lbs,pieces,data,
         claimed_by,claimed_until,reserved_booking_key,security_status FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION','BOOKED')
-          AND (? IS NULL OR destination IN (SELECT value FROM json_each(?)))""",
-        (origin, filter_json := json.dumps(sorted(destinations)) if destinations is not None else None, filter_json))
+        {destination_filter}""", args)
     for row in rows:
         item = dict(row)
         data = item["data"] = cargo_network.shipment_data(row["data"])
