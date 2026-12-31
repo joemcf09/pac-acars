@@ -1371,17 +1371,21 @@ def register(app, context, clock=None):
         actor, _ = access(con, OTTO_DISPATCH)
         if actor is None:
             return jsonify(error="Otto dispatch permission and confirmation are required."), 403
-        if ((snapshot is not None or expected_error is not None)
-                and actor == planning_actor
-                and time.monotonic() - started < 2
-                and con.execute("PRAGMA data_version").fetchone()[0] == version
-                and context["database_identity"](context["DB_PATH"]) == database
-                and context["_fleet_file_stamp"]() == fleet and context["ROUTES"] is routes
-                and context["settings"]() == rules):
-            if expected_error is not None:
-                raise expected_error
-            return jsonify(id=commit(con, body, actor, context, now, prepared=snapshot))
-        return jsonify(id=commit(con, body, actor, context, clock()))
+        try:
+            if ((snapshot is not None or expected_error is not None)
+                    and actor == planning_actor
+                    and time.monotonic() - started < 2
+                    and con.execute("PRAGMA data_version").fetchone()[0] == version
+                    and context["database_identity"](context["DB_PATH"]) == database
+                    and context["_fleet_file_stamp"]() == fleet and context["ROUTES"] is routes
+                    and context["settings"]() == rules):
+                if expected_error is not None:
+                    raise expected_error
+                return jsonify(id=commit(con, body, actor, context, now, prepared=snapshot))
+            return jsonify(id=commit(con, body, actor, context, clock()))
+        except otto_planning.AirspaceError as exc:
+            con.rollback()
+            return zone_error(exc, actor)
 
     import otto_priorities
     import otto_rotations
