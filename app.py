@@ -7463,7 +7463,7 @@ def live_flights(member=True, *, booking_keys=False):
     if not reporting:
         return []
     with closing(db()) as con:
-        rows = con.execute("""SELECT current.value AS pilot_id, b.data, b.requested_at, p.name
+        rows = con.execute("""SELECT current.value AS pilot_id, b.data, b.requested_at, p.id AS named_pilot, p.name
             FROM json_each(?) AS current
             LEFT JOIN bookings b ON b.pilot_id=current.value
             LEFT JOIN pilots p ON ? AND p.id=current.value""", (json.dumps(list(reporting)), member)).fetchall()
@@ -7483,7 +7483,7 @@ def live_flights(member=True, *, booking_keys=False):
         if dest:
             f["arr_pos"] = [dest["lat"], dest["lon"]]
         if member:
-            f.update(pilot_id=pid, pilot=row["name"] if row["name"] is not None else pid, reg=b.get("airframe"), mission=m.get("title", ""),
+            f.update(pilot_id=pid, pilot=row["name"] if row["named_pilot"] is not None else pid, reg=b.get("airframe"), mission=m.get("title", ""),
                      cargo=m.get("cargo", ""))
         if booking_keys and b.get("requested_at") == remote.get("requested_at") and b.get("requested_at"):
             f["booking_at"] = b["requested_at"]

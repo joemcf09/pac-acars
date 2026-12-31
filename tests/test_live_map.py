@@ -44,6 +44,13 @@ f = d["flights"][0] if d["flights"] else {}
 check("a flying pilot appears", len(d["flights"]) == 1 and f["flight"] == "PAC4321", d)
 check("with position, altitude, speed and heading", (f["lat"], f["alt_ft"], f["gs"], f["hdg"]) == (40.1, 35012, 456, 271), f)
 check("members see who's flying and the cargo", f.get("pilot") == "Bob Member" and f.get("reg") == "N001PC" and f.get("cargo") == m.get("cargo"))
+with A.db() as con:
+    con.execute("UPDATE pilots SET name=NULL WHERE id='PAC0002'")
+null_name = pilot.get("/api/live").get_json()["flights"][0]
+check("a legacy unnamed pilot keeps the existing null display name", "pilot" in null_name and null_name["pilot"] is None)
+with A.db() as con:
+    con.execute("UPDATE pilots SET name='Bob Member' WHERE id='PAC0002'")
+
 check("the track is thinned for the map", 2 < len(f["track"]) <= 170 and f["track"][-1] == [track[-1][0], track[-1][1]], len(f["track"]))
 check("the destination is given for the line to it", f.get("arr_pos") and len(f["arr_pos"]) == 2)
 
