@@ -20,6 +20,7 @@ import cargo_intelligence as intelligence
 import cargo_management as management
 import cargo_markets
 import cargo_orders
+import cargo_worker
 import cargo_station_admin
 import cargo_supply
 import company
@@ -65,6 +66,16 @@ def stock_status(con, config, legacy, now, unified, attempt):
     stock_check = maintenance["tasks"].get("Cargo stocking", {})
     activity = maintenance["state"]
     worker_ready = activity not in ("unavailable", "stopped", "delayed")
+    heartbeat = maintenance["heartbeat_at"]
+    heartbeat_age = maintenance["heartbeat_age_seconds"]
+    current_task = maintenance["current_task"]
+    if attempt.get("dedicated"):
+        heartbeat = attempt.get("heartbeat")
+        heartbeat_age = max(0, now-heartbeat) if heartbeat is not None else None
+        worker_ready = heartbeat_age is not None and heartbeat_age <= cargo_worker.STALE_SECONDS
+        activity = "running" if worker_ready else "delayed" if heartbeat else "unavailable"
+        current_task = attempt.get("stage")
+        stock_check = {"state": activity, "next_check": attempt.get("next_poll_at")}
     next_eligible = clock["next_eligible"]
     last_success = clock["last_stocked"]
     due = next_eligible is None or next_eligible <= now
@@ -85,8 +96,8 @@ def stock_status(con, config, legacy, now, unified, attempt):
     else:
         state = "waiting"
     return dict(**clock, state=state, last_cycle=cargo_orders.last_stock_result(con), last_attempt=attempt or None,
-                worker=dict(heartbeat_at=maintenance["heartbeat_at"], heartbeat_age_seconds=maintenance["heartbeat_age_seconds"],
-                            activity=activity, current_task=maintenance["current_task"], stocking=stock_check,
+                worker=dict(heartbeat_at=heartbeat, heartbeat_age_seconds=heartbeat_age,
+                            activity=activity, current_task=current_task, stocking=stock_check,
                             state="healthy" if worker_ready else "stale" if activity == "delayed" else "unavailable",
                             otto_checked_at=health.get("otto_checked_at"), otto_error=health.get("otto_error"),
                             otto_activity=worker_health.snapshot("otto")["state"]),

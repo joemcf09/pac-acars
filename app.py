@@ -23,6 +23,7 @@ from functools import lru_cache
 
 import pickle
 import sqlite3
+import sys
 import time
 import hmac
 import hashlib
@@ -69,6 +70,8 @@ import acmi_operations
 import cargo_demand
 import cargo_management
 import cargo_daily
+import cargo_admission
+import cargo_worker
 import cargo_retention
 import cargo_departures
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
@@ -8885,6 +8888,8 @@ def daily_stock_payload(con):
 
 
 def stock_attempt():
+    if cargo_worker.dedicated():
+        return cargo_worker.health(sys.modules[__name__])
     with _stock_attempt_lock:
         try:
             identity = database_identity(Path(DB_PATH))
@@ -8902,18 +8907,23 @@ def _report_stock_attempt(identity, attempt, result):
             _last_stock_attempt = dict(database=identity, at=attempt, result=result)
 
 
-def stock_cargo_orders(*, background=False, force=False, release_reservations=True):
+def stock_cargo_orders(*, background=False, force=False, release_reservations=True, dedicated_owner=False,
+                       progress=lambda *_: None):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
     attempt, identity = time.time(), None
     try:
         rules = settings()
         unified = cargo_orders.enabled(rules)
+        if background and cargo_worker.dedicated() and not dedicated_owner:
+            return {"created": 0, "withdrawn": 0}
         if unified != background and not force:
             return {"created": 0, "withdrawn": 0}
         if release_reservations:
             release_idle_cargo()
         if not unified and not cargo_orders.policy(rules)["enabled"]:
             return {"created": 0, "withdrawn": 0}
+        if background and cargo_admission.enabled(rules):
+            return cargo_admission.stock(sys.modules[__name__], progress)
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")
@@ -9991,9 +10001,18 @@ def start_background_workers():
         _background_started = True
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
+    if cargo_worker.dedicated():
+        stop_stock = threading.Event()
+        atexit.register(stop_stock.set)
+        threading.Thread(target=cargo_worker.supervise, args=(sys.modules[__name__], stop_stock), daemon=True).start()
+    def maintain_stock():
+        if cargo_worker.dedicated():
+            return release_idle_cargo()
+        return stock_cargo_orders(background=True)
+
     threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings),
                      kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
-                             "maintain_cargo": lambda: stock_cargo_orders(background=True)},
+                             "maintain_cargo": maintain_stock},
                      daemon=True).start()
     threading.Thread(target=schedules.otto_watcher, args=(db, app.logger),
                      kwargs={"context": globals()}, daemon=True).start()

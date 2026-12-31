@@ -174,7 +174,8 @@ def _truck_final(route, rng):
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
                distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None,
-               payload_limit=None, revised_allocation=False, prepared=None, departure=None, individual=False):
+               payload_limit=None, revised_allocation=False, prepared=None, departure=None, individual=False,
+               deterministic=False):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
                   if (room := order_capacity(route, code, fleet, payload_limit))}
@@ -262,7 +263,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             if legacy_lbs+weight >= legacy_limit:
                 continue
             legacy_lbs += weight
-        sid = uuid.uuid4().hex
+        sid = (uuid.uuid5(uuid.NAMESPACE_URL, f"PAC stock|{now}|{origin}|{path}|{seed}|{s['awb']}").hex
+               if deterministic else uuid.uuid4().hex)
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
         promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
         deadline = now + max(promise_seconds, transit_minutes * 60)
@@ -457,12 +459,14 @@ def intermediate_rollover_report(con, now):
     return out
 
 
-def withdraw_stale(con, now, *, intermediate_enabled=True, shipment_ids=None, writer_deadline=None):
+def withdraw_stale(con, now, *, intermediate_enabled=True, shipment_ids=None, writer_deadline=None, check_writer=None):
     """Use the original promise and grace. New intermediate custody requires an accepted arrival."""
     gone, commercial, lost, onward = 0, 0, 0, 0
     if shipment_ids == []:
         return gone
     for row, data, deadline, disposition in rollover_candidates(con, now, shipment_ids=shipment_ids):
+        if check_writer is not None:
+            check_writer()
         if writer_deadline is not None and time.monotonic() >= writer_deadline:
             break
         if disposition == "intermediate":
@@ -544,7 +548,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, 
 
 def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None,
                  organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None,
-                 individual=False):
+                 individual=False, prepared=None):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
@@ -572,6 +576,8 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
                  payload_lbs=max(500, round(prepared_lbs)))
     public = cargo_supply.public_native_market(market)
     eligible = public and not season
+    if prepared is not None:
+        start = len(prepared)
     made = make_order(con, route, fleet, pilot, rng, now, season, admission=admission, onward=market.onward,
                       customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
                       commodity_mix=eligible and commodity_catalog.enabled(settings),
@@ -581,7 +587,9 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
                       **({"manual_stock": manual_stock, "distribution": market.distribution} if manual_stock else {}),
                       **({"strategic_native": True} if strategic_native and public else {}),
                       **({"distribution": market.distribution, "organic_export": True} if organic_export else {}),
-                      individual=individual, maximum_lbs=maximum_lbs)
+                      individual=individual, maximum_lbs=maximum_lbs, prepared=prepared, deterministic=prepared is not None)
+    if prepared is not None:
+        made = [data["shipment_id"] for data, _ in prepared[start:]]
     return made, season is not None
 
 
@@ -604,7 +612,7 @@ def strategic_tender_limit(choices, frequencies, budget, regional, visit_days, q
 
 
 def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None,
-                  daily_markets=None, daily_network=None):
+                  daily_markets=None, daily_network=None, admission_plan=None):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
     import cargo_daily
     import schedule_planning
@@ -651,7 +659,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     stations = sorted(network.edges)
     if not stations:
         return result
-    occupied = warehouses.admission_inventory(con)
+    occupied = (dict(admission_plan.occupancy) if admission_plan is not None else warehouses.admission_inventory(con))
     waiting = {} if daily_mode else cargo_supply.waiting_by_sector(con)
     if daily_mode:
         stations = [origin for origin in stations if cargo_supply.export_target(config, origin, HUBS)]
@@ -720,7 +728,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, randomizer, now,
                                           customers.get(ref), admit, settings=settings, organic_export=organic,
                                           strategic_native=strategic_native, payload_limit=load_limit,
-                                          individual=individual, maximum_lbs=maximum_lbs)
+                                          individual=individual, maximum_lbs=maximum_lbs,
+                                          **({"prepared": admission_plan.strategic} if admission_plan is not None else {}))
             if outcome is not None:
                 outcome["attempts"] += 1
                 outcome["accepted_awbs"] += len(made)
@@ -805,6 +814,14 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         waiting = cargo_supply.waiting_by_sector(con, stations=queue_stations)
     else:
         waiting = cargo_supply.waiting_by_sector(con)
+    if admission_plan is not None:
+        for lane, pounds in admission_plan.ordinary_credits.items():
+            origin, destination = lane
+            if origin in sources:
+                standard_received[origin][destination] = standard_received[origin].get(destination, 0) + pounds
+        for lane, pounds in admission_plan.ordinary_queue.items():
+            if lane[0] in queue_stations:
+                waiting[lane] = waiting.get(lane, 0) + pounds
 
     result["organic_export_lbs"] = {}
     if daily_mode:

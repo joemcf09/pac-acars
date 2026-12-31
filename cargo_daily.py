@@ -283,12 +283,12 @@ def queue_reference(markets):
     return load
 
 
-def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
-    """Prepare work under a CPU/wall budget before the application takes the writer."""
+def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, snapshot=None):
+    """Prepare whole tenders; a shared snapshot plans the complete bounded market window."""
     period = int(now // DAY)
     inventory, templates, batch = {}, {}, []
     selected = eligible_rows(con, markets, period)
-    occupied = warehouses.admission_inventory(con) if selected else {}
+    occupied = dict(snapshot) if snapshot is not None else warehouses.admission_inventory(con) if selected else {}
     curve = warehouse_pressure.active_curve(config)
     opening_pressure = {}
     remaining_by_origin = defaultdict(set)
@@ -297,6 +297,8 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
     start, cpu = time.monotonic(), time.thread_time()
 
     def time_left():
+        if snapshot is not None:
+            return True  # Market count, outstanding pounds and whole-tender attempts bound the work.
         # Foreground loadsheets and settlement must not consume the stocker's CPU budget.
         return time.monotonic()-start < PLAN_ELAPSED_S and time.thread_time()-cpu < PLAN_CPU_S
 
@@ -384,7 +386,8 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
                 cargo_orders.make_order(con, route, fleet, pilot, rng, now, admission=admit, individual=True,
                     config=config, target_weight=size, maximum_lbs=min(room - admitted, net),
                     commodity_mix=commodity_catalog.enabled(settings), revised_tariff=cargo_tariffs.enabled(settings),
-                    payload_limit=lambda _route, _code: gross, revised_allocation=True, prepared=prepared)
+                    payload_limit=lambda _route, _code: gross, revised_allocation=True, prepared=prepared,
+                    deterministic=snapshot is not None)
                 if not prepared and rejected == sum(rejects.values()):
                     rejects["Tender failed before admission"] += 1
                 if not prepared:
@@ -414,7 +417,7 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
     return batch, len(selected)
 
 
-def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work=None):
+def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work=None, snapshot=None, check_writer=None):
     period = int(now // DAY)
     batch, queued = work if work is not None else plan_batch(con, markets, routes, fleet, pilot, settings, config, now)
     start = time.monotonic()
@@ -422,14 +425,17 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
     curve = warehouse_pressure.active_curve(config)
     opening_pressure = {}
     airport_allowed = cargo_orders.stock_airport_filter(con, settings, now)
-    onboard = warehouses.onboard_cargo(con) if batch else {}
+    onboard = warehouses.onboard_cargo(con) if batch and snapshot is None else {}
     for market, ready, committed, allowance, planned, attempts, rejects, reason in batch:
-        if time.monotonic()-start >= WRITER_S:
+        if check_writer is not None:
+            check_writer()
+        elif time.monotonic()-start >= WRITER_S:
             break
         origin, destination = market.origin, market.destination
         key = period, origin, destination
         if origin not in occupancy:
-            occupancy[origin] = warehouses.admission_inventory(con, origin, onboard=onboard)[origin][1]
+            occupancy[origin] = (snapshot.get(origin, (0, 0)) if snapshot is not None
+                                 else warehouses.admission_inventory(con, origin, onboard=onboard)[origin])[1]
             if curve:
                 opening_pressure[origin] = warehouses.native_pressure(origin, occupancy[origin], config, curve)
         ceiling = warehouses.native_ceiling(origin, config, curve)
@@ -451,7 +457,9 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
                                                         opening_pressure[origin]) if curve else left
         admitted, count = 0, 0
         for data, receipt in planned:
-            if time.monotonic()-start >= WRITER_S:
+            if check_writer is not None:
+                check_writer()
+            elif time.monotonic()-start >= WRITER_S:
                 reason = "Writer budget exhausted"
                 break
             weight = data["weight_lbs"]
