@@ -6224,12 +6224,12 @@ def learned_dow(code, pilot_id=None, *, con=None):
     return _learned_dow(code, "", con=con)
 
 
-def _learned_dow(code, pilot_id, *, con=None):
+def _learned_dow(code, pilot_id, *, con=None, profile=None, fresh=False):
     key = (code, pilot_id)
     hit = _DOW_CACHE.get(key)
-    if hit and time.time() - hit[0] < 600:
+    if not fresh and hit and time.time() - hit[0] < 600:
         return hit[1]
-    mtow = (FLEET.get(code) or {}).get("mtow_lbs") or 0
+    mtow = (profile if profile is not None else FLEET.get(code) or {}).get("mtow_lbs") or 0
     vals = []
     try:
         with (closing(db()) if con is None else nullcontext(con)) as source:
@@ -6257,7 +6257,8 @@ def _learned_dow(code, pilot_id, *, con=None):
         vals.sort()
         mid = len(vals) // 2
         out = {"dow": round(vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2), "flights": len(vals), "mine": bool(pilot_id)}
-    _DOW_CACHE[key] = (time.time(), out)
+    if not fresh:
+        _DOW_CACHE[key] = (time.time(), out)
     return out
 
 
@@ -6328,16 +6329,17 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None, con=None):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None, con=None,
+                  profile=None, estimate_dow=True):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
-    ac = FLEET.get(code) or {}
+    ac = profile if profile is not None else FLEET.get(code) or {}
     max_pl = int(ac.get("max_payload_lbs") or 0)
     if not max_pl:
         return 0
     dow = dry_weight_lbs
-    if dow is None:
+    if dow is None and estimate_dow:
         learned = learned_dow(code, pilot_id, con=con)
         dow = round(learned["dow"], -2) if learned else None
     import people
@@ -8816,11 +8818,12 @@ def commercial_connectivity(con, now, *, days=None):
     return offers
 
 
-def stock_payload_limit(route, code, *, con=None):
+def stock_payload_limit(route, code, *, con=None, fleet_snapshot=None, dry_weight=None):
     if route.get("rotation_path"):
-        return rotations.path_payload(route, code, lambda leg, kind: stock_payload_limit(leg, kind, con=con))
+        return rotations.path_payload(route, code, lambda leg, kind: stock_payload_limit(
+            leg, kind, con=con, fleet_snapshot=fleet_snapshot, dry_weight=dry_weight))
     mission = cargo_orders.empty_offer(route)
-    aircraft = FLEET[code]
+    aircraft = (fleet_snapshot if fleet_snapshot is not None else FLEET)[code]
     origin, destination = mission["origin"], mission["destination"]
     distance = gc_distance_nm(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
     # Warehouse capacity needs the release fuel estimate, not a cruise recommendation.
@@ -8831,7 +8834,8 @@ def stock_payload_limit(route, code, *, con=None):
         return 0
     return transfer_room(mission, code, {
         "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],
-    }, pilot_id="", con=con)
+    }, pilot_id="", con=con, **(dict(profile=aircraft, estimate_dow=False, dry_weight_lbs=dry_weight(code))
+                                 if fleet_snapshot is not None else {}))
 
 
 _stock_attempt_lock = threading.Lock()
@@ -8873,11 +8877,19 @@ def daily_export_graph(routes, rules, config):
     return graph
 
 
-def daily_stock_payload(con):
+def daily_stock_payload(con, *, fleet_snapshot=None):
     """Use the same empty commercial-sector capacity for stocking and demand previews."""
     @lru_cache(maxsize=None)
+    def dry_weight(code):
+        value = _learned_dow(code, "", con=con, profile=fleet_snapshot[code], fresh=True)
+        return round(value["dow"], -2) if value else None
+
+    @lru_cache(maxsize=None)
     def station_payload(origin, destination, code):
-        return stock_payload_limit(dict(origin=AIRPORTS[origin], destination=AIRPORTS[destination]), code, con=con)
+        route = dict(origin=AIRPORTS[origin], destination=AIRPORTS[destination])
+        if fleet_snapshot is not None:
+            return stock_payload_limit(route, code, con=con, fleet_snapshot=fleet_snapshot, dry_weight=dry_weight)
+        return stock_payload_limit(route, code, con=con)
 
     def payload(route, code):
         if route.get("rotation_path"):

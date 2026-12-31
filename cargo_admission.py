@@ -79,13 +79,14 @@ def execute_window(runtime, con, settings, now, progress):
     occupancy = warehouses.admission_inventory(con)
     routes = runtime.daily_stock_routes(con, cycle, settings, identity)
     cargo_orders.learn(routes)
-    payload = runtime.daily_stock_payload(con)
-    markets = cargo_daily.build(con, routes, runtime.FLEET, config, cycle, payload)
+    fleet = runtime.programme_fleet()
+    payload = runtime.daily_stock_payload(con, fleet_snapshot=fleet)
+    markets = cargo_daily.build(con, routes, fleet, config, cycle, payload)
     graph = runtime.daily_export_graph(routes, settings, config)
     if graph is not None:
         cargo_orders.accounts.refresh(con, cycle)
     pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
-    work, plan, strategic = allocate(con, markets, routes, runtime.FLEET, pilot, settings, config, cycle,
+    work, plan, strategic = allocate(con, markets, routes, fleet, pilot, settings, config, cycle,
                                      payload, graph, occupancy)
     intermediate = settings.get("cargo_intermediate_rollover_enabled", True) is True
     expiry = sorted(row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, cycle)
@@ -109,7 +110,7 @@ def execute_window(runtime, con, settings, now, progress):
         if time.perf_counter() - writer >= WRITER_BUDGET:
             raise WriterBudget("Atomic admission exceeded its writer budget")
 
-    daily = cargo_daily.replenish(con, markets, routes, runtime.FLEET, pilot, settings, config, cycle,
+    daily = cargo_daily.replenish(con, markets, routes, fleet, pilot, settings, config, cycle,
                                   work=work, snapshot=occupancy, check_writer=check_writer)
     if daily["created"] != sum(len(row[4]) for row in work[0]):
         raise StalePlan("Committed ordinary intake differs from its strategic credits")
