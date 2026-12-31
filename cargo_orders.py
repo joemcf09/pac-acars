@@ -175,7 +175,7 @@ def _truck_final(route, rng):
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
                distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None,
                payload_limit=None, revised_allocation=False, prepared=None, departure=None, individual=False,
-               deterministic=False):
+               deterministic=False, shipper_rates=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
                   if (room := order_capacity(route, code, fleet, payload_limit))}
@@ -254,7 +254,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             shipments.enrich(dict(d, shipments=[s]))
             doc = s["awb_doc"]
             doc["track"] = [event for event in doc["track"] if event["code"] in ("BKD", "RCS")]
-        if (not individual or organic_export) and not s.get("non_commercial") and not accounts.keeps_order(s["shipper"]["name"], rng):
+        if (not individual or organic_export) and not s.get("non_commercial") and not accounts.keeps_order(s["shipper"]["name"], rng, shipper_rates):
             continue        # an unhappy account booked this one with another carrier
         if admission and not admission(s, units, onward):
             continue
@@ -548,7 +548,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, 
 
 def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None,
                  organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None,
-                 individual=False, prepared=None):
+                 individual=False, prepared=None, shipper_rates=None):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
@@ -587,7 +587,7 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
                       **({"manual_stock": manual_stock, "distribution": market.distribution} if manual_stock else {}),
                       **({"strategic_native": True} if strategic_native and public else {}),
                       **({"distribution": market.distribution, "organic_export": True} if organic_export else {}),
-                      individual=individual, maximum_lbs=maximum_lbs, prepared=prepared, deterministic=prepared is not None)
+                      individual=individual, maximum_lbs=maximum_lbs, prepared=prepared, deterministic=prepared is not None, shipper_rates=shipper_rates)
     if prepared is not None:
         made = [data["shipment_id"] for data, _ in prepared[start:]]
     return made, season is not None
@@ -730,7 +730,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                                           customers.get(ref), admit, settings=settings, organic_export=organic,
                                           strategic_native=strategic_native, payload_limit=load_limit,
                                           individual=individual, maximum_lbs=maximum_lbs,
-                                          **({"prepared": admission_plan.strategic} if admission_plan is not None else {}))
+                                          **({"prepared": admission_plan.strategic, "shipper_rates": admission_plan.shipper_rates}
+                                             if admission_plan is not None else {}))
             if outcome is not None:
                 outcome["attempts"] += 1
                 outcome["accepted_awbs"] += len(made)

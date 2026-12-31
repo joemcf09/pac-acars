@@ -45,6 +45,7 @@ class Allocation:
     ordinary_credits: Counter = field(default_factory=Counter)
     ordinary_queue: Counter = field(default_factory=Counter)
     dependencies: set = field(default_factory=set)
+    shipper_rates: dict = field(default_factory=dict)
 
     def strategic_occupancy(self):
         dependencies = self.dependencies
@@ -107,7 +108,7 @@ def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_l
                         if rules.get(cargo_daily.ORDINARY, True) else ([], 0))
     else:
         rows, queued, ordinary_requirements = ordinary
-    dependencies = set()
+    dependencies, shipper_rates = set(), {}
 
     def strategy_for(plan, *, requirements_only=False):
         return cargo_orders.unified_stock(con, routes, fleet, pilot, config, {},
@@ -115,7 +116,7 @@ def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_l
             daily_markets=markets, daily_network=graph, admission_plan=plan, requirements_only=requirements_only)
 
     def project(batch, shared_opening):
-        plan = Allocation(dict(occupancy), shared_opening, dependencies=dependencies)
+        plan = Allocation(dict(occupancy), shared_opening, dependencies=dependencies, shipper_rates=shipper_rates)
         for market, _, _, _, tenders, *_ in batch:
             for data, _ in tenders:
                 plan.add_ordinary(market.origin, data)
@@ -276,6 +277,15 @@ def checkpoints(con, cycle):
     return con.execute("SELECT * FROM cargo_stock_batches WHERE cycle=? ORDER BY batch", (cycle,)).fetchall()
 
 
+def common_config(config):
+    return {key: value for key, value in config.items() if key != "overrides"}
+
+
+def origin_config(config, selected):
+    stations = {code for market, _ in selected for code in (market.origin, market.destination)}
+    return {code: config["overrides"].get(code) for code in stations}
+
+
 def prepare_window(runtime, con, settings, now, progress, previous):
     cycle = int(now // cargo_orders.TICK_S) * cargo_orders.TICK_S
     identity = runtime.database_identity(runtime.DB_PATH)
@@ -316,7 +326,7 @@ def prepare_window(runtime, con, settings, now, progress, previous):
             markets = cargo_daily.build(shared, routes, fleet, config, cycle, payload)
         graph = runtime.daily_export_graph(routes, settings, config)
         if graph is not None and not strategic_done:
-            cargo_orders.accounts.refresh(strategy_reads, cycle, prepared=True)
+            cargo_orders.accounts.refresh(con, cycle, prepared=True)
         pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
         selected = [(market, row) for market, row in cargo_daily.eligible_rows(con, markets, cycle // cargo_daily.DAY)
                     if market.origin not in completed] if settings.get(cargo_daily.ORDINARY, True) else []
@@ -325,11 +335,13 @@ def prepare_window(runtime, con, settings, now, progress, previous):
             by_origin[market.origin].append((market, row))
         ordinary, reuses = {}, 0
         requirements = Counter()
-        reusable = previous and previous.settings == settings and previous.config == config and previous.cycle == cycle
+        reusable = (previous and previous.settings == settings and previous.cycle == cycle
+                    and common_config(previous.config) == common_config(config))
         for origin, selected_rows in by_origin.items():
             pounds = occupancy.get(origin, (0, 0))[1]
             cached = previous.ordinary.get(origin) if reusable else None
             if (cached and cached.selected == selected_rows and cached.pounds == pounds
+                    and origin_config(previous.config, selected_rows) == origin_config(config, selected_rows)
                     and previous.fleet == fleet and previous.routes == routes and cached.inputs.matches(con)):
                 ordinary[origin] = cached
                 reuses += 1
@@ -349,6 +361,10 @@ def prepare_window(runtime, con, settings, now, progress, previous):
         else:
             work, allocation, strategy = allocate(strategy_reads, markets, routes, fleet, pilot, settings, config, cycle,
                                                   payload, graph, occupancy, ordinary=(rows, len(rows), requirements))
+        if allocation.shipper_rates:
+            observed = allocation.shipper_rates
+            strategy_reads.projections["shipper_retention"] = (
+                lambda source, _: cargo_orders.accounts.retention_rates(source, cycle, observed), observed)
         expiry = sorted(row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, cycle)
                         if disposition == "origin" or disposition == "intermediate"
                         and settings.get("cargo_intermediate_rollover_enabled", True) is True)
@@ -441,21 +457,23 @@ def validate_group(con, plan, origins, strategic, cache, stats, version):
     if cache.get("version") != version:
         config = cargo_management.current(con, plan.settings, cargo_orders.policy(plan.settings))[0]
         stats["dependency_reads"] += len(plan.shared_reads.rows) + len(plan.shared_reads.projections)
-        if (config != plan.config or cargo_daily.publication_revision(con) != plan.publication
+        if (common_config(config) != common_config(plan.config) or cargo_daily.publication_revision(con) != plan.publication
                 or not plan.shared_reads.matches(con)):
             raise StalePlan("Commercial configuration or feasible schedule inputs changed")
-        cache.update(version=version, occupancy=warehouses.admission_inventory(con))
+        cache.update(version=version, config=config, occupancy=warehouses.admission_inventory(con))
     live = cache["occupancy"]
     scope = origins | plan.allocation.dependencies if strategic else origins
     changed = {origin for origin in scope if live.get(origin, (0, 0))[1] != plan.occupancy.get(origin, (0, 0))[1]}
     for origin in sorted(origins - changed):
         inputs = plan.ordinary[origin].inputs
         stats["dependency_reads"] += len(inputs.rows)
-        if not inputs.matches(con):
+        selected = plan.ordinary[origin].selected
+        if (origin_config(cache["config"], selected) != origin_config(plan.config, selected)
+                or not inputs.matches(con)):
             changed.add(origin)
     if strategic:
-        stats["dependency_reads"] += len(plan.strategic_reads.rows)
-        if changed or not plan.strategic_reads.matches(con):
+        stats["dependency_reads"] += len(plan.strategic_reads.rows) + len(plan.strategic_reads.projections)
+        if changed or cache["config"] != plan.config or not plan.strategic_reads.matches(con):
             return None
     return origins - changed
 
@@ -583,8 +601,6 @@ def stock(runtime, progress=lambda *_: None):
             with closing(runtime.db()) as con:
                 con.execute("PRAGMA busy_timeout=150")
                 return execute_window(runtime, con, rules, time.time(), progress)
-        except WriterBudget:
-            raise  # A coupled group can retry on the next worker poll without losing completed batches.
         except sqlite3.OperationalError as exc:
             if getattr(exc, "sqlite_errorcode", 0) & 255 not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise
