@@ -72,6 +72,7 @@ import cargo_management
 import cargo_daily
 import cargo_admission
 import cargo_worker
+import otto_worker
 import cargo_retention
 import cargo_departures
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
@@ -1059,8 +1060,8 @@ def flight_configuration(rec):
             "dep_config": departure, "arr_config": arrival}
 
 
-def economic_rules(rules):
-    return dict(rules, _fuel_pricing=fuel_pricing.context(rules, AIRPORTS, db))
+def economic_rules(rules, *, con=None):
+    return dict(rules, _fuel_pricing=fuel_pricing.context(rules, AIRPORTS, db, con=con))
 
 
 def prepare_cargo_commercial(con, booking):
@@ -10020,6 +10021,11 @@ def start_background_workers():
         stop_stock = threading.Event()
         atexit.register(stop_stock.set)
         threading.Thread(target=cargo_worker.supervise, args=(sys.modules[__name__], stop_stock), daemon=True).start()
+    if otto_worker.queue.enabled():
+        stop_otto = threading.Event()
+        atexit.register(stop_otto.set)
+        threading.Thread(target=otto_worker.supervise, args=(sys.modules[__name__], stop_otto), daemon=True).start()
+
     def maintain_stock():
         if cargo_worker.dedicated():
             return release_idle_cargo()

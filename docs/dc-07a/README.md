@@ -24,7 +24,7 @@ For target-host acceptance, review `systemctl status` and the effective unit fil
 
 The new branch starts from upstream `a494a22bb4ad70fde1e4d939e24161356eb25b90` with SB-01 and ADM-03. DC-07 legacy disablement remains **NO-GO**. The retirement candidate leaves the earlier organic engine available only as the explicit compatibility path. No research-based organic recalibration is active. The validated departure module comes from the immutable DC-06 head. Final evidence remains in its original branch. [DC-06 final validation](https://github.com/joemcf09/pac-acars/blob/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06/final-validation.md) · [Performance](https://github.com/joemcf09/pac-acars/blob/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06/final-performance.md) · [Machine-readable evidence](https://github.com/joemcf09/pac-acars/tree/1753d30b71152575cbe519228842c76f21a1ea1c/docs/dc-06) · [Hosted checks](https://github.com/joemcf09/pac-acars/actions/runs/52839522118)
 
-[Earlier validation and evidence](validation-results.md) · [Corrective generation validation](generation-correction.md) · [Otto operational acceptance rehearsal](deterministic-admission.md#otto-operational-acceptance-rehearsal). PR #268 remains a draft and supersession requires owner approval after DC-07A passes its gates.
+[Earlier validation and evidence](validation-results.md) · [Corrective generation validation](generation-correction.md) · [Otto operational acceptance rehearsal](deterministic-admission.md#otto-operational-acceptance-rehearsal) · [Bounded Otto execution and rollback](otto-execution.md). PR #268 remains a draft and supersession requires owner approval after DC-07A passes its gates.
 
 **Isolated browser workflows**
 

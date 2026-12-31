@@ -30,6 +30,7 @@ import otto_history
 import otto_load
 import otto_navigation
 import otto_planning
+import otto_queue
 import otto_positioning as positioning
 import fleet_locations
 from otto_state import ACTIVE, HISTORY_TIME
@@ -108,6 +109,7 @@ def source(con, body, context, now, rules):
     if body.get("network") != network:
         raise ValueError("The scheduled booking mode changed. Refresh the dispatch.")
     source_id = bounded_text(body.get("source_id"), "schedule identifier", 128)
+    review_at = context.get("otto_requested_at", now)
     if network == "legacy":
         mission = context["ROUTES"].get(source_id)
         if not dated.ordinary_route(mission):
@@ -117,10 +119,10 @@ def source(con, body, context, now, rules):
             THEN json_extract(data,'$.mission.id')=? AND json_extract(data,'$.mission.category')='Scheduled'
             END LIMIT 1""", (source_id,)).fetchone():
             raise ValueError("A human booking holds this scheduled service.")
-        planned = legacy_time(body.get("departure"), now)
+        planned = legacy_time(body.get("departure"), review_at)
         return network, source_id, mission, planned, None, source_id
     if source_id.startswith(schedule_basic.PREFIX):
-        planned = legacy_time(body.get("departure"), now)
+        planned = legacy_time(body.get("departure"), review_at)
         row = schedule_basic.find(con, source_id, planned if planned is not None else now)
         mission = basic_dispatch_mission(row, context, context["schedule_fleet"]()) if row else None
         current = schedule_basic.find(con, source_id, now)
@@ -679,7 +681,7 @@ def release_view(con, detail, *, itinerary_loads=False):
     return result
 
 
-def commit(con, body, actor, context, now, *, prepared=None):
+def commit(con, body, actor, context, now, *, prepared=None, queued=None):
     config = policy(con)
     requested = bounded_text(body.get("request_key"), "dispatch request identifier", 80)
     found = con.execute("SELECT id,detail FROM otto_flights WHERE actor=? AND request_key=?",
@@ -729,7 +731,7 @@ def commit(con, body, actor, context, now, *, prepared=None):
             sector["schedule"]["out"] += delay
     for index, sector in enumerate([detail, *detail.get("remaining", [])]):
         out = sector["schedule"]["out"]
-        out = now if out is None else out
+        out = now if out is None else max(now, out) if queued else out
         check_released_airspace(con, context, sector, out, planned_arrival(sector, out), index)
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"]):
         raise ValueError("The aircraft was reserved by another operation.")
@@ -738,7 +740,9 @@ def commit(con, body, actor, context, now, *, prepared=None):
         raise ValueError("The ferry offer is no longer open. Plan the itinerary again.")
     if itinerary and booking["flight_number"].startswith("PAC"):
         soc_positioning_numbers.commit(con,itinerary["id"],actor,now)
-    save_sector(con, detail, flight_id, requested, actor, now)
+    if queued:
+        detail["queue"] = queued
+    save_sector(con, detail, flight_id, requested, actor, now, earliest=now if queued else None)
     audit(con, flight_id, actor, "committed", now, now,
         dict(limit=config["maximum"], registration=booking["airframe"], aircraft=booking["aircraft"],
              consolidation_awbs=[item["awb"] for item in booking["dispatch"]["shipments"]
@@ -756,7 +760,8 @@ def save_sector(con, detail, flight_id, request_key, actor, now, earliest=None, 
     if earliest is not None:
         out = max(out, earliest)
     arrive = planned_arrival(detail, out)
-    booking["requested_at"] = out if earliest is not None else now
+    booking["requested_at"] = (detail["queue"]["requested_at"] if "queue" in detail
+                               else out if earliest is not None else now)
     if booking["mission"].get("soc_rotation"):
         cargo_network.claim_rotation_cargo(con, booking, None, owner_key="OTTO:" + flight_id)
     cargo_network.register_booking(con, booking, None, owner_key="OTTO:" + flight_id, now=now)
@@ -842,7 +847,7 @@ def transition(con, row, now):
                                                        va.C, va.C["settings"](), now, held=True)
         if problem:
             raise ValueError(problem)
-        out = max(row["out_at"], now) if rotation else row["out_at"]
+        out = max(row["out_at"], now) if rotation or "queue" in detail else row["out_at"]
         arrival_time = row["in_at"]+out-row["out_at"]
         con.execute("""UPDATE otto_flights SET status='Enroute',departed_at=?,out_at=?,in_at=?,next_at=?,
                        issue=NULL,attempts=0 WHERE id=?""", (out, out, arrival_time, arrival_time, flight_id))
@@ -934,6 +939,7 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, context=None, metrics=N
     writer_ms = commit_ms = max_transition_ms = 0
     interruption = None
     phase = "connection"
+    queued = otto_queue.enabled()
     if limit <= 0:
         return 0, 0
     try:
@@ -944,7 +950,7 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, context=None, metrics=N
                 phase = "due_read"
                 due = con.execute(f"""SELECT next_at FROM otto_flights WHERE {ACTIVE}
                     AND next_at<=? ORDER BY next_at,id LIMIT 1""", (now,)).fetchone()
-                ground = otto_rotations.due(con, now)
+                ground = otto_rotations.due(con, now, queued=queued)
                 if not due and not ground:
                     break
                 earliest = min(row["next_at"] for row in (due, ground) if row is not None)
@@ -961,9 +967,12 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, context=None, metrics=N
                     phase = "transition"
                     row = con.execute(f"""SELECT * FROM otto_flights WHERE {ACTIVE}
                         AND next_at<=? ORDER BY next_at,id LIMIT 1""", (now,)).fetchone()
-                    job = otto_rotations.due(con, now)
-                    if job and (not row or job["next_at"] < row["next_at"]):
-                        otto_rotations.continue_sector(con, job, context, now, logger)
+                    job = otto_rotations.due(con, now, queued=queued)
+                    if job and (not row or (not queued and job["next_at"] < row["next_at"])):
+                        if queued:
+                            otto_queue.continuation(con, job, now)
+                        else:
+                            otto_rotations.continue_sector(con, job, context, now, logger)
                         identity, previous, due_at = job["instance"], job["status"], job["next_at"]
                     elif row:
                         identity, previous, due_at = row["id"], row["status"], row["next_at"]
@@ -1390,6 +1399,7 @@ def register(app, context, clock=None):
     import otto_priorities
     import otto_rotations
 
+    otto_queue.register(app, context, access, clock)
     otto_navigation.register(app, context, access, clock)
     otto_rotations.register(app, context, access, clock)
 
@@ -1523,6 +1533,7 @@ def register(app, context, clock=None):
             return jsonify(network=network, config=config, count=count, summary=summary, page=page, size=size,
                            total=total, history=history if money else None, flights=flights if money else operational_record(flights),
                            can_view_finance=money, can_dispatch=OTTO_DISPATCH in grants, now=clock(),
+                           queue_enabled=otto_queue.enabled() and OTTO_DISPATCH in grants,
                            can_manage_policy=OTTO_POLICY_PATH in grants,
                            confirmation=auth.ensure_website_csrf_scope()
                            if grants & {OTTO_DISPATCH, OTTO_EXPEDITE} else None)
@@ -1855,7 +1866,16 @@ def register(app, context, clock=None):
         try:
             with closing(db()) as con, con:
                 changing = not loadsheet and body["action"] == "commit"
+                if changing and otto_queue.enabled():
+                    con.execute("PRAGMA busy_timeout=1500")
+                    con.execute("BEGIN IMMEDIATE")
+                    actor, _ = access(con, OTTO_DISPATCH)
+                    if actor is None:
+                        return jsonify(error="Otto dispatch permission and confirmation are required."), 403
+                    return otto_queue.acknowledgment(otto_queue.enqueue(con, "dispatch", body, actor, clock()))
                 if changing:
+                    if otto_queue.pending(con):
+                        raise ValueError("Drain the Otto queue before switching to inline dispatch.")
                     return commit_dispatch(con, body)
                 con.execute("BEGIN")
                 actor, _ = access(con, OTTO_DISPATCH)
@@ -1881,6 +1901,11 @@ def register(app, context, clock=None):
             return jsonify(error=str(exc)), 409
         except sqlite3.IntegrityError:
             return jsonify(error="A competing commitment took a requested resource. Refresh the release."), 409
+
+        except sqlite3.OperationalError as exc:
+            if not otto_queue.enabled() or not otto_queue.busy(exc):
+                raise
+            return jsonify(error="Otto queue is temporarily busy. Resubmit this request."), 503
 
     @app.post("/api/staff/otto/<flight_id>/recovery")
     def staff_otto_recovery(flight_id):

@@ -251,10 +251,13 @@ class Pricing:
         return min(item["price"] for item in candidates)
 
 
-def context(settings, airports, db):
+def context(settings, airports, db, *, con=None):
     market = {}
     if uses_market_benchmark(policy_from(settings).get("mode")):
-        with closing(db()) as con:
+        if con is None:
+            with closing(db()) as opened:
+                market = fuel_market.read(opened)
+        else:
             market = fuel_market.read(con)
     return Pricing(settings, airports, market)
 

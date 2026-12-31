@@ -68,3 +68,6 @@ def migrate(con):
         is_default INTEGER NOT NULL CHECK(is_default IN (0,1)), version INTEGER NOT NULL,
         created REAL NOT NULL, updated REAL NOT NULL, validated REAL NOT NULL, actor TEXT NOT NULL)""")
     con.execute("""CREATE INDEX IF NOT EXISTS otto_preferred_pair ON otto_preferred_route(origin,destination,status,is_default)""")
+
+    import otto_queue
+    otto_queue.migrate(con)

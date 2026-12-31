@@ -22,24 +22,32 @@ def dedicated():
     return os.environ.get("PAC_CARGO_WORKER") == "dedicated"
 
 
+def read_health(directory, identity, *, filename):
+    try:
+        result = json.loads((directory / filename).read_text())
+        if result.get("database") == list(identity):
+            return result
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
 def health(runtime):
     try:
-        result = json.loads((runtime.DATA / HEALTH_FILE).read_text())
-        if result.get("database") != list(runtime.database_identity(runtime.DB_PATH)):
-            return {"dedicated": True}
-        return result
-    except (OSError, ValueError):
+        return read_health(runtime.DATA, runtime.database_identity(runtime.DB_PATH),
+                           filename=HEALTH_FILE) or {"dedicated": True}
+    except OSError:
         return {"dedicated": True}
 
 
-def save_health(runtime, state):
-    fd, filename = tempfile.mkstemp(prefix=".cargo-worker-", dir=runtime.DATA)
+def save_health(runtime, state, *, filename=HEALTH_FILE):
+    fd, temporary = tempfile.mkstemp(prefix=".pac-worker-", dir=runtime.DATA)
     try:
         with os.fdopen(fd, "w") as output:
             json.dump(state, output)
-        os.replace(filename, runtime.DATA / HEALTH_FILE)
+        os.replace(temporary, runtime.DATA / filename)
     finally:
-        Path(filename).unlink(missing_ok=True)
+        Path(temporary).unlink(missing_ok=True)
 
 
 def serve(runtime, stop, *, clocked=False):

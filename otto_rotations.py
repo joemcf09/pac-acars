@@ -14,6 +14,7 @@ import cargo_network
 import cargo_orders
 import legacy_otto_rotations as legacy
 import otto
+import otto_queue
 import otto_cargo
 import schedule_operations
 import schedule_rotations as rotations
@@ -237,7 +238,7 @@ def review(con, context, body, actor, now):
     return plan, options, detail, token
 
 
-def dispatch(con, context, body, actor, now):
+def dispatch(con, context, body, actor, now, *, prepared=None, queued=None):
     if body.get("confirmed") is not True:
         raise ValueError("Explicitly confirm dispatch of this rotation.")
     key = otto.bounded_text(body.get("request_key"), "request key", 80)
@@ -251,11 +252,13 @@ def dispatch(con, context, body, actor, now):
         raise ValueError("Otto is disabled in Feature Management.")
     if otto.commitment_count(con) >= config["maximum"]:
         raise ValueError("The configured Otto commitment limit has been reached.")
-    plan, options, detail, token = review(con, context, body, actor, now)
+    plan, options, detail, token = prepared if prepared is not None else review(con, context, body, actor, now)
     if token != body.get("review"):
         raise ValueError("The rotation release changed. Refresh and review current freight and planning.")
     for field in ("zone_ack", "duty_ack", "first_plan", "first_plan_token"):
         options.pop(field, None)
+    if queued:
+        detail["queue"] = queued
     flight_id = launch(con, plan, 0, detail, actor, now)
     con.execute("""INSERT INTO otto_rotation_dispatch(instance,actor,request_key,options,sector,flight,status,updated)
         VALUES(?,?,?,?,0,?,'flight',?)""", (plan["id"], actor, key, otto.encode(options), flight_id, now))
@@ -278,9 +281,44 @@ def completed(con, flight, arrival, booking):
             WHERE instance=? AND flight=?""", (step+1, ready, arrival, identity, flight["id"]))
 
 
-def due(con, now):
-    return con.execute("""SELECT * FROM otto_rotation_dispatch WHERE status='ground' AND next_at<=?
-        ORDER BY next_at,instance LIMIT 1""", (now,)).fetchone()
+def due(con, now, *, queued=False):
+    condition = ""
+    if queued:
+        if not otto.policy(con)["enabled"] or otto_queue.sealed(con) or otto_queue.pending(con) >= otto_queue.limits()["queue"]:
+            return None
+        condition = """AND NOT EXISTS(SELECT 1 FROM otto_dispatch_queue q
+            WHERE q.kind='continuation' AND q.occurrence=json_array('continuation',j.instance,j.sector))"""
+    else:
+        # A mode change with an undrained queue never bypasses its release ownership.
+        condition = """AND NOT EXISTS(SELECT 1 FROM otto_dispatch_queue q
+            WHERE q.kind='continuation' AND q.occurrence=json_array('continuation',j.instance,j.sector)
+            AND q.state IN ('queued','planning','ready','committing','retry'))"""
+    return con.execute(f"""SELECT * FROM otto_rotation_dispatch j WHERE status='ground' AND next_at<=?
+        {condition} ORDER BY next_at,instance LIMIT 1""", (now,)).fetchone()
+
+
+def continuation_plan(con, job, context, now):
+    current = rotations.instance(con, job["instance"])
+    plan = json.loads(current["plan"])
+    tail = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (current["asset"],)).fetchone()
+    if not tail:
+        raise ValueError("The assigned tail is missing. Reconcile the aircraft before continuing.")
+    detail = prepare(con, context, plan, job["sector"], tail["reg"], json.loads(job["options"]), job["actor"], now)
+    return plan, detail
+
+
+def release_continuation(con, job, plan, detail, now):
+    flight = launch(con, plan, job["sector"], detail, job["actor"], now)
+    con.execute("""UPDATE otto_rotation_dispatch SET status='flight',issue=NULL,caution=NULL,flight=?,next_at=NULL,updated=?
+        WHERE instance=?""", (flight, now, job["instance"]))
+    return flight
+
+
+def hold_continuation(con, job, issue, caution, now):
+    con.execute("""UPDATE otto_rotation_dispatch SET status='hold',issue=?,caution=?,next_at=NULL,updated=?
+        WHERE instance=? AND sector=? AND status='ground'""",
+        (issue, otto.encode(caution) if caution and caution.get("level") == "caution" else None,
+         now, job["instance"], job["sector"]))
 
 
 def continue_sector(con, job, context, now, logger):
@@ -291,24 +329,15 @@ def continue_sector(con, job, context, now, logger):
             raise ValueError("Otto is disabled in Feature Management.")
         if con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {otto.ACTIVE}").fetchone()[0] >= policy["maximum"]:
             raise ValueError("The current Otto concurrent flight limit is reached. Resume when a slot is clear.")
-        current = rotations.instance(con, job["instance"])
-        plan = json.loads(current["plan"])
-        tail = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (current["asset"],)).fetchone()
-        if not tail:
-            raise ValueError("The assigned tail is missing. Reconcile the aircraft before continuing.")
-        detail = prepare(con, context, plan, job["sector"], tail["reg"], json.loads(job["options"]), job["actor"], now)
-        flight = launch(con, plan, job["sector"], detail, job["actor"], now)
-        con.execute("""UPDATE otto_rotation_dispatch SET status='flight',issue=NULL,caution=NULL,flight=?,next_at=NULL,updated=?
-            WHERE instance=?""", (flight, now, job["instance"]))
+        plan, detail = continuation_plan(con, job, context, now)
+        release_continuation(con, job, plan, detail, now)
     except (ValueError, RuntimeError, KeyError, TypeError) as error:
         con.execute("ROLLBACK TO otto_rotation_sector")
         issue = str(error) if isinstance(error, ValueError) else "Release reconciliation failed. Review server logs."
         if not isinstance(error, ValueError):
             logger.exception("Otto could not prepare rotation %s sector %s", job["instance"], job["sector"])
         caution = getattr(error, "assessment", None)
-        con.execute("""UPDATE otto_rotation_dispatch SET status='hold',issue=?,caution=?,next_at=NULL,updated=?
-            WHERE instance=?""", (issue, otto.encode(caution) if caution and caution.get("level") == "caution" else None,
-                                  now, job["instance"]))
+        hold_continuation(con, job, issue, caution, now)
     finally:
         con.execute("RELEASE otto_rotation_sector")
 
@@ -335,7 +364,10 @@ def recover(con, job, actor, body, now):
                 options.setdefault("caution", {})[str(job["sector"])] = json.loads(job["caution"])["zones"]
             con.execute("""UPDATE otto_rotation_dispatch SET options=?,status='ground',issue=NULL,caution=NULL,
                 next_at=?,updated=? WHERE instance=?""", (otto.encode(options), now, now, job["instance"]))
+            if otto_queue.enabled():
+                otto_queue.reset_continuation(con, job["instance"], job["sector"], now)
         else:
+            otto_queue.cancel_continuation(con, job["instance"], job["sector"], actor, now, reason)
             interrupt(con, job["instance"], now)
         otto.audit(con, None, actor, "rotation_"+action, now, now, {"rotation": job["instance"], "reason": reason, "planning_method":body.get("planning_method")})
     else:
@@ -414,11 +446,20 @@ def register(app, context, access, clock):
                 body = request.get_json(silent=True)
                 if not isinstance(body, dict):
                     raise ValueError("Submit rotation dispatch details.")
+                if otto_queue.enabled() and body.get("action") != "review":
+                    con.execute("PRAGMA busy_timeout=1500")
                 con.execute("BEGIN IMMEDIATE" if body.get("action") != "review" else "BEGIN")
+                actor, _ = access(con, OTTO_DISPATCH)
+                if not actor:
+                    return jsonify(error="Otto dispatch permission and confirmation are required."), 403
                 if body.get("action") == "review":
                     plan, _, detail, token = review(con, context, body, actor, now)
                     return jsonify(plan=plan, review=token, release=otto.release_view(con, detail), duty=detail.get("duty_preview"))
                 if body.get("action") == "dispatch":
+                    if otto_queue.enabled():
+                        return otto_queue.acknowledgment(otto_queue.enqueue(con, "rotation", body, actor, now))
+                    if otto_queue.pending(con):
+                        raise ValueError("Drain the Otto queue before switching to inline dispatch.")
                     return jsonify(instance=dispatch(con, context, body, actor, now))
                 job = con.execute("SELECT * FROM otto_rotation_dispatch WHERE instance=?", (body.get("rotation"),)).fetchone()
                 if not job:
@@ -433,3 +474,7 @@ def register(app, context, access, clock):
                 con.rollback()
                 return jsonify(error=str(error) if isinstance(error, ValueError) else
                                "This operation changed while it was being reserved. Refresh and try again."), 409
+            except sqlite3.OperationalError as error:
+                if not otto_queue.enabled() or not otto_queue.busy(error):
+                    raise
+                return jsonify(error="Otto queue is temporarily busy. Resubmit this request."), 503

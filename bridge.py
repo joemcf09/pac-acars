@@ -143,12 +143,16 @@ def _set_meta(con, key, value):
     con.execute("INSERT OR REPLACE INTO bridge_meta (key, value) VALUES (?,?)", (key, json.dumps(value)))
 
 
+def network_snapshot(con):
+    return _meta(con, "networks", {}) or {}
+
+
 def load_partners(con=None):
     """Members' networks as last read from the Bridge, for group.partner_cargo (also on start, before any sync)."""
     own = con is None
     con = con or C["db"]()
     try:
-        net = _meta(con, "networks", {}) or {}
+        net = network_snapshot(con)
         group.PARTNERS.update(members=net.get("members") or [], at=net.get("at") or 0)
     except Exception:
         pass

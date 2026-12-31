@@ -44,6 +44,33 @@ if [ "$TARGET" = "$CUR" ]; then
   die "that release is already live ($(basename "$TARGET")). Nothing to do."
 fi
 
+# An older executable cannot resume the new durable queue. Require a sealed,
+# empty queue so an HTTP request cannot race the downgrade check.
+if [ ! -f "$TARGET/otto_queue.py" ] && [ -f "$SHARED_DATA/logbook.db" ]; then
+  if ! python3 - "$SHARED_DATA/logbook.db" <<'PYTHON_OTTO_QUEUE'
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+database = Path(sys.argv[1]).resolve().as_uri()
+try:
+    with closing(sqlite3.connect(database + "?mode=ro", uri=True, timeout=2)) as con, con:
+        con.execute("BEGIN")
+        if con.execute("SELECT 1 FROM sqlite_schema WHERE name='otto_dispatch_queue'").fetchone():
+            if con.execute("""SELECT 1 FROM otto_dispatch_queue
+                WHERE state IN ('queued','planning','ready','committing','retry') LIMIT 1""").fetchone():
+                sys.exit("Otto has uncommitted work. Drain or explicitly cancel every pending release.")
+            if not con.execute("SELECT sealed FROM otto_queue_control WHERE id=1").fetchone()[0]:
+                sys.exit("Seal the Otto queue with otto_worker.py --seal before downgrading.")
+except sqlite3.Error:
+    sys.exit("Could not verify Otto dispatch queue compatibility.")
+PYTHON_OTTO_QUEUE
+  then
+    die "rollback blocked before changing the release links. See docs/dc-07a/otto-execution.md."
+  fi
+fi
+
 # Releases from before recorder separation only read inline PIREP detail.
 # Resolve that compatibility requirement before changing either release link.
 if [ ! -f "$TARGET/pirep_telemetry.py" ] && [ -f "$SHARED_DATA/logbook.db" ]; then

@@ -713,9 +713,9 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
         if (!commercial && !empty.checked) return;
         confirm.disabled = true;
         try {
-          await post(OTTO_API + "/dispatch", {...packet, action:"commit", review:reviewed.review, request_key:key,
+          const release = await post(OTTO_API + "/dispatch", {...packet, action:"commit", review:reviewed.review, request_key:key,
             withdraw_mission:offer?.id});
-          if (active()) await finished();
+          if (active()) await finished(release);
         } catch (error) {
           if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message;
         } finally { confirm.disabled = false; }
