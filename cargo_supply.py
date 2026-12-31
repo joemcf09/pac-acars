@@ -7,6 +7,7 @@ import math
 
 import cargo_demand
 import cargo_management
+import warehouse_pressure
 import cargo_network
 import schedule_operations
 from sim_sources import gc_distance_nm
@@ -357,6 +358,8 @@ def recurring_legs(reputations, published, now, fields=None):
 
 
 def pressure(station, pounds, config=None):
+    if curve := warehouse_pressure.active_curve(config):
+        return warehouses.native_pressure(station, pounds, config, curve)
     # Keep routine staging space usable while tapering tenders more sharply
     # as the shed approaches the existing 85% embargo.
     ceiling = warehouses.admission_fraction(station, config)
@@ -709,6 +712,8 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                                eligible_existing_lbs_day=normal_by_region[region], supplemental_lbs_day=supplement,
                                combined_lbs_day=normal_by_region[region]+supplement,
                                expected_supplemental_lbs_day=expected,
+                               **({"origin_pressure_lbs_day": before_origin-expected}
+                                  if warehouse_pressure.active_curve(config) else {}),
                                queue_and_transfer_lbs_day=max(0, supplement-before_origin),
                                transfer_pressure_lbs_day=blocked_at_transfer, queue_pressure_lbs_day=blocked_in_queue,
                                uncaptured_lbs_day=max(0, budgets[region]-normal_by_region[region]-expected))

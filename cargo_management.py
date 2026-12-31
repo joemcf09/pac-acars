@@ -7,6 +7,7 @@ import math
 
 import cargo_markets
 import staff_roles
+import warehouse_pressure
 from warehouses import CAPACITY_MAX_LBS, CAPACITY_MIN_LBS
 
 ACTION = "cargo_demand_configuration"
@@ -198,7 +199,7 @@ def export_configuration(code, row, airports, reason):
 
 
 def proposed(state, edits, airports):
-    if not isinstance(edits, dict) or set(edits) - {"fields", "participation", "overrides"}:
+    if not isinstance(edits, dict) or set(edits) - {"fields", "participation", "overrides", warehouse_pressure.KEY}:
         raise ValueError("Choose supported demand configuration fields.")
     fields = edits.get("fields", {})
     if not isinstance(fields, dict) or set(fields) - FIELDS.keys():
@@ -212,6 +213,10 @@ def proposed(state, edits, airports):
         result["participation"] = cargo_markets.participation(edits["participation"])
     if "overrides" in edits:
         result["overrides"] = overrides(edits["overrides"], airports)
+    if warehouse_pressure.KEY in edits:
+        if not warehouse_pressure.available():
+            raise ValueError("Experimental warehouse pressure requires an isolated runtime.")
+        result[warehouse_pressure.KEY] = warehouse_pressure.clean(edits[warehouse_pressure.KEY])
     return result
 
 

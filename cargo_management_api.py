@@ -31,6 +31,7 @@ import schedule_operations
 import schedule_planning
 import schedules
 import warehouses
+import warehouse_pressure
 import worker_health
 
 BASE = "/api/staff/cargo-demand"
@@ -430,7 +431,10 @@ def register(app, context):
             return jsonify(configuration=config, revision=revision, invalid_profile=invalid, can_edit=can_edit,
                            can_manage_features=auth.scheduling_administrator(con,pilot), can_edit_legacy=can_edit,
                            confirmation=auth.ensure_website_csrf_scope() if can_edit else None,
-                           modes=modes, legacy=legacy, airports=airport_rows, **management.metadata(),
+                           modes=modes, legacy=legacy, airports=airport_rows,
+                           warehouse_experiment={"available": warehouse_pressure.available(),
+                               "active": bool(warehouse_pressure.active_curve(config)),
+                               "default_curve": warehouse_pressure.DEFAULT_CURVE}, **management.metadata(),
                            **stock_clock(con, time.time(), modes["unified"])), 200, PRIVATE
 
     @app.get(BASE + "/status")
@@ -512,6 +516,9 @@ def register(app, context):
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 if cargo_daily.enabled(st):
                     record = cargo_daily.market_state(con, origin, destination, now)
+                    curve = warehouse_pressure.active_curve(config)
+                    if record and not curve:
+                        record["diagnostics"].pop("warehouse_pressure_factor", None)
                     published = context["daily_stock_routes"](con, now, st, context["database_identity"](context["DB_PATH"]))
                     routes = [route for route in published
                               if (route["origin"]["icao"], route["destination"]["icao"]) == (origin, destination)]
@@ -549,8 +556,7 @@ def register(app, context):
                         GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
                     return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record, proposed=proposed,
                         available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
-                        admission_headroom_lbs=max(0, warehouses.capacity(origin, config) *
-                            warehouses.admission_fraction(origin, config) - occupied))), 200, PRIVATE
+                        admission_headroom_lbs=max(0, warehouses.native_ceiling(origin, config, curve) - occupied))), 200, PRIVATE
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
                 physical = warehouses.physical_inventory(con, conservative=occupied,

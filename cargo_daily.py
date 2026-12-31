@@ -22,6 +22,7 @@ import schedule_operations
 import cargo_orders
 import volume
 import warehouses
+import warehouse_pressure
 
 SETTING = "simplified_daily_cargo"
 ORDINARY = "ordinary_cargo_enabled"
@@ -287,6 +288,8 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
     inventory, templates, batch = {}, {}, []
     selected = eligible_rows(con, markets, period)
     occupied = warehouses.admission_inventory(con) if selected else {}
+    curve = warehouse_pressure.active_curve(config)
+    opening_pressure = {}
     remaining_by_origin = defaultdict(set)
     for market, _ in selected:
         remaining_by_origin[market.origin].add(market.destination)
@@ -327,10 +330,16 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
             old_credit = (original.get("initial_ready_lbs", 0) + original.get("initial_committed_lbs", 0)
                           if original else max(0, previous["target_lbs"]-previous["allowance_lbs"]))
             allowance = max(consumed, target - old_credit) if target != previous["target_lbs"] else previous["allowance_lbs"]
-        ceiling = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
+        ceiling = warehouses.native_ceiling(origin, config, curve)
         available = min(allowance - consumed, target - credited)
         station_lbs = occupied.get(origin, (0, 0))[1]
-        room = min(available, ceiling - station_lbs)
+        if curve:
+            if origin not in opening_pressure:
+                opening_pressure[origin] = warehouses.native_pressure(origin, station_lbs, config, curve)
+            pressured = warehouse_pressure.daily_remaining(allowance, consumed, opening_pressure[origin])
+        else:
+            pressured = available
+        room = min(available, pressured, ceiling - station_lbs)
         admitted, planned, attempts, rejects = 0, [], 0, Counter()
         if not market.capacities:
             reason = "No feasible aircraft"
@@ -341,7 +350,7 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
         elif available < MIN_WHOLE_AWB_LBS:
             reason = "Allowance complete" if available <= 0 else "Whole-AWB rounding"
         elif room < MIN_WHOLE_AWB_LBS:
-            reason = "Warehouse admission limit"
+            reason = "Warehouse pressure budget" if curve and pressured < MIN_WHOLE_AWB_LBS else "Warehouse admission limit"
         else:
             gross_expectation = median(gross for _, gross, _ in market.capacities.values())
             nominal = min(9000, max(MIN_WHOLE_AWB_LBS, gross_expectation * .10))
@@ -390,7 +399,10 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now):
             if available <= admitted:
                 reason = "Allowance complete"
             elif room-admitted < MIN_WHOLE_AWB_LBS:
-                reason = "Warehouse admission limit" if available-room >= MIN_WHOLE_AWB_LBS else "Whole-AWB rounding"
+                if curve and pressured == room and available-room >= MIN_WHOLE_AWB_LBS:
+                    reason = "Warehouse pressure budget"
+                else:
+                    reason = "Warehouse admission limit" if available-room >= MIN_WHOLE_AWB_LBS else "Whole-AWB rounding"
             elif not time_left():
                 reason = "Worker processing budget exhausted"
             else:
@@ -405,6 +417,8 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
     batch, queued = work if work is not None else plan_batch(con, markets, routes, fleet, pilot, settings, config, now)
     start = time.monotonic()
     occupancy, created, visited = {}, 0, 0
+    curve = warehouse_pressure.active_curve(config)
+    opening_pressure = {}
     airport_allowed = cargo_orders.stock_airport_filter(con, settings, now)
     onboard = warehouses.onboard_cargo(con) if batch else {}
     for market, ready, committed, allowance, planned, attempts, rejects, reason in batch:
@@ -414,7 +428,9 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
         key = period, origin, destination
         if origin not in occupancy:
             occupancy[origin] = warehouses.admission_inventory(con, origin, onboard=onboard)[origin][1]
-        ceiling = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
+            if curve:
+                opening_pressure[origin] = warehouses.native_pressure(origin, occupancy[origin], config, curve)
+        ceiling = warehouses.native_ceiling(origin, config, curve)
         if airport_allowed and any(not airport_allowed(code) for reference in market.references
                                    for leg in reference["path"] for code in leg):
             planned, reason = (), "Airspace restriction at a physical sector"
@@ -429,6 +445,8 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
         current = con.execute("""SELECT allowance_lbs,generated_lbs,diagnostics FROM cargo_daily_markets
             WHERE period=? AND origin=? AND destination=?""", key).fetchone()
         left = current["allowance_lbs"] - current["generated_lbs"]
+        admissible = warehouse_pressure.daily_remaining(current["allowance_lbs"], current["generated_lbs"],
+                                                        opening_pressure[origin]) if curve else left
         admitted, count = 0, 0
         for data, receipt in planned:
             if time.monotonic()-start >= WRITER_S:
@@ -437,6 +455,9 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
             weight = data["weight_lbs"]
             if weight > left-admitted:
                 reason = "Allowance already consumed"
+                continue
+            if curve and weight > admissible-admitted:
+                reason = "Warehouse pressure budget"
                 continue
             if occupancy[origin]+weight > ceiling:
                 reason = "Warehouse admission limit"
@@ -452,6 +473,17 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
             initial_ready_lbs=diagnostics.get("initial_ready_lbs", ready),
             initial_committed_lbs=diagnostics.get("initial_committed_lbs", committed),
             occupancy_lbs=occupancy[origin], headroom_lbs=max(0, ceiling-occupancy[origin]))
+        if curve:
+            unpressured = max(0, min(left-admitted, market.target-ready-committed-admitted))
+            remaining = max(0, min(unpressured, admissible-admitted, ceiling-occupancy[origin]))
+            diagnostics.update(warehouse_pressure_factor=opening_pressure[origin],
+                outstanding_allowance_lbs=unpressured, effective_admission_remaining_lbs=remaining,
+                warehouse_withheld_lbs=unpressured-remaining,
+                emergency_ceiling_lbs=ceiling)
+        else:
+            for field in ("warehouse_pressure_factor", "outstanding_allowance_lbs", "effective_admission_remaining_lbs",
+                          "warehouse_withheld_lbs", "emergency_ceiling_lbs"):
+                diagnostics.pop(field, None)
         con.execute("""UPDATE cargo_daily_markets SET generated_lbs=generated_lbs+?, generated_awbs=generated_awbs+?,
             available_lbs=?, committed_lbs=?, last_visit=?, reason=?,diagnostics=? WHERE period=? AND origin=? AND destination=?""",
             (admitted, count, ready+admitted, committed, now, reason, json.dumps(diagnostics), *key))

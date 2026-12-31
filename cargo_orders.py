@@ -26,6 +26,7 @@ import aircraft_performance
 import cargo_demand
 import cargo_markets
 import cargo_management
+import warehouse_pressure
 import cargo_manifest
 import cargo_network
 import cargo_supply
@@ -610,6 +611,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     import schedule_planning
 
     fields = config["fields"]
+    curve = warehouse_pressure.active_curve(config)
     model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
                                      season_factor=1 + fields["season_pct"] / 100)
     result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
@@ -666,7 +668,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None,
               strategic_native=False, tender_outcomes=None):
         count, lbs = occupied.get(origin, (0, 0))
-        cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
+        cap = warehouses.native_ceiling(origin, config, curve)
         organic = budget is not None
         if frequencies is None:
             frequencies = cargo_supply.shared_frequencies(choices)
@@ -810,14 +812,19 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                                             target, ordinary, reference, feasible, **credit, **queue_options)
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
+        if curve:
+            regional = {region: max(0, detail["expected_supplemental_lbs_day"] - credited[origin].get(region, 0))
+                        for region, detail in plan.report["distribution"].items()}
         outcomes = defaultdict(lambda: {"attempts": 0, "accepted_awbs": 0}) if daily_mode else None
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
         if eligible and pressure > 0 and budget > 0:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")
-            available = visit(origin, eligible, pressure, randomizer, budget=budget, regional=regional, tender_outcomes=outcomes)
+            # The soft strategic ceiling already includes origin and commercial transfer pressure.
+            available = visit(origin, eligible, 1 if curve else pressure, randomizer, budget=budget,
+                              regional=regional, tender_outcomes=outcomes)
             result["organic_export_lbs"][origin] = round(budget - available)
         if daily_mode:
-            ceiling = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
+            ceiling = warehouses.native_ceiling(origin, config, curve)
             result["strategic_allowances"][origin] = dict(credited_lbs=credited[origin], remaining_lbs=regional,
                 already_on_hand_lbs=carryover[origin], outcomes=outcomes,
                 origin_headroom_lbs=max(0, ceiling-occupied.get(origin, (0, 0))[1]), **plan.report)

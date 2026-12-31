@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+import warehouse_pressure
+
 HUBS = {"KCVG": 900_000, "KMIA": 600_000, "LIMC": 600_000, "OMDW": 600_000, "VHHH": 600_000, "PANC": 600_000}
 STATION_LBS = 250_000
 CAPACITY_MIN_LBS = 1
@@ -27,6 +29,15 @@ def admission_fraction(station, config, *, unified=True):
         return LEGACY_ADMISSION
     from cargo_management import admission
     return admission(station, config)
+
+
+def native_ceiling(station, config, curve):
+    fraction = curve[-1][0] / 100 if curve else admission_fraction(station, config)
+    return capacity(station, config) * fraction
+
+
+def native_pressure(station, pounds, config, curve):
+    return warehouse_pressure.multiplier(100 * pounds / capacity(station, config), curve)
 
 
 def level(pct):
@@ -206,10 +217,18 @@ def physical_inventory(con, *, conservative=None, onboard=None, human_airborne=(
 def station_capacity(station, config, physical_lbs, admission_used_lbs, *, unified):
     cap = capacity(station, config)
     ceiling = admission_fraction(station, config, unified=unified)
-    return dict(inherited_capacity_lbs=capacity(station), capacity_lbs=cap,
+    result = dict(inherited_capacity_lbs=capacity(station), capacity_lbs=cap,
                 physical_lbs=physical_lbs, occupancy_pct=round(100*physical_lbs/cap, 1),
                 admission_used_lbs=admission_used_lbs, admission_pct=round(100*ceiling, 1),
                 admission_lbs=round(ceiling*cap), admission_headroom_lbs=round(max(0, ceiling*cap-admission_used_lbs)))
+    if unified and (curve := warehouse_pressure.active_curve(config)):
+        limit = native_ceiling(station, config, curve)
+        result.update(warehouse_pressure_factor=native_pressure(station, admission_used_lbs, config, curve),
+                      soft_admission_pct=curve[-1][0], soft_admission_lbs=limit,
+                      soft_admission_headroom_lbs=max(0, limit-admission_used_lbs),
+                      contracted_overflow_used_lbs=max(0, admission_used_lbs-cap),
+                      contracted_overflow_headroom_lbs=max(0, limit-max(cap, admission_used_lbs)))
+    return result
 
 
 def airport_capacities(con, config, stations, *, unified, human_airborne=()):
