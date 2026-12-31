@@ -120,12 +120,12 @@ async function staffPlanningApi() {
   }
 
   function showToken({token, credential}) {
-    const dataset = report.catalogue.find(item => item.scope === "planning:manifest" && credential.scopes.includes(item.scope))
-      || report.catalogue.find(item => credential.scopes.includes(item.scope));
-    testPath = dataset?.path;
-    testButton.disabled = !report.enabled || credential.status !== "enabled" || !testPath;
+    const canDiscover = credential.scopes.includes("planning:manifest");
+    testPath = report.manifest_path;
+    testButton.disabled = !report.enabled || credential.status !== "enabled" || !canDiscover;
     tokenInput.value = token;
-    tokenStatus.textContent = testButton.disabled ? "Enable the API and credential before testing connectivity." : "";
+    tokenStatus.textContent = !canDiscover ? "Manifest scope is required to test connectivity."
+      : testButton.disabled ? "Enable the API and credential before testing connectivity." : "";
     tokenView.showModal();
     tokenInput.select();
   }

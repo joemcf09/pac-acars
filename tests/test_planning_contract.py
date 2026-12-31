@@ -87,9 +87,10 @@ def setup(A, document, monkeypatch):
         library = airspace_reference.library(A.RESOURCE_DATA, A.RESOURCE_DATA, {})
         reference = next(row for row in library.values() if row["kind"] == "country" and row.get("geometry")
                          and len(json.dumps(row["geometry"])) < 8000)
-        zone = {"id": "fixture-zone", "name": "Synthetic policy", "level": "caution", "effective": now-100,
-                "expires": None, "geometry": reference["geometry"], "references": [{"id": reference["id"]}]}
-        airspace_policy.append(con, zone, "published", "SYNTHETIC", "fixture")
+        zone = airspace_policy.validate({"name": "Synthetic policy", "level": "caution", "boundaries": [reference["id"]]},
+                                        library, now=now-100)
+        airspace_policy.append(con, dict(zone, id="fixture-zone"), "published", "SYNTHETIC", "fixture")
+        airspace_policy.append(con, dict(zone, id="fixture-unlicensed", references=[]), "published", "SYNTHETIC", "fixture")
 
     def issue(scopes):
         result = admin.post(ADMIN, json={"name": "Synthetic contract check", "description": "", "enabled": True,
@@ -158,7 +159,11 @@ def test_live_provider_conformance(monkeypatch, caplog):
     route = next(row for row in pages["routes"] if row["source_id"] == basic["sectors"][0]["route_id"])
     assert (route["origin_airport_id"], route["destination_airport_id"]) == ("KCVG", "KLAX")
     assert any(row["reserved_ranges"] == [{"first": 700, "last": 799}] for row in pages["flight-number-policy"])
-    assert any(row["geometry"]["type"] in ("Polygon", "MultiPolygon") for row in pages["airspace"])
+    assert any(row["source_id"] == "fixture-zone" and row["redistribution_permitted"]
+               and row["geometry"]["type"] in ("Polygon", "MultiPolygon") for row in pages["airspace"])
+    assert all(row["source_id"] != "fixture-unlicensed" for row in pages["airspace"])
+    airspace = read("/airspace", common)
+    assert airspace["completeness"] == "partial" and airspace["warnings"]
     assert any(row["value"] == 1 for row in pages["cargo-aggregates"] if row["measure"] == "unique_shipments_delivered")
     daily = [row for row in pages["operations-aggregates"] if row["origin_airport_id"] == "KCVG"]
     for combined in (row for row in daily if row["population"] == "combined"):

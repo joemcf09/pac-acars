@@ -4,6 +4,8 @@ from collections import defaultdict
 import json
 import os
 
+from shapely.geometry import shape as geographic_shape
+
 import acmi_fleet
 import airspace_reference
 import cargo_management
@@ -377,12 +379,16 @@ class Source:
             value = json.loads(row["document"])
             shape, provenance = value.get("geometry"), None
             references = value.get("references") or []
-            if shape and len(references) == 1:
+            if shape and len(references) == 1 and len(json.dumps(shape)) <= 120_000:
                 if library is None:
                     # Use the shipped, licensed references. Imported overlays have no verified redistribution terms.
                     library = airspace_reference.library(self.context["RESOURCE_DATA"], self.context["RESOURCE_DATA"], {})
                 ref = library.get(references[0]["id"], {})
-                if ref.get("geometry") == shape and len(json.dumps(shape)) <= 120_000:
+                licensed = ref.get("geometry")
+                # PAC's editor can orient and reorder rings when it normalizes a
+                # reference. Require the same geographic footprint and a single
+                # shipped reference before using its redistribution terms.
+                if licensed and (licensed == shape or geographic_shape(licensed).equals(geographic_shape(shape))):
                     provenance = pick(ref, "id", "name", "kind", "source", "version", "retrieved", "attribution", "license", "license_url")
             expires = value.get("expires")
             active = self.settings["conflict_zones_enabled"] and row["state"] == "published" and (
