@@ -8,7 +8,21 @@ The provider uses the shared OpenAPI 3.1 document, contract v1.0.0. SHA-256 `848
 - The isolated full retrieval compares every operational SQLite table before and after, excluding Planning API metadata and SQLite internals. A separate assertion verifies the projection connection rejects writes. A refresh following a source rename keeps the original airframe ID and updates the registration.
 - Real Chromium exercises the Staff route, credential issuance, clipboard, authenticated manifest call, editing, disablement, enablement, rotation and revocation. Screenshots are taken after closing the one-time secret dialog. [Desktop](staff-credentials-desktop.png) · [Mobile](staff-credentials-mobile.png)
 - A database initialized by upstream `01c1b52b5d7384ee0fb28e6adb897a1772f84ba2` upgraded in a disposable data directory. The existing airframe row survived, SQLite `integrity_check` returned `ok`, and the upgraded app passed `/up`. The deployment zip test verifies the shipped contract bytes and provider startup in public mode. The shipped Caddy config was adapted locally.
-- C13 and the consumer half of C14 require APS-INT-04. The published APS handoff branch contains the shared contract, and the APS connector was unavailable for cross-application acceptance. PAC and APS interoperability remains unverified.
+- Live testing ran the APS onboarding candidate against an isolated PAC process with real HTTP requests. Both checkouts matched the shared checksum. The APS repository stayed unchanged.
+
+## Live APS acceptance
+
+APS authenticated with a scoped key, discovered the manifest, and retrieved the permitted planning pages from PAC. The reviewed import created an organization, baseline and planning project. It included 6,294 airport references, 13 fleet types, 13 subfleets, 46 airframes, 8 stations or hubs, 1,085 routes, 10 Basic and Advanced services, and two untimed rotation templates. APS retained retrieved economics, maintenance and airspace as source evidence as applicable. A second application of the same review was idempotent.
+
+Renaming a synthetic airframe at the source produced a new snapshot and baseline. The existing APS airframe ID and the previous project's records were preserved. Comparing operational PAC tables before and after retrieval and APS application showed no change. The fixture's deliberate rename was the only source change between the two comparisons.
+
+| Remaining interoperability case | Observed result and required change |
+| --- | --- |
+| Aggregate retrieval | APS sends timestamps for `from` and `to`. PAC returned 400 for both aggregate datasets, as required by the published parameter format. The APS response validator accepted actual PAC aggregate pages requested with UTC calendar dates. The connector needs to send `YYYY-MM-DD` while preserving the exclusive upper bound. |
+| Numbering policy | APS downloaded the SOC block and marked it for review because PAC supplied a null display width and an unknown allocation method. Both values are valid under the contract. APS needs to retain the policy as source evidence or request reviewed values before projecting it into its numbering model. |
+| Timed rotations | APS downloaded the published rotation and required manual review of its fixed timing. Two timed templates and the numbering block were explicitly excluded during the baseline review. Untimed rotations imported successfully. |
+
+The test confirms live manual onboarding and synchronization for the accepted records, cross-organization access denial, and rejection of a revoked PAC credential. The APS background scheduler reported SQLite lock contention during review. Scheduled synchronization remains outside this exercise. Full shared acceptance remains open for the cases above. The findings require no changes to the shared specification.
 
 ## Performance
 
