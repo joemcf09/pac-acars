@@ -2,6 +2,7 @@
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field
+import math
 import os
 from random import Random
 import sqlite3
@@ -33,8 +34,9 @@ def enabled(rules):
 
 @dataclass
 class Allocation:
-    """One copy of physical stock and the ordinary admissions projected onto it."""
+    """Physical stock and the ordinary admissions projected onto it."""
     occupancy: dict
+    opening: dict
     strategic: list = field(default_factory=list)
     ordinary_credits: Counter = field(default_factory=Counter)
     ordinary_queue: Counter = field(default_factory=Counter)
@@ -49,18 +51,120 @@ class Allocation:
             self.ordinary_credits[origin, final] += weight
 
 
+def proportional(ordinary, strategic, capacity):
+    """Divide whole pounds, assigning the fractional remainder to the larger fraction."""
+    total = ordinary + strategic
+    if total <= capacity:
+        return ordinary, strategic
+    if capacity <= 0:
+        return 0, 0
+    exact = capacity * ordinary / total
+    ordinary_share = math.floor(exact + .5)
+    return ordinary_share, capacity - ordinary_share
+
+
+def fit(tenders, remaining):
+    """Take whole AWBs in stable tender order, skipping any too large for the budget."""
+    accepted, held = [], []
+    for tender in tenders:
+        weight = tender[0]["weight_lbs"]
+        if weight <= remaining:
+            accepted.append(tender)
+            remaining -= weight
+        else:
+            held.append(tender)
+    return accepted, held, remaining
+
+
+def work_with_tenders(row, tenders, held):
+    market, ready, committed, allowance, _, attempts, rejects, reason = row
+    return (market, ready, committed, allowance, tenders, attempts, rejects,
+            "Proportional warehouse allocation" if held else reason)
+
+
 def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_limit, graph, occupancy):
-    """Preserve the existing ordinary priority and evaluate strategic residuals on its projected admissions."""
-    work = (cargo_daily.plan_batch(con, markets, routes, fleet, pilot, rules, config, cycle, snapshot=occupancy)
+    """Allocate a single shared physical budget before committing either source."""
+    ordinary_requirements = Counter()
+    rows, queued = (cargo_daily.plan_batch(con, markets, routes, fleet, pilot, rules, config, cycle,
+                                         snapshot=occupancy, requirements=ordinary_requirements)
             if rules.get(cargo_daily.ORDINARY, True) else ([], 0))
-    plan = Allocation(dict(occupancy))
-    for market, _, _, _, tenders, *_ in work[0]:
-        for data, _ in tenders:
-            plan.add_ordinary(market.origin, data)
-    strategy = cargo_orders.unified_stock(con, routes, fleet, pilot, config, {},
-        Random(f"orders|{cycle // cargo_orders.TICK_S}"), cycle, payload_limit, {},
-        settings=rules, daily_markets=markets, daily_network=graph, admission_plan=plan)
-    return work, plan, strategy
+
+    def strategy_for(plan, *, requirements_only=False):
+        return cargo_orders.unified_stock(con, routes, fleet, pilot, config, {},
+            Random(f"orders|{cycle // cargo_orders.TICK_S}"), cycle, payload_limit, {}, settings=rules,
+            daily_markets=markets, daily_network=graph, admission_plan=plan, requirements_only=requirements_only)
+
+    def project(batch):
+        plan = Allocation(dict(occupancy), occupancy)
+        for market, _, _, _, tenders, *_ in batch:
+            for data, _ in tenders:
+                plan.add_ordinary(market.origin, data)
+        return plan
+
+    opening_strategy = strategy_for(project([]), requirements_only=True)
+    curve = warehouse_pressure.active_curve(config)
+    reports, ordinary_budget = {}, {}
+    for origin, report in opening_strategy.get("strategic_allowances", {}).items():
+        capacity = max(0, math.floor(warehouses.native_ceiling(origin, config, curve)
+                                    - occupancy.get(origin, (0, 0))[1]))
+        ordinary, strategic = ordinary_requirements[origin], report["eligible_requirement_lbs"]
+        ordinary_share, strategic_share = proportional(ordinary, strategic, capacity)
+        if strategic and ordinary + strategic > capacity:
+            ordinary_budget[origin] = ordinary_share
+        reports[origin] = dict(capacity_lbs=capacity, ordinary_requirement_lbs=ordinary,
+            strategic_requirement_lbs=strategic, ordinary_initial_lbs=ordinary_share,
+            strategic_initial_lbs=strategic_share)
+
+    initial, held = [], {}
+    for index, row in enumerate(rows):
+        origin = row[0].origin
+        if origin not in ordinary_budget:
+            initial.append(row)
+            continue
+        selected, deferred, ordinary_budget[origin] = fit(row[4], ordinary_budget[origin])
+        initial.append(work_with_tenders(row, selected, deferred))
+        if deferred:
+            held[index] = deferred
+
+    plan = project(initial)
+    strategy = strategy_for(plan)
+    initial_pounds = Counter({origin: plan.occupancy.get(origin, (0, 0))[1] - occupancy.get(origin, (0, 0))[1]
+                              for origin in reports})
+    strategic_pounds = Counter()
+    for data, _ in plan.strategic:
+        strategic_pounds[data["origin"]["icao"]] += data["weight_lbs"]
+    # Strategic tenders were constrained by the actual first pass. Give their
+    # unused room back to ordinary AWBs, then recompute floors and network
+    # pressure against the exact whole ordinary tenders that will be committed.
+    remaining = {origin: report["capacity_lbs"] - initial_pounds[origin] - strategic_pounds[origin]
+                 for origin, report in reports.items()}
+    final = list(initial)
+    released = Counter()
+    for index, tenders in held.items():
+        row = final[index]
+        origin = row[0].origin
+        more, still_held, remaining[origin] = fit(tenders, remaining[origin])
+        released[origin] += sum(data["weight_lbs"] for data, _ in more)
+        if more:
+            final[index] = work_with_tenders(rows[index], row[4] + more, still_held)
+    if any(released.values()):
+        plan = project(final)
+        strategy = strategy_for(plan)
+
+    actual_strategic = Counter()
+    for data, _ in plan.strategic:
+        actual_strategic[data["origin"]["icao"]] += data["weight_lbs"]
+    for origin, report in reports.items():
+        ordinary = initial_pounds[origin] + released[origin]
+        strategic = actual_strategic[origin]
+        report.update(ordinary_first_pass_lbs=initial_pounds[origin], ordinary_admitted_lbs=ordinary,
+                      strategic_admitted_lbs=strategic, ordinary_released_capacity_lbs=released[origin],
+                      strategic_released_capacity_lbs=max(0, strategic - report["strategic_initial_lbs"]),
+                      ordinary_unused_initial_lbs=max(0, report["ordinary_initial_lbs"] - initial_pounds[origin]),
+                      strategic_unused_initial_lbs=max(0, report["strategic_initial_lbs"] - strategic),
+                      unfilled_capacity_lbs=max(0, report["capacity_lbs"] - ordinary - strategic))
+    strategy["proportional_allowances"] = reports
+    return (final, queued), plan, strategy
 
 
 def execute_window(runtime, con, settings, now, progress):
@@ -129,7 +233,7 @@ def execute_window(runtime, con, settings, now, progress):
                                             shipment_ids=expiry, check_writer=check_writer)
     result = dict(strategic, created=daily["created"] + len(plan.strategic), withdrawn=withdrawn,
                   ordinary_admitted=daily["created"], strategic_admitted=len(plan.strategic),
-                  ordinary_admitted_lbs=sum(plan.ordinary_credits.values()),
+                  ordinary_admitted_lbs=sum(data["weight_lbs"] for row in work[0] for data, _ in row[4]),
                   strategic_admitted_lbs=sum(data["weight_lbs"] for data, _ in plan.strategic),
                   daily_markets_visited=daily["markets_visited"], daily_markets_budget_deferred=0,
                   snapshot_revision=version, cycle=cycle, publication_revision=publication,

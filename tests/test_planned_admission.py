@@ -45,6 +45,30 @@ def ledger(app):
                       FROM cargo_shipments ORDER BY awb""")]
 
 
+@pytest.mark.parametrize(("ordinary", "strategic", "capacity", "expected"), [
+    (450_000, 150_000, 300_000, (225_000, 75_000)),
+    (450_000, 150_000, 900_000, (450_000, 150_000)),
+    (450_000, 0, 300_000, (300_000, 0)),
+    (0, 150_000, 30_000, (0, 30_000)),
+    (0, 0, 300_000, (0, 0)),
+    (450_000, 150_000, 0, (0, 0)),
+])
+def test_proportional_budget(ordinary, strategic, capacity, expected):
+    from cargo_admission import proportional
+
+    assert proportional(ordinary, strategic, capacity) == expected
+
+
+def test_only_whole_awbs_consume_released_capacity():
+    from cargo_admission import fit
+
+    tenders = [({"weight_lbs": pounds}, {"id": number}) for number, pounds in enumerate((720, 225, 375))]
+    accepted, held, remaining = fit(tenders, 600)
+    assert accepted == tenders[1:] and held == tenders[:1] and remaining == 0
+    assert fit(held, 700) == ([], held, 700)
+    assert fit(held, 720) == (held, [], 0)
+
+
 def test_delayed_work_retries_to_the_same_whole_awbs(stock_fixture, monkeypatch):
     import cargo_admission
     app = stock_fixture
@@ -71,6 +95,9 @@ def test_delayed_work_retries_to_the_same_whole_awbs(stock_fixture, monkeypatch)
         assert app.cargo_orders._record_stock is original
         answer = cargo_admission.stock(app)
         assert answer["created"] > 0
+        for source, budget in answer["proportional_allowances"].items():
+            assert budget["ordinary_initial_lbs"] + budget["strategic_initial_lbs"] <= budget["capacity_lbs"], source
+            assert budget["ordinary_admitted_lbs"] + budget["strategic_admitted_lbs"] <= budget["capacity_lbs"], source
         assert ledger(app) == results[0]
         assert cargo_admission.stock(app) == {"created": 0, "withdrawn": 0}
 

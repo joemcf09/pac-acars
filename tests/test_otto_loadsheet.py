@@ -111,6 +111,41 @@ def test_cargo_previews_and_stored_release(dispatcher):
     assert historical["positions"] == sheet["positions"] and "position_profiles" not in historical
 
 
+def test_dispatch_revalidates_a_reservation_after_read_only_preparation(dispatcher):
+    import app
+    import otto
+
+    staff, headers = dispatcher
+    with closing(app.db()) as con:
+        assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    frame = stock(app, 1, now=int(time.time()), weight_lbs=1500)[0]
+    shipment = frame[1]
+    packet, preview = submit(staff, headers["X-Otto-Confirmation"], dispatch_body("PAC7001", frame), commit=False)
+    original = otto.prepare
+    preparations = []
+
+    def competing_reservation(*args):
+        preparations.append(True)
+        detail = original(*args)
+        if len(preparations) == 1:
+            with closing(app.db()) as con, con:
+                con.execute("UPDATE cargo_shipments SET reserved_booking_key='TEST-COMPETITOR' WHERE id=?", (shipment,))
+        return detail
+
+    try:
+        with patch.object(otto, "prepare", competing_reservation):
+            result = staff.post("/api/staff/otto/dispatch", headers=headers,
+                                json=dict(packet, action="commit", review=preview["review"]))
+        assert result.status_code == 409, result.get_json()
+        assert len(preparations) == 2
+        with closing(app.db()) as con:
+            assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (shipment,)).fetchone()[0] == "TEST-COMPETITOR"
+    finally:
+        with closing(app.db()) as con, con:
+            con.execute("UPDATE cargo_shipments SET reserved_booking_key=NULL WHERE id=? AND reserved_booking_key='TEST-COMPETITOR'",
+                        (shipment,))
+
+
 def test_compact_and_widebody_profiles():
     import app
     import dispatch

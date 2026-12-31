@@ -623,7 +623,7 @@ class StrategicPlan:
 
 
 def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible, *,
-                   ordinary_credit=None, queue_load=None, path_details=None):
+                   ordinary_credit=None, queue_load=None, path_details=None, opening_lbs=None):
     """Allocate gross-weight targets by commercial final region and market."""
     strategy = config["overrides"][origin]
     shares = strategy["organic_export_distribution"]
@@ -654,7 +654,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
         normal_by_region[graph.regions.get(final)] += rate
     choices, details, shortfall = [], {}, {}
     gateways = set()
-    shed = pressure(origin, occupied.get(origin, (0, 0))[1], config)
+    shed = pressure(origin, occupied.get(origin, (0, 0))[1] if opening_lbs is None else opening_lbs, config)
     for region, pct in shares.items():
         portfolio = sorted(candidates[region], key=lambda row: (-row[2], row[0].final))[:MAX_EXPORT_MARKETS_PER_REGION]
         denominator = math.fsum(weight for _, _, weight, _ in portfolio)

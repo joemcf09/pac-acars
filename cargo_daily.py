@@ -283,7 +283,7 @@ def queue_reference(markets):
     return load
 
 
-def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, snapshot=None):
+def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, snapshot=None, requirements=None):
     """Prepare whole tenders; a shared snapshot plans the complete bounded market window."""
     period = int(now // DAY)
     inventory, templates, batch = {}, {}, []
@@ -344,6 +344,10 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, sna
         else:
             pressured = available
         room = min(available, pressured, ceiling - station_lbs)
+        if requirements is not None and market.capacities and math.prod(market.factors.values()):
+            eligible = min(available, pressured)
+            if eligible >= MIN_WHOLE_AWB_LBS:
+                requirements[origin] += eligible
         admitted, planned, attempts, rejects = 0, [], 0, Counter()
         if not market.capacities:
             reason = "No feasible aircraft"

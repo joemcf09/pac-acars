@@ -5014,10 +5014,12 @@ class BookingSnapshot(dict):
             self["requested_at"] = row["requested_at"]
 
 
-def load_booking(pid=None):
+def load_booking(pid=None, *, con=None, prior=None):
     """The flight this pilot has booked, or None."""
-    with closing(db()) as con:
-        r = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (_booking_pid(pid),)).fetchone()
+    with (closing(db()) if con is None else nullcontext(con)) as connection:
+        r = connection.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (_booking_pid(pid),)).fetchone()
+    if r and prior is not None and prior.saved_data == r["data"] and prior["requested_at"] == r["requested_at"]:
+        return prior
     return BookingSnapshot(r) if r else None
 
 
@@ -7567,28 +7569,29 @@ def acars_app_live():
     expected = body.get("requested_at")
     if expected is not None and (state.get("remote") or {}).get("requested_at") not in (None, expected):
         return jsonify({"error": "The booking changed. Reload the flight in the ACARS app."}), 409
-    booking = load_booking()
-    if has_dated_departure(booking):
-        if expected not in (None, booking["requested_at"]):
-            return jsonify(error="The booking changed. Reload the flight in the ACARS app."), 409
-        if error := verify_dated_telemetry(booking, st):
-            return jsonify(error=error), 409
-    if not remote_active() and not readopt_remote(st, expected):
-        return jsonify({"error": "No flight is registered from the ACARS app. Start tracking again."}), 409
-    st.pop("booking", None)
-    state.update(remote_status=st, remote_seen=time.time())
-    discord_departure(st)
-    try:
-        hoppie_oooi(st, expected)
-    except sqlite3.Error as exc:
-        # Keep accepting telemetry. An uncommitted acknowledgment can be issued on the next update.
-        print("hoppie OOOI: local write failed", type(exc).__name__)
-    booking = load_booking()
-    remote_key = (state.get("remote") or {}).get("requested_at")
-    ups = []
-    if booking and booking["requested_at"] == (expected or remote_key):
-        with closing(db()) as con:
-            ups = communications.printer_uplinks(con, booking, auth.current_id(), uplink_important)
+    with closing(db()) as con:
+        booking = load_booking(con=con)
+        if has_dated_departure(booking):
+            if expected not in (None, booking["requested_at"]):
+                return jsonify(error="The booking changed. Reload the flight in the ACARS app."), 409
+            if error := verify_dated_telemetry(booking, st):
+                return jsonify(error=error), 409
+        if not remote_active() and not readopt_remote(st, expected):
+            return jsonify({"error": "No flight is registered from the ACARS app. Start tracking again."}), 409
+        st.pop("booking", None)
+        state.update(remote_status=st, remote_seen=time.time())
+        discord_departure(st)
+        try:
+            hoppie_oooi(st, expected)
+        except sqlite3.Error as exc:
+            # Keep accepting telemetry. An uncommitted acknowledgment can be issued on the next update.
+            print("hoppie OOOI: local write failed", type(exc).__name__)
+        # Each SELECT reads current committed state. Decode a changed booking
+        # after the notification paths before merging in the printer journal.
+        booking = load_booking(con=con, prior=booking)
+        remote_key = (state.get("remote") or {}).get("requested_at")
+        ups = (communications.printer_uplinks(con, booking, auth.current_id(), uplink_important)
+               if booking and booking["requested_at"] == (expected or remote_key) else [])
     legacy = "communications" not in body
     saved = _journal_recorder(auth.current_id(), expected if expected is not None else remote_key,
                               st.get("messages") if legacy else body["communications"], legacy=legacy)
@@ -7711,13 +7714,13 @@ def hoppie_oooi(st, expected=None):
 
 def discord_departure(st):
     """Posts the departure to Discord once per flight, as the takeoff roll begins."""
+    if st.get("phase") not in ("TAKEOFF", "TAKEOFF_ROLL", "INITIAL_CLIMB", "CLIMB", "CRUISE"):
+        return
     import botlink
     s = settings()
     hook = bool(s.get("discord_webhook") and s.get("discord_departures", True))
     bot = botlink.enabled() and s.get("discord_departures", True) and not hook   # the webhook already posts departures: never twice
     if not (hook or bot):
-        return
-    if st.get("phase") not in ("TAKEOFF", "TAKEOFF_ROLL", "INITIAL_CLIMB", "CLIMB", "CRUISE"):
         return
     booking = load_booking()
     if not booking or state.get("discord_dep_for") == booking.get("requested_at") or (state.get("remote") or {}).get("source") == "Demo" \

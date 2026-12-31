@@ -612,7 +612,7 @@ def strategic_tender_limit(choices, frequencies, budget, regional, visit_days, q
 
 
 def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None,
-                  daily_markets=None, daily_network=None, admission_plan=None):
+                  daily_markets=None, daily_network=None, admission_plan=None, requirements_only=False):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
     import cargo_daily
     import schedule_planning
@@ -770,8 +770,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if not sources:
         return result
 
-    # The ordinary worker completes its draws first. A separate random stream
-    # and the existing durable intake events keep this supplement local and restart-safe.
+    # A separate random stream and durable intake events keep these draws restart-safe.
     day = int(now // cargo_supply.DAY) * cargo_supply.DAY
     credited = {origin: {} for origin in sources}
     for row in con.execute("""SELECT to_station origin, json_extract(details,'$.organic_export_region') region,
@@ -827,7 +826,10 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if daily_mode:
         result["strategic_allowances"] = {}
     for origin, (target, ordinary, reference) in sources.items():
-        pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
+        opening = admission_plan.opening if admission_plan is not None else None
+        opening_lbs = opening.get(origin, (0, 0))[1] if opening is not None else None
+        pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1]
+                                         if opening_lbs is None else opening_lbs, config)
         budget = target - sum(credited[origin].values())
         if not daily_mode and (pressure <= 0 or budget <= 0):
             continue
@@ -846,7 +848,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         if config["overrides"][origin].get("organic_export_additional"):
             credit["ordinary_credit"] = defaultdict(float, carryover[origin])
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
-                                            target, ordinary, reference, feasible, **credit, **queue_options)
+                                            target, ordinary, reference, feasible, **credit, **queue_options,
+                                            **({"opening_lbs": opening_lbs} if opening_lbs is not None else {}))
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
         if curve:
@@ -855,7 +858,11 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         outcomes = defaultdict(lambda: {"attempts": 0, "accepted_awbs": 0, "admitted_lbs": 0,
                                        "rejected": Counter()}) if daily_mode else None
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
-        if eligible and pressure > 0 and budget > 0:
+        feasible_regions = {row[1].destination.region for row in eligible}
+        requirement = (max(0, min(budget, math.fsum(regional[region] for region in sorted(feasible_regions)
+                                                  if regional[region] >= cargo_daily.MIN_WHOLE_AWB_LBS)))
+                       if daily_mode and pressure > 0 else 0)
+        if not requirements_only and eligible and pressure > 0 and budget > 0:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")
             # The soft strategic ceiling already includes origin and commercial transfer pressure.
             available = visit(origin, eligible, 1 if curve else pressure, randomizer, budget=budget,
@@ -866,7 +873,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             result["strategic_allowances"][origin] = dict(credited_lbs=credited[origin], remaining_lbs=regional,
                 already_on_hand_lbs=carryover[origin], outcomes=outcomes,
                 mode="additional" if config["overrides"][origin].get("organic_export_additional") else "floor",
-                origin_headroom_lbs=max(0, ceiling-occupied.get(origin, (0, 0))[1]), **plan.report)
+                origin_headroom_lbs=max(0, ceiling-occupied.get(origin, (0, 0))[1]),
+                **({"eligible_requirement_lbs": requirement} if admission_plan is not None else {}), **plan.report)
     return result
 
 
