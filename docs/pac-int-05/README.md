@@ -94,6 +94,8 @@ Response and error bodies follow the shared schemas and use `Cache-Control: no-s
 
 ## Isolated fixture and release acceptance
 
+For a production HTTPS error or a proxy change, use the [HTTPS ingress verification and rollout guide](https-ingress.md).
+
 Run the fixture in a fresh local data directory. It binds to loopback and enables the loopback-only HTTP exception. Set up the synthetic Staff account in the browser, enable the API and issue a scoped key in the workspace. For acceptance across machines, use isolated HTTPS ingress. The production service requires its normal trusted HTTPS proxy configuration. The shipped Caddy configuration excludes Planning API access URLs from request logs and keeps credential-header redaction enabled. On another proxy, configure equivalent request logging protection before enabling the API.
 
 ```sh

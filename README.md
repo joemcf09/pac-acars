@@ -405,8 +405,9 @@ source (`start_acars.bat`), the app still talks to the website on your own PC. T
 ## Putting PAC online
 
 `deploy/DEPLOY.md` is a step-by-step guide (server, DNS, HTTPS, service, backups). With `PAC_PUBLIC=1`, PAC runs on
-waitress instead of Flask's development server, marks cookies secure, trusts the proxy's forwarded address (so
-sign-in rate limiting sees real visitors), sets security headers and caps uploads (`PAC_MAX_UPLOAD_MB`).
+Waitress instead of Flask's development server, marks cookies secure, sets security headers and caps uploads
+(`PAC_MAX_UPLOAD_MB`). Waitress accepts the scheme and client address from the immediate Caddy proxy on the
+numeric loopback bind. Caddy preserves the public Host. See the [HTTPS ingress guide](docs/pac-int-05/https-ingress.md).
 `deploy/` also holds a Caddyfile (automatic HTTPS), a systemd service, a nightly backup script and a server
 updater that backs up, replaces program files only and restarts.
 

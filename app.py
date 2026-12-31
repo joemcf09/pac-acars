@@ -9665,9 +9665,6 @@ app.config.update(SESSION_COOKIE_NAME="pac_session", SESSION_COOKIE_HTTPONLY=Tru
                   SESSION_COOKIE_SECURE=PUBLIC_MODE,
                   MAX_CONTENT_LENGTH=int(os.environ.get("PAC_MAX_UPLOAD_MB", "2048")) * 1024 * 1024,
                   PERMANENT_SESSION_LIFETIME=_dt_auth.timedelta(days=auth.SESSION_DAYS))
-if PUBLIC_MODE:
-    from werkzeug.middleware.proxy_fix import ProxyFix
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
 @app.after_request
@@ -9833,6 +9830,26 @@ def start_background_workers():
     threading.Thread(target=bridge.watcher, daemon=True).start()
 
 
+def serve_public(host, port):
+    try:
+        from waitress import serve
+    except ImportError:
+        print("\n  Public mode needs waitress:  pip install waitress\n")
+        raise SystemExit(1)
+
+    # Waitress strips untrusted forwarding headers before Flask sees the request.
+    # Caddy connects over loopback and preserves the original Host. Normalize only
+    # the scheme and client address from this single, protected backend hop.
+    proxy = {}
+    if host in ("127.0.0.1", "::1"):
+        proxy = dict(trusted_proxy=host, trusted_proxy_count=1,
+                     trusted_proxy_headers={"x-forwarded-proto", "x-forwarded-for"})
+    else:
+        app.logger.warning("PAC proxy headers are disabled without a numeric loopback PAC_HOST.")
+    return serve(app, host=host, port=port, threads=12, ident="PAC",
+                 clear_untrusted_proxy_headers=True, **proxy)
+
+
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
     db().close()
@@ -9856,13 +9873,8 @@ if __name__ == "__main__":
     port = int(os.environ.get("PAC_PORT", "5050"))
     host = os.environ.get("PAC_HOST", "127.0.0.1")
     if PUBLIC_MODE:
-        try:
-            from waitress import serve as _serve
-        except ImportError:
-            print("\n  Public mode needs waitress:  pip install waitress\n")
-            raise SystemExit(1)
         print(f"\n  Pagani Air Cargo serving on {host}:{port} (public mode, behind a web server providing HTTPS)\n")
-        _serve(app, host=host, port=port, threads=12, ident="PAC")
+        serve_public(host, port)
     else:
         print(f"\n  Pagani Air Cargo ACARS running at http://localhost:{port}\n")
         app.run(host=host, port=port, debug=False, threaded=True)
