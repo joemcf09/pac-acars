@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
+from inspect import signature
 import gzip
 import json
 import os
@@ -103,8 +104,10 @@ def snapshot(con, period):
 def run(args):
     runtime = args.checkout.resolve()
     commit = subprocess.check_output(["git", "-C", str(runtime), "rev-parse", "HEAD"], text=True).strip()
-    if args.output.exists():
+    if args.output.exists() or args.audit_output and args.audit_output.exists():
         raise ValueError("Choose a fresh result path.")
+    if args.audit_output and args.case not in "DE":
+        raise ValueError("A strategic audit requires case D or E.")
     if args.reuse_fixed_legacy_plan and (args.network != "legacy" or args.days != 1):
         raise ValueError("Fixed-plan reuse is for single-day, unchanged legacy publications only.")
     sys.path.insert(0, str(runtime))
@@ -112,6 +115,7 @@ def run(args):
     with TemporaryDirectory(prefix="daily-validation-", dir=args.output.parent) as data:
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
         import app
+        import cargo_supply
 
         now = datetime(2026, 11, 10, tzinfo=timezone.utc).timestamp() + (args.seed % 45) * DAY
         settings = app.settings() | dict(unified_persistent_cargo=True, simplified_daily_cargo=True,
@@ -138,11 +142,22 @@ def run(args):
                 stack.enter_context(patch.object(app.cargo_daily, "build", return_value=markets))
             ticks, reports = [], []
             duplicate_checks = []
+            strategic_paths = []
+            strategic_plan = cargo_supply.strategic_plan
+
+            def last_plan(*pos, **kwargs):
+                return strategic_plan(*pos, **kwargs, path_details=strategic_paths)
+
             for day in range(args.days):
                 for tick in range(48):
                     clock.return_value = now + day*DAY + tick*app.cargo_orders.TICK_S
                     start, cpu = time.perf_counter(), time.process_time()
-                    result = app.stock_cargo_orders(background=True)
+                    if (args.audit_output and day == args.days-1 and tick == 47
+                            and "path_details" in signature(strategic_plan).parameters):
+                        with patch.object(cargo_supply, "strategic_plan", last_plan):
+                            result = app.stock_cargo_orders(background=True)
+                    else:
+                        result = app.stock_cargo_orders(background=True)
                     ticks.append(dict(day=day, tick=tick, elapsed_s=time.perf_counter()-start,
                                       cpu_s=time.process_time()-cpu, result=result))
                     if result is None:
@@ -156,6 +171,14 @@ def run(args):
                         app._legacy_daily_projection = None
                 with closing(app.db()) as con:
                     reports.append(snapshot(con, int(now//DAY)+day))
+            if args.audit_output:
+                import strategic_warehouse_evidence
+
+                with closing(app.db()) as con:
+                    audit = strategic_warehouse_evidence.snapshot(app, con, routes, markets, config,
+                                                                  clock.return_value, strategic_paths)
+                with gzip.open(args.audit_output, "xt") as out:
+                    json.dump(dict(runtime_commit=commit, seed=args.seed, case=args.case, **audit), out, separators=(",", ":"))
             report = dict(runtime_commit=commit, case=args.case, seed=args.seed, network=args.network,
                           fixture=args.fixture, start=now, expected_markets=expected, windows=ticks, days=reports,
                           settings=config, initial_inventory=initial, duplicate_checks=duplicate_checks,
@@ -176,4 +199,5 @@ if __name__ == "__main__":
     parser.add_argument("--reuse-fixed-legacy-plan", action="store_true",
                         help="Reuse an immutable catalogue plan without changing writer or generation limits.")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--audit-output", type=Path, help="Write isolated strategic custody, gateway and packing evidence.")
     run(parser.parse_args())

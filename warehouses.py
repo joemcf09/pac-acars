@@ -59,8 +59,7 @@ def embargoed(con, station, extra_lbs=0, *, config=None):
     return (lbs + extra_lbs) >= LEGACY_ADMISSION * capacity(station, config)
 
 
-def admission_inventory(con, station=None):
-    """Count on-hand and committed cargo conservatively until carriage is observed."""
+def _conservative_inventory(con, station=None):
     otto = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='otto_flights'").fetchone()
     if station is not None:
         # Use the station index for stock and the reservation index for incoming
@@ -94,7 +93,12 @@ def admission_inventory(con, station=None):
 
 def onboard_cargo(con):
     """Verified retained cargo by AWB and assigned airframe."""
-    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='otto_flights'").fetchone():
+    tables = {row["name"] for row in con.execute("""SELECT name FROM sqlite_master WHERE type='table'
+        AND name IN ('airframes','cargo_shipments','otto_flights','otto_audit','soc_rotation_instance')""")}
+    if not {"airframes", "cargo_shipments", "otto_flights", "otto_audit"} <= tables:
+        return {}
+    if not con.execute("""SELECT 1 FROM cargo_shipments
+        WHERE reserved_booking_key IS NOT NULL AND status='BOOKED' LIMIT 1""").fetchone():
         return {}
     onboard = {r["id"]: dict(r) for r in con.execute("""
         SELECT s.id, f.dep AS station, f.registration, f.flight_number, f.arr AS next_station,
@@ -124,7 +128,7 @@ def onboard_cargo(con):
             AND json_extract(next_sector.value,'$.report.dep')=f.arr
             AND json_extract(f.detail,'$.booking.otto_cargo_routing.' || s.id || '.technical_stop')=1
         """)}
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='soc_rotation_instance'").fetchone():
+    if "soc_rotation_instance" in tables:
         from cargo_network import booking_cargo_key, shipment_data
 
         booked = []
@@ -162,27 +166,41 @@ def onboard_cargo(con):
     return onboard
 
 
-def physical_inventory(con, *, conservative=None, onboard=None, human_airborne=()):
-    """Remove proven deck custody from the conservative inventory used for admission."""
-    conservative = admission_inventory(con) if conservative is None else conservative
-    onboard = onboard_cargo(con) if onboard is None else onboard
-    physical = dict(conservative)
-    removed = list(onboard.values())
-    airborne = set(human_airborne) - onboard.keys()
-    if airborne:
-        removed.extend(con.execute("""SELECT current_station AS station,gross_weight_lbs AS lbs
-            FROM cargo_shipments WHERE status='BOOKED' AND id IN (SELECT value FROM json_each(?))""",
-            (json.dumps(sorted(airborne)),)))
+def without_cargo(inventory, removed):
+    remaining = dict(inventory)
     for item in removed:
         station = item["station"]
-        if station not in physical:
+        if station not in remaining:
             continue
-        count, lbs = physical[station]
-        if count == 1:
-            del physical[station]
+        count, lbs = remaining[station]
+        if count <= 1:
+            del remaining[station]
         else:
-            physical[station] = (count-1, max(0, lbs-item["lbs"]))
-    return physical
+            remaining[station] = (count-1, max(0, lbs-item["lbs"]))
+    return remaining
+
+
+def admission_inventory(con, station=None, *, onboard=None):
+    """Exclude only verified through cargo that remains on its assigned aircraft."""
+    onboard = onboard_cargo(con) if onboard is None else onboard
+    inventory = without_cargo(_conservative_inventory(con, station), onboard.values())
+    if station is not None:
+        return {station: inventory.get(station, (0, 0))}
+    return inventory
+
+
+def physical_inventory(con, *, conservative=None, onboard=None, human_airborne=()):
+    """Show warehouse stock after also removing verified Human cargo in flight."""
+    if conservative is None or human_airborne:
+        onboard = onboard_cargo(con) if onboard is None else onboard
+    admission = admission_inventory(con, onboard=onboard) if conservative is None else conservative
+    if not human_airborne:
+        return admission
+    airborne = set(human_airborne) - onboard.keys()
+    removed = con.execute("""SELECT current_station AS station,gross_weight_lbs AS lbs
+        FROM cargo_shipments WHERE status='BOOKED' AND id IN (SELECT value FROM json_each(?))""",
+        (json.dumps(sorted(airborne)),))
+    return without_cargo(admission, removed)
 
 
 def station_capacity(station, config, physical_lbs, admission_used_lbs, *, unified):
@@ -226,8 +244,8 @@ def station_inventory(con, config, *, now, unified=True, stations=(), human_airb
     import cargo_intelligence
     import cargo_network
 
-    conservative = admission_inventory(con)
     onboard = onboard_cargo(con)
+    conservative = admission_inventory(con, onboard=onboard)
     physical = physical_inventory(con, conservative=conservative, onboard=onboard, human_airborne=human_airborne)
     deck, deck_settling = {}, {}
     for item in onboard.values():
@@ -260,7 +278,7 @@ def station_inventory(con, config, *, now, unified=True, stations=(), human_airb
     commitments = cargo_intelligence.known_inbound(con)
     admission_stock = conservative if unified else legacy_shelf_inventory(con)
     result = {}
-    for code in conservative.keys() | waiting.keys() | commitments.keys() | {code for code, _ in arrivals} | set(stations):
+    for code in conservative.keys() | waiting.keys() | commitments.keys() | deck.keys() | {code for code, _ in arrivals} | set(stations):
         count, pounds = physical.get(code, (0, 0))
         available = waiting.get(code, {})
         cap = capacity(code, config)

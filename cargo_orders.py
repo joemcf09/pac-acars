@@ -663,7 +663,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     customers = {}
     templates = {} if daily_mode else None
 
-    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None, strategic_native=False):
+    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None,
+              strategic_native=False, tender_outcomes=None):
         count, lbs = occupied.get(origin, (0, 0))
         cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
         organic = budget is not None
@@ -707,6 +708,10 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                                           customers.get(ref), admit, settings=settings, organic_export=organic,
                                           strategic_native=strategic_native, payload_limit=load_limit,
                                           individual=individual, maximum_lbs=maximum_lbs)
+            if tender_outcomes is not None:
+                outcome = tender_outcomes[region]
+                outcome["attempts"] += 1
+                outcome["accepted_awbs"] += len(made)
             result["created"] += len(made)
             result["season"] += len(made) if seasonal else 0
         return budget
@@ -805,14 +810,17 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                                             target, ordinary, reference, feasible, **credit, **queue_options)
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
-        if daily_mode:
-            result["strategic_allowances"][origin] = dict(credited_lbs=credited[origin], remaining_lbs=regional,
-                already_on_hand_lbs=carryover[origin], **plan.report)
+        outcomes = defaultdict(lambda: {"attempts": 0, "accepted_awbs": 0}) if daily_mode else None
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
         if eligible and pressure > 0 and budget > 0:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")
-            available = visit(origin, eligible, pressure, randomizer, budget=budget, regional=regional)
+            available = visit(origin, eligible, pressure, randomizer, budget=budget, regional=regional, tender_outcomes=outcomes)
             result["organic_export_lbs"][origin] = round(budget - available)
+        if daily_mode:
+            ceiling = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
+            result["strategic_allowances"][origin] = dict(credited_lbs=credited[origin], remaining_lbs=regional,
+                already_on_hand_lbs=carryover[origin], outcomes=outcomes,
+                origin_headroom_lbs=max(0, ceiling-occupied.get(origin, (0, 0))[1]), **plan.report)
     return result
 
 

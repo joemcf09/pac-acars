@@ -8919,6 +8919,11 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 daily_withdrawals = [row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, planning_time)
                     if disposition == "origin" or disposition == "intermediate" and rules.get("cargo_intermediate_rollover_enabled", True)]
                 if export_graph is not None:
+                    # Cache published connectivity before taking the SQLite writer.
+                    # Live queue pressure, allowances and inventory are read in the transaction.
+                    for origin, strategy in planned_config["overrides"].items():
+                        if cargo_supply.export_target(planned_config, origin, cargo_orders.HUBS):
+                            export_graph.export_paths(origin, strategy.get("organic_export_gateways", ()))
                     try:
                         cargo_orders.accounts.refresh(con, planning_time)
                     except (sqlite3.Error, ValueError, TypeError):

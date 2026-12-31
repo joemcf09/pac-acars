@@ -160,7 +160,10 @@ def test_rotation_dispatch_through():
             assert (record["awb"],record["status"],record["station"],record["recognized_cents"]) == (awb,"BOOKED","PANC",0)
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == "ROT:"+a_id
             assert warehouses.onboard_cargo(con)[sid]["station"] == "PANC"
-            assert warehouses.admission_inventory(con)["PANC"][1] - warehouses.physical_inventory(con)["PANC"][1] >= 4000
+            available = warehouses.physical_inventory(con)["PANC"]
+            assert available[1] >= 4000  # Local freight remains on the shed floor.
+            assert warehouses.admission_inventory(con, "PANC")["PANC"] == available
+            assert warehouses.admission_inventory(con)["PANC"] == available
             assert local_sid in {row["id"] for row in cargo_network.waiting_transfers(con, "PANC", clock.return_value)}
             assert not A.va.claim_airframe(con, tail, "B77F", "PANC")
         assert tick(ready-1) == (0,0)

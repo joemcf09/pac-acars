@@ -147,8 +147,8 @@ class Inventory:
 
 
 def inspect(con, config, code, now, *, human_airborne=()):
-    occupied = warehouses.admission_inventory(con)
     onboard = warehouses.onboard_cargo(con)
+    occupied = warehouses.admission_inventory(con, onboard=onboard)
     physical = warehouses.physical_inventory(con, conservative=occupied, onboard=onboard, human_airborne=human_airborne)
     physical_count, physical_lbs = physical.get(code, (0, 0))
     rows = physical_rows(con, code, onboard.keys() | set(human_airborne))

@@ -406,13 +406,14 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
     start = time.monotonic()
     occupancy, created, visited = {}, 0, 0
     airport_allowed = cargo_orders.stock_airport_filter(con, settings, now)
+    onboard = warehouses.onboard_cargo(con) if batch else {}
     for market, ready, committed, allowance, planned, attempts, rejects, reason in batch:
         if time.monotonic()-start >= WRITER_S:
             break
         origin, destination = market.origin, market.destination
         key = period, origin, destination
         if origin not in occupancy:
-            occupancy[origin] = warehouses.admission_inventory(con, origin)[origin][1]
+            occupancy[origin] = warehouses.admission_inventory(con, origin, onboard=onboard)[origin][1]
         ceiling = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
         if airport_allowed and any(not airport_allowed(code) for reference in market.references
                                    for leg in reference["path"] for code in leg):

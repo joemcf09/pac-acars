@@ -49,6 +49,7 @@ def test_daily_market_explorer():
             page.goto("/#staff/cargostock")
             page.get_by_text("Strategic allowances at last stock", exact=True).click()
             expect(page.get_by_role("columnheader",name="Credited stock")).to_be_visible()
+            expect(page.get_by_role("columnheader", name="Admitted today")).to_be_visible()
             page.get_by_role("button", name="Demand Explorer", exact=True).click()
             page.get_by_label("Origin ICAO").fill("MPTO")
             page.get_by_label("Final destination ICAO").fill("KMIA")

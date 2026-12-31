@@ -57,8 +57,10 @@ async function staffCargoStock() {
       const strategicRows = Object.entries(cycle?.strategic_allowances || {}).flatMap(([origin, source]) =>
         Object.entries(source.distribution).filter(([, region]) => region.configured_pct > 0).map(([code, region]) => [
           esc(origin), esc(snapshot.regions?.[code] || code), cargoLb(Math.round(region.allocated_lbs_day)),
-          cargoLb(Math.round(region.eligible_existing_lbs_day)), cargoLb(Math.round(Math.max(0, source.remaining_lbs[code] || 0))),
-          cargoLb(Math.round(region.queue_and_transfer_lbs_day))]));
+          cargoLb(Math.round(region.eligible_existing_lbs_day)),
+          cargoLb(Math.round(Math.max(0, region.supplemental_lbs_day - (source.remaining_lbs[code] || 0)))),
+          cargoLb(Math.round(Math.max(0, source.remaining_lbs[code] || 0))),
+          cargoLb(Math.round(region.queue_and_transfer_lbs_day)), cargoLb(source.origin_headroom_lbs)]));
       const stamp = value => esc(cargoClock(value));
       const heartbeatAge = data.worker.heartbeat_age_seconds;
       const stockCheck = data.worker.stocking || {};
@@ -84,7 +86,8 @@ async function staffCargoStock() {
           ${stockCheck.state === "retry" && stockCheck.last_error ? `<small>${esc(stockCheck.last_error)}</small>` : ""}</div>
         </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
         ${strategicRows.length ? `<details><summary>Strategic allowances at last stock</summary>${cargoTable([
-          "Source", "Final region", "Allocated per day", "Credited stock", "Supplement remaining", "Queue and transfer pressure"], strategicRows)}</details>` : ""}`;
+          "Source", "Final region", "Allocated per day", "Credited stock", "Admitted today", "Supplement remaining",
+          "Queue and transfer pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
     } finally { stockHealthPending = false; }

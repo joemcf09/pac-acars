@@ -219,13 +219,17 @@ class Network:
                 offer(final, ref, first, truck=True)
         return dict(sorted(candidates.items(), key=lambda item: (item[0][0], item[0][1] or "")))
 
-    def export_markets(self, origin, *, preferred=(), regions=None, feasible=None):
-        """Choose a public, feasible path per commercial final destination."""
+    def export_paths(self, origin, preferred=()):
+        """Get the ranked published topology before checking effective lift."""
         key = origin, tuple(preferred)
         if key not in self._export_markets:
             self._export_markets[key] = self._export_paths(origin, preferred)
+        return self._export_markets[key]
+
+    def export_markets(self, origin, *, preferred=(), regions=None, feasible=None):
+        """Choose a public, feasible path per commercial final destination."""
         available = []
-        for final, options in self._export_markets[key].items():
+        for final, options in self.export_paths(origin, preferred).items():
             if regions is not None and self.regions[final] not in regions:
                 continue
             for _, market in options:
@@ -616,7 +620,7 @@ class StrategicPlan:
 
 
 def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible, *,
-                   ordinary_credit=None, queue_load=None):
+                   ordinary_credit=None, queue_load=None, path_details=None):
     """Allocate gross-weight targets by commercial final region and market."""
     strategy = config["overrides"][origin]
     shares = strategy["organic_export_distribution"]
@@ -666,15 +670,37 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                 gateways.update(market.path[:-1])
             if not share or not gap:
                 continue
-            handling = math.prod(transfer_pressure(stop, occupied, config)[2] for stop in market.path[:-1])
-            queue = math.prod(queue_pressure(leg, waiting.get((
-                leg["origin"]["icao"], leg["destination"]["icao"]), 0), fleet, 0, fields,
-                queue_load=queue_load) for leg in market.legs)
+            transfers = [(stop, transfer_pressure(stop, occupied, config)) for stop in market.path[:-1]]
+            handling = math.prod(item[2] for _, item in transfers)
+            queues = []
+            for leg in market.legs:
+                sector = leg["origin"]["icao"], leg["destination"]["icao"]
+                waiting_lbs = waiting.get(sector, 0)
+                queues.append((sector, waiting_lbs, queue_pressure(leg, waiting_lbs, fleet, 0, fields, queue_load=queue_load)))
+            queue = math.prod(factor for _, _, factor in queues)
             offered_rate = gap * share
             after_transfer = offered_rate * handling
             rate = after_transfer * queue
             blocked_at_transfer += offered_rate - after_transfer
             blocked_in_queue += after_transfer - rate
+            if path_details is not None:
+                previous = offered_rate
+                stops, sectors = [], []
+                for stop, (original, influence, factor) in transfers:
+                    stops.append(dict(station=stop, occupancy_lbs=occupied.get(stop, (0, 0))[1],
+                                      unadjusted_factor=original, influence_pct=influence, factor=factor,
+                                      restricted_lbs_day=previous*(1-factor)))
+                    previous *= factor
+                previous = after_transfer
+                for sector, waiting_lbs, factor in queues:
+                    sectors.append(dict(sector=sector, waiting_lbs=waiting_lbs, factor=factor,
+                                        restricted_lbs_day=previous*(1-factor)))
+                    previous *= factor
+                path_details.append(dict(origin=origin, final=market.final, region=region, commercial_path=market.path,
+                    technical_stops=[item["destination"]["icao"] for leg in market.legs
+                                     for item in leg.get("rotation_path", ())[:-1]], first_equipment=market.first["aircraft"],
+                    potential_lbs_day=offered_rate, after_transfers_lbs_day=after_transfer, after_queue_lbs_day=rate,
+                    estimated_lbs_day=rate*shed, transfers=stops, queues=sectors))
             if rate:
                 choices.append((market, demand, typical_weight(market, fleet), rate))
                 before_origin += rate

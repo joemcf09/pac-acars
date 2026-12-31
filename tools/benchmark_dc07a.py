@@ -1,5 +1,6 @@
 """Run the frozen DC-06 concurrency workload against the daily worker or upstream."""
 from argparse import ArgumentParser
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, nullcontext
 import json
@@ -18,6 +19,68 @@ from replay_dc07a import BASELINE, DC06, ROOT
 
 CURRENT_MAIN = "e8ac39185b377913455a94ee450981a84295836a"
 PRIOR_DAILY = "0366cbd8842551484f29c0475620062a2ffb054a"
+VALIDATED_DAILY = "b1092e8f8b7d395732081f2056e01935ebe4e3d9"
+
+
+class Transactions:
+    """Record writer ownership and overlap without retaining expanded SQL or credentials."""
+
+    def __init__(self):
+        self.started = time.perf_counter()
+        self.writers = []
+        self.busy = []
+        self.queries = Counter()
+
+    def connect(self, opener, operation):
+        trace = self
+
+        class Connection(sqlite3.Connection):
+            acquired = None
+            owner = None
+
+            def execute(self, sql, *args, **kwargs):
+                if sql == "BEGIN IMMEDIATE":
+                    start = time.perf_counter()
+                    owner = operation()
+                    try:
+                        result = super().execute(sql, *args, **kwargs)
+                    except sqlite3.OperationalError as error:
+                        if getattr(error, "sqlite_errorcode", 0) & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                            trace.busy.append(dict(owner=owner, start_ms=trace.ms(start),
+                                                   end_ms=trace.ms(time.perf_counter()), type=error.sqlite_errorname))
+                        raise
+                    self.acquired = dict(owner=owner, start_ms=trace.ms(time.perf_counter()), wait_ms=trace.ms(time.perf_counter(), start),
+                                         statements=Counter())
+                    return result
+                return super().execute(sql, *args, **kwargs)
+
+            def statement(self, sql):
+                verb = sql.partition(" ")[0].strip().upper()
+                stamp = time.perf_counter()
+                if self.acquired and verb in ("COMMIT", "ROLLBACK"):
+                    self.acquired.update(end_ms=trace.ms(stamp), outcome=verb)
+                    trace.writers.append(self.acquired)
+                    self.acquired = None
+                elif self.acquired:
+                    self.acquired["statements"][verb] += 1
+                if self.owner is None:
+                    self.owner = operation()
+                trace.queries[self.owner, verb] += 1
+
+        def open_db(*args, **kwargs):
+            con = opener(*args, **kwargs, factory=Connection)
+            con.set_trace_callback(con.statement)
+            return con
+
+        return open_db
+
+    def ms(self, stamp, since=None):
+        return round(1000 * (stamp - (self.started if since is None else since)), 3)
+
+    def report(self):
+        return dict(writers=self.writers, busy=[dict(row, overlapping_writers=[writer for writer in self.writers
+            if writer["start_ms"] < row["end_ms"] and writer["end_ms"] > row["start_ms"]]) for row in self.busy],
+            queries=[dict(owner=owner, statement=verb, count=count) for (owner, verb), count in self.queries.items()])
 
 
 def seed_terminal(con, count, now):
@@ -89,13 +152,14 @@ def run(args):
     reference = args.dc06_checkout.resolve()
     revision = lambda folder: subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=folder).strip()
     runtime_rev = revision(runtime)
-    pinned = {"A": BASELINE, "U": CURRENT_MAIN, "P": PRIOR_DAILY}
+    pinned = {"A": BASELINE, "U": args.upstream_revision, "P": PRIOR_DAILY, "B": VALIDATED_DAILY}
     if revision(reference) != DC06 or (args.arm in pinned and runtime_rev != pinned[args.arm]):
         raise ValueError("Use the pinned DC-06 harness and the selected baseline checkout.")
     if args.samples < 1 or not 0 <= args.terminal <= 100000 or args.output.exists():
         raise ValueError("Choose positive samples, a valid terminal count and a fresh output path.")
     sys.path[:0] = [str(runtime), str(runtime / "tests"), str(reference / "tools")]
     import benchmark_departure_cargo as workload
+    from flask import has_request_context, request
 
     with TemporaryDirectory(dir=args.output.parent, prefix="dc07a-benchmark-") as data:
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
@@ -103,13 +167,17 @@ def run(args):
 
         save, warehouse, open_db, worker = app.save_json, workload.warehouse, app.db, app.stock_cargo_orders
         trace, samples, stocking = threading.local(), [], []
+        tx = Transactions()
+        opener = sqlite3.connect
+        elapsed_origin = time.monotonic()
+        fixture_start = 1796040000  # noon UTC, 30 November 2026, with all ten windows on one UTC day
         human_reports, companion_measurements = [], []
         if args.settlement_mix:
             import bridge
         wal = Path(data) / "logbook.db-wal"
 
         def save_settings(path, value, *pos, **kw):
-            if args.arm in ("C", "P") and path == app.SETTINGS_PATH and value.get("unified_persistent_cargo"):
+            if args.arm in ("B", "C", "P") and path == app.SETTINGS_PATH and value.get("unified_persistent_cargo"):
                 value = value | {"simplified_daily_cargo": True, "unused_native_cargo_retention": bool(args.terminal)}
             return save(path, value, *pos, **kw)
 
@@ -125,7 +193,14 @@ def run(args):
                     configure_export_sources(app, con)
             if args.settlement_mix:
                 human_reports.extend(prepare_human_reports(app, (args.samples + 9)//10))
+            if args.addendum:
+                stack.enter_context(patch.object(sqlite3, "connect", tx.connect(opener, operation)))
             return route, frame
+
+        def operation():
+            if has_request_context():
+                return f"{request.method} {request.url_rule.rule if request.url_rule else request.path}"
+            return getattr(trace, "operation", "background")
 
         def statement(sql):
             stamp = time.perf_counter()
@@ -141,12 +216,13 @@ def run(args):
 
         def connect():
             con = open_db()
-            if getattr(trace, "enabled", False):
+            if getattr(trace, "enabled", False) and not args.addendum:
                 con.set_trace_callback(statement)
             return con
 
         def stock(**kw):
             trace.enabled, trace.begin = True, None
+            trace.operation = "stock"
             start, cpu = time.perf_counter(), time.thread_time()
             companions = []
             try:
@@ -158,13 +234,17 @@ def run(args):
                 stocking.append(dict(elapsed_ms=(time.perf_counter()-start)*1000,
                     cpu_ms=(time.thread_time()-cpu)*1000, wal_bytes=wal.stat().st_size if wal.exists() else 0,
                     result=result))
+                if args.addendum and result and "stations_visited" in result:
+                    print(f"{args.arm} stocking window {len(stocking)} finished with {result['created']} AWBs", flush=True)
                 return result
             finally:
                 trace.enabled = False
+                trace.operation = "background"
                 companion_measurements.extend(future.result() for future in companions)
 
         def measured(kind, fixture):
             start, cpu = time.perf_counter(), time.thread_time()
+            trace.operation = kind
             try:
                 if kind == "pirep":
                     response = fixture.post("/api/pirep", json={"remarks":"Synthetic concurrent cargo settlement"})
@@ -192,9 +272,12 @@ def run(args):
         args.active, args.enabled, args.aircraft = 100000, False, "B752F"
         args.operational_mix, args.fixed_load = True, True
         args.ablation_arm, args.trace, args.otto_first = None, False, False
-        with (ThreadPoolExecutor(max_workers=2) if args.settlement_mix else nullcontext()) as pool, \
+        from contextlib import ExitStack
+        with ExitStack() as stack, (ThreadPoolExecutor(max_workers=2) if args.settlement_mix else nullcontext()) as pool, \
                 patch.object(app, "save_json", save_settings), patch.object(workload, "warehouse", stock_fixture), \
                 patch.object(app, "db", connect), patch.object(app, "stock_cargo_orders", stock):
+            if args.addendum:
+                stack.enter_context(patch.object(time, "time", lambda: fixture_start + time.monotonic() - elapsed_origin))
             report = workload.run(app, args)
         with closing(open_db()) as con:
             generation = con.execute("""SELECT COUNT(*) awbs,COALESCE(SUM(gross_weight_lbs),0) pounds
@@ -206,6 +289,8 @@ def run(args):
                       stock_writer_samples=samples, stock_worker_samples=stocking, warehouse_awbs=dict(generation), pages=pages,
                       companion_operations=companion_measurements, owner_export_fixture=args.owner_export_fixture,
                       wal_final_bytes=wal.stat().st_size if wal.exists() else 0)
+        if args.addendum:
+            report.update(fixture_start=fixture_start, transactions=tx.report())
     with args.output.open("x") as out:
         json.dump(report, out, indent=2)
         out.write("\n")
@@ -213,7 +298,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", choices=("A", "U", "P", "C"), required=True)
+    parser.add_argument("--arm", choices=("A", "U", "P", "B", "C"), required=True)
     parser.add_argument("--checkout", type=Path, default=ROOT)
     parser.add_argument("--dc06-checkout", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=100)
@@ -221,5 +306,7 @@ if __name__ == "__main__":
     parser.add_argument("--journal", choices=("delete", "wal"), required=True)
     parser.add_argument("--settlement-mix", action="store_true")
     parser.add_argument("--owner-export-fixture", action="store_true")
+    parser.add_argument("--addendum", action="store_true", help="Use fixed UTC and trace all writer ownership and lock failures.")
+    parser.add_argument("--upstream-revision", default=CURRENT_MAIN)
     parser.add_argument("--output", type=Path, required=True)
     run(parser.parse_args())
