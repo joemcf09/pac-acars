@@ -4,7 +4,6 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import file_digest
-from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -23,6 +22,8 @@ from flask import Response, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
+from backup_inventory import backup_inventory, size
+from maintenance_lock import Busy, hold
 from diagnostic_projection import FINANCE_SETTINGS, MAX_JSON_BYTES, PROFILES, PROJECTION_VERSION, Projection, SETTINGS
 import staff_roles
 
@@ -316,65 +317,14 @@ def file_hash(content):
     return hashlib.sha256(content).hexdigest()
 
 
-def size(path):
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return {"bytes": 0, "allocated_bytes": 0}
-    if not stat.S_ISREG(info.st_mode):
-        return {"bytes": 0, "allocated_bytes": 0}
-    return {"bytes": info.st_size, "allocated_bytes": info.st_blocks * 512 if hasattr(info, "st_blocks") else None}
-
-
-def tree_size(path, deadline):
-    total, allocated, entries = 0, 0, 0
-    if path.is_symlink() or not path.is_dir():
-        return total, allocated
-    for root, _, names in os.walk(path, followlinks=False):
-        entries += len(names)
-        if entries > 100_000 or time.monotonic() > deadline:
-            raise TimeoutError("Storage inventory exceeded its budget.")
-        for name in names:
-            record = size(Path(root) / name)
-            total += record["bytes"]
-            if allocated is not None:
-                used = record["allocated_bytes"]
-                allocated = allocated + used if used is not None else None
-    return total, allocated
-
-
-def backup_inventory(folder):
-    deadline = time.monotonic() + ANALYSIS_SECONDS
-    entries = []
-    paths = list(islice(folder.iterdir(), 501)) if folder.is_dir() else []
-    if len(paths) > 500:
-        raise TimeoutError("Backup inventory exceeded its entry budget.")
-    for path in paths:
-        if path.is_symlink() or not (path.is_dir() or path.suffix.lower() == ".zip"):
-            continue
-        if path.is_dir():
-            total, allocated = tree_size(path, deadline)
-            marker = path / "backup-complete.json"
-            complete = marker.is_file() and not marker.is_symlink()
-            database_bytes = size(path / "logbook.db")["bytes"]
-        else:
-            result = size(path)
-            total, allocated, complete, database_bytes = result["bytes"], result["allocated_bytes"], False, None
-        match = re.fullmatch(r"([0-9]{8}-[0-9]{6})(?:-([a-z-]+))?(?:\.zip)?", path.name)
-        backup_type = match[2] if match and match[2] in ("startup", "manual", "before-restore", "nightly") else (
-            "Directory" if path.is_dir() else "ZIP archive")
-        # The legacy app names folders in server-local time. File metadata supplies the displayed UTC timestamp.
-        entries.append(dict(name=path.name, at=path.stat().st_mtime, backup_type=backup_type,
-                            bytes=total, allocated_bytes=allocated, database_bytes=database_bytes, complete=complete))
-    return sorted(entries, key=lambda item: item["at"], reverse=True)
-
-
 def storage(live, folder):
     files = {suffix or "main": size(Path(str(live) + suffix)) for suffix in ("", "-wal", "-shm", "-journal")}
     with closing(readonly(live)) as con:
+        con.execute("BEGIN")
+        sampled_at = time.time()
         pages = {key: con.execute(f"PRAGMA {key}").fetchone()[0] for key in ("page_size", "page_count", "freelist_count")}
     backups = backup_inventory(folder)
-    return dict(files=files, pages=pages, reusable_bytes=pages["page_size"] * pages["freelist_count"],
+    return dict(files=files, pages=pages, sampled_at=sampled_at, reusable_bytes=pages["page_size"] * pages["freelist_count"],
                 used_page_bytes=pages["page_size"] * (pages["page_count"]-pages["freelist_count"]),
                 backup_bytes=sum(item["bytes"] for item in backups),
                 latest_complete_bytes=next((item["bytes"] for item in backups if item["complete"]), None),
@@ -384,6 +334,8 @@ def storage(live, folder):
 def analyze(live, *, connect=readonly):
     deadline = time.monotonic() + ANALYSIS_SECONDS
     with closing(connect(live)) as con:
+        con.execute("BEGIN")
+        sampled_at = time.time()
         con.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
         try:
             rows = con.execute("""SELECT d.name,s.type,s.tbl_name AS related_table,d.pgsize AS bytes
@@ -410,7 +362,7 @@ def analyze(live, *, connect=readonly):
             if item["type"] == "table" and item["bytes"] <= page_size*8 and time.monotonic() < deadline-.35:
                 item["count"] = con.execute(f"SELECT COUNT(*) FROM {quote(item['name'])}").fetchone()[0]
             objects.append(item)
-        return dict(available=True, objects=objects, grouped=dict(groups),
+        return dict(available=True, sampled_at=sampled_at, objects=objects, grouped=dict(groups),
                     unclassified_bytes=max(0, denominator-sum(groups.values())))
 
 
@@ -474,7 +426,10 @@ def register(app, context):
         if not ANALYSIS.acquire(blocking=False):
             return failed("Database analysis is already in progress.", 409)
         try:
-            return jsonify(analyze(database())), 200, PRIVATE
+            with hold(database()):
+                return jsonify(analyze(database())), 200, PRIVATE
+        except Busy as exc:
+            return failed(str(exc), 409)
         except (OSError, sqlite3.Error):
             return failed("Database analysis did not finish within its read budget.", 503)
         finally:
@@ -506,16 +461,21 @@ def register(app, context):
         handle = None
         try:
             source = database()
-            original = source.stat()
-            audit(pilot, {"profile": profile, "result": "started", "source_version": source_version(app.root_path)})
-            handle, length, manifest = archive(source, context["DATA"], context["settings"], context["AIRPORTS"],
-                                               context["FLEET"], context["ROUTES"], profile, app.root_path, update)
-            if not os.path.samestat(original, database().stat()):
-                raise OSError("The source database changed during preparation.")
+            with hold(source):
+                original = source.stat()
+                audit(pilot, {"profile": profile, "result": "started", "source_version": source_version(app.root_path)})
+                handle, length, manifest = archive(source, context["DATA"], context["settings"], context["AIRPORTS"],
+                                                   context["FLEET"], context["ROUTES"], profile, app.root_path, update)
+                if not os.path.samestat(original, database().stat()):
+                    raise OSError("The source database changed during preparation.")
             if actor() != pilot:
                 raise PermissionError("Authority changed during preparation.")
             details = {key: manifest[key] for key in ("profile", "captured_at", "source_version")}
             audit(pilot, details | {"result": "prepared", "bytes": length})
+        except Busy as exc:
+            update("failed")
+            MUTEX.release()
+            return failed(str(exc), 409)
         except Exception as exc:
             if handle:
                 handle.close()

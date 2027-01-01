@@ -1,0 +1,734 @@
+{
+  "active_awbs": 100000,
+  "at_origin": 158,
+  "samples": 12,
+  "fixed_load": true,
+  "workload": {
+    "approved_releases": 20,
+    "applied_otto_transitions": 12,
+    "otto_failures": 0,
+    "stock_completed": 12,
+    "stock_attempts": 12,
+    "active_stock_ticks": 2
+  },
+  "enabled": false,
+  "ablation_arm": null,
+  "aircraft": "B752F",
+  "capture_first": "human",
+  "trace": false,
+  "first_human": {
+    "ms": 1527.8927790004673,
+    "cpu_ms": 617.4395260000018,
+    "statements": 0,
+    "writer_transactions": 0,
+    "writer_phase_ms": 0,
+    "writer_entry_ms": 0,
+    "automatic_selection_ms": 0,
+    "departure_capture_ms": 0
+  },
+  "first_net_lbs": 22500,
+  "first_gross_lbs": 23770,
+  "eligible_before": {
+    "awbs": 4,
+    "lbs": 22500.0
+  },
+  "eligible_after": {
+    "awbs": 4,
+    "lbs": 22500.0
+  },
+  "first_otto": {
+    "ms": 167.79318199951376,
+    "cpu_ms": 63.08186300000074,
+    "statements": 0,
+    "writer_transactions": 0,
+    "writer_phase_ms": 0,
+    "writer_entry_ms": 0,
+    "automatic_selection_ms": 0,
+    "departure_capture_ms": 0
+  },
+  "otto_net_lbs": 22500,
+  "otto_gross_lbs": 23770,
+  "supplemental_awbs": 0,
+  "supplemental_lbs": 0,
+  "process_peak_rss_kib": 190352,
+  "database_busy_responses": {
+    "mixed_booking": [
+      {
+        "status": 503,
+        "ms": 6666.67
+      },
+      {
+        "status": 503,
+        "ms": 6640.6
+      }
+    ],
+    "mixed_checkpoint": [
+      {
+        "status": 500,
+        "ms": 5639.31
+      }
+    ]
+  },
+  "timings": {
+    "human_loadsheet": {
+      "ms": {
+        "median": 1100.9,
+        "p95": 2570.16
+      },
+      "cpu_ms": {
+        "median": 451.96,
+        "p95": 637.22
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "otto_loadsheet": {
+      "ms": {
+        "median": 189.28,
+        "p95": 286.69
+      },
+      "cpu_ms": {
+        "median": 71.17,
+        "p95": 123.3
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "booking": {
+      "ms": {
+        "median": 822.63,
+        "p95": 1295.38
+      },
+      "cpu_ms": {
+        "median": 300.81,
+        "p95": 336.86
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "concurrent_human": {
+      "ms": {
+        "median": 1116.46,
+        "p95": 1589.84
+      },
+      "cpu_ms": {
+        "median": 409.84,
+        "p95": 450.35
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "concurrent_otto": {
+      "ms": {
+        "median": 224.83,
+        "p95": 406.2
+      },
+      "cpu_ms": {
+        "median": 60.55,
+        "p95": 120.6
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "acars_live_concurrent": {
+      "ms": {
+        "median": 281.9,
+        "p95": 441.77
+      },
+      "cpu_ms": {
+        "median": 76.19,
+        "p95": 134.14
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "acars_checkpoint_concurrent": {
+      "ms": {
+        "median": 231.14,
+        "p95": 441.63
+      },
+      "cpu_ms": {
+        "median": 61.88,
+        "p95": 101.54
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_human": {
+      "ms": {
+        "median": 1509.38,
+        "p95": 2054.0
+      },
+      "cpu_ms": {
+        "median": 652.38,
+        "p95": 759.22
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_otto": {
+      "ms": {
+        "median": 388.67,
+        "p95": 639.72
+      },
+      "cpu_ms": {
+        "median": 91.23,
+        "p95": 137.91
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_live": {
+      "ms": {
+        "median": 463.53,
+        "p95": 700.24
+      },
+      "cpu_ms": {
+        "median": 92.96,
+        "p95": 132.14
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_checkpoint": {
+      "ms": {
+        "median": 332.54,
+        "p95": 5639.31
+      },
+      "cpu_ms": {
+        "median": 89.2,
+        "p95": 155.73
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_booking": {
+      "ms": {
+        "median": 1390.05,
+        "p95": 6666.67
+      },
+      "cpu_ms": {
+        "median": 386.54,
+        "p95": 691.02
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_otto_worker": {
+      "ms": {
+        "median": 298.48,
+        "p95": 546.19
+      },
+      "cpu_ms": {
+        "median": 49.49,
+        "p95": 76.45
+      },
+      "writer_wait_ms": {
+        "median": 0.0,
+        "p95": 206
+      },
+      "commit_ms": {
+        "median": 28.0,
+        "p95": 150
+      },
+      "max_transition_ms": {
+        "median": 171.5,
+        "p95": 456
+      }
+    },
+    "mixed_otto_worker_active": {
+      "ms": {
+        "median": 298.48,
+        "p95": 546.19
+      },
+      "cpu_ms": {
+        "median": 49.49,
+        "p95": 76.45
+      },
+      "writer_wait_ms": {
+        "median": 0.0,
+        "p95": 206
+      },
+      "commit_ms": {
+        "median": 28.0,
+        "p95": 150
+      },
+      "max_transition_ms": {
+        "median": 171.5,
+        "p95": 456
+      }
+    },
+    "mixed_stock_worker": {
+      "ms": {
+        "median": 396.83,
+        "p95": 14290.07
+      },
+      "cpu_ms": {
+        "median": 74.26,
+        "p95": 10877.44
+      }
+    },
+    "mixed_active_stock_human": {
+      "ms": {
+        "median": 2009.91,
+        "p95": 2054.0
+      },
+      "cpu_ms": {
+        "median": 705.82,
+        "p95": 739.03
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_otto": {
+      "ms": {
+        "median": 491.35,
+        "p95": 639.72
+      },
+      "cpu_ms": {
+        "median": 128.87,
+        "p95": 137.91
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_live": {
+      "ms": {
+        "median": 619.73,
+        "p95": 700.24
+      },
+      "cpu_ms": {
+        "median": 97.15,
+        "p95": 101.87
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_checkpoint": {
+      "ms": {
+        "median": 3103.67,
+        "p95": 5639.31
+      },
+      "cpu_ms": {
+        "median": 126.67,
+        "p95": 155.73
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_booking": {
+      "ms": {
+        "median": 6653.64,
+        "p95": 6666.67
+      },
+      "cpu_ms": {
+        "median": 408.35,
+        "p95": 430.07
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_stock_worker": {
+      "ms": {
+        "median": 13630.38,
+        "p95": 14290.07
+      },
+      "cpu_ms": {
+        "median": 10516.35,
+        "p95": 10877.44
+      }
+    }
+  },
+  "arm": "A",
+  "runtime_commit": "a494a22bb4ad70fde1e4d939e24161356eb25b90",
+  "fixture_commit": "1753d30b71152575cbe519228842c76f21a1ea1c",
+  "terminal_awbs": 50000,
+  "journal": "wal",
+  "stock_writer_samples": [
+    {
+      "wait_ms": 34.39373999935924,
+      "hold_before_finish_ms": 13063.292132999777,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 52.831936000075075,
+      "hold_before_finish_ms": 12422.966136000468,
+      "outcome": "COMMIT"
+    }
+  ],
+  "wal_final_bytes": 2756312
+}

@@ -54,6 +54,13 @@ async function staffCargoStock() {
       const worker = workerActivityLabel(data.worker.activity || data.worker.state);
       const attempt = data.last_attempt;
       const cycle = data.last_cycle;
+      const strategicRows = Object.entries(cycle?.strategic_allowances || {}).flatMap(([origin, source]) =>
+        Object.entries(source.distribution).filter(([, region]) => region.configured_pct > 0).map(([code, region]) => [
+          esc(origin), esc(snapshot.regions?.[code] || code), cargoLb(Math.round(region.allocated_lbs_day)),
+          cargoLb(Math.round(region.eligible_existing_lbs_day)),
+          cargoLb(Math.round(Math.max(0, region.supplemental_lbs_day - (source.remaining_lbs[code] || 0)))),
+          cargoLb(Math.round(Math.max(0, source.remaining_lbs[code] || 0))),
+          cargoLb(Math.round(region.queue_and_transfer_lbs_day)), cargoLb(source.origin_headroom_lbs)]));
       const stamp = value => esc(cargoClock(value));
       const heartbeatAge = data.worker.heartbeat_age_seconds;
       const stockCheck = data.worker.stocking || {};
@@ -72,11 +79,15 @@ async function staffCargoStock() {
           <small>${data.worker.current_task ? esc(data.worker.current_task) + " · " : ""}Last heartbeat ${stamp(data.worker.heartbeat_at)}
             ${heartbeatAge == null ? "" : " · " + fmt(Math.floor(heartbeatAge)) + " s ago"}</small></div>
         <div><span>Last successful stock</span><strong>${stamp(data.last_stocked)}</strong>
-          ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}</div>
+          ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}
+          ${cycle?.daily_markets_budget_deferred ? `<small>${fmt(cycle.daily_markets_budget_deferred)} markets deferred</small>` : ''}</div>
         <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong>
           ${checkAt && !["disabled","legacy"].includes(data.state) ? `<small>Next worker check ${stamp(checkAt)}</small>` : ""}
           ${stockCheck.state === "retry" && stockCheck.last_error ? `<small>${esc(stockCheck.last_error)}</small>` : ""}</div>
-        </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}`;
+        </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
+        ${strategicRows.length ? `<details><summary>Strategic allowances at last stock</summary>${cargoTable([
+          "Source", "Final region", "Allocated per day", "Credited stock", "Admitted today", "Supplement remaining",
+          "Queue and transfer pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
     } finally { stockHealthPending = false; }
@@ -144,7 +155,7 @@ async function staffCargoStock() {
     const removing = Object.keys(saved.overrides).some(code => !(code in draft.overrides));
     if (removing && !window.confirm("Remove the selected airport overrides and use inherited values?")) return;
     const strategyFields = ["organic_export_enabled", "organic_export_lbs_day",
-      "organic_export_gateways", "organic_export_apply_standard", "organic_export_redistribute"];
+      "organic_export_gateways", "organic_export_apply_standard", "organic_export_redistribute", "organic_export_additional"];
     const changedSources = Object.entries(draft.overrides).filter(([code, proposed]) => {
       const previous = saved.overrides[code] || {};
       const changedShare = snapshot.organic_export_regions.some(region =>
@@ -153,7 +164,9 @@ async function staffCargoStock() {
         && (changedShare || strategyFields.some(key => JSON.stringify(previous[key]) !== JSON.stringify(proposed[key])));
     }).map(([code]) => code);
     if (changedSources.length && !window.confirm(`Apply strategic export changes for ${changedSources.join(", ")}?`)) return;
-    save({action:"save", confirmed:removing, edits:{fields:draft.fields, participation:draft.participation, overrides:draft.overrides}});
+    const edits = {fields:draft.fields, participation:draft.participation, overrides:draft.overrides};
+    if (snapshot.warehouse_experiment?.available && draft.warehouse_pressure) edits.warehouse_pressure = draft.warehouse_pressure;
+    save({action:"save", confirmed:removing, edits});
   });
   root.querySelector("[data-cargo-discard]")?.addEventListener("click", () => {
     draft = structuredClone(saved);
@@ -238,9 +251,14 @@ async function staffCargoStock() {
   }
 
   function fields(group) {
-    const selected = Object.entries(snapshot.fields).filter(([, spec]) => spec.group === group);
+    const selected = Object.entries(snapshot.fields).filter(([key, spec]) => snapshot.modes.daily
+      ? group === "general" ? spec.group === "daily" || key === "departure_target_pct"
+      : ["admission_pct", "shed_power", "season_pct"].includes(key)
+      : spec.group === group && spec.group !== "daily");
     const regionProposal = group === "general" && proposal?.setting === "participation" ? proposal : null;
     if (regionProposal) proposal = null;
+    const experiment = group === "advanced" && snapshot.warehouse_experiment?.available;
+    const warehouse = draft.warehouse_pressure || {mode:"hard", curve:snapshot.warehouse_experiment?.default_curve};
     panel.innerHTML = `<h3>${group === "general" ? "General demand" : "Advanced demand and warehouse controls"}</h3>
       <p class="muted">These settings apply prospectively to native unified tenders. Existing AWBs and commitments keep their terms.</p>
       <details open><summary>${group === "general" ? "Demand adjustments" : "Model calibration"}</summary>
@@ -253,6 +271,14 @@ async function staffCargoStock() {
       <small id="cargo-help-${key}" class="muted">Default ${spec.default} · Range ${spec.low}–${spec.high}. ${esc(spec.help)}</small>
       </div>`).join("")}</div>
       ${snapshot.can_edit ? '<button type="button" class="btn ghost small" data-section-reset>Reset this section</button>' : ""}</details>
+      ${experiment ? `<details open><summary>Experimental warehouse admission</summary>
+        <label>Admission mode <select data-warehouse-mode ${snapshot.can_edit ? "" : "disabled"}>
+          <option value="hard" ${warehouse.mode === "hard" ? "selected" : ""}>Existing ceiling</option>
+          <option value="soft" ${warehouse.mode === "soft" ? "selected" : ""}>Soft capacity</option></select></label>
+        <label>Curve breakpoints [occupancy %, generation factor]
+          <textarea rows="3" data-warehouse-curve ${snapshot.can_edit ? "" : "disabled"}>${esc(JSON.stringify(warehouse.curve))}</textarea></label>
+        <p class="muted">The last full-generation breakpoint sets the taper start. The last breakpoint sets the emergency ceiling.</p>
+      </details>` : ""}
       ${group === "general" ? `<h3>Regional participation</h3><p class="muted">Endpoint values are independent percentages. PAC uses their geometric mean. A zero excludes orders using that region as a commercial endpoint.</p>
       <div class="cargo-fields">${Object.entries(snapshot.regions).map(([code, label]) =>
         `<label>${esc(label)} · % <input type="number" required min="0" max="100" step="any" data-region="${code}"
@@ -260,6 +286,19 @@ async function staffCargoStock() {
       ${snapshot.can_edit ? '<button type="button" class="btn ghost small" data-region-reset>Restore neutral participation</button>' : ""}` : ""}
       ${regionProposal ? '<button type="button" class="btn ghost small" data-stage-region>Use this regional draft</button>' : ""}
       ${regionProposal?.result ? cargoProjection(regionProposal.result) : ""}`;
+    if (experiment && snapshot.can_edit) {
+      const mode = panel.querySelector("[data-warehouse-mode]");
+      const curve = panel.querySelector("[data-warehouse-curve]");
+      const update = () => {
+        let points;
+        try { points = JSON.parse(curve.value); }
+        catch { status("Enter warehouse breakpoints as a JSON array of pairs."); return; }
+        draft.warehouse_pressure = {mode:mode.value, curve:points};
+        status("");
+        refreshChrome();
+      };
+      mode.onchange = curve.onchange = update;
+    }
     panel.querySelector("[data-stage-region]")?.addEventListener("click", () => {
       const input = panel.querySelector(`[data-region="${CSS.escape(regionProposal.scope)}"]`);
       if (input.reportValidity()) { draft.participation[regionProposal.scope] = input.valueAsNumber; refreshChrome(); }
@@ -383,6 +422,10 @@ async function staffCargoStock() {
           <details><summary>Advanced export settings</summary>
             <div class="staff-filters ops-filters">
               <label><input type="checkbox" name="organic_export_apply_standard" ${values.organic_export_apply_standard ? "checked" : ""} ${locked}> Apply distribution to standard native demand${help("Applies to new public freight originating here. Committed and dedicated freight keep their terms.")}</label>
+              <label>Export allowance <select name="organic_export_additional" ${locked}>
+                <option value="minimum">Minimum regional export target</option>
+                <option value="additional" ${values.organic_export_additional ? "selected" : ""}>Additional strategic exports</option>
+              </select></label>
               <label><input type="checkbox" name="organic_export_redistribute" ${values.organic_export_redistribute ? "checked" : ""} ${locked}> Redistribute unused regional allocations${help("Unused shares may move to eligible regions with a nonzero share.")}</label>
               <label>Preferred distribution gateways${help("Comma-separated ICAOs. PAC checks route and aircraft feasibility before using a preferred gateway.")}
                 <input name="organic_export_gateways" maxlength="40" placeholder="Automatic" value="${esc((values.organic_export_gateways || []).join(", "))}" ${locked}></label>
@@ -505,7 +548,8 @@ async function staffCargoStock() {
             organic_export_distribution:hasShares ? allocation : null, organic_export_gateways:gateways,
             organic_export_justification:f.organic_export_justification.value,
             organic_export_apply_standard:f.organic_export_apply_standard.checked,
-            organic_export_redistribute:f.organic_export_redistribute.checked});
+            organic_export_redistribute:f.organic_export_redistribute.checked,
+            organic_export_additional:f.organic_export_additional.value === "additional"});
         }
         if (next.origin_pct === 100 && next.dest_pct === 100 && next.admission_pct === null
             && next.capacity_lbs == null && next.intermediate_pressure_pct == null
@@ -563,8 +607,8 @@ async function staffCargoStock() {
   }
 
   function explorer() {
-    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. On-demand availability shows which markets PAC can reach. Established service uses dated departures and completions. Confirmed lift depends on dispatch and aircraft availability. This previews unified demand in either cargo mode.
-      The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.</p>
+    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">${snapshot.modes.daily ? "Review the saved UTC market roll and see how much warehouse freight is available now." : `Compare the saved profile with your draft. Route and service evidence use the current network. On-demand availability shows which markets PAC can reach. Established service uses dated departures and completions. Confirmed lift depends on dispatch and aircraft availability. This previews unified demand in either cargo mode.
+      The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.`}</p>
       <form data-demand-compare class="row cargo-inline">
       <label>Origin ICAO <input required name="origin" maxlength="4" value="${esc(explorerMarket[0])}"></label>
       <label>Final destination ICAO <input required name="destination" maxlength="4" value="${esc(explorerMarket[1])}"></label>
@@ -582,6 +626,26 @@ async function staffCargoStock() {
           ? await api(CARGO_STAFF + "/preview", {method:"POST", body:{...query, edits:{fields:draft.fields, participation:draft.participation, overrides:draft.overrides}}})
           : await api(CARGO_STAFF + "/preview?" + new URLSearchParams(query));
         if (!target.isConnected) return;
+        if (compared.daily) {
+          const view = compared.daily, roll = view.market;
+          const diagnostics = roll?.diagnostics || {};
+          const factors = Object.entries(diagnostics.factors || {}).map(([name, factor]) => `${esc(name)} ${cargoPct(factor * 100)}`);
+          target.innerHTML = `<h4>${esc(view.origin)} → ${esc(view.destination)}</h4>
+            <p>${cargoLb(view.available_lbs)} eligible stock · ${cargoLb(view.reserved_lbs)} reserved or held · ${cargoLb(view.admission_headroom_lbs)} warehouse headroom</p>
+            ${roll ? `<p>${cargoLb(roll.reference_lbs)} reference lift · ${cargoPct(roll.roll)} roll · ${fmt(roll.directional)}× directional · ${fmt(roll.seasonal)}× seasonal</p>
+              <p>${cargoLb(roll.target_lbs)} daily target · ${cargoLb(roll.generated_lbs)} admitted · ${cargoLb(roll.remaining_lbs)} remaining</p>
+              ${diagnostics.warehouse_pressure_factor == null ? "" : `<p>${cargoPct(100 * diagnostics.warehouse_pressure_factor)} warehouse factor · ${cargoLb(diagnostics.effective_admission_remaining_lbs)} admissible · ${cargoLb(diagnostics.warehouse_withheld_lbs)} constrained</p>`}
+              <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>
+              <p>${factors.join(" · ")}${view.proposed && view.proposed.target_lbs !== roll.target_lbs ? ` · Draft target ${cargoLb(view.proposed.target_lbs)}` : ""}</p>
+              <details><summary>Capacity and stocking evidence</summary>
+              <p>${fmt(diagnostics.attempts || 0)} AWB attempts · ${fmt(roll.generated_awbs || 0)} admitted · ${esc(roll.completion || "")}</p>
+              ${cargoTable(["Physical route", "Reference type", "Net capacity", "Selection"], (diagnostics.references || []).map(reference => [
+                esc(reference.path.map(leg => leg.join("–")).join(" / ")), esc(reference.aircraft || "None"), cargoLb(reference.net_lbs), esc(reference.rationale)]))}
+              ${cargoTable(["Tender rejections", "Total"], Object.entries(diagnostics.rejection_reasons || {}).map(([name, count]) => [esc(name.replaceAll("_", " ")), fmt(count)]))}</details>`
+              : "<p>No eligible published opportunity for this market today.</p>"}
+            ${cargoTable(["Generation source","Received today"], Object.entries(view.intake).map(([name, lbs]) => [esc(name.replaceAll("_", " ")),cargoLb(lbs)]))}`;
+          return;
+        }
         const describe = (heading, view) => {
           const entries = view.routes;
           const strategic = view.strategic_export;
@@ -1190,8 +1254,9 @@ function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {})
       const data = await api(`${endpoint}?${new URLSearchParams({category:custodyCategory, page:custodyPage})}`);
       if (!summary.isConnected) return;
       summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} physical capacity
-        · ${cargoLb(data.admission_lbs)} native ceiling (${cargoPct(data.admission_pct)})
+        · ${cargoLb(data.soft_admission_lbs ?? data.admission_lbs)} native ceiling (${cargoPct(data.soft_admission_pct ?? data.admission_pct)})
         · ${cargoLb(data.admission_used_lbs)} counted for admission</p>
+        ${data.warehouse_pressure_factor == null ? "" : `<p>${cargoPct(100 * data.warehouse_pressure_factor)} generation factor · ${cargoLb(data.contracted_overflow_used_lbs)} overflow filled · ${cargoLb(data.contracted_overflow_headroom_lbs)} overflow headroom</p>`}
         <p>Local eligible ${amounts(data.eligible_local)} · Eligible transfers ${amounts(data.eligible_transfer)}
         · Protected ${amounts(data.protected)}</p>
         <p>Saved strategic source ${data.strategic.enabled ? "enabled" : "disabled"} ·

@@ -36,8 +36,8 @@ def source_files(source):
     files = {}
     for root, dirs, names in os.walk(source, onerror=fail_walk):
         parent = Path(root)
-        if parent == source and "backups" in dirs:
-            dirs.remove("backups")
+        if parent == source:
+            dirs[:] = [name for name in dirs if name != "backups" and not name.startswith(".maintenance-")]
         for directory in dirs:
             if (parent / directory).is_symlink():
                 raise ValueError("Recovery data contains a directory link. Capture its resolved data separately.")

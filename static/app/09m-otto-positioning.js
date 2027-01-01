@@ -1,5 +1,5 @@
 /* Airport selection and unscheduled releases in the Otto workspace. */
-function ottoAirport(input, label, search, changed = () => {}) {
+function ottoAirport(input, label, search, changed = () => {}, {showAll = false, labelFor} = {}) {
   const list = document.createElement("div");
   const group = input.parentElement;
   group.classList.add("otto-airport");
@@ -45,7 +45,7 @@ function ottoAirport(input, label, search, changed = () => {}) {
   async function lookup() {
     const ticket = ++sequence, query = input.value.trim();
     try {
-      const airports = query ? await search(query) : [];
+      const airports = query || showAll ? await search(query) : [];
       if (ticket !== sequence || !input.isConnected || input.value.trim() !== query) return;
       matches = airports;
       focus = -1;
@@ -56,7 +56,7 @@ function ottoAirport(input, label, search, changed = () => {}) {
         option.id = list.id + "-" + i;
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", "false");
-        option.textContent = airport.icao + " — " + airport.name + (airport.iata ? " (" + airport.iata + ")" : "");
+        option.textContent = labelFor ? labelFor(airport) : airport.icao + " — " + airport.name + (airport.iata ? " (" + airport.iata + ")" : "");
         option.onmousedown = event => event.preventDefault();
         option.onclick = () => choose(airport);
         list.append(option);
@@ -72,6 +72,7 @@ function ottoAirport(input, label, search, changed = () => {}) {
     changed();
     timer = setTimeout(lookup, 150);
   });
+  if (showAll) input.addEventListener("focus", lookup);
   input.addEventListener("blur", close);
   input.addEventListener("keydown", async event => {
     if (event.key === "Escape") { close(); return; }
@@ -145,31 +146,36 @@ async function ottoGenerateSimBrief(post, input, active) {
   } catch (error) { win.close(); throw error; }
 }
 
-function ottoItinerary(summary, zones = null) {
+function ottoItinerary(summary, zones = null, {compact = false, showFinance = true} = {}) {
   if (!summary) return "";
   const cargo = summary.loading_mode === "commercial";
   return `<h4>${cargo ? "Unscheduled Cargo" : "Positioning"} itinerary · ${esc(summary.origin)} → ${esc(summary.destination)}</h4>
-    <ol>${summary.sectors.map(s => `<li>${esc(s.flight_number)} · ${esc(s.origin)} → ${esc(s.destination)} ·
-      ${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} · ${aviation.block(s.block_min)}
+    <ol${compact ? ' class="otto-record-sectors"' : ""}>${summary.sectors.map(s => `<li>${esc(s.flight_number)} · ${esc(s.origin)} → ${esc(s.destination)} ·
+      ${compact ? "" : `${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} · `}${aviation.block(s.block_min)}
        ${s.block_fuel_lbs == null ? "" : " · " + ottoPounds(s.block_fuel_lbs) + " block fuel"}
       ${s.fuel_used_lbs == null ? "" : " · " + ottoPounds(s.fuel_used_lbs) + " burn"}
-      ${s.finance ? `<details><summary>Sector economics · ${ottoMoney(s.finance.fully_allocated_expenses ?? s.finance.recorded_cost)} expenses</summary>
+      ${!showFinance ? "" : s.finance ? `<details><summary>Sector economics · ${ottoMoney(s.finance.fully_allocated_expenses ?? s.finance.recorded_cost)} expenses</summary>
         ${ottoDefinition(ottoFinancialRows(s.finance))}</details>` : s.cost == null ? "" : ` · ${ottoMoney(s.cost)} recorded expenses`}
-      ${zones ? `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
+      ${compact ? `<dl class="otto-facts otto-time-facts">
+        ${ottoTimeFact(`${s.origin} · Departure`, s.planned_out, zones?.[s.origin])}
+        ${ottoTimeFact(`${s.destination} · Arrival`, s.planned_in, zones?.[s.destination])}</dl>` : zones ?
+        `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
         <br>${esc(s.destination)} · ${esc(ottoLocalTime(s.planned_in, zones[s.destination],
           aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
       ${ottoRangeAdvisory(s.range_advisory, s.ofp_validated)}
       ${s.requires_ofp ? '<p class="muted">PAC could not estimate a workable fuel and weight plan. Validate a SimBrief OFP to continue.</p>' : ""}
-      ${ottoEntitlementNotice(s)}${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
+      ${ottoEntitlementNotice(s)}${showFinance && s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
       </li>`).join("")}</ol>
     ${summary.stops?.length ? `<p>Technical stops · ${summary.stops.map(s => esc(s.icao + " (" + s.classification.replaceAll("_"," ") + ")")).join(", ")}</p>` : ""}
     ${cargo && summary.sectors.length > 1 ? "<p>AWBs continue through each technical stop until their planned unloading airport.</p>" : ""}
-    ${summary.finance ? `<h5>Itinerary totals · ${aviation.block(summary.block_min)}</h5>${ottoDefinition(ottoFinancialRows(summary.finance))}` :
+    ${!showFinance ? "" : summary.finance ? `<h5>Itinerary totals · ${aviation.block(summary.block_min)}</h5>${ottoDefinition(ottoFinancialRows(summary.finance))}` :
       summary.cost == null ? "" : `<p>Retained itinerary expenses · ${ottoMoney(summary.cost)}</p>`}`;
 }
 
-function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
-  const {aircraft, airport_zones} = fleet, zones = {...airport_zones};
+function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection = {}) {
+  let aircraft = fleet.aircraft;
+  let stationRefs = fleet.origins;
+  const zones = {...fleet.airport_zones};
   const fields = form.elements, result = form.querySelector("[data-positioning-plan]");
   const feedback = form.querySelector("[data-positioning-status]");
   const departure = fields.departure.closest("label");
@@ -182,6 +188,81 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   const rangeAdvisory = form.querySelector("[data-range-advisory]");
   const airportTimes = form.querySelector("[data-airport-times]");
   const frameForRelease = () => aircraft.find(f => f.reg === fields.registration.value);
+  const availability = form.querySelector("[data-origin-status]");
+  const refresh = form.querySelector("[data-origin-refresh]");
+  let availabilityRequest = 0, validOrigin = selection.origin || "", selectionNotice = "";
+  const allTypes = new Set();
+  function matchingOrigins() {
+    const counts = new Map();
+    for (const frame of aircraft) {
+      if (fields.type.value && fields.type.value !== frame.type) continue;
+      counts.set(frame.location, (counts.get(frame.location) || 0) + 1);
+    }
+    return stationRefs.filter(row => counts.has(row.icao)).map(row => ({...row, available:counts.get(row.icao)}));
+  }
+  function showAircraft(registration) {
+    aircraft.forEach(frame => allTypes.add(frame.type));
+    const type = fields.type.value;
+    fields.type.replaceChildren(new Option("Any aircraft type", ""));
+    [...allTypes].sort().forEach(code => fields.type.add(new Option(code, code)));
+    fields.type.value = type;
+    const matching = aircraft.filter(frame => (!type || frame.type === type) &&
+      (!validOrigin || frame.location === validOrigin));
+    fields.registration.replaceChildren(new Option(matching.length ? "Choose an available aircraft" : "No eligible aircraft", ""));
+    matching.forEach(frame => fields.registration.add(new Option(`${frame.reg} · ${frame.type} · ${frame.location}`, frame.reg)));
+    fields.registration.value = matching.some(frame => frame.reg === registration) ? registration : "";
+    fields.registration.onchange?.();
+  }
+  async function refreshAvailability() {
+    const ticket = ++availabilityRequest, previous = frameForRelease();
+    refresh.disabled = true;
+    availability.textContent = "Checking aircraft availability…";
+    try {
+      const result = await api(OTTO_API + "/options?network=positioning");
+      if (ticket !== availabilityRequest || !form.isConnected) return false;
+      aircraft = result.aircraft;
+      stationRefs = result.origins;
+      Object.assign(zones, result.airport_zones);
+      const selected = aircraft.find(frame => frame.reg === previous?.reg);
+      const moved = selected && selected.location !== previous.location;
+      const lostStation = validOrigin && !matchingOrigins().some(row => row.icao === validOrigin);
+      if (lostStation) {
+        validOrigin = "";
+        fields.origin.value = "";
+      }
+      showAircraft(moved ? "" : previous?.reg);
+      if (previous && !frameForRelease()) {
+        invalidate();
+        resetCargo();
+        selectionNotice = moved ? `${previous.reg} moved to ${selected.location}. Choose its current station to plan again.` :
+          `${previous.reg} is no longer eligible for the selected origin or aircraft type. Choose another aircraft.`;
+      } else if (lostStation) {
+        selectionNotice = "The selected station has no eligible aircraft. Choose another origin.";
+      }
+      availability.textContent = selectionNotice || (!matchingOrigins().length ?
+        "No eligible origins. Choose another aircraft type or refresh availability." : "");
+      return true;
+    } catch (error) {
+      if (ticket === availabilityRequest && form.isConnected) availability.textContent = error.message;
+      return false;
+    } finally {
+      if (ticket === availabilityRequest) refresh.disabled = false;
+    }
+  }
+  const origin = ottoAirport(fields.origin, "Origin airport", query => {
+    const stations = matchingOrigins();
+    return query ? ottoAirportMatches(stations, query) : stations;
+  }, code => {
+    validOrigin = code || "";
+    if (code) {
+      selectionNotice = "";
+      invalidate();
+      resetCargo();
+      refreshAvailability();
+    }
+  }, {showAll:true, labelFor:airport => `${fleetAirportName(airport, airport.icao, true)} (${airport.available} available)`});
+  fields.origin.value = validOrigin;
+  refresh.onclick = refreshAvailability;
   const updateTimes = () => {
     const at = departure.hidden ? now() : Date.parse(fields.departure.value + "Z") / 1000;
     const itinerary = quote?.positioning;
@@ -201,7 +282,8 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     const route = frame && fields.destination.value ? frame.location + " → " + fields.destination.value : "";
     ottoReleaseSummary(summary, {route: first ? first.flight_number + " · " + route : route,
       aircraft:frame ? frame.reg + " · " + frame.type : "",
-      count:selected?.count, pounds:selected?.pounds, cubic:quote?.volume_m3 ?? selected?.cubic,
+      eligible:picker?.eligible, count:commercial() ? selected?.count : 0, pounds:commercial() ? selected?.pounds : 0,
+      cubic:quote?.volume_m3 ?? (selected?.knownVolume ? selected.cubic : null),
       room:quote?.room_lbs ?? first?.room_lbs ?? (picker ? cargoLimits?.room : null),
       volume:quote?.available_volume_m3 ?? (picker ? cargoLimits?.volume : null),
       fuel:quote?.fuel?.block ?? first?.block_fuel_lbs, fob:quote?.onboard_fuel_lbs, uplift:quote?.uplift_lbs,
@@ -260,6 +342,11 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   });
   fields.registration.onchange = () => {
     const frame = frameForRelease();
+    if (frame) {
+      validOrigin = frame.location;
+      fields.origin.value = frame.location;
+      fields.origin.setCustomValidity("");
+    }
     tail.innerHTML = frame ? `<p class="otto-station">Current station <b>${esc(frame.location)}</b></p>` : "";
   };
   form.onchange = event => {
@@ -269,11 +356,20 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     invalidate();
     if (event.target === fields.loading_mode)
       form.querySelector("button:not([type])").textContent = commercial() ? "Plan cargo itinerary" : "Plan positioning route";
-    if (["registration", "loading_mode"].includes(event.target.name)) resetCargo();
+    if (["registration", "loading_mode", "type"].includes(event.target.name)) resetCargo();
+    if (["registration", "type"].includes(event.target.name)) selectionNotice = "";
+    if (["registration", "type", "departure_mode"].includes(event.target.name)) refreshAvailability();
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (!await destination() || !form.isConnected) return;
+    if (!await destination() || !await origin() || !form.isConnected) return;
+    const selectedOrigin = fields.origin.value;
+    validOrigin = selectedOrigin;
+    if (!await refreshAvailability() || !frameForRelease()) return;
+    if (frameForRelease().location !== selectedOrigin) {
+      availability.textContent = "Choose an aircraft at the selected origin.";
+      return;
+    }
     if (commercial() && (!picker?.selected().length || picker.update())) {
       feedback.textContent = picker?.update() || "Load available cargo and select at least one AWB.";
       return;
@@ -291,7 +387,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     feedback.textContent = "Planning the unscheduled itinerary…";
     try {
       const plan = await post(OTTO_API + "/plan", {action:"route", network:"positioning",
-        registration:fields.registration.value, destination:fields.destination.value, planning_method:method, ...load,
+        registration:fields.registration.value, origin:selectedOrigin, destination:fields.destination.value, planning_method:method, ...load,
         departure:departure.hidden ? null : fields.departure.value + "Z"});
       if (ticket !== revision || !form.isConnected) return;
       feedback.textContent = "";
@@ -304,6 +400,14 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
       if (ticket === revision && form.isConnected) feedback.textContent = error.message;
     } finally { button.disabled = false; }
   };
+  if (validOrigin && !matchingOrigins().some(row => row.icao === validOrigin)) {
+    validOrigin = "";
+    fields.origin.value = "";
+    availability.textContent = "The selected station no longer has eligible aircraft.";
+  }
+  showAircraft(selection.registration);
+  if (selection.registration && !frameForRelease()) availability.textContent = "The selected aircraft is no longer eligible at this station.";
+  if (!aircraft.length) availability.textContent = "No stations have eligible aircraft. Refresh availability to check again.";
   updateSummary();
   return updateTimes;
 }
@@ -609,9 +713,9 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
         if (!commercial && !empty.checked) return;
         confirm.disabled = true;
         try {
-          await post(OTTO_API + "/dispatch", {...packet, action:"commit", review:reviewed.review, request_key:key,
+          const release = await post(OTTO_API + "/dispatch", {...packet, action:"commit", review:reviewed.review, request_key:key,
             withdraw_mission:offer?.id});
-          if (active()) await finished();
+          if (active()) await finished(release);
         } catch (error) {
           if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message;
         } finally { confirm.disabled = false; }

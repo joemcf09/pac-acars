@@ -28,6 +28,16 @@ quad = O.rules({"origin": {"icao": "PHNL"}, "destination": {"icao": "KLAX"}, "da
 check("four-engine freighters are exempt from ETOPS", not [r for r in quad if r["kind"] == "etops"])
 twin = O.rules({"origin": {"icao": "PHNL"}, "destination": {"icao": "KLAX"}, "date": "11 NOV 2026", "std": "1000Z", "sta": "1500Z", "aircraft": "B763F"}, A.AIRPORTS)
 check("Honolulu to Los Angeles in a 767 needs ETOPS 180", any("ETOPS 180" in r["text"] for r in twin), twin)
+fixture = {"ORIG": {"lat": 0, "lon": 0, "rwy_ft": 8000},
+           "DEST": {"lat": 0, "lon": 50, "rwy_ft": 8000},
+           "MID": {"lat": 0, "lon": 25, "rwy_ft": 8000}}
+first = O.etops("B763F", "ORIG", "DEST", fixture)
+first["max_nm"] = -1
+cached = O.etops("B763F", "ORIG", "DEST", fixture)
+fixture["MID"]["rwy_ft"] = 5000
+recalculated = O.etops("B763F", "ORIG", "DEST", fixture)
+check("ETOPS geometry reuses inputs without retaining the returned advisory", cached["max_nm"] > 0)
+check("Runway eligibility changes invalidate ETOPS geometry", recalculated["max_nm"] > cached["max_nm"])
 domestic = O.rules({"origin": {"icao": "KCVG"}, "destination": {"icao": "KIND"}, "date": "11 NOV 2026", "std": "1400Z", "sta": "1450Z", "aircraft": "B738F"}, A.AIRPORTS)
 check("a short domestic hop has no restrictions", domestic == [], domestic)
 check("the release prints them and the deicing note", all(x in (ROOT / "static" / "dispatch.html").read_text(encoding="utf-8") for x in ("OPERATING RESTRICTIONS", "function deiceNote")))

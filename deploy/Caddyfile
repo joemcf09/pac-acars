@@ -7,8 +7,16 @@ pac-va.com, www.pac-va.com {
 	# PAC itself
 	reverse_proxy 127.0.0.1:5050
 
-	# uploads (backups, liveries) can be large
-	request_body {
+	# Keep Planning API URLs out of access logs, including malformed query strings.
+	@planning path /api/planning/v1 /api/planning/v1/* /api/staff/planning-api /api/staff/planning-api/*
+	log_skip @planning
+	request_body @planning {
+		max_size 4KB
+	}
+
+	# Uploads such as backups and liveries can be large.
+	@pac_upload not path /api/planning/v1 /api/planning/v1/* /api/staff/planning-api /api/staff/planning-api/*
+	request_body @pac_upload {
 		max_size 2GB
 	}
 

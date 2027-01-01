@@ -140,6 +140,7 @@ def test_native_queue_groups_by_next_sector():
     con.executemany("INSERT INTO cargo_shipments VALUES(?,?,?,?,?,?,?,?)", rows)
     assert cargo_supply.waiting_by_sector(con) == {("VHHH", "PANC"): 7000, ("PANC", "KCVG"): 6000,
                                                   ("VHHH", "WSSS"): 3000}
+    assert cargo_supply.waiting_by_sector(con, stations={"PANC"}) == {("PANC", "KCVG"): 6000}
     con.close()
 
 

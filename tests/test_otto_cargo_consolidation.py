@@ -212,7 +212,7 @@ def test_consolidation_and_unscheduled_cargo():
                 with closing(A.db()) as con:
                     assert warehouses.onboard_cargo(con)[first_tail[1]]["station"] == row["arr"]
                     assert unloaded[1] not in warehouses.onboard_cargo(con)
-                    assert warehouses.admission_inventory(con)[row["arr"]][1] - warehouses.physical_inventory(con)[row["arr"]][1] == 4000
+                    assert warehouses.admission_inventory(con, row["arr"])[row["arr"]] == warehouses.physical_inventory(con)[row["arr"]]
                 due(row["in_at"] + 61, 1)
             else:
                 due(row["in_at"]+1, 2)
@@ -240,7 +240,7 @@ def test_consolidation_and_unscheduled_cargo():
                     config = A.cargo_management.current(con, A.settings(), A.cargo_orders.policy(A.settings()))[0]
                     snapshot = warehouses.station_inventory(con, config, now=clock.time())[row["arr"]]
                     assert snapshot["onboard_lbs"] == 4000
-                    assert snapshot["admission_used_lbs"] - snapshot["physical_lbs"] == 4000
+                    assert snapshot["admission_used_lbs"] == snapshot["physical_lbs"] == 4000
                     assert first_tail[1] not in {item["id"] for item in A.cargo_network.waiting_transfers(con, row["arr"], clock.time())}
                     con.execute("SAVEPOINT tail_reconciliation")
                     con.execute("UPDATE airframes SET location='KCVG' WHERE reg=?", (first_tail[0],))

@@ -555,6 +555,7 @@ async function loadBids() {
     return loadBids();
   }
   if (st.booking?.requested_at === b.requested_at && st.booking?.flight_number === b.flight_number) { b.signed=st.booking.signed; b.release_amended=st.booking.release_amended; }
+  b.release_revision = hello.booking?.requested_at === b.requested_at ? hello.release_revision : undefined;
   S.status = st; paintBid();
   const m = b.mission, cp = hello.checkpoint, ac = S.fleet[b.aircraft] || {};
   S.ofpWatch = hello.ofp_watch;
@@ -673,19 +674,22 @@ document.addEventListener("click", async e => {
 /* My bids: plan a booked flight in SimBrief (checkrides and flights requested without an OFP) */
 function bookedPlanPanel(b) {
   const api1 = !!S.settings?.simbrief_api, gen = S.sbBooked;
-  const payload = b.mission.unified_persistent_cargo ? b.dispatch?.totals?.weight_lbs ?? 0 : b.mission.payload_lbs;
+  const totals = b.dispatch?.totals;
+  const payload = bookedPlanPayload(b);
   return `<div class="notice" style="margin:0"><b>Plan this flight in SimBrief</b>
-    <p class="muted" style="margin:4px 0 10px;font-size:13px">Filled in for you: ${esc(S.fleet[b.aircraft]?.name || b.aircraft)}, route, callsign and ${payload ? fmt(payload) + " lb of " + (b.mission.training ? "ballast" : "cargo") : "an empty hold"}. The plan attaches to this flight and updates your dispatch release.</p>
+    <p class="muted" style="margin:4px 0 10px;font-size:13px">${b.mission.training ? `Training ballast ${planWeight(payload)}.` : simbriefCargoValues(totals?.weight_lbs ?? payload, totals?.uld_tare_lbs || 0, payload)} The plan attaches to this flight and updates your dispatch release.</p>
     ${simPicker(b.aircraft)}
     <div class="row">${api1 ? `<button type="button" class="btn" id="bpGen" ${gen ? "disabled" : ""}>${gen ? "Generating in SimBrief…" : "Generate OFP"}</button>` : ""}
       <a class="btn ${api1 ? "ghost" : ""}" id="bpOpen" href="${esc(bookedSimbriefUrl(b))}" target="_blank" rel="noopener">${api1 ? "Or open SimBrief yourself" : "Open SimBrief with this flight"}</a>
       <button type="button" class="btn ghost" id="bpFetch">Fetch latest OFP</button></div>
     <p class="muted" style="margin:6px 0 0;font-size:12px">${gen ? "Finish in the SimBrief window. It closes by itself and the plan attaches here." : api1 ? "A small SimBrief window builds the plan and closes by itself. Allow pop-ups for this site." : "In SimBrief, click Generate Flight, then come back and press Fetch latest OFP."}</p></div>`;
 }
+function bookedPlanPayload(b) {
+  return b.dispatch?.weights?.payload_lbs ?? b.mission.payload_lbs ?? 0;
+}
 function bookedSimbriefUrl(b) {
   const keep = S.airframe; S.airframe = b.airframe || b.mission.training?.reg || null;
-  const payload = b.mission.unified_persistent_cargo ? b.dispatch?.totals?.weight_lbs ?? 0 : undefined;
-  try { return simbriefUrl(b.mission, b.aircraft, payload); } finally { S.airframe = keep; }
+  try { return simbriefUrl(b.mission, b.aircraft, bookedPlanPayload(b)); } finally { S.airframe = keep; }
 }
 async function attachBookedOfp(body, tries = 0) {
   try {
@@ -702,6 +706,7 @@ async function bookedSimbriefGenerate(b) {
   const win = window.open("about:blank", "SBworker", "width=600,height=315");   // opened on the click, so pop-up blockers allow it
   if (!win) { toast("Allow pop-ups for this site to generate the OFP, or use Open SimBrief yourself."); return; }
   const q = new URL(bookedSimbriefUrl(b)).searchParams;
+  const releaseRevision = b.release_revision;
   const ts = Math.round(Date.now() / 1000), out = (location.origin + "/").replace("http://", "");
   let sig;
   try { sig = await api("/api/simbrief/apicode", { method: "POST", body: { orig: q.get("orig"), dest: q.get("dest"), type: q.get("type"), timestamp: ts, outputpage: out } }); }
@@ -719,14 +724,14 @@ async function bookedSimbriefGenerate(b) {
     if (Date.now() - g.started > 15 * 60e3) { clearInterval(timer); S.sbBooked = null; if (!win.closed) win.close(); toast("SimBrief took too long. Try again, or use Open SimBrief yourself."); loadBids(); return; }
     if (!win.closed) return;
     clearInterval(timer);
-    attachBookedOfp({ ofp_id: sig.ofp_id });
+    attachBookedOfp({ ofp_id: sig.ofp_id, requested_at: b.requested_at, release_revision: releaseRevision });
   }, 600);
 }
 document.addEventListener("click", e => {
   const t = e.target.closest("#bpGen, #bpFetch"); if (!t || !S.booking) return;
   e.preventDefault();
   if (t.id === "bpGen") bookedSimbriefGenerate(S.booking);
-  else { t.disabled = true; t.textContent = "Fetching…"; attachBookedOfp({}); }
+  else { t.disabled = true; t.textContent = "Fetching…"; attachBookedOfp({ requested_at: S.booking.requested_at, release_revision: S.booking.release_revision }); }
 });
 
 document.addEventListener("click", async e => {

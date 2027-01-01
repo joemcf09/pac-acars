@@ -90,6 +90,13 @@ with A.db() as con:
     assert json.loads(delivered["data"])["recovery_prepaid_lbs"] == selected[0]["gross_weight_lbs"]
 
 over_ofp = dict(booking, ofp={"payload_lbs": mission["volume_cap"]["from_lbs"]})
+try:
+    A.build_dispatch_with_transfers(over_ofp, [])
+except ValueError as exc:
+    assert "must match the reviewed load" in str(exc)
+else:
+    raise AssertionError("An OFP amendment must preserve the booked cargo.")
+over_ofp.pop("dispatch")
 over_manifest = A.build_dispatch_with_transfers(over_ofp, [])
 assert over_manifest["totals"]["weight_lbs"] == mission["payload_lbs"]
 errors, _ = A.validate_ofp({"origin": mission["origin"], "destination": mission["destination"],

@@ -153,11 +153,13 @@ POST ops-exceptions/<case_key>/decision
                "POST airspace/publish\nPOST airspace/disable\nPOST airspace/archive\nPOST airspace/refresh\nPOST airspace/enforcement",
                (AIRSPACE_VIEW,)),
     capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
-               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings\nGET otto/navigation"),
+               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/fleet-locations\nGET otto/rotations\nGET otto/routings\nGET otto/navigation"),
     capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules
 GET otto/options
+GET otto/queue
+POST otto/queue
 POST otto/dispatch
 POST otto/loadsheet
 POST otto/plan
@@ -231,12 +233,14 @@ POST schedules/policy
                "View traffic and stations, send and review messages. Station policy, credentials and service changes require Site Administrator.", "hoppie_comms", """
 GET hoppie/audit
 GET hoppie/stations
+GET hoppie/templates
 GET hoppie/flights
 GET hoppie/conversations
 GET hoppie/flight-context
 GET hoppie/flight-release
 POST hoppie/preview
 POST hoppie/send
+POST hoppie/templates
 POST hoppie/review
 """),
     capability("cargo.demand.manage", "Cargo demand management", "Cargo", "Manage",
@@ -401,6 +405,7 @@ RESTRICTED = (
     ("Operations", "Otto policy", "Manage", "Requires CEO or Site Administrator."),
     ("Operations", "Staff Observer access", "View", "Protected role with an explicit read allowlist and sensitive data projections."),
     ("Settings", "Full backup export and restore", "Execute", "Requires CEO and Site Administrator on the same active account."),
+    ("Settings", "Database maintenance", "Execute", "Requires an active CEO or Site Administrator website session."),
     ("Settings", "Sanitized diagnostic snapshots and storage", "Execute", "Requires an active CEO or Site Administrator website session."),
     ("Settings", "ACARS software releases", "Manage", "Requires a CEO Site Administrator website session to publish, replace or remove a release."),
     ("Settings", "Server settings, integration credentials and API keys", "Manage", "Existing administrative checks apply."),

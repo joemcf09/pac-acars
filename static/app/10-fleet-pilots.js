@@ -6,15 +6,16 @@ const divOf = code => S.fleet?.[code]?.division || "";
 const divShort = name => (divisions().find(d => d.name === name) || {}).short || String(name || "").replace(/^PAC\s+/, "");
 const FLEET_ORDER = ["B738F", "B722F", "A306F", "MD11F", "A332F", "B77F", "B744F", "B748F", "B732F", "B733F", "B752F", "B763F", "B742F"];
 const simTag = a => a?.sim && a.sim !== "MSFS" ? `<span class="tag ${a.sim === "X-Plane" ? "dark" : "grey"}" style="margin-left:6px">${esc(a.sim)}</span>` : "";
-const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen"];
 S.fleetSim = "All";
-const tonnes = lb => (lb / 2204.62).toFixed(1);
 async function loadFleet() {
   const current = currentView("fleet");
   try {
-    const [r] = await Promise.all([api("/api/fleet"), refreshCore()]);
+    const r = await api("/api/fleet");
     if (!current()) return;
-    S.fleet = r.fleet; S.fleetStats = r.stats; S.liveries = r.liveries || []; S.discordInvite = r.discord_invite || ""; S.liveryMaxMb = r.livery_max_mb;
+    S.fleet = Object.fromEntries(Object.entries(r.fleet).map(([code, profile]) =>
+      [code, {...S.fleet[code], ...profile}]));
+    S.fleetStats = r.stats; S.liveries = r.liveries || []; S.discordInvite = r.discord_invite || ""; S.liveryMaxMb = r.livery_max_mb;
+    S.fleetCatalogue = r;
     renderFleet();
   } catch (e) { if (current()) toast(e.message); }
 }
@@ -22,9 +23,9 @@ function fleetCodes(includeRetired = false) {
   const all = [...FLEET_ORDER.filter(k => S.fleet[k]), ...Object.keys(S.fleet).filter(k => !FLEET_ORDER.includes(k))];
   return includeRetired ? all : all.filter(k => !S.fleet[k].retired);
 }
-function simCount(sim) { return Object.values(S.fleet).filter(a => (a.sim || "MSFS").includes(sim)).length; }
 function aogBoard() {
-  const list = (S.airframes || []).filter(a => a.aog);
+  const list = (S.airframes || []).filter(a => a.aog && (S.me?.staff ||
+    !a.aog.contractor && (S.urgent || []).some(mission => mission.id === a.aog.mission_id)));
   if (!list.length) return "";
   const when = t => t ? aviation.stamp(t) : "—";
   const step = (a, n) => { const st = a.aog.status === "repairing" ? 2 : 1; return n < st ? "done" : n === st ? "now" : ""; };
@@ -33,7 +34,10 @@ function aogBoard() {
     <p class="muted">Grounded away from maintenance. Fly the recovery mission to get the parts and engineers there: the aircraft returns to service when the repair is done.</p>
     ${list.map(a => { const g = a.aog, mission = (S.urgent || []).find(m => m.id === g.mission_id);
       const needsFerry = mission && !(S.airframes || []).some(f => !f.commercially_committed && f.status === "Available" && f.location === g.hub && mission.aircraft.includes(f.type));
-      return `<div class="aog-card">
+      if (!S.me?.staff) return mission && !g.contractor ? `<div class="aog-card">
+      <p><b>${esc(a.reg)}</b> · ${esc(g.station)} · ${esc(mission.title)}</p>
+      <button class="btn small" onclick="flyMission('${esc(g.mission_id)}')">Plan recovery mission ${esc(g.mission_id)}</button></div>` : "";
+    return `<div class="aog-card">
       <div class="aog-top"><b>${esc(a.reg)}</b> <span class="muted">${esc(S.fleet[a.type]?.name || a.type)} · at ${esc(g.station)}</span><span class="aog-title">${esc(g.title)}</span></div>
       <ol class="aog-steps"><li class="done">Grounded after ${esc(g.cause_flight || "its last flight")}</li>
         <li class="${step(a, 1)}">${g.status === "awaiting_parts" ? (g.contractor ? `Contractor flying ${fmt(g.weight_lbs)} lb of parts in, due ${when(g.parts_due)}` : `Waiting for ${fmt(g.weight_lbs)} lb of parts and the ${esc(g.team || "engineers")} from ${esc(g.hub)}`) : "Parts and engineers on site"}</li>
@@ -43,90 +47,148 @@ function aogBoard() {
     </div>`; }).join("")}
   </section>`;
 }
+const fleetStatus = {available:"Available", reserved:"Reserved / committed", maintenance:"Maintenance restricted",
+  unavailable:"Unavailable", airborne:"In flight"};
+const fleetStatusChoices = () => '<option value="">Any status</option>' + Object.entries(fleetStatus)
+  .map(([key, label]) => `<option value="${key}">${label}</option>`).join("");
+const fleetAirportName = (airport, code, city = false) => airport ?
+  `${code} — ${(city && airport.city) || airport.name || airport.city}` : code;
+const fleetMeasure = (number, unit) => number == null ? "—" : `${fmt(number)} ${unit}`;
+const fleetIsHeritage = a => a.retired || a.heritage || a.division === "PAC Heritage";
+const fleetSortWeight = a => Number.isFinite(a.mtow_lbs) && a.mtow_lbs > 0 ? a.mtow_lbs : Infinity;
+
 function renderFleet() {
-  const root = $("#fleetRoot");
-  const all = fleetCodes(), st = S.fleetStats || {};
-  const divNames = divisions().map(d => d.name);
-  const bySim = S.fleetSim === "All" ? all : all.filter(k => (S.fleet[k].sim || "MSFS").includes(S.fleetSim));
-  const codes = (S.fleetDiv ? bySim.filter(k => divOf(k) === S.fleetDiv) : bySim)
-    .sort((a, b) => (divNames.indexOf(divOf(a)) + 99) % 99 - (divNames.indexOf(divOf(b)) + 99) % 99);
-  const flights = codes.reduce((a, k) => a + (st[k]?.flights || 0), 0), hours = codes.reduce((a, k) => a + (st[k]?.block_hours || 0), 0);
-  const longest = codes.reduce((a, k) => S.fleet[k].range_nm > S.fleet[a].range_nm ? k : a, codes[0]);
-  const heaviest = codes.reduce((a, k) => S.fleet[k].max_payload_lbs > S.fleet[a].max_payload_lbs ? k : a, codes[0]);
-  const payload = S.fleet[heaviest]?.max_payload_lbs, range = S.fleet[longest]?.range_nm;
-  root.innerHTML = `
-  <div class="fleet-head">
-    <div><h1>The fleet</h1><p class="muted" style="margin:6px 0 0">${NUM_WORDS[all.length] ? NUM_WORDS[all.length][0].toUpperCase() + NUM_WORDS[all.length].slice(1) : all.length} freighter types, from a gravel-kit 737-200 to the nose-loading 747s.</p>${liveryCredits()}
-      <div class="filters" style="margin-top:12px">${[["All", all.length], ["MSFS", simCount("MSFS")], ["X-Plane", simCount("X-Plane")]].map(([k, n]) => `<button class="chip" data-fsim="${k}" aria-pressed="${S.fleetSim === k}">${k === "All" ? "Whole fleet" : k} (${n})</button>`).join("")}</div>
-      <div class="filters" style="margin-top:8px" aria-label="Divisions"><button class="chip" data-fdiv="" aria-pressed="${!S.fleetDiv}">All divisions</button>${divisions().map(d => `<button class="chip" data-fdiv="${esc(d.name)}" aria-pressed="${S.fleetDiv === d.name}">${esc(d.short)} (${bySim.filter(k => divOf(k) === d.name).length})</button>`).join("")}</div></div>
-    <div class="fleet-sum">
-      <div><span>Aircraft types</span><b>${all.length}</b></div>
-      <div><span>Heaviest payload</span><b>${payload == null ? "–" : `${tonnes(payload)} t`}</b></div>
-      <div><span>Longest nominal range</span><b>${range == null ? "–" : `${fmt(range)} nm`}</b></div>
-      <div><span>Fleet flights / hours</span><b>${fmt(flights)} / ${esch(hours)}</b></div>
-    </div>
-  </div>
-  ${aogBoard()}
-  <nav class="fleet-jump" aria-label="Jump to aircraft">${codes.map(k => `<a href="#ac-${k}" data-jump="${k}"><img src="${esc(displayPhoto(S.fleet[k].thumb || S.fleet[k].photo, 400))}" alt="" loading="lazy"><span>${esc(S.fleet[k].icao)}${S.fleet[k].sim === "X-Plane" ? ' <span class="tag dark" style="font-size:10px;padding:1px 5px">XP</span>' : ""}<small>${esc(S.fleet[k].name)}</small></span></a>`).join("")}</nav>
-  ${codes.map((k, i) => (i === 0 || divOf(k) !== divOf(codes[i - 1]) ? divisionHead(divOf(k)) : "") + fleetSheet(k)).join("") || `<p class="muted">No aircraft in that division for this simulator.</p>`}
-  ${fleetCodes(true).some(k => S.fleet[k].retired) ? `<p class="muted" style="font-size:14px">Retired from the fleet: ${fleetCodes(true).filter(k => S.fleet[k].retired).map(k => esc(S.fleet[k].name)).join(", ")}. Past flights on these types stay in the logbook.</p>` : ""}`;
-  root.querySelectorAll("[data-af]").forEach(b => { b.onclick = () => openAirframe(b.dataset.af); b.onkeydown = e => { if (e.key === "Enter") openAirframe(b.dataset.af); }; });
-  root.querySelectorAll("[data-fsim]").forEach(b => b.onclick = () => { S.fleetSim = b.dataset.fsim; renderFleet(); });
-  root.querySelectorAll("[data-fdiv]").forEach(b => b.onclick = () => { S.fleetDiv = b.dataset.fdiv; renderFleet(); });
-  root.querySelectorAll("[data-jump]").forEach(a => a.onclick = e => { e.preventDefault(); $("#ac-" + a.dataset.jump).scrollIntoView({ behavior: "smooth" }); });
-  root.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { const a = S.fleet[b.dataset.zoom]; $("#photoBig").src = a.photo; $("#photoBig").alt = a.name; $("#photoCap").textContent = `${a.name}${a.registrations?.length ? " · " + a.registrations.join(", ") : ""}`; $("#photoDlg").showModal(); });
-  root.querySelectorAll("[data-routes]").forEach(b => b.onclick = () => { S.board = "network"; S.acFilter = b.dataset.routes; S.region = "All"; S.netSearch = ""; S.selected = null; show("missions"); });
+  const root = $("#fleetRoot"), current = S.fleetFilter || "all";
+  const {fleet, active_counts: counts, cargo} = S.fleetCatalogue;
+  const all = Object.keys(fleet).sort((a, b) => fleetSortWeight(fleet[a]) - fleetSortWeight(fleet[b]) ||
+    (fleet[a].name || a).localeCompare(fleet[b].name || b) || a.localeCompare(b));
+  const open = new Set([...root.querySelectorAll("details[data-fleet-detail][open]")].map(node => node.dataset.fleetDetail));
+  const active = all.filter(code => counts[code] > 0 && !fleetIsHeritage(fleet[code]));
+  const filters = {all:active, widebody:active.filter(code => cargo[code]?.body === "widebody"),
+    narrowbody:active.filter(code => cargo[code]?.body === "narrowbody"),
+    heritage:all.filter(code => fleetIsHeritage(fleet[code]))};
+  const codes = filters[current].filter(k => (!S.fleetDiv || divOf(k) === S.fleetDiv) &&
+    (S.fleetSim === "All" || (S.fleet[k].sim || "MSFS").includes(S.fleetSim)));
+  const fleetSize = active.reduce((total, code) => total + counts[code], 0);
+  root.innerHTML = `<header class="fleet-catalogue-header">
+    <div><h1>PAC Fleet</h1><p class="muted">The Pagani Air Cargo freighter catalogue</p></div>
+    <dl class="fleet-metrics"><div><dt>Active aircraft</dt><dd>${fmt(fleetSize)}</dd></div>
+      <div><dt>Active types</dt><dd>${fmt(active.length)}</dd></div></dl>
+    </header>
+    <div class="fleet-catalogue-tools"><div class="filters" role="group" aria-label="Fleet categories">
+      ${Object.entries({all:"All",widebody:"Widebody",narrowbody:"Narrowbody",heritage:"Heritage"})
+        .map(([key, label]) => `<button class="chip" data-fleet-filter="${key}" aria-pressed="${current === key}">${label}</button>`).join("")}</div>
+      <div class="fleet-catalogue-selects">
+        <label>Division <select aria-label="Division" data-fleet-div><option value="">All</option>${divisions().map(division =>
+          `<option value="${esc(division.name)}" ${S.fleetDiv === division.name ? "selected" : ""}>${esc(division.short)}</option>`).join("")}</select></label>
+        <label>Simulator <select aria-label="Simulator" data-fleet-sim>${["All", "MSFS", "X-Plane"].map(sim =>
+          `<option ${S.fleetSim === sim ? "selected" : ""}>${sim}</option>`).join("")}</select></label>
+      </div></div>
+    ${S.me ? aogBoard() : ""}
+    <div class="fleet-catalogue-list">${codes.map(code => fleetSheet(code, open.has(code))).join("") ||
+      '<p class="muted">No aircraft types match these filters.</p>'}</div>
+    ${liveryCredits()}
+    <dialog class="fleet-location-dialog" aria-labelledby="fleetLocationTitle"></dialog>`;
+  root.querySelectorAll("[data-fleet-filter]").forEach(button => button.onclick = () => {
+    S.fleetFilter = button.dataset.fleetFilter;
+    renderFleet();
+    root.querySelector('[data-fleet-filter][aria-pressed="true"]').focus();
+  });
+  for (const [selector, field] of [["[data-fleet-sim]", "fleetSim"], ["[data-fleet-div]", "fleetDiv"]]) {
+    root.querySelector(selector).onchange = event => {
+      S[field] = event.target.value;
+      renderFleet();
+      root.querySelector(selector).focus();
+    };
+  }
+  root.querySelectorAll("[data-fleet-locations]").forEach(button => button.onclick = () => {
+    if (S.me) openFleetLocations(root.querySelector("dialog"), button);
+    else openSignIn("Sign in to view live fleet locations.");
+  });
+  root.querySelectorAll("[data-fleet-artwork]").forEach(img => img.addEventListener("error", () => {
+    const picture = img.closest("picture"), source = picture.querySelector("source");
+    if (source && img.currentSrc.endsWith(".webp")) {
+      source.remove();
+      return;
+    }
+    picture.hidden = true;
+    picture.closest(".fleet-artwork").querySelector("[data-art-fallback]").hidden = false;
+  }));
+  root.querySelectorAll("[data-routes]").forEach(b => b.onclick = () => showFleetRoutes(b.dataset.routes));
   root.querySelectorAll("[data-charter]").forEach(b => b.onclick = () => {
     S.charterSpec = { ...(S.charterSpec || { origin: "", destination: "", payload_lbs: "", cargo: "General cargo", priority: "Standard", flight_number: "", _o: null, _d: null }), aircraft: b.dataset.charter };
     S.board = "charter"; S.selected = S.charterMission || null; show("missions");
   });
-  root.querySelectorAll("[data-edit-ac]").forEach(b => b.onclick = () => { S.editingAc = b.dataset.editAc; renderFleet(); $("#ac-" + S.editingAc).scrollIntoView({ block: "nearest" }); });
+  root.querySelectorAll("[data-edit-ac]").forEach(button => button.onclick = () => {
+    S.editingAc = button.dataset.editAc;
+    renderFleet();
+    $("#acEdit select").focus();
+  });
   if (S.editingAc) bindFleetEdit(S.editingAc);
   bindLiveries(root);
 }
-function divisionHead(name) {
-  const d = divisions().find(x => x.name === name);
-  return d ? `<div class="div-head" id="div-${esc(d.short.toLowerCase())}"><h2>${esc(d.name)}</h2>${d.blurb ? `<p class="muted">${esc(d.blurb)}</p>` : ""}</div>` : "";
+
+function showFleetRoutes(code, origin = "") {
+  Object.assign(S, {board:"network", acFilter:code, region:"All", netSearch:"", netFrom:origin, netTo:"", netLimit:40, selected:null});
+  show("missions");
 }
-function fleetSheet(k) {
+
+function fleetSheet(k, open) {
   const a = S.fleet[k], st = S.fleetStats?.[k] || {}, editing = S.editingAc === k;
-  return `<article class="ac-sheet" id="ac-${k}">
-    <div class="ac-top">
-      <button class="ac-photo" data-zoom="${k}" aria-label="Enlarge photo of the ${esc(a.name)}"><img src="${esc(displayPhoto(a.photo))}" alt="Pagani Air Cargo ${esc(a.name)}" loading="lazy"><span class="code">${esc(a.icao)}</span></button>
-      <div class="ac-info">
-        <div class="ac-div">${esc(a.division || "PAC")} · ${esc(a.sim || "MSFS")}</div>
-        <h2 class="ac-name">${esc(a.name)}</h2>
-        <div class="ac-role">${esc(a.role || "")}</div>
-        <p class="ac-desc">${esc(a.description || "")}</p>
-        <div class="regs">${(S.airframes || []).filter(x => x.type === k).length} airframes in the fleet</div>
-        <div class="ac-actions">
-          <button class="btn small" data-routes="${k}">See its ${st.routes || 0} scheduled routes</button>
-          <button class="btn ghost small" data-charter="${k}">Charter this aircraft</button>
-          ${S.me?.staff ? `<button class="btn ghost small" data-edit-ac="${k}" ${editing ? "hidden" : ""}>Edit</button>` : ""}
-        </div>
+  const art = S.fleetCatalogue.artwork[k], folder = "/static/fleet/profiles/";
+  const count = S.fleetCatalogue.active_counts[k] || 0;
+  const classification = a.retired ? (a.heritage_for?.length ? "Retired · Heritage" : "Retired") :
+    (fleetIsHeritage(a) ? "Heritage" : "");
+  const specs = [
+    ["Max takeoff weight", fleetMeasure(a.mtow_lbs, "lb")], ["Cruise", fleetMeasure(a.cruise_ktas, "kt TAS")],
+    ["Minimum runway", fleetMeasure(a.min_rwy_ft, "ft")], ["Usable cargo volume", fleetMeasure(a.usable_cargo_m3, "m³")],
+    ["Engines", a.engines], ["Flight crew", a.crew], ["Main deck", a.main_deck], ["In service since", a.entered_service],
+    ["Simulator", a.sim || "MSFS"], ["Compatible add-on", a.sim_model], ["SimBrief type", a.simbrief_type],
+    ["Pilot rank", rankFor(k)]
+  ].filter(([, value]) => value != null && value !== "");
+  return `<article class="fleet-type" id="ac-${esc(k)}" data-fleet-code="${esc(k)}">
+    <div class="fleet-type-top">
+      <div class="fleet-artwork">
+        ${art ? `<picture><source type="image/webp" srcset="${folder}${esc(k)}-480.webp 480w, ${folder}${esc(k)}-960.webp 960w"
+          sizes="(max-width: 690px) 100vw, (max-width: 1100px) 52vw, 640px">
+          <img data-fleet-artwork src="${folder}${esc(art)}" alt="Illustration of the ${esc(a.name)} in PAC livery"
+            width="1536" height="1024" loading="lazy" decoding="async"></picture>` : ""}
+        <div data-art-fallback ${art ? "hidden" : ""}><span>${esc(k)}</span><small>Profile artwork unavailable</small></div>
+      </div>
+      <div class="fleet-type-info">
+        <div class="fleet-type-id">${esc(k)}${a.icao && a.icao !== k ? " / " + esc(a.icao) : ""}
+          ${classification ? `<span class="tag grey">${classification}</span>` : ""}</div>
+        <h2>${esc(a.name)}</h2>
+        ${a.role ? `<p class="muted">${esc(a.role)}</p>` : ""}
+        <dl class="fleet-metrics">
+          <div><dt>Active aircraft</dt><dd>${fmt(count)}</dd></div>
+          <div><dt>Max payload</dt><dd>${fleetMeasure(a.max_payload_lbs, "lb")}</dd></div>
+          <div><dt>Nominal range</dt><dd>${fleetMeasure(a.range_nm, "nm")}</dd></div>
+        </dl>
+        <button type="button" class="btn ghost small" data-fleet-locations="${esc(k)}"
+          aria-label="Fleet Locations for ${esc(a.name)}">Fleet Locations</button>
       </div>
     </div>
-    <div class="spec-grid">
-      <div><span>Max payload</span><b>${fmt(a.max_payload_lbs)} lb</b><small>${tonnes(a.max_payload_lbs)} t</small></div>
-      <div><span>Max takeoff weight</span><b>${fmt(a.mtow_lbs)} lb</b><small>${tonnes(a.mtow_lbs)} t</small></div>
-      <div><span>Nominal range</span><b>${fmt(a.range_nm)} nm</b><small>Planning reference. Usable fuel and weight determine flight feasibility.</small></div>
-      <div><span>Cruise</span><b>Mach ${a.mach ?? "–"}</b><small>about ${a.cruise_ktas} kt true</small></div>
-      <div><span>Runway needed</span><b>${fmt(a.min_rwy_ft)} ft</b><small>typical at heavy weights</small></div>
-      <div><span>Engines</span><b>${esc(a.engines || "–")}</b></div>
-      <div><span>Flight crew</span><b>${esc(a.crew || "–")}</b></div>
-      <div><span>Main deck</span><b>${esc(a.main_deck || "–")}</b></div>
-      <div><span>Type in service since</span><b>${a.entered_service || "–"}</b></div>
-      <div><span>Simulator</span><b>${esc(a.sim || "MSFS")}</b><small>${a.sim_model ? esc(a.sim_model) + " · " : ""}SimBrief ${esc(a.simbrief_type)}</small></div>
-    </div>
-    <div class="af-list">${(S.airframes || []).filter(x => x.type === k).map(x => `<span class="af-chip ${["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(x.status) ? "grounded" : x.status === "Booked" ? "booked" : ""}" data-af="${x.reg}" role="button" tabindex="0" title="Open ${x.reg}'s history"><b>${x.reg}</b> at ${x.location} · ${esc(reservationSummary(x))} · ${esch(x.hours || 0)} h, ${x.cycles || 0} cycles${(x.open_items || []).length ? ` <span class="af-mx">${x.open_items.length} MX</span>` : ""}${x.aog ? ` <span class="af-mx" style="background:#b00000;color:#fff">AOG</span>` : ""}</span>`).join("") || `<span class="muted" style="font-size:13px">No airframes. Add them in Staff › Airframes.</span>`}</div>
-    ${liverySection(k)}
-    <div class="ac-stats">
-      <div><span>PAC flights</span><b>${fmt(st.flights)}</b></div>
-      <div><span>Block hours</span><b>${esch(st.block_hours || 0)}</b></div>
-      <div><span>Cargo flown</span><b>${fmt(st.cargo_lbs)} lb</b></div>
-      <div><span>Average landing</span><b>${st.avg_landing != null ? st.avg_landing + " fpm" : "–"}</b></div>
-      <div><span>Last flown</span><b>${aviation.date(st.last_flown)}</b></div>
-    </div>
+    <details data-fleet-detail="${esc(k)}" ${open || editing ? "open" : ""}>
+      <summary>Aircraft Details<span class="visually-hidden"> for ${esc(a.name)}</span></summary>
+      <div class="fleet-detail-body">
+        <div class="fleet-type-id">${esc(a.division || "PAC")}</div>
+        ${a.description ? `<p>${esc(a.description)}</p>` : ""}
+        <dl class="fleet-metrics fleet-specs">${specs.map(([label, value]) =>
+          `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+        ${a.range_nm == null ? "" : '<p class="muted">Nominal range is a planning reference. Flight feasibility depends on usable fuel and weight.</p>'}
+        ${fleetCargoDetails(k)}
+        <div class="ac-actions">
+          ${a.retired ? "" : `<button class="btn small" data-routes="${esc(k)}">See scheduled routes</button>
+          <button class="btn ghost small" data-charter="${esc(k)}">Charter this aircraft</button>`}
+          ${S.me?.staff ? `<button type="button" class="btn ghost small" data-edit-ac="${esc(k)}" ${editing ? "hidden" : ""}>Edit aircraft details</button>` : ""}
+        </div>
+        <dl class="fleet-metrics fleet-specs"><div><dt>PAC flights</dt><dd>${fmt(st.flights || 0)}</dd></div>
+          <div><dt>Block hours</dt><dd>${esch(st.block_hours || 0)}</dd></div>
+          <div><dt>Cargo flown</dt><dd>${fmt(st.cargo_lbs || 0)} lb</dd></div>
+          <div><dt>Last flown</dt><dd>${aviation.date(st.last_flown)}</dd></div></dl>
+        ${liverySection(k)}
+      </div>
     ${editing ? `<form class="ac-edit" id="acEdit" autocomplete="off">
       <div class="field"><label for="ae_div">Division</label><select id="ae_div" name="division">${divisions().map(d => `<option ${d.name === a.division ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
       <div class="field"><label for="ae_role">Role</label><input id="ae_role" name="role" value="${esc(a.role || "")}"></div>
@@ -144,8 +206,91 @@ function fleetSheet(k) {
         <button class="btn" type="submit">Save</button>
       </div>
     </form>` : ""}
+    </details>
   </article>`;
 }
+
+function fleetCargoDetails(code) {
+  const cargo = S.fleetCatalogue.cargo[code];
+  if (!cargo) return "";
+  return `<details class="fleet-cargo"><summary>Cargo and ULD configuration · ${cargo.main} main / ${cargo.lower} lower</summary>
+    <div class="staff-table-scroll" tabindex="0" role="region" aria-label="ULD positions">
+      <table class="staff-table"><thead><tr><th scope="col">Position</th><th scope="col">Compartment</th>
+        <th scope="col">Supported ULD and maximum gross weight</th></tr></thead>
+        <tbody>${cargo.positions.map(row => `<tr><th scope="row">${esc(row.position)}</th><td>${esc(row.compartment)}</td>
+          <td>${row.equipment.map(unit => `${esc(unit.code)} · ${fleetMeasure(unit.limit, "lb")}`).join(" / ")}</td></tr>`).join("")}</tbody></table>
+    </div></details>`;
+}
+
+function openFleetLocations(dialog, trigger) {
+  const code = trigger.dataset.fleetLocations, name = S.fleet[code].name;
+  dialog.innerHTML = `<header><h2 id="fleetLocationTitle">Fleet Locations · ${esc(name)}</h2>
+    <button type="button" class="btn ghost small" data-close autofocus>Close</button></header>
+    <div class="fleet-location-tools">
+      <label>Airport or registration <input type="search" maxlength="80" data-fleet-search></label>
+      <label>Availability <select aria-label="Availability" data-fleet-status>${fleetStatusChoices()}</select></label>
+      <label>Sort by <select aria-label="Sort by" data-fleet-sort><option value="airport">Airport</option><option value="registration">Registration</option>
+        <option value="status">Availability</option></select></label>
+      <button type="button" class="btn ghost small" data-fleet-refresh>Refresh</button>
+    </div><p role="status" data-fleet-feedback></p><div data-fleet-roster></div>`;
+  const search = dialog.querySelector("[data-fleet-search]"), status = dialog.querySelector("[data-fleet-status]");
+  const sort = dialog.querySelector("[data-fleet-sort]"), feedback = dialog.querySelector("[data-fleet-feedback]");
+  const roster = dialog.querySelector("[data-fleet-roster]"), refresh = dialog.querySelector("[data-fleet-refresh]");
+  let snapshot;
+  function render() {
+    if (!snapshot) return;
+    const query = search.value.trim().toLowerCase(), {aircraft, airports} = snapshot;
+    const rows = aircraft.filter(row => (!status.value || row.availability === status.value) &&
+      [row.reg, row.location, airports[row.location]?.name, airports[row.location]?.city].join(" ").toLowerCase().includes(query));
+    const order = {airport:row => row.location || "~", registration:row => row.reg, status:row => fleetStatus[row.availability]};
+    const sorted = rows.sort((a, b) => order[sort.value](a).localeCompare(order[sort.value](b)) || a.reg.localeCompare(b.reg));
+    const groups = {ground:sorted.filter(row => row.position === "ground"), airborne:sorted.filter(row => row.position === "airborne"),
+      unknown:sorted.filter(row => row.position === "unknown")};
+    roster.innerHTML = Object.entries({ground:"On the ground", airborne:"In flight", unknown:"Location unknown"})
+      .filter(([key]) => groups[key].length).map(([key, title]) =>
+        `<section><h3>${title} · ${groups[key].length}</h3>
+          <div class="staff-table-scroll" role="region" tabindex="0" aria-label="${title}">
+            <table class="staff-table"><thead><tr><th scope="col">Registration</th><th scope="col">Current airport</th><th scope="col">Status</th></tr></thead>
+              <tbody>${groups[key].map(row => `<tr><th scope="row">${esc(row.reg)}
+                  ${S.me?.staff ? `<button type="button" class="fleet-route-link" data-fleet-history="${esc(row.reg)}"
+                    aria-label="Flight history for ${esc(row.reg)}">History</button>` : ""}</th>
+                <td>${row.location ? `${esc(fleetAirportName(airports[row.location], row.location))}
+                  <button type="button" class="fleet-route-link" data-fleet-route="${esc(row.location)}">View routes</button>` : "—"}</td>
+                <td>${esc(fleetStatus[row.availability])}</td></tr>`).join("")}</tbody></table>
+          </div></section>`).join("") || '<p>No aircraft match these filters.</p>';
+    roster.querySelectorAll("[data-fleet-history]").forEach(button => button.onclick = () => {
+      dialog.close();
+      openAirframe(button.dataset.fleetHistory);
+    });
+    roster.querySelectorAll("[data-fleet-route]").forEach(button => button.onclick = () => {
+      dialog.close();
+      showFleetRoutes(code, button.dataset.fleetRoute);
+    });
+  }
+  async function load() {
+    refresh.disabled = true;
+    feedback.textContent = "Loading current fleet locations…";
+    try {
+      const response = await api("/api/va/fleet-locations?" + new URLSearchParams({type:code}));
+      if (!dialog.open || !dialog.isConnected || !roster.isConnected) return;
+      snapshot = response;
+      const rows = snapshot.aircraft;
+      feedback.textContent = `${rows.length} aircraft · ${rows.filter(row => row.availability === "available").length} available · ${rows.filter(row => row.position === "airborne").length} in flight · Updated ${aviation.stamp(snapshot.refreshed_at)}`;
+      render();
+    } catch (error) {
+      feedback.textContent = error.message;
+      roster.replaceChildren();
+      snapshot = null;
+    } finally { refresh.disabled = false; }
+  }
+  search.oninput = status.onchange = sort.onchange = render;
+  dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  dialog.onclose = () => { if (trigger.isConnected) trigger.focus(); };
+  refresh.onclick = load;
+  dialog.showModal();
+  load();
+}
+
 function bindFleetEdit(k) {
   const f = $("#fleetRoot #acEdit"); if (!f) return;
   const current = currentView("fleet"), active = () => current() && f.isConnected;
@@ -173,20 +318,107 @@ function bindFleetEdit(k) {
 
 /* ---------------- Pilots: the roster and other pilots' profiles ---------------- */
 function openPilot(pid) { S.pilotOpen = pid; show("pilots"); }
+
+function crewRoomTabs(root, tab) {
+  root.innerHTML = `<div class="profile-bar"><h1>Pilots &amp; Flight Log</h1></div>
+    <div class="otto-tabs" role="tablist" aria-label="Crew room">
+      ${[["roster", "Pilot Roster"], ["flight-log", "Flight Log"]].map(([key, label]) =>
+        `<button type="button" class="btn ghost small" role="tab" id="crew-tab-${key}" data-crew-tab="${key}"
+          aria-controls="crew-tab-content" aria-selected="${key === tab}" tabindex="${key === tab ? 0 : -1}">${label}</button>`).join("")}
+    </div><section id="crew-tab-content" role="tabpanel" tabindex="0" data-crew-content aria-labelledby="crew-tab-${tab}"></section>`;
+  root.querySelectorAll("[data-crew-tab]").forEach(button => button.onclick = () => {
+    const next = button.dataset.crewTab;
+    if (next === tab) return;
+    S.crewTab = next;
+    show(next === "flight-log" ? "pilots/flight-log" : "pilots");
+    root.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+  });
+  root.querySelector('[role="tablist"]').onkeydown = event => {
+    const buttons = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+    const index = buttons.indexOf(event.target);
+    if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + 1) % buttons.length;
+    buttons[next].focus();
+  };
+  return root.querySelector("[data-crew-content]");
+}
+
 async function loadPilots(pid) {
   const root = $("#pilotsRoot"), current = currentView("pilots");
   S.pilotMap = removeMap(S.pilotMap);
-  if (pid) return renderPilotPage(pid, current);
-  root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">Loading the roster…</p>`;
-  let d;
-  try { d = await api("/api/pilots"); }
-  catch (e) { if (current()) root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">${esc(e.message)}</p>`; return; }
-  if (!current()) return;
-  S.pilots = d.pilots;
-  renderRoster();
+  if (pid && S.me) return renderPilotPage(pid, current);
+  if (pid) {
+    root.innerHTML = '<div class="profile-bar"><h1>Pilot profile</h1></div><p>Sign in to view this pilot profile.</p><button type="button" class="btn ghost">Back to Pilots &amp; Flight Log</button>';
+    root.querySelector("button").onclick = () => { S.pilotOpen = null; show("pilots"); };
+    openSignIn(null, "pilots/" + pid);
+    return;
+  }
+  const tab = S.crewTab || "roster", content = crewRoomTabs(root, tab);
+  const member = !!S.me;
+  const path = tab === "flight-log" ? "/api/public/roster?part=flights" :
+    member ? "/api/pilots" : "/api/public/roster?part=pilots";
+  content.innerHTML = '<p class="muted" role="status">Loading crew records…</p>';
+  try {
+    const result = await api(path);
+    if (!current() || !content.isConnected) return;
+    if (tab === "flight-log") renderCrewFlightLog(content, result);
+    else {
+      S.pilots = member ? result.pilots : result.pilots.map(p => ({...p, pilot_id:p.id, base:p.hub, status:"Active"}));
+      renderRoster();
+    }
+  } catch (error) {
+    if (current() && content.isConnected) content.textContent = error.message;
+  }
+}
+
+function renderCrewFlightLog(root, result) {
+  const state = S.crewFlightLog ||= {search:sessionStorage.getItem("pac-crew-flight-search") || "", page:1};
+  const {flights, totals, callsign} = result;
+  root.innerHTML = `<div class="ro-sum"><div><span>Active pilots</span><b>${fmt(totals.pilots)}</b></div>
+    <div><span>Flights flown</span><b>${fmt(totals.flights)}</b></div>
+    <div><span>Block hours</span><b>${fmt(Math.round(totals.hours))}</b></div>
+    <div><span>Network callsign</span><b>${esc(callsign)} · PAGANI</b></div></div>
+    <p class="muted">Latest ${flights.length} accepted pilot flights. On VATSIM and IVAO, PAC9613 files as ${esc(callsign)}9613, spoken “Pagani”.</p>
+    <div class="staff-filters"><label>Search flights <input type="search" maxlength="80" value="${esc(state.search)}"
+        placeholder="Flight, pilot, aircraft or airport"></label></div>
+    <div class="table-wrap crew-table" tabindex="0" role="region" aria-label="Accepted flight results"><table class="ro-table"><thead><tr><th>Date (UTC)</th><th>Flight</th><th>Pilot</th>
+      <th>From</th><th>To</th><th>Aircraft</th><th class="num">Block</th><th>Status</th></tr></thead>
+      <tbody></tbody></table></div><div class="staff-table-pages" data-log-pages></div>`;
+  function render() {
+    const q = state.search.toLowerCase().trim(), size = 25;
+    const found = flights.filter(f => [f.flight_number, f.pilot_id, f.pilot, f.dep, f.arr, f.aircraft].join(" ").toLowerCase().includes(q));
+    const pages = Math.max(1, Math.ceil(found.length / size));
+    state.page = Math.min(state.page, pages);
+    root.querySelector("tbody").innerHTML = found.slice((state.page-1)*size,state.page*size).map(f =>
+      `<tr><td>${new Date(f.filed_at*1000).toISOString().slice(0,10)}</td>
+        <td>${f.own_report ? `<button class="otto-flight-link" type="button" data-crew-flight="${esc(f.own_report)}">${esc(f.flight_number)}</button>` : `<b>${esc(f.flight_number)}</b>`}</td>
+        <td>${S.me && f.pilot_id ? `<a href="#pilots/${encodeURIComponent(f.pilot_id)}">${esc(f.pilot_id)}</a> · ` :
+          f.pilot_id ? esc(f.pilot_id) + " · " : ""}${esc(f.pilot)}</td><td>${esc(f.dep)}</td><td>${esc(f.arr)}</td>
+        <td title="${esc(f.aircraft_name)}">${esc(S.fleet?.[f.aircraft]?.icao || f.aircraft)}</td>
+        <td class="num">${hm(f.block_min)}</td><td>${esc(f.status)}</td></tr>`).join("") ||
+      '<tr><td colspan="8">No accepted flights match this search.</td></tr>';
+    const pager = root.querySelector("[data-log-pages]");
+    pager.innerHTML = `<span role="status">${found.length} flights · Page ${state.page} of ${pages}</span>
+      ${pages > 1 ? `<button type="button" data-previous class="btn ghost small" ${state.page <= 1 ? "disabled" : ""}>Previous</button>
+        <button type="button" data-next class="btn ghost small" ${state.page >= pages ? "disabled" : ""}>Next</button>` : ""}`;
+    for (const [key, step] of [["previous", -1], ["next", 1]]) {
+      const button = pager.querySelector("[data-" + key + "]");
+      if (button) button.onclick = () => { state.page += step; render(); pager.querySelector("button:not(:disabled)")?.focus(); };
+    }
+    root.querySelectorAll("[data-crew-flight]").forEach(button => button.onclick = () => openDetail(button.dataset.crewFlight));
+  }
+  root.querySelector('input[type="search"]').oninput = event => {
+    state.search = event.target.value;
+    sessionStorage.setItem("pac-crew-flight-search", state.search);
+    state.page = 1;
+    render();
+  };
+  render();
 }
 const ROSTER_SORTS = [["hours", "Most hours"], ["flights", "Most flights"], ["recent", "Flown recently"], ["joined", "Newest"], ["id", "Pilot ID"]];
 function renderRoster() {
+  S.pilotQ ??= sessionStorage.getItem("pac-crew-roster-search") || "";
   const all = S.pilots || [], q = (S.pilotQ || "").trim().toLowerCase(), sort = S.pilotSort || "hours";
   const shown = all.filter(p => S.pilotInactive || p.status !== "Inactive")
     .filter(p => !q || [p.name, p.pilot_id, p.rank, p.base, p.location, p.country].join(" ").toLowerCase().includes(q));
@@ -196,29 +428,25 @@ function renderRoster() {
   const active = all.filter(p => p.status === "Active").length, hours = all.reduce((s, p) => s + (p.hours || 0), 0);
   const inactive = all.filter(p => p.status === "Inactive").length;
   const when = t => t ? new Date(t * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "–";
-  $("#pilotsRoot").innerHTML = `
-  <div class="profile-bar"><h1>Pilots</h1><span class="muted">${fmt(active)} active ${active === 1 ? "pilot" : "pilots"} · ${esch(hours)} hours between them</span></div>
+  $("#pilotsRoot [data-crew-content]").innerHTML = `
+  <p class="muted">${fmt(active)} active ${active === 1 ? "pilot" : "pilots"} · ${esch(hours)} hours between them</p>
   <div class="roster-tools">
     <input type="search" id="pilotQ" placeholder="Search by name, ID, rank or airport" value="${esc(S.pilotQ || "")}" aria-label="Search pilots">
     <div class="filters" role="group" aria-label="Sort pilots">${ROSTER_SORTS.map(([k, l]) => `<button class="chip" type="button" data-psort="${k}" aria-pressed="${sort === k}">${l}</button>`).join("")}</div>
     ${inactive ? `<label class="roster-inact"><input type="checkbox" id="pilotInact" ${S.pilotInactive ? "checked" : ""}> Show inactive (${inactive})</label>` : ""}
   </div>
-  ${shown.length ? `<div class="table-wrap roster-wrap"><table class="roster-table">
-    <thead><tr><th>Pilot</th><th>Rank</th><th class="num">Hours</th><th class="num">Flights</th><th class="num">Avg score</th><th>Base</th><th>Now at</th><th>Last flight</th></tr></thead>
-    <tbody>${shown.map(p => `<tr data-pilot-open="${esc(p.pilot_id)}" tabindex="0" aria-label="Open ${esc(p.name)}'s profile">
-      <td><div class="roster-who"><img src="${esc(p.photo)}" alt="" loading="lazy"><div><b>${esc(p.name)}</b>${p.staff ? ' <span class="tag dark">Staff</span>' : ""}<small>${esc(p.pilot_id)}${p.status !== "Active" ? " · " + esc(p.status) : ""}${p.country ? " · " + esc(p.country) : ""}</small></div></div></td>
+  ${shown.length ? `<div class="table-wrap roster-wrap crew-table" tabindex="0" role="region" aria-label="Pilot roster results"><table class="roster-table">
+    <thead><tr><th>Pilot</th><th>Rank</th><th class="num">Hours</th><th class="num">Flights</th>${S.me ? '<th class="num">Avg score</th>' : ""}<th>${S.me ? "Base" : "Hub"}</th>${S.me ? "<th>Now at</th><th>Last flight</th>" : ""}<th>Joined</th></tr></thead>
+    <tbody>${shown.map(p => `<tr>
+      <td><div class="roster-who"><img src="${esc(p.photo || "/static/pilot-photo-default.svg")}" alt="" loading="lazy"><div><b>${S.me ? `<a data-pilot-open="${esc(p.pilot_id)}" href="#pilots/${encodeURIComponent(p.pilot_id)}">${esc(p.name)}</a>` : esc(p.name)}</b>${p.staff ? ' <span class="tag dark">Staff</span>' : ""}<small>${esc(p.pilot_id)}${p.status !== "Active" ? " · " + esc(p.status) : ""}${p.country ? " · " + esc(p.country) : ""}</small></div></div></td>
       <td><div class="roster-rank">${rankImg(p.rank)}<span>${esc(p.rank)}</span></div></td>
-      <td class="num">${esch(p.hours || 0)}</td><td class="num">${fmt(p.flights)}</td><td class="num">${p.avg_score ?? "–"}</td>
-      <td>${esc(p.base || "–")}</td><td>${esc(p.location || "–")}</td><td>${when(p.last_flight)}</td></tr>`).join("")}</tbody>
+      <td class="num">${esch(p.hours || 0)}</td><td class="num">${fmt(p.flights)}</td>${S.me ? `<td class="num">${p.avg_score ?? "–"}</td>` : ""}
+      <td>${esc(p.base || "–")}</td>${S.me ? `<td>${esc(p.location || "–")}</td><td>${when(p.last_flight)}</td>` : ""}<td>${when(p.joined)}</td></tr>`).join("")}</tbody>
   </table></div>` : `<div class="empty">No pilots match “${esc(S.pilotQ || "")}”.</div>`}`;
   const qEl = $("#pilotQ");
-  qEl.oninput = () => { S.pilotQ = qEl.value; const at = qEl.selectionStart; renderRoster(); const n = $("#pilotQ"); n.focus(); n.setSelectionRange(at, at); };
-  document.querySelectorAll("[data-psort]").forEach(b => b.onclick = () => { S.pilotSort = b.dataset.psort; renderRoster(); });
+  qEl.oninput = () => { S.pilotQ = qEl.value; sessionStorage.setItem("pac-crew-roster-search", S.pilotQ); const at = qEl.selectionStart; renderRoster(); const n = $("#pilotQ"); n.focus(); n.setSelectionRange(at, at); };
+  document.querySelectorAll("[data-psort]").forEach(b => b.onclick = () => { S.pilotSort = b.dataset.psort; renderRoster(); $(`[data-psort="${S.pilotSort}"]`).focus(); });
   if ($("#pilotInact")) $("#pilotInact").onchange = e => { S.pilotInactive = e.target.checked; renderRoster(); };
-  document.querySelectorAll("[data-pilot-open]").forEach(tr => {
-    tr.onclick = () => openPilot(tr.dataset.pilotOpen);
-    tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPilot(tr.dataset.pilotOpen); } };
-  });
 }
 async function renderPilotPage(pid, current) {
   const root = $("#pilotsRoot");

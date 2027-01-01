@@ -112,6 +112,18 @@ class LaneDemand:
     weight: float
 
 
+def arrival_attempts(rng, expected, maximum):
+    """Bounded Poisson count with a separate indication that work was deferred."""
+    remaining = expected
+    attempts = 0
+    while attempts <= maximum:
+        remaining -= rng.expovariate(1)
+        if remaining <= 0:
+            return attempts, False
+        attempts += 1
+    return maximum, True
+
+
 class DemandModel:
     def __init__(self, values, day, *, data=None, season_factor=SEASON_FACTOR):
         self.values = participation(values)

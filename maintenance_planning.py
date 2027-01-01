@@ -95,14 +95,14 @@ def exceeds(check, hours, cycles, arrival):
             or (check["calendar_due"] is not None and arrival > check["calendar_due"]))
 
 
-def dispatch_problem(con, frame, mission, context, rules, now=None, *, held=False):
+def dispatch_problem(con, frame, mission, context, rules, now=None, *, held=False, evidence=None):
     """Use one conservative blocking estimate, including a suitable onward maintenance leg."""
     now = time.time() if now is None else now
-    is_enabled = mx.enabled(con)
+    is_enabled, checks, facts, registry = evidence if evidence is not None else (mx.enabled(con), None, None, None)
     ferry = heavy_check.authorized_ferry(frame, mission)
     if held and frame["status"] == "Booked" and mission.get("heavy_check"):
         ferry = heavy_check.authorized_ferry(dict(frame, status=heavy_check.DUE), mission)
-    reasons = mx.restrictions(con, frame, now, expanded=is_enabled, legacy_ferry=ferry)
+    reasons = mx.restrictions(con, frame, now, expanded=is_enabled, legacy_ferry=ferry, checks=checks, evidence=facts)
     if reasons:
         return reasons[0]
     if not is_enabled:
@@ -110,7 +110,8 @@ def dispatch_problem(con, frame, mission, context, rules, now=None, *, held=Fals
             frame, mission, context["FLEET"], context["airport_obj"], context["gc_distance_nm"])
     if frame.get("ownership") == "wet_lease":
         return None
-    checks = mx.progress(con, frame, now)
+    if checks is None:
+        checks = mx.progress(con, frame, now)
     destination = (mission.get("destination") or {}).get("icao")
     hours = (mission.get("target_block_min") or 0) / 60
     if not hours and checks:
@@ -120,7 +121,6 @@ def dispatch_problem(con, frame, mission, context, rules, now=None, *, held=Fals
             return issue
         hours = estimate["positioning_hours"]
     arrival = now + hours * 3600
-    registry = None
     routes = {}
     for check in checks:
         if check["code"] == "UNSCHEDULED" or ferry and check["code"] == "C":

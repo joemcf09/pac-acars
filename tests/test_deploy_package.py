@@ -36,21 +36,50 @@ def test_venv_folders_are_not_packaged():
 
 def test_program_files_and_reference_data_still_ship():
     for rel in ("app.py", "analysis.py", "static/app/01-core.js", "app_bundle.py", "acars_client/client.py", "acars_client/ui.html",
-                "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json", "data/cargo_markets.json"):
+                "cargo_daily.py", "cargo_departures.py", "cargo_retention.py", "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json", "data/cargo_markets.json"):
         assert _wanted(rel), rel
+
+
+def test_documentation_evidence_is_excluded_but_fleet_artwork_ships():
+    assert not _wanted("docs/ux-04/screenshots/catalogue-desktop.jpg")
+    assert _wanted("static/fleet/profiles/manifest.json")
+    assert _wanted("static/fleet/profiles/A306F.png")
 
 
 def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     archive = tmp_path / "deploy.zip"
     deploy.package(archive)
     with ZipFile(archive) as package:
+        for rel in ("planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
+                    "planning_projection.py", "planning_snapshots.py", "static/app/09-planning-api.js",
+                    "contracts/pac-planning/v1/openapi.json"):
+            assert "pac-acars/" + rel in package.namelist()
         package.extractall(tmp_path)
     release = tmp_path / "pac-acars"
     shared_data = tmp_path / "shared"
     shared_data.mkdir()
     environment = dict(os.environ, PAC_DATA_DIR=str(shared_data), PAC_PUBLIC="1", PAC_STAGING="1", PYTHONPATH="")
     result = subprocess.run(
-        [sys.executable, "-c", "import app, uld_load; assert app.PUBLIC_MODE and uld_load.profile('MD11F')"],
+        [sys.executable, "-c", """
+import hashlib
+import app, uld_load
+assert app.PUBLIC_MODE and uld_load.profile('MD11F')
+assert hashlib.sha256(app.planning_api.CONTRACT_FILE.read_bytes()).hexdigest() == app.planning_api.CONTRACT_SHA256
+assert app.app.test_client().get('/api/planning/v1/manifest', base_url='https://pac.invalid').status_code == 401
+client = app.app.test_client()
+prefix = '/static/fleet/profiles/'
+manifest = client.get(prefix + 'manifest.json').get_json()['profiles']
+assert set(manifest) == set(app.FLEET)
+assert all(manifest.values())
+for code, entry in manifest.items():
+    assert entry['master'] == f'{code}.png'
+    master = client.get(prefix + entry['master'])
+    assert master.status_code == 200 and master.mimetype == 'image/png'
+    assert hashlib.sha256(master.data).hexdigest() == entry['sha256']
+    for variant in entry['webp']:
+        image = client.get(prefix + variant)
+        assert image.status_code == 200 and image.mimetype == 'image/webp'
+"""],
         cwd=release, env=environment, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr

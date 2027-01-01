@@ -33,10 +33,6 @@ function staffPageRoute(route) {
   return /^staff\/([a-z][a-zA-Z0-9-]*)(?:\?.*)?$/.exec(route)?.[1];
 }
 
-function staffAcmiSettingsAvailable() {
-  return typeof staffAcmiSettings === "function" && !!S.me?.staff;
-}
-
 function staffWorkspaceEntries() {
   const hasGrant = key => () => hasGeneralStaff() || hasRoleGrant(key);
   const roles = () => hasGeneralStaff() && !!(S.me?.staff_ceo || S.me?.staff_observer);
@@ -97,12 +93,10 @@ function staffWorkspaceEntries() {
     general("finance", "finance", "Finance", staffFinance, false, () => financeSections().length > 0),
     general("fuel", "finance", "Fuel Economy", staffFuel),
     general("shopadmin", "finance", "Shop Management", staffShop),
-    general("site", "admin", "Site & Rules", staffSite, true),
+    general("site", "admin", "Site & Rules", staffSite, true, () => hasGeneralStaff() || !!S.me?.staff_ceo),
+    general("planning-api", "admin", "Planning API", staffPlanningApi, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     general("backups", "admin", "Backups", staffBackups, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     general("features", "admin", "Feature Management", staffFeatureManagement, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
-    ...(staffAcmiSettingsAvailable()
-      ? [general("acmiSettings", "admin", "ACMI Contract Administration", staffAcmiSettings, false, staffAcmiSettingsAvailable)]
-      : []),
     general("reports", "admin", "Problem Reports", staffProblemReports),
     general("health", "admin", "Operations Health", staffOperationsHealth),
     general("usage", "admin", "Usage", staffUsage)
@@ -154,6 +148,10 @@ async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), ref
       const available = await checkStaffAcmiAvailability();
       if (!active() || S.me?.id !== id) return;
       S.staffAcmiAvailable = available;
+    }
+    if (requested === "acmiSettings") {
+      requested = "features";
+      history.replaceState(null, "", "#staff/features?section=acmi");
     }
     const entries = staffWorkspaceEntries().filter(entry => entry.visible());
     const record = requested === "pilot-record" && canOpenPilotRecord()
@@ -275,7 +273,6 @@ function renderStaffBadges() {
   showCount(layout.querySelector(".staff-menu-toggle"), total, "outstanding actions");
 }
 
-let staffNavHeight;
 
 function renderStaffWorkspace(host, entries, selected, focus) {
   staffObserverWatch?.disconnect();
@@ -308,9 +305,10 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   }).join("");
   host.innerHTML = `<div class="staff-workspace" data-staff-section="${esc(selected?.group)}" data-desktop-compact="${staffPreference("compact") === "true"}">
     <div class="staff-toolbar">
+      <div class="staff-navigation-column">
       <button class="btn ghost small staff-menu-toggle" type="button" aria-controls="staffNav">Staff navigation
         ${staffBadgeMarkup("workspace")}<span class="staff-nav-chevron" aria-hidden="true">⌄</span></button>
-      <nav id="staffNav" class="staff-sidebar" aria-label="Staff workspace">${groups}</nav>
+      <nav id="staffNav" class="staff-sidebar" aria-label="Staff workspace">${groups}</nav></div>
       ${selected ? `<nav class="staff-breadcrumb" aria-label="Breadcrumb">
       <ol><li><a href="#staff">Staff</a></li><li>${esc(STAFF_GROUPS[selected.group])}</li>
         <li aria-current="page">${esc(selected.label)}</li></ol></nav>` : ""}
@@ -323,11 +321,6 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   const layout = host.firstElementChild;
   const toggle = layout.querySelector(".staff-menu-toggle");
   syncStaffNavigation(layout);
-  staffNavHeight?.disconnect();
-  staffNavHeight = new ResizeObserver(() => {
-    layout.style.setProperty("--staff-sidebar-offset", Math.ceil(toggle.getBoundingClientRect().height) + "px");
-  });
-  staffNavHeight.observe(toggle);
   toggle.onclick = () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";
     if (!staffMobileNavigation.matches) {

@@ -1,0 +1,43 @@
+{
+  "read_only": true,
+  "as_of": 1795289400.0,
+  "reasons": {
+    "Eligible": 3005
+  },
+  "estimated_shipment_json_bytes": 12458366,
+  "sqlite": {
+    "page_count": 11000,
+    "page_size": 4096,
+    "freelist_count": 0
+  },
+  "aggregate_columns": [
+    "count",
+    "pounds",
+    "foregone_cents"
+  ],
+  "cohort_count": 2097,
+  "source": "Isolated catalogue screen snapshot",
+  "as_of_basis": "Fixture clock plus eight days",
+  "inventory": {
+    "AT_STATION": {
+      "awbs": 2791,
+      "pounds": 18678245.0
+    },
+    "BOOKED": {
+      "awbs": 28,
+      "pounds": 176353.0
+    },
+    "DELIVERED": {
+      "awbs": 328,
+      "pounds": 2563669.0
+    },
+    "DELIVERED_LATE": {
+      "awbs": 19,
+      "pounds": 224944.0
+    },
+    "WITHDRAWN": {
+      "awbs": 3005,
+      "pounds": 22860348.0
+    }
+  }
+}

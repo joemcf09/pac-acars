@@ -74,7 +74,7 @@ def exercise(app, url, day):
         check_estimate(card, offer["aircraft"][0])
         page.locator('#mainNav [aria-controls="navGroup0"]').click()
         page.locator('#mainNav [data-view="fleet"]').click()
-        expect(page.locator("#fleetRoot .fleet-head")).to_be_visible()
+        expect(page.get_by_role("heading", name="PAC Fleet")).to_be_visible()
         page.locator('#mainNav [data-view="missions"]').click()
         page.get_by_role("tab", name="Schedule Network").click()
         page.locator("#boardSearch").fill("PAC1022")
@@ -100,8 +100,10 @@ def exercise(app, url, day):
         dossier.get_by_role("tab", name="SimBrief & request", exact=False).click()
         link = dossier.locator("#sbPlan")
         expect(link).to_have_attribute("href", re.compile(r"[?&]cargo="))
-        cargo = page.locator("#sbCargo b").inner_text().split(" ")[0].replace(",", "")
-        assert float(parse_qs(urlparse(link.get_attribute("href")).query)["cargo"][0]) == round(int(cargo) / 1000, 1)
+        loaded = dossier.locator("#sbCargo b").filter(has_text="Required loaded payload")
+        cargo = re.fullmatch(r"Required loaded payload ([\d,.]+) lb / [\d,.]+ kg", loaded.inner_text())
+        assert cargo, loaded.inner_text()
+        assert float(parse_qs(urlparse(link.get_attribute("href")).query)["cargo"][0]) == round(float(cargo[1].replace(",", "")) / 1000, 3)
 
         day[0] = "2026-12-10"
         app._DAILY_OFFERS.clear()

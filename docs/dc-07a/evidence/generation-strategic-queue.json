@@ -1,0 +1,9 @@
+{
+  "source_population": 100000,
+  "scoped_stations": 16,
+  "all_queues": 338,
+  "scoped_queues": 18,
+  "full_cpu_s": 2.384600927,
+  "scoped_cpu_s": 0.12420082999999993,
+  "same_values": true
+}

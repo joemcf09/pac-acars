@@ -73,13 +73,18 @@ def stock_items(app, now, items, aircraft, *, equipment=False):
     return records, total_cents, sum(kilograms)
 
 
-def ofp(app, frame, payload, now):
-    from sim_sources import gc_interpolate
+def ofp(app, frame, payload, now, *, kilograms=False):
+    from sim_sources import KG_TO_LB, gc_interpolate
 
     mission = app.ROUTES[ROUTE]
     dep, arr = mission["origin"], mission["destination"]
     fix = gc_interpolate(dep["lat"], dep["lon"], arr["lat"], arr["lon"], .5)
-    return simbrief_document(app, ROUTE, frame, AIRCRAFT, payload, now, points=[fix])
+    doc = simbrief_document(app, ROUTE, frame, AIRCRAFT, payload, now, points=[fix])
+    if kilograms:
+        doc["params"]["units"] = "kgs"
+        for section in ("weights", "fuel"):
+            doc[section] = {key: f"{value / KG_TO_LB:.6f}" for key, value in doc[section].items()}
+    return doc
 
 
 def verify_awbs(con, records, operation, total_cents, *, final="PANC"):
@@ -111,7 +116,7 @@ def human(app, staff, pilot, records, mode, now, total_cents, kilograms):
     sheet = json_ok(pilot.post("/api/plan/loadsheet", json=body))
     assert sheet["totals"]["weight_lbs"] == FREIGHT
     assert sheet["loadsheet"]["payload"] == expected
-    parsed = app.parse_ofp(ofp(app, frame, expected, now))
+    parsed = app.parse_ofp(ofp(app, frame, expected, now, kilograms=mode == "combined"))
     if mode == "combined":
         assert len(sheet["positions"]) == 12
         net_only = app.parse_ofp(ofp(app, frame, FREIGHT, now))
@@ -141,6 +146,7 @@ def human(app, staff, pilot, records, mode, now, total_cents, kilograms):
         test_loaded = SimpleNamespace(weight_lbs=parsed["tow_lbs"], fuel_lbs=parsed["tow_lbs"] - parsed["zfw_lbs"])
         check._weight_check(test_loaded, now + 32, "PREFLIGHT")
         assert check.weight_alarm is None
+        assert check.messages[-1]["text"] == "PAC LOAD CONTROL  Weight check passed"
     json_ok(pilot.post("/api/acars/app/start", json=dict(source="MSFS", requested_at=booking["requested_at"])))
     runways = analysis.runways(app.DATA)
     for sample in fly("RKSI", runways["RKSI"][0][0], "PANC", runways["PANC"][0][0], t0=now,
@@ -149,6 +155,7 @@ def human(app, staff, pilot, records, mode, now, total_cents, kilograms):
     result = json_ok(pilot.post("/api/acars/app/complete", json=dict(source="MSFS", record=recorder.export(),
                                                                    requested_at=booking["requested_at"])))
     assert result["draft"]["loaded_lbs"] == expected
+    assert result["draft"]["landing_weight_lbs"] == round(recorder.weights["landing"])
     if mode == "combined":
         assert result["draft"]["cargo_weights"] == acars["cargo_weights"]
         assert result["draft"]["load_factors"]["payload_lbs"] == LOADED
@@ -197,7 +204,7 @@ def otto_flight(app, staff, records, mode, clock, headers, total_cents, kilogram
                 raw=json.dumps(ofp(app, frame, FREIGHT, now))))
             assert reject.status_code == 409 and "payload" in reject.json["error"].lower()
         imported = json_ok(staff.post("/api/staff/otto/plan", headers=headers, json=dict(body, action="import",
-            raw=json.dumps(ofp(app, frame, gross, now)))))
+            raw=json.dumps(ofp(app, frame, gross, now, kilograms=mode == "combined")))))
         body.update(planning_method="simbrief", plan_token=imported["plan_token"])
     flight, _, review = submit(staff, headers["X-Otto-Confirmation"], body)
     assert review["loadsheet"]["figures"]["payload"] == gross

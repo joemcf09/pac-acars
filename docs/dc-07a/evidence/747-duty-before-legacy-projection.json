@@ -1,0 +1,2316 @@
+[
+  {
+    "enabled": false,
+    "ablation_arm": null,
+    "days": 14,
+    "route_ids": [
+      "PAC7001",
+      "PAC7008",
+      "PAC1469",
+      "PAC7014"
+    ],
+    "intended_duties": 14,
+    "duty": [
+      {
+        "day": 0,
+        "duty": "L-R1-1:2026-12-01",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796094000.0,
+            "in_at": 1796130720.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796136120.0,
+            "in_at": 1796159640.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796166840.0,
+            "in_at": 1796190360.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796194860.0,
+            "in_at": 1796231580.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 1,
+        "duty": "L-R1-1:2026-12-02",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796180400.0,
+            "in_at": 1796217120.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796222520.0,
+            "in_at": 1796246040.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796253240.0,
+            "in_at": 1796276760.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796281260.0,
+            "in_at": 1796317980.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 2,
+        "duty": "L-R1-1:2026-12-03",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796266800.0,
+            "in_at": 1796303520.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796308920.0,
+            "in_at": 1796332440.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796339640.0,
+            "in_at": 1796363160.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796367660.0,
+            "in_at": 1796404380.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 3,
+        "duty": "L-R1-1:2026-12-04",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796353200.0,
+            "in_at": 1796389920.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796395320.0,
+            "in_at": 1796418840.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796426040.0,
+            "in_at": 1796449560.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796454060.0,
+            "in_at": 1796490780.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 4,
+        "duty": "L-R1-1:2026-12-05",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796439600.0,
+            "in_at": 1796476320.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796481720.0,
+            "in_at": 1796505240.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796512440.0,
+            "in_at": 1796535960.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796540460.0,
+            "in_at": 1796577180.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 5,
+        "duty": "L-R1-1:2026-12-06",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796526000.0,
+            "in_at": 1796562720.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796568120.0,
+            "in_at": 1796591640.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796598840.0,
+            "in_at": 1796622360.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796626860.0,
+            "in_at": 1796663580.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 6,
+        "duty": "L-R1-1:2026-12-07",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796612400.0,
+            "in_at": 1796649120.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796654520.0,
+            "in_at": 1796678040.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796685240.0,
+            "in_at": 1796708760.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796713260.0,
+            "in_at": 1796749980.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 7,
+        "duty": "L-R1-1:2026-12-08",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796698800.0,
+            "in_at": 1796735520.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796740920.0,
+            "in_at": 1796764440.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796771640.0,
+            "in_at": 1796795160.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796799660.0,
+            "in_at": 1796836380.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 8,
+        "duty": "L-R1-1:2026-12-09",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796785200.0,
+            "in_at": 1796821920.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796827320.0,
+            "in_at": 1796850840.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796858040.0,
+            "in_at": 1796881560.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796886060.0,
+            "in_at": 1796922780.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 9,
+        "duty": "L-R1-1:2026-12-10",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796871600.0,
+            "in_at": 1796908320.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1796913720.0,
+            "in_at": 1796937240.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1796944440.0,
+            "in_at": 1796967960.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1796972460.0,
+            "in_at": 1797009180.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 10,
+        "duty": "L-R1-1:2026-12-11",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1796958000.0,
+            "in_at": 1796994720.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1797000120.0,
+            "in_at": 1797023640.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1797030840.0,
+            "in_at": 1797054360.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1797058860.0,
+            "in_at": 1797095580.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 11,
+        "duty": "L-R1-1:2026-12-12",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1797044400.0,
+            "in_at": 1797081120.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1797086520.0,
+            "in_at": 1797110040.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1797117240.0,
+            "in_at": 1797140760.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1797145260.0,
+            "in_at": 1797181980.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 12,
+        "duty": "L-R1-1:2026-12-13",
+        "tail": "N748PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1797130800.0,
+            "in_at": 1797167520.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1797172920.0,
+            "in_at": 1797196440.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1797203640.0,
+            "in_at": 1797227160.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1797231660.0,
+            "in_at": 1797268380.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N748PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      },
+      {
+        "day": 13,
+        "duty": "L-R1-1:2026-12-14",
+        "tail": "N749PC",
+        "legs": [
+          {
+            "dep": "VHHH",
+            "arr": "PANC",
+            "out_at": 1797217200.0,
+            "in_at": 1797253920.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 292900,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "KCVG",
+            "out_at": 1797259320.0,
+            "in_at": 1797282840.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "KCVG",
+            "arr": "PANC",
+            "out_at": 1797290040.0,
+            "in_at": 1797313560.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 133380.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 9800,
+              "fuel": 62179,
+              "landing_fees": 4935,
+              "maintenance": 28093,
+              "navigation": 5506,
+              "ownership": 22867
+            }
+          },
+          {
+            "dep": "PANC",
+            "arr": "VHHH",
+            "out_at": 1797318060.0,
+            "in_at": 1797354780.0,
+            "payload_lbs": 0.0,
+            "revenue": 0.0,
+            "cost": 212181.0,
+            "status": "Completed",
+            "registration": "N749PC",
+            "gross_lbs": 0,
+            "allowance_lbs": 295000,
+            "expense_basis": {
+              "crew": 19635,
+              "fuel": 99049,
+              "landing_fees": 4935,
+              "maintenance": 43860,
+              "navigation": 9002,
+              "ownership": 35700
+            }
+          }
+        ]
+      }
+    ],
+    "no_dispatch": [],
+    "warehouse": {
+      "delivered": 0,
+      "expired": 109,
+      "transfers": 0
+    },
+    "departure_awbs": 0,
+    "departure_lbs": 0,
+    "delivered_departure_awbs": null,
+    "maintenance_enabled": true,
+    "available_tails": [
+      "N748PC",
+      "N749PC"
+    ],
+    "minimum_turn_min": 75.0,
+    "unused_tail_allocation_included": false,
+    "worker_cycles": [
+      {
+        "duration_ms": 22,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 16,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 22,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 14,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 33,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 21,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 7,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 47,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 24,
+        "commit_ms": 24,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 18,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 10,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 25,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 14,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 42,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 25,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 35,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 15,
+        "commit_ms": 26,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 19,
+        "commit_ms": 20,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 32,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 14,
+        "commit_ms": 21,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 46,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 23,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 18,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 8,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 118,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 91,
+        "commit_ms": 104,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 49,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 28,
+        "commit_ms": 25,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 26,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 13,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 39,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 22,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 7,
+        "commit_ms": 12,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 28,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 47,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 27,
+        "commit_ms": 22,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 10,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 29,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 15,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 42,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 26,
+        "commit_ms": 20,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 27,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 38,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 19,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 26,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 111,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 21,
+        "commit_ms": 21,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 58,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 32,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 23,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 16,
+        "commit_ms": 10,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 27,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 38,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 21,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 34,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 14,
+        "commit_ms": 25,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 49,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 29,
+        "commit_ms": 27,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 35,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 14,
+        "commit_ms": 21,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 16,
+        "commit_ms": 25,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 49,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 25,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 19,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 13,
+        "commit_ms": 10,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 29,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 14,
+        "commit_ms": 23,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 46,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 20,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 36,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 23,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 36,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 17,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 7,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 17,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 8,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 39,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 20,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 38,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 19,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 217,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 126,
+        "commit_ms": 39,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 32,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 50,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 30,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 26,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 16,
+        "commit_ms": 10,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 8,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 44,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 25,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 32,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 20,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 7,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 44,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 24,
+        "commit_ms": 27,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 97,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 26,
+        "commit_ms": 20,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 18,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 9,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 12,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 24,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 26,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 21,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 14,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 20,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 23,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 31,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 24,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 26,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 39,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 23,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 25,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 24,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 43,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 32,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 18,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 8,
+        "commit_ms": 12,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 37,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 25,
+        "commit_ms": 14,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 22,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 7,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 25,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 35,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 19,
+        "commit_ms": 14,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 31,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 14,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 45,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 33,
+        "commit_ms": 24,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 25,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 21,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 7,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 36,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 26,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 19,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 10,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 27,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 37,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 12,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 37,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 21,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 27,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 11,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 22,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 20,
+        "commit_ms": 13,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 23,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 4,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 28,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 49,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 29,
+        "commit_ms": 22,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 23,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 9,
+        "commit_ms": 9,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 38,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 22,
+        "commit_ms": 14,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 20,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 12,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 26,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 18,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 42,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 25,
+        "commit_ms": 17,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 13,
+        "commit_ms": 12,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 17,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 7,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 43,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 26,
+        "commit_ms": 21,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 15,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 43,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 27,
+        "commit_ms": 24,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 23,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 10,
+        "commit_ms": 11,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 25,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 13,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 42,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 25,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 24,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 16,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 40,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 24,
+        "commit_ms": 19,
+        "interruption": null,
+        "busy_phase": null
+      },
+      {
+        "duration_ms": 27,
+        "oldest_due_seconds": 0,
+        "writer_wait_ms": 0,
+        "max_transition_ms": 12,
+        "commit_ms": 21,
+        "interruption": null,
+        "busy_phase": null
+      }
+    ]
+  }
+]

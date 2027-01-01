@@ -6,7 +6,7 @@ import threading
 import time
 from uuid import uuid4
 
-from sim_sources import Telemetry, gc_distance_nm, SourceError
+from sim_sources import KG_TO_LB, Telemetry, gc_distance_nm, SourceError
 
 COMMUNICATION_BUFFER = 256
 
@@ -199,7 +199,7 @@ class FlightRecorder:
             self.last_track_t = s.t
 
     def _stand_note(self, t, s):
-        """At logon: confirm the PAC departure stand, or note that it's held. Information only: where you park is never
+        """At logon: show the departure stand from the booking. Information only: where you park is never
         scored, flagged or reviewed, and starting from any stand is fine."""
         import math
         dep, arr = self.booking.get("dep_stand") or {}, self.booking.get("arr_stand") or {}
@@ -211,8 +211,8 @@ class FlightRecorder:
             m = 2 * 6371000 * math.asin(math.sqrt(h))
             if m <= 120:
                 parts.append(f"DEP STAND {dep['stand']} {dep['icao']} CONFIRMED")
-            else:  # parked somewhere else: PAC holds the stand for them, nothing to put right
-                parts.append(f"STAND {dep['stand']} {dep['icao']} IS HELD FOR YOU. ANY STAND IS FINE")
+            else:
+                parts.append(f"BOOKING DEP STAND {dep['stand']} {dep['icao']}. ANY AVAILABLE STAND IS FINE")
         if arr.get("stand") and arr.get("icao") == self.dest["icao"]:
             parts.append(f"EXPECT ARR STAND {arr['stand']} {arr['icao']} IF FREE")
         if parts:
@@ -589,58 +589,89 @@ class FlightRecorder:
         self.msg(t, text, "ul")       # an uplink: chimes and lights MSG
 
     def _weight_check(self, s, t, p):
-        """1.4.5: before take-off, the aircraft in the sim against the loadsheet. Payload loaded twice (in the MSFS EFB and
-        again on the aircraft's own tablet, as on the PMDG 737) makes the sim far heavier than the plan while every
-        figure on paper looks right. Compares zero-fuel weights, so extra fuel never sets it off. Shown as a banner
-        (weight_alarm) while it lasts, and once in the printer."""
+        """Compare telemetry and released weights before takeoff, with structural limits checked first."""
         info = self.booking.get("aircraft_info") or {}
         ofp = self.booking.get("ofp") or {}
         manifest = self.booking.get("dispatch") or {}
         totals = manifest.get("totals") or {}
-        plan_zfw = ofp.get("zfw_lbs") or totals.get("zfw_lbs")
+        ofp_zfw = ofp.get("zfw_lbs")
+        release_zfw = (manifest.get("weights") or {}).get("zfw_lbs") or totals.get("zfw_lbs")
+        plan_zfw = release_zfw or ofp_zfw
         before = p in ("PREFLIGHT", "PUSHBACK", "TAXI_OUT")
         if not before:
             self.weight_alarm = None
+            self.pending_weight_warning = None
             return
-        if not (s.weight_lbs and s.fuel_lbs is not None):
+        previous_alarm = getattr(self, "weight_alarm", None) or {}
+        pending_warning = getattr(self, "pending_weight_warning", None) or previous_alarm.get("kind")
+        self.pending_weight_warning = pending_warning
+        if not (s.weight_lbs and s.fuel_lbs is not None and 0 <= s.fuel_lbs < s.weight_lbs):
+            self.weight_alarm = None
+            self.db.check("weight_alarm", False, t, 30)
             return
         zfw = s.weight_lbs - s.fuel_lbs
         alarm = None
-        if plan_zfw and zfw > plan_zfw + max(2500, plan_zfw * 0.025):
-            alarm = {"kind": "plan", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw), "over": round(zfw - plan_zfw),
-                     "text": f"The aircraft in the sim weighs {zfw - plan_zfw:,.0f} lb more than the loadsheet without fuel "
-                             f"(zero-fuel {zfw:,.0f} lb against {plan_zfw:,.0f} lb). Payload may be loaded twice: in the sim's "
-                             f"own EFB and again on the aircraft's tablet. Clear one of them before pushback."}
-        elif info.get("mzfw_lbs") and zfw > info["mzfw_lbs"] + 500:
+        def both(lbs):
+            return f"{lbs:,.0f} lb ({lbs / KG_TO_LB:,.0f} kg)"
+
+        if info.get("mzfw_lbs") and zfw > info["mzfw_lbs"] + 500:
             alarm = {"kind": "mzfw", "sim_zfw": round(zfw), "limit": info["mzfw_lbs"], "over": round(zfw - info["mzfw_lbs"]),
                      "text": f"Zero-fuel weight {zfw:,.0f} lb is above the {info['mzfw_lbs']:,.0f} lb maximum. Check the payload in the sim."}
         elif info.get("mtow_lbs") and s.weight_lbs > info["mtow_lbs"] + 1500:
             alarm = {"kind": "mtow", "gross": round(s.weight_lbs), "limit": info["mtow_lbs"], "over": round(s.weight_lbs - info["mtow_lbs"]),
                      "text": f"Gross weight {s.weight_lbs:,.0f} lb is above the {info['mtow_lbs']:,.0f} lb maximum take-off weight. Check fuel and payload."}
-        elif (tare := totals.get("uld_tare_lbs")) and ofp.get("zfw_lbs") and "loaded_payload_lbs" in totals:
-            difference = plan_zfw - zfw
-            if difference >= .75 * tare and abs(difference - tare) <= min(500, .25 * tare):
+        elif plan_zfw:
+            difference = zfw - plan_zfw
+            source = "release" if release_zfw else "OFP"
+            comparison = f"Simulator ZFW {both(zfw)}, {source} ZFW {both(plan_zfw)}."
+            tare = totals.get("uld_tare_lbs") or 0
+            ofp_id, release_ofp_id = ofp.get("request_id"), manifest.get("ofp_id")
+            ofp_type, booked_type = ofp.get("aircraft_icao"), info.get("icao")
+            profile = ofp.get("aircraft_name") or ofp_type
+            if ofp_type and booked_type and ofp_type not in (booked_type, info.get("simbrief_type")):
+                alarm = {"kind": "profile", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw),
+                         "text": f"The OFP aircraft profile {profile} ({ofp_type}) differs from the booked type {booked_type}. "
+                                 f"{comparison} Generate an OFP for the booked aircraft and review the release."}
+            elif (ofp_zfw and release_zfw and abs(ofp_zfw - release_zfw) > 2
+                    or ofp_id and release_ofp_id and str(ofp_id) != str(release_ofp_id)):
+                ofp_label = both(ofp_zfw) if ofp_zfw else "unavailable"
+                alarm = {"kind": "release", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw),
+                         "text": f"Planned weights or plan references disagree. {comparison} OFP ZFW {ofp_label}. "
+                                 "Refresh the booking and confirm the current dispatch release and OFP before pushback."}
+            elif tare and "loaded_payload_lbs" in totals and abs(difference + tare) <= min(500, .25 * tare):
                 loaded = totals["loaded_payload_lbs"]
                 alarm = {"kind": "uld_tare", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw),
-                         "text": f"Simulator zero-fuel weight is {difference:,.0f} lb below the OFP. "
-                                 f"Check that the loader includes {tare:,.0f} lb of ULD equipment in the {loaded:,.0f} lb loaded payload."}
+                         "text": f"{comparison} The difference is consistent with {both(tare)} of ULD equipment. "
+                                 f"Verify the loader includes it in the {both(loaded)} released payload."}
+            elif abs(difference) > max(2500, plan_zfw * 0.025):
+                profile_note = f" OFP profile {profile}." if profile else ""
+                empty_note = f" OFP empty weight {both(ofp['oew_lbs'])}." if ofp.get("oew_lbs") else ""
+                alarm = {"kind": "plan", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw), "over": round(difference),
+                         "text": f"Weight discrepancy. {comparison} Simulator gross weight {both(s.weight_lbs)}, "
+                                 f"fuel {both(s.fuel_lbs)}.{profile_note}{empty_note} Compare the aircraft profile, released cargo and ULD equipment "
+                                 "with the simulator loading before pushback."}
         # the sim's loader adds weight over a minute or two: only alarm once the reading has held for 30 s
-        if not self.db.check("weight_alarm", bool(alarm), t, 30):
-            if not alarm:
-                self.weight_alarm = None
+        active = self.db.check("weight_alarm", alarm is not None, t, 30)
+        if alarm is None:
+            self.weight_alarm = None
+            if pending_warning and getattr(s, "weights_available", True):
+                reference = {"mzfw": info.get("mzfw_lbs"), "mtow": info.get("mtow_lbs")}.get(pending_warning, plan_zfw)
+                if reference:
+                    self.pending_weight_warning = None
+                    self._ul(t, "PAC LOAD CONTROL  Weight check passed")
+            return
+        if not active:
             return
         self.weight_alarm = alarm
+        self.pending_weight_warning = alarm["kind"]
         if self._once("coach", f"weight_{alarm['kind']}"):
             a = alarm
-            if a["kind"] == "plan":
-                head = (f"WEIGHT CHECK  SIM ZFW {a['sim_zfw']:,}LB IS {a['over']:,}LB ABOVE THE LOADSHEET ZFW {a['plan_zfw']:,}LB. "
-                        "PAYLOAD MAY BE LOADED TWICE (SIM EFB AND AIRCRAFT TABLET). CLEAR ONE BEFORE PUSHBACK")
-            elif a["kind"] == "mzfw":
+            if a["kind"] == "mzfw":
                 head = f"WEIGHT CHECK  ZFW {a['sim_zfw']:,}LB IS ABOVE THE {a['limit']:,}LB MAX ZERO FUEL WEIGHT. CHECK THE PAYLOAD"
-            elif a["kind"] == "uld_tare":
-                head = a["text"]
-            else:
+            elif a["kind"] == "mtow":
                 head = f"WEIGHT CHECK  GROSS WEIGHT {a['gross']:,}LB IS ABOVE THE {a['limit']:,}LB MAX TAKEOFF WEIGHT. CHECK FUEL AND PAYLOAD"
+            else:
+                head = "WEIGHT CHECK  " + a["text"]
             self._ul(t, "PAC LOAD CONTROL  " + head)
 
     def _coach_1_1(self, s, prev):

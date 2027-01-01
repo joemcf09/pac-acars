@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
+from uuid import uuid4
 
 FROZEN = getattr(sys, "frozen", False)  # running as the packaged PAC ACARS.exe
 HERE = Path(__file__).resolve().parent
@@ -105,10 +106,11 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.4.6"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.4.6.2"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = (CONFIG_DIR or USER_DIR) / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
+COMPANY_OUTBOX_PATH = USER_DIR / "company-outbox.json"
 # The airline's website. A build made with PAC_SITE set (build_acars.bat reads it, or Staff > Downloads bakes it in)
 # points pilots at the real site, so they don't have to type it. Anyone can still change it in Settings.
 def _built_site():
@@ -228,15 +230,18 @@ def server_url():
     return _norm_site(load_config().get("server")) or _norm_site(DEFAULTS["server"])
 
 
-def server(method, path, body=None, timeout=10):
+def server(method, path, body=None, timeout=10, *, account=None):
     """Calls the PAC website."""
-    base = server_url()
+    cfg = load_config()
+    base = _norm_site(cfg.get("server")) or _norm_site(DEFAULTS["server"])
+    if account is not None and account != (base, (cfg.get("pilot") or {}).get("id")):
+        raise ServerError("The PAC account changed. The message is still queued.", 401)
     url = base + path
     local = is_local_site(base)
     if LINUX and not secure_linux_site(base):
         raise ServerError("Use an HTTPS website address for PAC ACARS.")
     headers = {"Content-Type": "application/json", "User-Agent": f"{E['agent']}/{VERSION}"}
-    token = load_config().get("token")
+    token = cfg.get("token")
     if token:
         headers["Authorization"] = f"Bearer {token}"  # signed in: the key the website gave this app
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None, headers=headers)
@@ -431,6 +436,120 @@ def refresh_hello(_retry=True):
         else:
             state.update(server_ok=False, server_error=str(e), server_detail=e.detail)
     return state["hello"]
+
+
+company_lock = threading.Lock()
+company_received = set()
+company_results = {}
+
+
+def company_scope():
+    hello = state.get("hello") or {}
+    booking = hello.get("booking") or {}
+    cfg = load_config()
+    pilot = (cfg.get("pilot") or {}).get("id")
+    if (hello.get("company_aoc") and booking.get("requested_at") and pilot and cfg.get("token")
+            and (hello.get("pilot") or {}).get("id") == pilot and not state.get("practice")):
+        base = _norm_site(cfg.get("server")) or _norm_site(DEFAULTS["server"])
+        return base, pilot, booking["requested_at"]
+    return None
+
+
+def company_outbox():
+    try:
+        return json.loads(COMPANY_OUTBOX_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def save_company_outbox(items):
+    path = COMPANY_OUTBOX_PATH
+    candidate = path.with_suffix(".tmp")
+    with candidate.open("w", encoding="utf-8") as out:
+        json.dump(items, out)
+        out.flush()
+        os.fsync(out.fileno())
+    candidate.replace(path)
+
+
+def company_status():
+    scope = company_scope()
+    if not scope:
+        return None
+    try:
+        with company_lock:
+            queued = sum(1 for item in company_outbox()
+                         if item["scope"] == list(scope) and "type" in item["body"])
+            return dict(queued=queued, **company_results.get(scope, {}))
+    except (OSError, ValueError, KeyError):
+        return dict(error="PAC ACARS could not read the company outbox.")
+
+
+def queue_company_ack(event, ids):
+    scope = company_scope()
+    if not scope:
+        return
+    with company_lock:
+        items = company_outbox()
+        seen = {ref for ref in ids if (scope, event, ref) in company_received}
+        for item in items:
+            if item["scope"] == list(scope) and item["body"].get("event") == event:
+                seen.update(item["body"]["ids"])
+        if fresh := list(dict.fromkeys(ref for ref in ids if ref not in seen)):
+            items.append(dict(id=uuid4().hex, scope=list(scope), body=dict(booking_at=scope[2], event=event, ids=fresh[:40], at=time.time())))
+            save_company_outbox(items)
+            company_received.update((scope, event, ref) for ref in fresh[:40])
+
+
+def pending_company_receipts():
+    scope = company_scope()
+    if not scope:
+        return set()
+    try:
+        with company_lock:
+            saved = {ref for item in company_outbox() if item["scope"] == list(scope) and "event" in item["body"]
+                     for ref in item["body"]["ids"]}
+            return saved | {ref for account, _, ref in company_received if account == scope}
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def sync_company_outbox():
+    scope = company_scope()
+    if not scope:
+        return
+    with company_lock:
+        items = [item for item in company_outbox() if item["scope"][:2] == list(scope[:2])]
+        # Let pilot messages go before background receipts.
+        item = min(items, key=lambda entry: "event" in entry["body"], default=None)
+    if not item:
+        return
+    payload, item_scope = item["body"], tuple(item["scope"])
+    try:
+        result = server("POST", "/api/acars/app/company", payload, timeout=5, account=item_scope[:2])
+        if "type" in payload:
+            company_results[item_scope] = dict(last="Sent to OCC for review" if result["status"] == "review" else "Company message delivered")
+    except ServerError as exc:
+        if exc.status not in (400, 409, 413):
+            return  # keep the original request ID and booking for retries after reconnecting
+        result = None
+        if "type" in payload:
+            company_results[scope] = dict(error=str(exc))
+    with company_lock:
+        if result and "event" in payload:
+            company_received.update((item_scope, payload["event"], ref) for ref in payload["ids"])
+        save_company_outbox([pending for pending in company_outbox() if pending["id"] != item["id"]])
+    if result and result.get("status") == "processed" and scope == item_scope:
+        refresh_hello()
+
+
+def company_watch():
+    while True:
+        time.sleep(2)
+        try:
+            sync_company_outbox()
+        except (OSError, ValueError, KeyError) as exc:
+            print("Company message sync:", type(exc).__name__)
 
 
 def stop_thread():
@@ -695,7 +814,7 @@ def api_state():
                     "draft": state.get("draft"), "result": state.get("result"), "resumable": resumable, "saved": saved_info,
                     "suggested_source": sug, "suggested_why": why, "detected_sims": state.get("detected_sims") or [],
                     "auth_needed": bool(state.get("auth_needed")), "signed_in_as": load_config().get("pilot"),
-                    "unread": unread(), "printer": printer_summary(), "compact": state.get("compact"), "native": bool(state.get("native")), "tray": bool(state.get("tray")),
+                    "unread": unread(), "printer": printer_summary(), "company": company_status(), "compact": state.get("compact"), "native": bool(state.get("native")), "tray": bool(state.get("tray")),
                     "win_cmd": state.get("win_cmd"), "window_restarts": state.get("window_restarts", 0),
                     "practice": bool(state.get("practice")), "debriefs": state.get("debriefs") or [],
                     "update": update_info(), "whats_new": whats_new(), "start_reminder": state.get("start_reminder"), "pending_send": state.get("pending_send")})
@@ -1151,6 +1270,20 @@ def printer_seen():
     return _PRINTER_CACHE["seen"]
 
 
+def company_printer_ids(*, unreceived=False, unread=False):
+    """Staff and automated native messages delivered through the booking printer."""
+    if not E["features"].get("printer"):
+        return set()
+    booking = (state.get("hello") or {}).get("booking") or {}
+    return {str(u["id"]) for u in booking.get("uplinks", ()) if u.get("kind") == "company" and u.get("id")
+            and (not unreceived or not u.get("received_at")) and (not unread or not u.get("read_at"))}
+
+
+def unread_company_uplinks():
+    ids = company_printer_ids(unread=True)
+    return ids - printer_seen() if ids else ids
+
+
 def printer_items():
     """Newest first, at most 40."""
     items = []
@@ -1158,7 +1291,9 @@ def printer_items():
     for u in bk.get("uplinks") or []:
         items.append({"id": str(u.get("id")), "at": u.get("at") or 0, "kind": u.get("kind") or "company",
                       "from": u.get("from") or "PAC", "title": u.get("title") or "", "text": u.get("text") or "",
-                      "important": bool(u.get("important"))})
+                      "important": bool(u.get("important")), "priority": u.get("priority"),
+                      "response_requested": bool(u.get("response_requested")), "received_at": u.get("received_at"),
+                      "read": bool(u.get("read_at"))})
     rec = state.get("rec")
     if rec and not getattr(rec, "practice", False):
         # 1.4.3: never wait on the tracker. The X-Plane banner asks every few seconds; a wait here showed up as a
@@ -1176,12 +1311,17 @@ def printer_items():
             frm = "PAC OCC" if txt.startswith("PAC OCC") else ("ATC" if txt.startswith("SAYINTENTIONS") else "PAC OCC" if ops else "WX")
             items.append({"id": m.get("id") or f"m{int((m.get('t') or 0) * 1000)}", "at": m.get("t") or 0, "kind": "ops" if ops else "wx",
                           "from": frm, "title": "", "text": body, "important": uplink_important(txt)})
-    items.sort(key=lambda u: u["at"], reverse=True)
-    items = items[:40]
     seen = printer_seen()
+    pending_receipts = pending_company_receipts() if any(u["kind"] == "company" and not u.get("received_at") for u in items) else set()
+    for u in items:
+        u["read"] = u.get("read", False) or u["id"] in seen
+        if u["id"] in pending_receipts:
+            u["receipt_queued"] = True
+    # A burst of recorder messages must not push an unread company TELEX out of the printer.
+    items.sort(key=lambda u: (u["kind"] == "company" and not u["read"], u["at"]), reverse=True)
+    items = sorted(items[:40], key=lambda u: u["at"], reverse=True)
     for u in items:
         u["z"] = time.strftime("%H%MZ", time.gmtime(u["at"])) if u["at"] else ""
-        u["read"] = u["id"] in seen
     return items
 
 
@@ -1191,7 +1331,8 @@ def printer_summary():
         return None
     items = printer_items()
     return {"key": "|".join(f"{u['id']}{'r' if u['read'] else ''}" for u in items),
-            "unread": sum(1 for u in items if not u["read"]), "xplane_banner": XP_BANNER_DIR.is_dir()}
+            "unread": sum(1 for u in items if not u["read"]), "company_unread": len(unread_company_uplinks()),
+            "xplane_banner": XP_BANNER_DIR.is_dir()}
 
 
 # the X-Plane banner files the installer keeps with the app, for installing by hand
@@ -1254,8 +1395,30 @@ def api_printer_read():
     ids = (request.get_json(silent=True) or {}).get("ids")
     if ids is None and request.args.get("id"):
         ids = [request.args["id"]]
-    printer_mark_read(ids)
+    if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
+        return jsonify(error="Choose valid printer messages."), 400
+    try:
+        company_ids = company_printer_ids()
+        read = company_ids if ids is None else company_ids.intersection(ids)
+        if read:
+            queue_company_ack("read", sorted(read))
+        printer_mark_read(ids)
+    except (OSError, ValueError, KeyError):
+        return jsonify(error="PAC ACARS could not save the printer read marks."), 503
     return _local_cors(jsonify({"ok": True}))
+
+
+@ui.post("/api/printer/received")
+def api_printer_received():
+    body = request.get_json(silent=True) or {}
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or len(ids) > 40 or not all(isinstance(ref, str) for ref in ids):
+        return jsonify(error="Choose valid company messages."), 400
+    try:
+        queue_company_ack("received", sorted(company_printer_ids(unreceived=True).intersection(ids)))
+    except (OSError, ValueError, KeyError):
+        return jsonify(error="PAC ACARS could not save the company receipt."), 503
+    return jsonify(ok=True)
 
 
 @ui.post("/api/login")
@@ -1309,15 +1472,18 @@ def api_ofp():
         st = state["rec"].phase if state.get("rec") else None
         if st and st != "PREFLIGHT":
             return jsonify({"error": "The flight is under way. Import the OFP before pushback."}), 409
+    hello = state.get("hello") or {}
+    booking = hello.get("booking") or {}
     try:
-        r = server("POST", "/api/acars/app/ofp", {"raw": (request.json or {}).get("raw")} if (request.json or {}).get("raw") else {}, timeout=30)
+        r = server("POST", "/api/acars/app/ofp", {"raw": (request.json or {}).get("raw"),
+                   "requested_at": booking.get("requested_at"), "release_revision": hello.get("release_revision")}, timeout=30)
     except ServerError as e:
-        return jsonify({"error": str(e)}), 400
-    refresh_hello()
-    if state.get("rec") and state.get("hello", {}).get("booking"):
-        with lock():  # the flight in progress uses the new plan (fuel checks, loadsheet)
-            state["rec"].booking = state["hello"]["booking"]
-            state["booking"] = state["hello"]["booking"]
+        if e.status == 409:
+            refresh_hello()
+        return jsonify({"error": str(e)}), e.status if e.status in (400, 409) else 400
+    updated = (refresh_hello() or {}).get("booking") or {}
+    if not state.get("server_ok") or updated.get("ofp") != r.get("ofp"):
+        return jsonify(error="The OFP was saved on the website. Refresh the booking to load the current release."), 409
     return jsonify({"ok": True, "warnings": r.get("warnings", [])})
 
 
@@ -1455,7 +1621,8 @@ def _start_tracking(b):
                          block_fuel_lbs=ofp.get("block_fuel_lbs") or 45000, zfw_lbs=ofp.get("zfw_lbs") or 150000,
                          speedup=int(cfg.get("demo_speedup") or 60))
     try:
-        r = server("POST", "/api/acars/app/start", {"source": name, "requested_at": booking.get("requested_at")})
+        r = server("POST", "/api/acars/app/start", {"source": name, "requested_at": booking.get("requested_at"),
+                   "release_revision": hello.get("release_revision"), "resume": resuming})
     except ServerError as e:
         return {"error": str(e)}, 503 if e.status == 503 else 409
     if resuming:
@@ -1515,6 +1682,52 @@ def api_message():
     except Busy:
         return jsonify({"error": "PAC ACARS is busy for a moment. Send it again."}), 503
     return (jsonify({"error": err}), 400) if err else jsonify({"ok": True})
+
+
+@ui.post("/api/company")
+def api_company_message():
+    scope = company_scope()
+    if not scope:
+        return jsonify(error="Load a current booking from a PAC site that supports company messages."), 409
+    b = request.get_json(silent=True)
+    if not isinstance(b, dict) or (request.content_length or 0) > 4000:
+        return jsonify(error="Send a valid company message."), 400
+    ref = b.get("request_id")
+    if not isinstance(ref, str) or not re.fullmatch(r"[a-f0-9]{32}", ref):
+        return jsonify(error="A company message needs a request ID."), 400
+    if b.get("booking_at") != scope[2]:
+        return jsonify(error="The booking changed. Review the flight before sending."), 409
+    fields = ("type", "reply_to", "quick", "text", "eta", "pounds", "service", "route", "issue", "reference")
+    body = {k: b[k] for k in fields if k in b}
+    if not isinstance(body.get("type"), str) or not re.fullmatch(r"[a-z_]{1,24}", body["type"]):
+        return jsonify(error="Choose a company message type."), 400
+    if "text" in body and (not isinstance(body["text"], str) or len(body["text"]) > 500):
+        return jsonify(error="Company messages allow up to 500 characters."), 400
+    if body["type"] == "position":
+        rec, th = state.get("rec"), state.get("thread")
+        last = rec.last if rec and rec.booking.get("requested_at") == scope[2] else None
+        if not last or not th or not th.is_alive() or time.time() - (getattr(th, "last_sample", None) or 0) > 15:
+            return jsonify(error="Start tracking with current simulator data before sending a position report."), 409
+        body["position"] = dict(lat=last.lat, lon=last.lon, alt_ft=last.alt_ft)
+    body.update(request_id=ref, booking_at=scope[2])
+    try:
+        with company_lock:
+            items = company_outbox()
+            previous = next((row for row in items if row["id"] == ref and row["scope"][:2] == list(scope[:2])), None)
+            if previous:
+                earlier = {key: value for key, value in previous["body"].items() if key not in ("sent_at", "position")}
+                if earlier != {key: value for key, value in body.items() if key != "position"}:
+                    return jsonify(error="That request ID already has another message queued."), 409
+            else:
+                if sum(1 for row in items if row["scope"][:2] == list(scope[:2]) and "type" in row["body"]) >= 100:
+                    return jsonify(error="The company outbox is full. Reconnect to PAC to send queued messages."), 409
+                body["sent_at"] = time.time()
+                items.append(dict(id=ref, scope=list(scope), body=body))
+                save_company_outbox(items)
+                company_results.pop(scope, None)
+    except (OSError, ValueError, KeyError):
+        return jsonify(error="PAC ACARS could not save the company message."), 503
+    return jsonify(ok=True, queued=True), 202
 
 
 @ui.post("/api/wx")
@@ -1619,12 +1832,21 @@ def play_chime(force=False):
 def chime_watch():
     """New messages to the flight deck (PAC Operations, weather) chime once each batch."""
     last = None
+    alerted_company = set()
     while True:
         time.sleep(1)
         try:
             n = uplinks() if state.get("rec") else None
-            if n is not None and last is not None and n > last and (AUDIO_PLAYER if LINUX else state.get("native")):
-                play_chime()
+            native_audio = AUDIO_PLAYER if LINUX else state.get("native")
+            if native_audio:
+                received = company_printer_ids(unreceived=True)
+                company = received - printer_seen() - pending_company_receipts() if received else set()
+                new_recorder = n is not None and last is not None and n > last
+                if new_recorder or company - alerted_company:
+                    play_chime()
+                alerted_company.update(company)
+                if received:
+                    queue_company_ack("received", sorted(received))
             last = n
         except Exception as e:
             print("Chime watch:", e)
@@ -1896,12 +2118,12 @@ def tray_status():
     flight = bk["flight_number"] if bk else "no flight"
     if state.get("result"):
         return None, f"{E['app']} · {state['result'].get('flight_number', '')} filed"
-    if not rec:
-        return None, f"{E['app']} · {flight}"
     if th and th.error:
         return (230, 60, 60), f"{E['app']} · {flight} · {th.error[:60]}"
-    if unread():
+    if unread() or unread_company_uplinks():
         return (255, 200, 69), f"{E['app']} · {flight} · new message"
+    if not rec:
+        return None, f"{E['app']} · {flight}"
     if rec.complete or state.get("handed_over"):
         return (80, 160, 255), f"{E['app']} · {flight} · on block"
     if th and th.is_alive():
@@ -2508,7 +2730,7 @@ def linux_engine(open_url):
                 print("Restore finished flight:", e)
 
         state["last_hello"] = time.time()
-        for job in (load_initial_flight, pusher, sim_watch, chime_watch, window_supervisor, start_reminder_watch):
+        for job in (load_initial_flight, pusher, company_watch, sim_watch, chime_watch, window_supervisor, start_reminder_watch):
             threading.Thread(target=job, daemon=True).start()
         # Open only once the loopback socket is accepting connections.
         threading.Timer(0.1, show_window).start()
@@ -2554,7 +2776,7 @@ def main():
         restore_finished()
     except Exception as e:
         print("Restore finished flight:", e)
-    for job in (pusher, sim_watch, chime_watch, window_supervisor, discord_presence, start_reminder_watch):
+    for job in (pusher, company_watch, sim_watch, chime_watch, window_supervisor, discord_presence, start_reminder_watch):
         threading.Thread(target=job, daemon=True).start()
     url = f"http://127.0.0.1:{PORT}/"
     threading.Thread(target=lambda: ui.run(host="127.0.0.1", port=PORT, threaded=True, use_reloader=False), daemon=True).start()

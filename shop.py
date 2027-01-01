@@ -455,29 +455,33 @@ def _assignment_problem(reg, mission, *, booked=False, fallback=None):
 def _reposition_mission(con, tail, now):
     """Return the single unclaimed discretionary ferry that may be replaced."""
     reg = tail["reg"]
-    # An actual booking is authoritative even if the fleet status is stale.
     booking = con.execute("""SELECT data FROM bookings WHERE json_valid(data)
                              AND (json_extract(data,'$.airframe')=?
                                   OR json_extract(data,'$.mission.fixed_airframe')=?) LIMIT 1""", (reg, reg)).fetchone()
-    if booking:
-        data = json.loads(booking["data"])
-        raise ValueError(_assignment_problem(reg, data.get("mission") or {}, booked=True, fallback=data.get("flight_number")))
-    withdrawals = []
     rows = con.execute("""SELECT * FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
                           AND json_extract(data,'$.fixed_airframe')=?
                           AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""",
                        (reg, now, now))
-    for row in rows:
+    return reposition_assignment(tail, json.loads(booking["data"]) if booking else None, rows,
+        lambda job_id: con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
+            AND json_extract(data,'$.mission.id')=? LIMIT 1""", (job_id,)).fetchone() is not None)
+
+
+def reposition_assignment(tail, booking, offers, mission_booked):
+    """Apply the same protected-assignment rules to direct and fleet-wide lookups."""
+    reg = tail["reg"]
+    if booking is not None:
+        raise ValueError(_assignment_problem(reg, booking.get("mission") or {}, booked=True,
+                                             fallback=booking.get("flight_number")))
+    withdrawals = []
+    for row in offers:
         job = json.loads(row["data"])
-        booked = (row["status"] != "open" or row["pilot_id"] is not None
-                  or con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
-                                    AND json_extract(data,'$.mission.id')=? LIMIT 1""", (row["id"],)).fetchone())
+        booked = row["status"] != "open" or row["pilot_id"] is not None or mission_booked(row["id"])
         kind = va.reposition_ferry_kind(job)
         if (booked or row["kind"] != "ferry" or not kind or job.get("id") != row["id"]
                 or job["origin"]["icao"] != tail["location"] or job["aircraft"] != [tail["type"]]):
             raise ValueError(_assignment_problem(reg, job, booked=bool(booked), fallback=row["id"]))
-        # Board numbers are recycled. Include the creation time and stored content
-        # (including the instance ID on newly generated jobs).
+        # Board numbers are recycled. Include creation time and stored content in the revision.
         revision = hashlib.sha256(json.dumps([row["day"], row["created"], job], sort_keys=True).encode()).hexdigest()
         withdrawals.append({"id": row["id"], "from": job["origin"]["icao"], "to": job["destination"]["icao"],
                             "revision": revision, "kind": kind})

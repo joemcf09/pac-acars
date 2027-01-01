@@ -12,18 +12,34 @@ function ottoCargoRouting(routing) {
   return esc(ottoCargoLabels[routing.classification]) + (warning ? `<small>${esc(warning)}</small>` : "");
 }
 
+const ottoHandlingNames = {...CF_SHC, COU:"Courier / express", ECC:"E-commerce"};
+
+function ottoCargoHandling(item) {
+  const values = item.shc || [];
+  const codes = values.filter(value => Object.hasOwn(ottoHandlingNames, value));
+  const doc = item.handling_document || {};
+  const stored = [doc.temp, doc.handling_info];
+  const notes = [...new Set([...values.filter(value => !codes.includes(value)), ...stored].filter(Boolean))];
+  return codes.length || notes.length ? `<div class="otto-handling">
+    ${codes.length ? `<div class="otto-handling-codes">${codes.map(code =>
+      `<abbr title="${esc(ottoHandlingNames[code])}">${esc(code)}</abbr>`).join("")}</div>` : ""}
+    ${notes.map(note => `<p>${esc(note)}</p>`).join("")}</div>` : "—";
+}
+
 function wireOttoCargo(host, choices, getLimits, onSelection) {
   const options = (values) => values.map(([value, label]) =>
     `<option value="${esc(value)}">${esc(label)}</option>`).join("");
   const destinations = [...new Set(choices.cargo.map(item => item.destination))].sort();
-  host.innerHTML = `<div class="staff-page-bar"><h4>Cargo Transfer</h4>
+  host.innerHTML = `<div class="staff-page-bar otto-cargo-heading"><h4>Cargo Transfer</h4>
     <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
       <option value="all">All available cargo</option></select></label></div>
     <p class="muted" data-cargo-selection></p>
-    ${cargoExclusionDetails(choices.cargo_manifest_exclusions)}
-    <div class="staff-filters ops-filters">
+    <div data-cargo-exclusions>${cargoExclusionDetails(choices.cargo_manifest_exclusions)}</div>
+    <div class="staff-filters ops-filters otto-cargo-primary-filters">
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>
+    </div><details class="ops-details otto-cargo-secondary"><summary>More cargo filters</summary>
+    <div class="staff-filters ops-filters">
       <label>Cargo source <select data-cargo-source><option value="">All cargo</option>
         <option value="native">Native PAC cargo</option><option value="interline">Interline cargo</option></select></label>
       <label>Routing classification <select data-cargo-routing>${options([["","All classifications"], ...Object.entries(ottoCargoLabels)])}</select></label>
@@ -31,11 +47,12 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
         ["weight","Weight, heaviest first"],["awb","AWB number"],["commodity","Cargo description"],["destination","Final destination"],
         ["routing","Routing classification"]])}</select></label>
       <label class="otto-check"><input type="checkbox" data-cargo-overdue> Overdue only</label>
-    </div>
-    <div class="staff-table-scroll otto-cargo-scroll" tabindex="0" aria-label="Cargo Transfer inventory">
+    </div></details>
+    <div class="staff-table-scroll otto-cargo-scroll" tabindex="0" role="region" aria-label="Cargo Transfer inventory">
       <table class="staff-table otto-table otto-cargo-table"><thead><tr>
-      <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th>AWB / cargo</th>
-      <th>Weight / pieces</th><th>Final destination</th><th>Onward movement</th><th>Handling</th><th>Consolidation</th><th>Deadline</th></tr></thead><tbody>
+      <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th scope="col">AWB / cargo</th>
+      <th scope="col">Weight / pieces</th><th scope="col">Destination / routing</th><th scope="col">Handling</th>
+      <th scope="col">Consolidation</th><th scope="col">Deadline</th></tr></thead><tbody>
       </tbody></table></div>
     <div class="staff-table-pages">
       <button type="button" class="btn ghost small" data-cargo-page="-1">Previous cargo page</button>
@@ -45,7 +62,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <p class="muted" data-cargo-hidden hidden></p>
     <p role="status" data-bulk-status></p>`;
   const get = selector => host.querySelector(selector);
-  const body = get("tbody"), bulk = get("[data-bulk]");
+  const body = get(".otto-cargo-table tbody"), bulk = get("[data-bulk]");
   const previous = get('[data-cargo-page="-1"]'), next = get('[data-cargo-page="1"]');
   const view = get("[data-cargo-view]"), filter = get("[data-cargo-filter]"), destination = get("[data-cargo-destination]");
   const source = get("[data-cargo-source]");
@@ -64,6 +81,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     knownVolume:items.every(item => item.volume_m3 != null)
   });
   const stationStock = totals(items);
+  const compatible = items.filter(item => item.routing?.route_compatible);
+  const eligible = {count:compatible.length, ...totals(compatible)};
   const limitMessage = (count, pounds, cubic, limits) => count > 100 ? "Select at most 100 AWBs." :
     limits.room != null && pounds > limits.room ? "Selected freight exceeds the payload limit." :
     limits.volume && cubic > limits.volume + .01 ? "Selected freight exceeds the volume limit." : "";
@@ -92,12 +111,13 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
       <td><b>${esc(item.awb)}</b><small>${esc(item.commodity)}</small>
         ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
         ${item.commercial ? `<small>${item.commercial.amount_cents == null ? "Unknown · " : esc(ottoMoney(item.commercial.amount_cents / 100, 2)) + " · "}${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
-      </td><td>${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
-      <td>${esc(item.shc?.join(" · ") || "—")}</td>
-      <td>${item.consolidation?.eligible ? (item.consolidation.partial ? "Some groups eligible" : "Eligible when compatible space is available") : "Separate position required"}
+      </td><td class="otto-shipment-weight">${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td>
+      <td><b>${esc(item.destination)}</b><div class="muted">${ottoCargoRouting(item.routing)}</div></td>
+      <td>${ottoCargoHandling(item)}</td>
+      <td>${item.consolidation?.eligible ? (item.consolidation.partial ? "Some groups eligible" : "Eligible for compatible space") : "Separate position required"}
         ${item.consolidation?.reasons.map(reason => `<small>${esc(reason)}</small>`).join("") || ""}</td>
       <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
-      || '<tr><td colspan="8">No eligible freight matches this view.</td></tr>';
+      || '<tr><td colspan="7">No eligible freight matches this view.</td></tr>';
     previous.disabled = page === 1;
     next.disabled = page === count;
     get("[data-cargo-pages]").textContent = `Cargo page ${page} of ${count} · ${fmt(matches.length)} shipments`;
@@ -133,6 +153,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   host.onchange = event => {
     event.stopPropagation();
     const target = event.target, status = get("[data-bulk-status]");
+    if (target === view) get("[data-cargo-exclusions]").innerHTML = cargoExclusionDetails(
+      (choices.cargo_manifest_exclusions || []).filter(item => view.value === "route" || item.kind !== "route"));
     status.textContent = "";
     if (target === bulk) {
       const adding = bulk.checked, limits = getLimits();
@@ -157,7 +179,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   };
   filterRows();
   return {
-    selected, update,
+    selected, update, eligible,
     setSelection(ids) {
       picked.clear();
       for (const id of ids) if (byId.has(id)) picked.add(id);
@@ -205,12 +227,12 @@ function ottoLoadDestination(item) {
 function ottoLoadManifest(sheet, editable = false) {
   const rows = sheet.shipments.map(item => `<tr>
     <th scope="row">${esc(item.awb)}</th><td>${esc(item.contents || "—")}</td>
-    <td>${esc(item.pieces ?? "—")}</td><td>${ottoPounds(item.weight_lbs)}</td>
-    <td>${item.volume_m3 == null ? "—" : ottoLoadDecimal.format(item.volume_m3) + " m³"}</td>
-    <td>${esc(ottoLoadDestination(item))}</td><td>${esc(item.shc?.join(" · ") || "—")}</td>
+    <td class="otto-shipment-weight">${esc(item.pieces ?? "—")}</td><td class="otto-shipment-weight">${ottoPounds(item.weight_lbs)}</td>
+    <td class="otto-shipment-weight">${item.volume_m3 == null ? "—" : ottoLoadDecimal.format(item.volume_m3) + " m³"}</td>
+    <td>${esc(ottoLoadDestination(item))}</td><td>${ottoCargoHandling(item)}</td>
     ${editable ? `<td>${ottoLoadRemove(item)}</td>` : ""}</tr>`).join("");
-  return rows ? `<div class="staff-table-scroll" tabindex="0" aria-label="Cargo manifest">
-    <table class="staff-table otto-table"><thead><tr><th>AWB</th><th>Cargo</th><th>Pieces</th>
+  return rows ? `<div class="staff-table-scroll otto-cargo-scroll" tabindex="0" role="region" aria-label="Cargo manifest">
+    <table class="staff-table otto-table otto-manifest-table"><thead><tr><th>AWB</th><th>Cargo</th><th>Pieces</th>
     <th>Gross weight</th><th>Volume</th><th>Final destination</th><th>Handling</th>
     ${editable ? "<th>Selection</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div>` :
     '<p class="muted">No cargo on this flight.</p>';
@@ -234,7 +256,9 @@ function ottoLoadInspector(sheet, pos, editable, committed = false) {
       ...(unit ? [...(unit.allocations ? [] : [["AWB", unit.awb], ["Final destination", ottoLoadDestination(item)]]),
         ["Cargo", unit.contents], ["Pieces", String(unit.pieces)],
         ["Commercial unloading point", unload.join(", ") || "Unavailable"],
-        ["Handling", unit.shc?.join(" · ") || "—"], ...(unit.indivisible ? [["Piece handling", "Indivisible"]] : [])] : [])])}
+        ...(unit.indivisible ? [["Piece handling", "Indivisible"]] : [])] : [])])}
+    ${unit ? `<h5>Special handling</h5>${ottoCargoHandling(unit)}${cargo.filter(Boolean).filter(awb => awb.handling_document &&
+      Object.keys(awb.handling_document).length).map(awb => `<div><b>${esc(awb.awb)}</b>${ottoCargoHandling(awb)}</div>`).join("")}` : ""}
     ${unit ? uldPositionCapacity(unit, estimatedVolume) : ""}
     ${unit ? uldConsolidationDetails(unit, consolidation, committed) : ""}
     ${unit ? uldAllocationDetails(unit, esc, cargo) : ""}
@@ -250,7 +274,7 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
   const consolidation = sheet.consolidation;
   const formattedCube = available_volume_m3 != null && volume_m3 != null
     ? `${ottoLoadDecimal.format(volume_m3)} / ${ottoLoadDecimal.format(available_volume_m3)} m³ · ${ottoLoadDecimal.format(volume_m3/available_volume_m3*100)}%` : "Unavailable";
-  return `
+  return `<h5>Payload and loading capacity</h5>
     ${ottoDefinition([["AWBs", fmt(sheet.shipments.length)], ["Pieces", totals.pieces == null ? "—" : fmt(totals.pieces)],
       ["Net freight", ottoPounds(totals.weight_lbs)], ["ULD tare", totals.uld_tare_lbs == null ? null : ottoPounds(totals.uld_tare_lbs)],
       ["Loaded payload", ottoPounds(totals.loaded_payload_lbs ?? totals.weight_lbs)], ["Maximum allowable payload", ottoPounds(room_lbs)],
@@ -263,6 +287,10 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
       ...(note ? [["Position occupancy", note]] : []),
       ["Main deck structural limit", sheet.main_deck_limit_lbs == null ? null : ottoPounds(sheet.main_deck_limit_lbs)],
       ...(constraint ? [["Limiting constraint", constraint]] : [])])}
+    <div class="otto-utilization-grid">
+      ${ottoUtilization("Payload utilization", totals.loaded_payload_lbs ?? totals.weight_lbs, room_lbs)}
+      ${ottoUtilization("Volume utilization", volume_m3, available_volume_m3)}
+    </div>
     ${cargoLoadingBrief(sheet.loading_brief)}
     ${deck ? `<div class="ls-deck otto-load-deck"><div class="ls-deck-scroll">
         ${deckRow(deck.main, byPos, deck.cap, "MAIN", limits, true)}

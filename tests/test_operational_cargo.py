@@ -39,7 +39,7 @@ def test_747_takeoff_limit_is_reported_and_overweight_ofp_is_rejected(monkeypatc
             assert 0 < sheet["loadsheet"]["payload"] <= 249000 - excess
             assert mtow["margin"] >= 0 and sheet["ok"]
 
-            raw = {"origin": {"icao_code": origin}, "destination": {"icao_code": destination},
+            raw = {"params": {"units": "lbs"}, "origin": {"icao_code": origin}, "destination": {"icao_code": destination},
                    "aircraft": {"icaocode": "B744"}, "weights": {"payload": 249000, "est_tow": mtow["limit"] + excess, "max_tow": mtow["limit"]}}
             response = client.post("/api/ofp/import", json={**request, "raw": json.dumps(raw)})
             result = response.get_json()

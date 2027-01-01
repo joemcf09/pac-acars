@@ -13,7 +13,7 @@ timetable worker runs stocking. Legacy stocking follows the existing cargo page 
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import json
 import math
@@ -25,6 +25,7 @@ import aircraft_performance
 import cargo_demand
 import cargo_markets
 import cargo_management
+import warehouse_pressure
 import cargo_manifest
 import cargo_network
 import cargo_supply
@@ -173,7 +174,8 @@ def _truck_final(route, rng):
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
                distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None,
-               payload_limit=None, revised_allocation=False):
+               payload_limit=None, revised_allocation=False, prepared=None, departure=None, individual=False,
+               deterministic=False, shipper_rates=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
                   if (room := order_capacity(route, code, fleet, payload_limit))}
@@ -203,7 +205,13 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                 route.update(payload_lbs=420, empty_uld_stack=True)
     fake = {"mission": route, "aircraft": code, "ofp": None, "flight_number": route["id"], "requested_at": now,
             "airframe": None, "manifest_seed": seed, "cargo_room_lbs": capacities[code]}
-    d = dispatch.generate(fake, fleet, pilot)
+    if individual:
+        weight = math.floor(min(target_weight, maximum_lbs, capacities[code] / 2))
+        if weight <= 0 or route.get("empty_uld_stack"):
+            return []
+        d = dispatch.warehouse_tender(route, code, fleet[code], weight, seed, now)
+    else:
+        d = dispatch.generate(fake, fleet, pilot)
     if d.get("ferry") or not d.get("shipments"):
         return []
     if not admission:
@@ -246,7 +254,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             shipments.enrich(dict(d, shipments=[s]))
             doc = s["awb_doc"]
             doc["track"] = [event for event in doc["track"] if event["code"] in ("BKD", "RCS")]
-        if not s.get("non_commercial") and not accounts.keeps_order(s["shipper"]["name"], rng):
+        if (not individual or organic_export) and not s.get("non_commercial") and not accounts.keeps_order(s["shipper"]["name"], rng, shipper_rates):
             continue        # an unhappy account booked this one with another carrier
         if admission and not admission(s, units, onward):
             continue
@@ -255,12 +263,12 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             if legacy_lbs+weight >= legacy_limit:
                 continue
             legacy_lbs += weight
-        awb = cargo_network._next_awb(con, set())
-        sid = uuid.uuid4().hex
+        sid = (uuid.uuid5(uuid.NAMESPACE_URL, f"PAC stock|{now}|{origin}|{path}|{seed}|{s['awb']}").hex
+               if deterministic else uuid.uuid4().hex)
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
         promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
         deadline = now + max(promise_seconds, transit_minutes * 60)
-        data = dict(s, awb=awb, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
+        data = dict(s, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
                     destination=terminal,
                     **({SETTING: True, "origin": route["origin"],
@@ -271,9 +279,9 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"strategic_export_path": path} if manual_stock and manual_stock["strategic"] else {}),
                     **({"manual_stock": manual_stock} if manual_stock else {}),
                     **({"truck_from": dest} if final else {}),
+                    **({"departure_cargo": departure} if departure else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
-        cargo_network._rewrite_awbs(data, {s["awb"]: awb})
-        if problem := cargo_manifest.problem({"id": sid, "awb": awb, "data": data}):
+        if problem := cargo_manifest.problem({"id": sid, "awb": s["awb"], "data": data}):
             raise ValueError(problem)
         if admission:
             if revised_tariff and not data.get("commodity_id"):
@@ -281,31 +289,51 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                 if key and commodity_catalog.PROFILES[key]["valuation"] != "non_commercial":
                     data.update(commodity_id=key, commodity_group=commodity_catalog.PROFILES[key]["group"],
                                 commodity_version=commodity_catalog.VERSION)
-            cargo_tariffs.freeze(con, data, origin, terminal["icao"], revised=revised_tariff)
-        a = data.get("awb_doc") or {}
-        con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
-            shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
-            reserved_booking_key, reserved_previous_status, data, created_at, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (sid, awb, f"ORDER:{sid}", s["awb"], origin, terminal["icao"], origin, "AT_STATION", s["shipper"]["name"], s["consignee"]["name"],
-             s.get("contents") or "", int(s.get("pieces") or 0), float(s.get("weight_lbs") or 0), a.get("chg_kg"), s.get("service"),
-             json.dumps(s.get("handling") or []), (a.get("screen") or {}).get("status"), None, None,
-             json.dumps(data, separators=(",", ":"), ensure_ascii=False), now, now))
-        con.execute("""INSERT OR IGNORE INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
-            pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, manual_stock["actor"] if manual_stock else ORDER_PILOT, None, "AT_STATION",
-             json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
-                         "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
-                         **({"organic_export_lbs": s["weight_lbs"],
-                             "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
-                         **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
-                         **({"manual_stock": manual_stock} if manual_stock else {}),
-                         **({"truck_from": dest} if final else {}),
-                         **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
-        made.append(awb)
+        receipt = {"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
+                   "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
+                   **({"organic_export_lbs": s["weight_lbs"],
+                       "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
+                   **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
+                   **({"manual_stock": manual_stock} if manual_stock else {}),
+                   **({"departure_cargo": departure} if departure else {}),
+                   **({"truck_from": dest} if final else {}),
+                   **({"season": season["name"]} if season else {})}
+        if organic_export:
+            data["generation_source"] = "strategic_export"
+        if prepared is None:
+            made.append(receive_order(con, origin, data, receipt, now, revised_tariff=revised_tariff))
+        else:
+            prepared.append((data, receipt))
         if target_weight is not None:
             break
     return made
+
+
+def receive_order(con, origin, data, receipt, now, *, revised_tariff=False, awb=None):
+    """Persist an accepted tender with its permanent AWB and intake event."""
+    awb = awb or cargo_network._next_awb(con, set())
+    source = data["cargo_source_awb"]
+    sid = data["shipment_id"]
+    cargo_network._rewrite_awbs(data, {source: awb})
+    terminal = data["destination"]["icao"]
+    if data.get(SETTING):
+        cargo_tariffs.freeze(con, data, origin, terminal, revised=revised_tariff)
+    doc = data.get("awb_doc") or {}
+    con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
+        shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
+        reserved_booking_key, reserved_previous_status, data, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (sid, awb, f"ORDER:{sid}", source, origin, terminal, origin, "AT_STATION", data["shipper"]["name"],
+         data["consignee"]["name"], data.get("contents") or "", int(data.get("pieces") or 0),
+         float(data.get("weight_lbs") or 0), doc.get("chg_kg"), data.get("service"),
+         json.dumps(data.get("handling") or []), (doc.get("screen") or {}).get("status"), None, None,
+         json.dumps(data, separators=(",", ":"), ensure_ascii=False), now, now))
+    con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
+        pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin,
+         (receipt.get("manual_stock") or {}).get("actor", ORDER_PILOT), None, "AT_STATION",
+         json.dumps(receipt, separators=(",", ":"))))
+    return awb
 
 
 # Real freighter operators a forwarder might re-book onto. Named for immersion only; no affiliation or
@@ -344,11 +372,13 @@ _INTERMEDIATE_SERVICES = {"GENERAL", "EXPRESS", "PRIORITY"}
 _INTERMEDIATE_SHC = {"GEN", "EAP", "EAW", "XPS"}
 
 
-def rollover_candidates(con, now, *, intermediate_only=False):
+def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None):
     """Yield qualifying orders with current, separately protected intermediate custody."""
     clause = "AND s.current_station!=s.origin" if intermediate_only else ""
-    # Skip fresh orders using the narrow receipt. Legacy, malformed and ambiguous
-    # receipts still go through the existing Python deadline and custody checks.
+    if shipment_ids is not None:
+        clause += " AND s.id IN (SELECT value FROM json_each(:shipments))"
+    # Skip fresh receipts and orders with no recorded deadline. The Python check
+    # handles ambiguous deadlines and values within SQLite's timestamp rounding margin.
     rows = con.execute("""WITH waiting AS (
         SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
             s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,s.status,
@@ -360,10 +390,16 @@ def rollover_candidates(con, now, *, intermediate_only=False):
         AND s.reserved_booking_key IS NULL """ + clause + """
         )
         SELECT * FROM waiting WHERE (
-            SELECT COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now)
+            SELECT CASE WHEN COUNT(*)=0 THEN CASE
+                WHEN (waiting.receipt IS NULL OR json_valid(waiting.receipt)) AND json_valid(waiting.data) THEN (
+                    SELECT COUNT(*)=0 OR (COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>:fresh))
+                    FROM json_each(waiting.data) WHERE key='deadline'
+                ) ELSE 0 END
+                ELSE COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>:fresh) END
             FROM json_each(CASE WHEN json_valid(waiting.receipt) THEN waiting.receipt END)
             WHERE key='deadline'
-        ) IS NOT TRUE""", {"limit": cargo_network.DEADLINE_LIMIT, "grace": ROLLOVER_GRACE_S, "now": now})
+        ) IS NOT TRUE""", {"limit": cargo_network.DEADLINE_LIMIT, "grace": ROLLOVER_GRACE_S, "fresh": now + .001,
+                            "shipments": json.dumps(shipment_ids) if shipment_ids is not None else None})
     manifests = None
     bridge_table = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone())
     pireps = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pireps'").fetchone())
@@ -423,10 +459,16 @@ def intermediate_rollover_report(con, now):
     return out
 
 
-def withdraw_stale(con, now, *, intermediate_enabled=True):
+def withdraw_stale(con, now, *, intermediate_enabled=True, shipment_ids=None, writer_deadline=None, check_writer=None):
     """Use the original promise and grace. New intermediate custody requires an accepted arrival."""
     gone, commercial, lost, onward = 0, 0, 0, 0
-    for row, data, deadline, disposition in rollover_candidates(con, now):
+    if shipment_ids == []:
+        return gone
+    for row, data, deadline, disposition in rollover_candidates(con, now, shipment_ids=shipment_ids):
+        if check_writer is not None:
+            check_writer()
+        if writer_deadline is not None and time.monotonic() >= writer_deadline:
+            break
         if disposition == "intermediate":
             if not intermediate_enabled or onward >= INTERMEDIATE_BATCH:
                 continue
@@ -472,23 +514,32 @@ def withdraw_order(con, row, now, actor, event, event_key, details):
     return bool(moved)
 
 
-def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
+def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, templates=None, stored_item=None):
     weight = shipment["weight_lbs"]
-    cube = shipment["awb_doc"]["vol_m3"]
+    cube = (shipment.get("awb_doc") or {}).get("vol_m3")
     fake = {"mission": empty_offer(route), "ofp": None, "flight_number": route["id"],
             "requested_at": now, "manifest_seed": "stock-capacity"}
-    item = {"data": dict(shipment, unit_details=units), "id": "stock", "awb": shipment["awb"],
-            "destination": shipment["destination"]["icao"]}
+    item = dict(stored_item or {"id": "stock", "awb": shipment["awb"], "destination": shipment["destination"]["icao"]},
+                data=dict(shipment, unit_details=units))
+    if templates is not None and stored_item is None:
+        item["data"].setdefault("packaging_state", "repackable")
     for code in route["aircraft"]:
         ceiling = order_capacity(route, code, fleet, payload_limit)
         if not ceiling or weight > ceiling:
             continue
         capacity = volume.effective_capacity_m3(fleet[code])
-        if capacity and cube > capacity:
+        if capacity and isinstance(cube, (int, float)) and cube > capacity:
             continue
-        booking = dict(fake, aircraft=code)
+        booking = dict(fake, aircraft=code, cargo_room_lbs=ceiling)
         try:
-            dispatch.attach_transfers(dispatch.generate(booking, fleet, pilot), [item], booking)
+            if templates is None:
+                sheet = dispatch.generate(booking, fleet, pilot)
+            else:
+                key = (route["id"], route["origin"]["icao"], route["destination"]["icao"], code, ceiling)
+                if key not in templates:
+                    templates[key] = dispatch.generate(booking, fleet, pilot)
+                sheet = dispatch.copy_empty_transfer_sheet(templates[key])
+            dispatch.attach_transfers(sheet, [item], booking)
         except ValueError:
             continue
         return True
@@ -496,7 +547,8 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
 
 
 def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None,
-                 organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None):
+                 organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None,
+                 individual=False, prepared=None, shipper_rates=None):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
@@ -524,16 +576,20 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
                  payload_lbs=max(500, round(prepared_lbs)))
     public = cargo_supply.public_native_market(market)
     eligible = public and not season
+    if prepared is not None:
+        start = len(prepared)
     made = make_order(con, route, fleet, pilot, rng, now, season, admission=admission, onward=market.onward,
                       customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
                       commodity_mix=eligible and commodity_catalog.enabled(settings),
                       revised_tariff=eligible and cargo_tariffs.enabled(settings),
                       **({"revised_allocation": True} if cargo_supply.allocation_enabled(settings) else {}),
                       **({"payload_limit": lambda _, code: payload_limit(market.first, code)} if payload_limit else {}),
-                      **({"manual_stock": manual_stock, "distribution": market.distribution,
-                          "maximum_lbs": maximum_lbs} if manual_stock else {}),
+                      **({"manual_stock": manual_stock, "distribution": market.distribution} if manual_stock else {}),
                       **({"strategic_native": True} if strategic_native and public else {}),
-                      **({"distribution": market.distribution, "organic_export": True} if organic_export else {}))
+                      **({"distribution": market.distribution, "organic_export": True} if organic_export else {}),
+                      individual=individual, maximum_lbs=maximum_lbs, prepared=prepared, deterministic=prepared is not None, shipper_rates=shipper_rates)
+    if prepared is not None:
+        made = [data["shipment_id"] for data, _ in prepared[start:]]
     return made, season is not None
 
 
@@ -555,18 +611,27 @@ def strategic_tender_limit(choices, frequencies, budget, regional, visit_days, q
     return min(TENDERS_PER_ORIGIN, math.ceil(min(capacity, remaining) * attempts / pounds))
 
 
-def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None):
+def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None,
+                  daily_markets=None, daily_network=None, admission_plan=None, requirements_only=False):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
+    import cargo_daily
     import schedule_planning
 
     fields = config["fields"]
+    curve = warehouse_pressure.active_curve(config)
     model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
                                      season_factor=1 + fields["season_pct"] / 100)
     result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
-    if model.excluded or not fields["global_pct"]:
+    daily_mode = cargo_daily.enabled(settings or {})
+    ordinary = not daily_mode and (settings or {}).get(cargo_daily.ORDINARY, True)
+    strategic = (settings or {}).get(cargo_daily.STRATEGIC, True)
+    if model.excluded or not fields["global_pct"] or (not ordinary and not strategic):
         return result
-    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields),
-                                   **({"revised_allocation": True} if cargo_supply.allocation_enabled(settings) else {}))
+    if not ordinary and not any(cargo_supply.export_target(config, origin, HUBS) for origin in config["overrides"]):
+        return result
+    network = daily_network or cargo_supply.network(routes,
+        recurring=frozenset() if daily_mode else cargo_supply.recurring_legs(reps, published, now, fields),
+        revised_allocation=cargo_supply.allocation_enabled(settings))
     route_limits = {}
 
     def dispatch_limit(route, code):
@@ -581,48 +646,71 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     def feasible(route):
         key = id(route)
         if key not in feasible_routes:
-            feasible_routes[key] = any(order_capacity(route, code, fleet, load_limit) > 0 for code in route["aircraft"])
+            if daily_mode and daily_markets is not None:
+                lane = daily_markets.get((route["origin"]["icao"], route["destination"]["icao"]))
+                feasible_routes[key] = bool(lane and lane.reference and set(route["aircraft"]).intersection(lane.capacities))
+            else:
+                feasible_routes[key] = any(order_capacity(route, code, fleet, load_limit) > 0 for code in route["aircraft"])
         return feasible_routes[key]
 
-    queue_load = cargo_supply.achievable_queue_load(network, fleet, load_limit, reps, published, now, fields)
+    queue_load = (cargo_daily.queue_reference(daily_markets or {}) if daily_mode else
+                  cargo_supply.achievable_queue_load(network, fleet, load_limit, reps, published, now, fields))
     queue_options = {"queue_load": queue_load} if queue_load else {}
     stations = sorted(network.edges)
     if not stations:
         return result
-    occupied = warehouses.admission_inventory(con)
-    waiting = cargo_supply.waiting_by_sector(con)
-    visits = min(STATIONS_PER_TICK, len(stations))
+    occupied = (admission_plan.strategic_occupancy() if admission_plan is not None
+                else warehouses.admission_inventory(con))
+    waiting = {} if daily_mode else cargo_supply.waiting_by_sector(con)
+    if daily_mode:
+        stations = [origin for origin in stations if cargo_supply.export_target(config, origin, HUBS)]
+    if not stations:
+        return result
+    visits = len(stations) if daily_mode else min(STATIONS_PER_TICK, len(stations))
     result["stations_visited"] = visits
     visit_days = len(stations) / visits * TICK_S / 86400
     offset = (int(now // TICK_S) * visits) % len(stations)
     customers = {}
+    templates = {} if daily_mode else None
 
-    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None, strategic_native=False):
+    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None,
+              strategic_native=False, tender_outcomes=None):
         count, lbs = occupied.get(origin, (0, 0))
-        cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
+        cap = warehouses.native_ceiling(origin, config, curve)
         organic = budget is not None
         if frequencies is None:
             frequencies = cargo_supply.shared_frequencies(choices)
         maximum = (strategic_tender_limit(choices, frequencies, budget, regional, visit_days, queue_load)
                    if organic else TENDERS_PER_ORIGIN)
         expected = min(maximum, math.fsum(frequencies) * visit_days * pressure)
-        attempts = int(expected) + (randomizer.random() < expected % 1)
+        attempts = math.ceil(expected) if organic and daily_mode else int(expected) + (randomizer.random() < expected % 1)
         if not attempts:
             return budget
-        for market, demand, target, _ in randomizer.choices(choices, weights=frequencies, k=attempts):
+        draws = randomizer.choices(choices, weights=frequencies, k=attempts)
+        for market, demand, target, _ in draws:
             ref = market.customer_ref
             region = demand.destination.region
+            outcome = tender_outcomes[region] if tender_outcomes is not None else None
             if ref and ref not in customers:
                 customers[ref] = schedule_planning.customer(con, ref)
+
+            def reject(reason):
+                if outcome is not None:
+                    outcome["rejected"][reason] += 1
+                return False
 
             def admit(shipment, units, onward):
                 nonlocal count, lbs, budget
                 weight = shipment["weight_lbs"]
-                if organic and (shipment.get("non_commercial") or weight > budget or weight > regional.get(region, 0)):
-                    return False
-                if lbs + weight >= cap or not all(can_load_order(leg, fleet, pilot, now, shipment, units, load_limit)
-                                                  for leg in market.legs):
-                    return False
+                if organic and shipment.get("non_commercial"):
+                    return reject("Non-commercial equipment")
+                if organic and (weight > budget or weight > regional.get(region, 0)):
+                    return reject("Remaining allowance cannot fit AWB")
+                if lbs + weight > cap:
+                    return reject("Origin warehouse cannot fit AWB")
+                if not all(can_load_order(leg, fleet, pilot, now, shipment, units, load_limit, templates=templates)
+                           for leg in market.legs):
+                    return reject("Sector packing or payload")
                 if organic:
                     budget -= weight
                     regional[region] -= weight
@@ -631,9 +719,32 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 occupied[origin] = count, lbs
                 return True
 
+            individual = daily_mode and organic
+            maximum_lbs = min(budget, regional.get(region, 0), cap-lbs) if individual else None
+            if individual and maximum_lbs < cargo_daily.MIN_WHOLE_AWB_LBS:
+                reject("Headroom or allowance below whole-AWB minimum")
+                continue
+            before = lbs
+            prior_rejections = sum(outcome["rejected"].values()) if outcome is not None else 0
             made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, randomizer, now,
                                           customers.get(ref), admit, settings=settings, organic_export=organic,
-                                          strategic_native=strategic_native, payload_limit=load_limit)
+                                          strategic_native=strategic_native, payload_limit=load_limit,
+                                          individual=individual, maximum_lbs=maximum_lbs,
+                                          **({"prepared": admission_plan.strategic, "shipper_rates": admission_plan.shipper_rates}
+                                             if admission_plan is not None else {}))
+            if outcome is not None:
+                outcome["attempts"] += 1
+                outcome["accepted_awbs"] += len(made)
+                admitted = lbs - before
+                outcome["admitted_lbs"] += admitted
+                if admitted:
+                    # The stock transaction owns this queue snapshot. Later strategic sources
+                    # may use this same sector as a connecting leg.
+                    first = market.first["destination"]["icao"]
+                    sector = origin, first
+                    waiting[sector] = waiting.get(sector, 0) + admitted
+                elif sum(outcome["rejected"].values()) == prior_rejections:
+                    reject("Tender preparation yielded no whole AWB")
             result["created"] += len(made)
             result["season"] += len(made) if seasonal else 0
         return budget
@@ -643,24 +754,25 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
         if not pressure:
             result["embargoed"].append(origin)
-            continue
-        choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
+            if not daily_mode:
+                continue
+        choices = [] if daily_mode else cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
                                               fleet, published, waiting, config, HUBS, feasible=feasible, **queue_options)
-        target = cargo_supply.export_target(config, origin, HUBS)
+        target = cargo_supply.export_target(config, origin, HUBS) if strategic else 0
         rates = None
         if target:
-            reference = cargo_supply.tender_choices(network, model, origin, reps, {}, now, fleet, published, {}, config,
+            reference = [] if daily_mode else cargo_supply.tender_choices(network, model, origin, reps, {}, now, fleet, published, {}, config,
                                                     HUBS, feasible=feasible, **queue_options)
             sources[origin] = target, choices, reference
             strategy = config["overrides"][origin]
             if strategy.get("organic_export_apply_standard"):
                 rates, _, _ = cargo_supply.standard_export_rates(network, choices, reference, strategy, feasible)
-        visit(origin, choices, pressure, rng, frequencies=rates, strategic_native=rates is not None)
+        if ordinary:
+            visit(origin, choices, pressure, rng, frequencies=rates, strategic_native=rates is not None)
     if not sources:
         return result
 
-    # The ordinary worker completes its draws first. A separate random stream
-    # and the existing durable intake events keep this supplement local and restart-safe.
+    # A separate random stream and durable intake events keep these draws restart-safe.
     day = int(now // cargo_supply.DAY) * cargo_supply.DAY
     credited = {origin: {} for origin in sources}
     for row in con.execute("""SELECT to_station origin, json_extract(details,'$.organic_export_region') region,
@@ -671,7 +783,18 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         GROUP BY to_station,region""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
         credited[row["origin"]][row["region"]] = row["pounds"]
     standard_received = defaultdict(dict)
-    revised_credit = getattr(network, "schedule_independent", False)
+    carryover = defaultdict(dict)
+    additional_origins = [origin for origin in sources if config["overrides"][origin].get("organic_export_additional")]
+    if additional_origins:
+        for row in con.execute("""SELECT origin,destination,SUM(gross_weight_lbs) pounds FROM cargo_shipments
+            WHERE origin IN (SELECT value FROM json_each(?)) AND current_station=origin AND created_at<?
+              AND status IN ('AT_STATION','HELD_AT_STATION','BOOKED') AND booking_key='ORDER:'||id
+              AND CASE WHEN json_valid(data) THEN (
+                    json_extract(data,'$.generation_source')='strategic_export'
+                    OR json_type(data,'$.organic_export_path')='array') END
+            GROUP BY origin,destination""", (json.dumps(additional_origins), day)):
+            carryover[row["origin"]][row["destination"]] = row["pounds"]
+    revised_credit = getattr(network, "schedule_independent", False) or cargo_daily.enabled(settings or {})
     if revised_credit:
         for row in con.execute("""SELECT s.origin,s.destination,SUM(s.gross_weight_lbs) pounds
             FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
@@ -685,16 +808,37 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             AND json_extract(s.data,'$.organic_export_path') IS NULL END
             GROUP BY s.origin,s.destination""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
             standard_received[row["origin"]][row["destination"]] = row["pounds"]
-    waiting = cargo_supply.waiting_by_sector(con)
+    if daily_mode:
+        queue_stations = set(sources)
+        for origin in sources:
+            queue_stations.update(network.export_gateways(config["overrides"][origin].get("organic_export_gateways", ())))
+        if admission_plan is not None:
+            admission_plan.dependencies.update(queue_stations)
+        waiting = cargo_supply.waiting_by_sector(con, stations=queue_stations)
+    else:
+        waiting = cargo_supply.waiting_by_sector(con)
+    if admission_plan is not None:
+        for lane, pounds in admission_plan.ordinary_credits.items():
+            origin, destination = lane
+            if origin in sources:
+                standard_received[origin][destination] = standard_received[origin].get(destination, 0) + pounds
+        for lane, pounds in admission_plan.ordinary_queue.items():
+            if lane[0] in queue_stations:
+                waiting[lane] = waiting.get(lane, 0) + pounds
 
     result["organic_export_lbs"] = {}
+    if daily_mode:
+        result["strategic_allowances"] = {}
     for origin, (target, ordinary, reference) in sources.items():
-        pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
+        opening = admission_plan.opening.get(origin) if admission_plan is not None else None
+        opening_lbs = opening[1] if opening is not None else None
+        pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1]
+                                         if opening_lbs is None else opening_lbs, config)
         budget = target - sum(credited[origin].values())
-        if pressure <= 0 or budget <= 0:
+        if not daily_mode and (pressure <= 0 or budget <= 0):
             continue
         credit = {}
-        if revised_credit:
+        if revised_credit and not daily_mode:
             # Ordinary admissions changed the queues since the first draw.
             ordinary = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
                                                    fleet, published, waiting, config, HUBS, feasible=feasible, **queue_options)
@@ -703,15 +847,38 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             credit["ordinary_credit"] = cargo_supply.ordinary_export_credit(
                 ordinary, rates, standard_received[origin], visit_days=visit_days, visit_limit=TENDERS_PER_ORIGIN,
                 shed=pressure, remaining=(day+cargo_supply.DAY-now)/cargo_supply.DAY, feasible=feasible)
+        if cargo_daily.enabled(settings or {}):
+            credit["ordinary_credit"] = defaultdict(float, standard_received[origin])
+        if config["overrides"][origin].get("organic_export_additional"):
+            credit["ordinary_credit"] = defaultdict(float, carryover[origin])
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
-                                            target, ordinary, reference, feasible, **credit, **queue_options)
+                                            target, ordinary, reference, feasible, **credit, **queue_options,
+                                            **({"opening_lbs": opening_lbs} if opening_lbs is not None else {}))
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
+        if curve:
+            regional = {region: max(0, detail["expected_supplemental_lbs_day"] - credited[origin].get(region, 0))
+                        for region, detail in plan.report["distribution"].items()}
+        outcomes = defaultdict(lambda: {"attempts": 0, "accepted_awbs": 0, "admitted_lbs": 0,
+                                       "rejected": Counter()}) if daily_mode else None
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
-        if eligible:
+        feasible_regions = {row[1].destination.region for row in eligible}
+        requirement = (max(0, min(budget, math.fsum(regional[region] for region in sorted(feasible_regions)
+                                                  if regional[region] >= cargo_daily.MIN_WHOLE_AWB_LBS)))
+                       if daily_mode and pressure > 0 else 0)
+        if not requirements_only and eligible and pressure > 0 and budget > 0:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")
-            available = visit(origin, eligible, pressure, randomizer, budget=budget, regional=regional)
+            # The soft strategic ceiling already includes origin and commercial transfer pressure.
+            available = visit(origin, eligible, 1 if curve else pressure, randomizer, budget=budget,
+                              regional=regional, tender_outcomes=outcomes)
             result["organic_export_lbs"][origin] = round(budget - available)
+        if daily_mode:
+            ceiling = warehouses.native_ceiling(origin, config, curve)
+            result["strategic_allowances"][origin] = dict(credited_lbs=credited[origin], remaining_lbs=regional,
+                already_on_hand_lbs=carryover[origin], outcomes=outcomes,
+                mode="additional" if config["overrides"][origin].get("organic_export_additional") else "floor",
+                origin_headroom_lbs=max(0, ceiling-occupied.get(origin, (0, 0))[1]),
+                **({"eligible_requirement_lbs": requirement} if admission_plan is not None else {}), **plan.report)
     return result
 
 
@@ -803,7 +970,7 @@ def airspace_eligible_routes(con, routes, settings, now):
 
 
 def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,
-         reputation=None):
+         reputation=None, daily_markets=None, daily_work=None, daily_network=None, daily_withdrawals=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
     pol = policy(st, config)
@@ -815,20 +982,39 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         con.execute("BEGIN IMMEDIATE")
     if not due(con, now, unified=unified, force=force):
         return out
-    out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
+    intermediate = st.get("cargo_intermediate_rollover_enabled", True) is True
+    if daily_withdrawals is None:
+        out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=intermediate)
     routes = airspace_eligible_routes(con, routes, st, now)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
     if config is None:
         config, _ = cargo_management.inherited(st, pol)
     try:
-        reps = lane_reputation(con, now, unified, config) if reputation is None else reputation
-        accounts.refresh(con, now)
+        from cargo_daily import enabled as daily_enabled
+
+        reps = {} if daily_enabled(st) else lane_reputation(con, now, unified, config) if reputation is None else reputation
+        if daily_withdrawals is None:
+            accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking
         print("lane reputation:", e)
         reps = {}
     if unified:
-        out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {}, settings=st))
+        import cargo_daily
+
+        if cargo_daily.enabled(st) and st.get(cargo_daily.ORDINARY, True):
+            daily = cargo_daily.replenish(con, daily_markets or {}, routes, fleet, pilot, st, config, now, work=daily_work)
+        else:
+            daily = {"created": 0, "markets_visited": 0}
+        out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {},
+                                 settings=st, daily_markets=daily_markets, daily_network=daily_network))
+        out["created"] += daily["created"]
+        if cargo_daily.enabled(st):
+            out["daily_markets_visited"] = daily["markets_visited"]
+            out["daily_markets_budget_deferred"] = daily.get("markets_budget_deferred", 0)
+        if daily_withdrawals is not None:
+            out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=intermediate,
+                shipment_ids=daily_withdrawals, writer_deadline=time.monotonic()+1)
         _record_stock(con, now, unified, out)
         return out
     out["embargoed"] = []

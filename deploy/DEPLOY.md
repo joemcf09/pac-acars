@@ -158,7 +158,9 @@ chmod +x /etc/cron.daily/pac-backup
 /etc/cron.daily/pac-backup          # run it once now to check
 ```
 
-That keeps 30 days of backups on the server. **A server can die, so keep a copy somewhere else too:**
+The default rotation keeps 30 days of daily backups plus 8 weekly and 12 monthly recovery points. Pre-upgrade archives have separate retention. The [database maintenance runbook](../docs/adm-03/README.md) covers configuration, website verification, compaction and recovery.
+
+**A server can die, so keep a copy somewhere else too:**
 
 ```bash
 apt -y install rclone

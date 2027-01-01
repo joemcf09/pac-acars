@@ -1,7 +1,8 @@
 """Staff cargo configuration, read-only preview and bounded retained performance."""
 from contextlib import closing
 from dataclasses import asdict
-from math import fsum, prod
+from datetime import datetime, timezone
+from math import ceil, fsum, prod
 import sqlite3
 from threading import BoundedSemaphore
 import time
@@ -11,11 +12,15 @@ from flask import jsonify, request, session
 import auth
 import bridge
 import cargo_advice
+import cargo_daily
+import cargo_departures
+import cargo_retention
 import cargo_demand
 import cargo_intelligence as intelligence
 import cargo_management as management
 import cargo_markets
 import cargo_orders
+import cargo_worker
 import cargo_station_admin
 import cargo_supply
 import company
@@ -27,6 +32,7 @@ import schedule_operations
 import schedule_planning
 import schedules
 import warehouses
+import warehouse_pressure
 import worker_health
 
 BASE = "/api/staff/cargo-demand"
@@ -60,6 +66,16 @@ def stock_status(con, config, legacy, now, unified, attempt):
     stock_check = maintenance["tasks"].get("Cargo stocking", {})
     activity = maintenance["state"]
     worker_ready = activity not in ("unavailable", "stopped", "delayed")
+    heartbeat = maintenance["heartbeat_at"]
+    heartbeat_age = maintenance["heartbeat_age_seconds"]
+    current_task = maintenance["current_task"]
+    if attempt.get("dedicated"):
+        heartbeat = attempt.get("heartbeat")
+        heartbeat_age = max(0, now-heartbeat) if heartbeat is not None else None
+        worker_ready = heartbeat_age is not None and heartbeat_age <= cargo_worker.STALE_SECONDS
+        activity = "running" if worker_ready else "delayed" if heartbeat else "unavailable"
+        current_task = attempt.get("stage")
+        stock_check = {"state": activity, "next_check": attempt.get("next_poll_at")}
     next_eligible = clock["next_eligible"]
     last_success = clock["last_stocked"]
     due = next_eligible is None or next_eligible <= now
@@ -80,8 +96,8 @@ def stock_status(con, config, legacy, now, unified, attempt):
     else:
         state = "waiting"
     return dict(**clock, state=state, last_cycle=cargo_orders.last_stock_result(con), last_attempt=attempt or None,
-                worker=dict(heartbeat_at=maintenance["heartbeat_at"], heartbeat_age_seconds=maintenance["heartbeat_age_seconds"],
-                            activity=activity, current_task=maintenance["current_task"], stocking=stock_check,
+                worker=dict(heartbeat_at=heartbeat, heartbeat_age_seconds=heartbeat_age,
+                            activity=activity, current_task=current_task, stocking=stock_check,
                             state="healthy" if worker_ready else "stale" if activity == "delayed" else "unavailable",
                             otto_checked_at=health.get("otto_checked_at"), otto_error=health.get("otto_error"),
                             otto_activity=worker_health.snapshot("otto")["state"]),
@@ -206,8 +222,13 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
     """Follow each accepted export AWB once, using its original commercial endpoints."""
     configured = {code: strategy for code, strategy in config["overrides"].items()
                   if strategy.get("organic_export_distribution") and (station is None or code == station)}
-    if not configured and station is None:
-        # The receipt event remains available after the last strategy is removed.
+    compacted = con.execute("""SELECT origin,destination,SUM(pounds) generated_lbs,SUM(pounds) supplemental_lbs,
+        0 transported_lbs,0 delivered_lbs,SUM(pounds) expired_lbs,0 administrative_withdrawn_lbs,0 outstanding_lbs
+        FROM cargo_unused_native_daily WHERE source='strategic_export' AND generated_day>=:first AND generated_day<:last
+        AND (:station IS NULL OR origin=:station) GROUP BY origin,destination""", dict(
+            first=ceil(start/86400), last=int(end//86400), station=station)).fetchall()
+    if not configured and station is None and not compacted:
+        # Retain evidence after the last strategy is removed.
         receipt = con.execute("""SELECT 1 FROM cargo_movements WHERE event_type='ORDER_RECEIVED'
             AND event_time>=? AND event_time<? AND
             CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL
@@ -242,7 +263,7 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
     fields = ("generated_lbs", "supplemental_lbs", "transported_lbs", "delivered_lbs", "expired_lbs",
               "administrative_withdrawn_lbs", "outstanding_lbs")
     history, totals = {}, {}
-    for row in rows:
+    for row in (*rows, *compacted):
         final_region = cargo_demand.market_region(row["destination"])
         if final_region is None:
             continue
@@ -277,6 +298,11 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
         GROUP BY origin,destination""", args).fetchall()
+    compact_at = dict(first=ceil(args["start"] / 86400), last=int(now // 86400))
+    compact_origin = con.execute("""SELECT origin,destination,SUM(shipments) awbs,SUM(pounds) lbs
+        FROM cargo_unused_native_daily WHERE generated_day>=:first AND generated_day<:last
+        GROUP BY origin,destination""", compact_at).fetchall()
+    endpoint = [*endpoint, *compact_origin]
     cities, regions = {}, {}
     for row in endpoint:
         for role in ("origin", "destination"):
@@ -296,6 +322,9 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
         GROUP BY m.event_type,m.to_station,m.status""", args).fetchall()
     deliveries = [r for r in movement if r["event_type"] == "FLIGHT_ARRIVAL" and (r["status"] or "").startswith("DELIVERED")]
     expiries = [r for r in movement if r["event_type"] == "ORDER_WITHDRAWN"]
+    expiries.extend(con.execute("""SELECT SUM(pounds) lbs,SUM(shipments) awbs,SUM(foregone_cents)/100.0 forfeited
+        FROM cargo_unused_native_daily WHERE withdrawn_day>=:first AND withdrawn_day<:last
+        GROUP BY withdrawn_day""", compact_at))
     administrative = [r for r in movement if r["event_type"] == "ORDER_ADMIN_WITHDRAWN"]
     manual = [r for r in movement if r["event_type"] == "ORDER_RECEIVED"]
     for row in movement:
@@ -406,12 +435,17 @@ def register(app, context):
                 return jsonify(error="Sign in on the PAC website."), 403
             st, legacy, (config, revision, invalid) = read(con)
             can_edit = can_manage(con, pilot)
-            modes = dict(unified=cargo_orders.enabled(st), rollover=st.get("cargo_intermediate_rollover_enabled") is True)
+            modes = dict(unified=cargo_orders.enabled(st), daily=cargo_daily.enabled(st),
+                         ordinary=st.get(cargo_daily.ORDINARY, True), strategic=st.get(cargo_daily.STRATEGIC, True),
+                         departure=cargo_departures.enabled(st), retention=st.get(cargo_retention.SETTING) is True, rollover=st.get("cargo_intermediate_rollover_enabled") is True)
             airport_rows = airport_metadata(con, config, config["overrides"], modes["unified"]) if config["overrides"] else {}
             return jsonify(configuration=config, revision=revision, invalid_profile=invalid, can_edit=can_edit,
                            can_manage_features=auth.scheduling_administrator(con,pilot), can_edit_legacy=can_edit,
                            confirmation=auth.ensure_website_csrf_scope() if can_edit else None,
-                           modes=modes, legacy=legacy, airports=airport_rows, **management.metadata(),
+                           modes=modes, legacy=legacy, airports=airport_rows,
+                           warehouse_experiment={"available": warehouse_pressure.available(),
+                               "active": bool(warehouse_pressure.active_curve(config)),
+                               "default_curve": warehouse_pressure.DEFAULT_CURVE}, **management.metadata(),
                            **stock_clock(con, time.time(), modes["unified"])), 200, PRIVATE
 
     @app.get(BASE + "/status")
@@ -491,6 +525,49 @@ def register(app, context):
                     draft["fields"] = management.preset_fields(data["preset"])
                 now = time.time()
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
+                if cargo_daily.enabled(st):
+                    record = cargo_daily.market_state(con, origin, destination, now)
+                    curve = warehouse_pressure.active_curve(config)
+                    if record and not curve:
+                        record["diagnostics"].pop("warehouse_pressure_factor", None)
+                    published = context["daily_stock_routes"](con, now, st, context["database_identity"](context["DB_PATH"]))
+                    routes = [route for route in published
+                              if (route["origin"]["icao"], route["destination"]["icao"]) == (origin, destination)]
+                    ready, committed = cargo_daily.stock(con, origin, routes, now, destinations={destination})
+                    period = int(now//cargo_daily.DAY)
+                    model = cargo_markets.DemandModel(draft["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
+                        season_factor=1 + draft["fields"]["season_pct"] / 100)
+                    proposed = None
+                    if routes:
+                        route = routes[0]
+                        if record is None:
+                            def operations(route):
+                                return {(row["id"], sector) for row in route.get("rotation_opportunities", ())
+                                        for sector in row["sectors"]}
+
+                            shared = set().union(*(operations(route) for route in routes))
+                            scope = [route for route in published if route in routes or shared & operations(route)] if shared else routes
+                            lane = cargo_daily.build(con, scope, context["FLEET"], config, now,
+                                context["daily_stock_payload"](con)).get((origin, destination))
+                            if lane is not None:
+                                record = dict(reference_lbs=lane.reference, roll=lane.roll,
+                                    directional=lane.directional, seasonal=lane.seasonal, target_lbs=lane.target,
+                                    generated_lbs=0, remaining_lbs=max(0,lane.target-ready[destination]-committed[destination]),
+                                    schedules=lane.schedule, reason="Market not yet visited", completion="unvisited",
+                                    diagnostics=dict(factors=lane.factors, references=lane.references, attempts=0))
+                        if record:
+                            roll, direction, season, factors, target = cargo_daily.target_for(draft, period, route,
+                                model.lane(origin, destination, route), record["reference_lbs"])
+                            proposed = dict(roll=roll, directional=direction, seasonal=season, factors=factors, target_lbs=target)
+                    occupied = warehouses.admission_inventory(con, origin)[origin][1]
+                    intake = dict(con.execute("""SELECT COALESCE(json_extract(m.details,'$.generation_source'),
+                            'historic_native') source, SUM(s.gross_weight_lbs) pounds
+                        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+                        WHERE m.event_type='ORDER_RECEIVED' AND m.event_time>=? AND s.origin=? AND s.destination=?
+                        GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
+                    return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record, proposed=proposed,
+                        available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
+                        admission_headroom_lbs=max(0, warehouses.native_ceiling(origin, config, curve) - occupied))), 200, PRIVATE
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
                 physical = warehouses.physical_inventory(con, conservative=occupied,

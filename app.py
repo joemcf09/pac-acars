@@ -4,16 +4,18 @@ Run:  python app.py      then open http://localhost:5050
 """
 from __future__ import annotations
 
+import atexit
 import io
 import json
 import tarfile
 import zlib
 import math
 import threading
+import tempfile
 import os
 import re
 import unicodedata
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from contextlib import closing, nullcontext
 from copy import deepcopy
 from datetime import date, datetime, timezone
@@ -21,6 +23,7 @@ from functools import lru_cache
 
 import pickle
 import sqlite3
+import sys
 import time
 import hmac
 import hashlib
@@ -37,7 +40,8 @@ from flask import Flask, Response, abort, g, jsonify, request, send_file, send_f
 from flask import session as flask_session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-from sim_sources import Telemetry, gc_distance_nm
+from sim_sources import KG_TO_LB, Telemetry, gc_distance_nm
+from decimal import Decimal, InvalidOperation
 from tracker import FlightRecorder, PHASES, zulu, expected_engines
 import flight_timing
 import volume
@@ -54,7 +58,9 @@ import cargo_reconciliation
 import cargo_integrity_bulk
 import cargo_network
 import cargo_revenue
+import legacy_otto_rotations
 import fleet_economics
+import fleet_locations
 import staff_roles
 import relief
 import acmi
@@ -63,6 +69,12 @@ import acmi_numbers
 import acmi_operations
 import cargo_demand
 import cargo_management
+import cargo_daily
+import cargo_admission
+import cargo_worker
+import otto_worker
+import cargo_retention
+import cargo_departures
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import cargo_supply
 import cargo_tariffs
@@ -78,6 +90,8 @@ import scheduled_aircraft
 import schedule_operations as dated
 import worker_health
 import pirep_telemetry
+import database_maintenance
+from maintenance_lock import Busy as MaintenanceBusy, hold as hold_maintenance
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
 import acars_checkpoints
@@ -111,6 +125,11 @@ BASE = Path(__file__).parent
 RESOURCE_DATA = BASE / "data"
 DATA = Path(os.environ.get("PAC_DATA_DIR") or RESOURCE_DATA).expanduser().resolve()
 DB_PATH = DATA / "logbook.db"
+if __name__ == "__main__":
+    service_lease = hold_maintenance(DB_PATH, service=True, shared=True)
+    service_lease.__enter__()
+    atexit.register(service_lease.__exit__, None, None, None)
+database_maintenance.require_online(DB_PATH)
 SETTINGS_PATH = DATA / "settings.json"
 BOOKING_PATH = DATA / "booking.json"
 FLIGHT_STATE_PATH = DATA / "flight_state.pkl"
@@ -171,6 +190,11 @@ for _r in ROUTES.values():
 _ap = json.loads((RESOURCE_DATA / "airports.json").read_text(encoding="utf-8"))
 AIRPORTS = {r[0]: dict(zip(_ap["fields"], r)) for r in _ap["rows"]}
 del _ap
+_ALTERNATE_AIRPORTS = AIRPORTS
+_ALTERNATES_BY_LATITUDE = defaultdict(list)
+for _icao, _airport in _ALTERNATE_AIRPORTS.items():
+    if _airport.get("size") in ("L", "M"):
+        _ALTERNATES_BY_LATITUDE[math.floor(_airport["lat"])].append((_icao, _airport))
 CARGO_TYPES = ["General cargo", "Express parcels", "E-commerce parcels", "Mail", "Perishables", "Fresh flowers",
                "Seafood", "Pharmaceuticals (temperature controlled)", "Medical supplies", "Humanitarian relief",
                "Livestock", "Dangerous goods", "Automotive parts", "Aircraft spares (AOG)", "Electronics",
@@ -272,7 +296,8 @@ apply_divisions()
 DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
-                    **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
+                    **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False, cargo_daily.SETTING: False, cargo_daily.ORDINARY: True,
+                    cargo_daily.STRATEGIC: True, cargo_departures.SETTING: False, cargo_retention.SETTING: False,
                     commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
                     cargo_supply.ALLOCATION_SETTING: False, cargo_network.DISPATCH_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
@@ -568,6 +593,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         manual_pireps.migrate(con)
         import auth
         auth.migrate(con)
+        import planning_credentials
+        planning_credentials.migrate(con)
         import fleet_market
         fleet_market.migrate(con)
         import academy_content
@@ -593,6 +620,11 @@ def prepare_database(con, *, legacy_checkpoint=None):
             ON staff_role_audit (action, role_id, audit_id)""")
         transfers.migrate(con)
         cargo_network.migrate(con)
+        warehouses.migrate(con)
+        cargo_daily.migrate(con)
+        cargo_admission.migrate(con)
+        cargo_retention.migrate(con)
+        cargo_departures.migrate(con)
         cargo_revenue.migrate(con)
         cargo_reconciliation.migrate(con)
         cargo_integrity_bulk.migrate(con)
@@ -675,11 +707,49 @@ def first(v):
 
 
 def parse_ofp(raw: dict) -> dict:
-    if "OFP" in raw:
-        raw = raw["OFP"]
+    raw = raw.get("OFP", raw) if isinstance(raw, dict) else None
+    if not isinstance(raw, dict):
+        raise ValueError("Expected a SimBrief OFP document.")
     gen, fuel, wts = raw.get("general", {}), raw.get("fuel", {}), raw.get("weights", {})
-    units = (raw.get("params", {}).get("units") or "lbs").lower()
-    k = 2.20462 if units.startswith("kg") else 1.0
+    params = raw.get("params")
+    aliases = {"lb": "lbs", "lbs": "lbs", "kg": "kgs", "kgs": "kgs"}
+    def unit(value):
+        return aliases.get(value.strip().lower()) if isinstance(value, str) else None
+    units = unit(params.get("units")) if isinstance(params, dict) else None
+    if not units:
+        raise ValueError("The SimBrief OFP must declare LBS or KGS in its weight units. Export a fresh OFP with explicit units.")
+    k = KG_TO_LB if units == "kgs" else 1.0
+
+    def check_units(section):
+        if not isinstance(section, dict):
+            raise ValueError("The OFP contains a malformed weight or fuel section. Export it again from SimBrief.")
+        if "units" in section and unit(section["units"]) != units:
+            raise ValueError("The SimBrief OFP has conflicting weight units. Export a new OFP with consistent LBS or KGS.")
+
+    def weight(section, key):
+        value = section.get(key)
+        if value is None or value == "":
+            return 0
+        pounds = num(value, float("nan")) * k
+        if isinstance(value, bool) or not math.isfinite(pounds) or pounds < 0:
+            raise ValueError(f"The SimBrief OFP contains an invalid weight ({key}). Export it again from SimBrief.")
+        return round(pounds)
+
+    for section in (wts, fuel):
+        check_units(section)
+    payload_lbs = weight(wts, "payload")
+    zfw, tow, taxi = weight(wts, "est_zfw"), weight(wts, "est_tow"), weight(fuel, "taxi")
+    payload_source = wts.get("payload")
+    payload_reported, payload_tolerance = None, None
+    if payload_source is not None and payload_source != "":
+        try:
+            amount = Decimal(str(payload_source))
+        except InvalidOperation as exc:
+            raise ValueError("The SimBrief OFP contains an invalid payload.") from exc
+        payload_reported = float(amount) * k
+        places = max(-6, min(0, amount.as_tuple().exponent))
+        # Allow nearest whole-unit entry plus rounding to the OFP's printed precision.
+        payload_tolerance = (0.5 + 0.5 * 10 ** places) * k
 
     def apt(a):
         a = first(a) or {}
@@ -688,17 +758,23 @@ def parse_ofp(raw: dict) -> dict:
         return {"icao": a.get("icao_code"), "name": a.get("name", ""), "lat": num(a.get("pos_lat")),
                 "lon": num(a.get("pos_long")), "runway": a.get("plan_rwy", ""), "elevation": num(a.get("elevation"))}
 
-    fixes = raw.get("navlog", {}).get("fix", []) if isinstance(raw.get("navlog"), dict) else []
+    navlog = raw.get("navlog")
+    if isinstance(navlog, dict):
+        check_units(navlog)
+    fixes = navlog.get("fix", []) if isinstance(navlog, dict) else navlog
     if isinstance(fixes, dict):
         fixes = [fixes]
     route_pts = []
+    if not isinstance(fixes, list):
+        fixes = []
     for fix in fixes:
+        check_units(fix)
         lat, lon = num(fix.get("pos_lat"), float("nan")), num(fix.get("pos_long"), float("nan"))
         if -90 <= lat <= 90 and -180 <= lon <= 180:
             route_pts.append([lat, lon, fix.get("ident", "")])
     # planned fuel on board at each fix, for PAC ACARS's fuel checks (1.4.5): actual against plan at the same point
-    fuel_plan = [[num(f.get("pos_lat")), num(f.get("pos_long")), round(num(f.get("fuel_plan_onboard")) * k)]
-                 for f in fixes if f.get("pos_lat") and f.get("fuel_plan_onboard") not in (None, "")]
+    fuel_plan = [[num(f.get("pos_lat")), num(f.get("pos_long")), weight(f, "fuel_plan_onboard")]
+                 for f in fixes if f.get("pos_lat") not in (None, "") and f.get("fuel_plan_onboard") not in (None, "")]
     times = raw.get("times", {})
     ac = raw.get("aircraft", {})
     atc = raw.get("atc", {})
@@ -716,16 +792,19 @@ def parse_ofp(raw: dict) -> dict:
         "aircraft_icao": ac.get("icaocode", ""), "aircraft_name": ac.get("name", ""), "registration": ac.get("reg", ""),
         "equipment": ac.get("equip", ""), "equipment_category": ac.get("equip_category", ""),
         "equipment_navigation": ac.get("equip_navigation", ""), "equipment_transponder": ac.get("equip_transponder", ""),
-        "units": units,
+        "units": "lbs", "source_units": units,
         "fuel_plan": fuel_plan,
-        "block_fuel_lbs": round(num(fuel.get("plan_ramp")) * k), "trip_fuel_lbs": round(num(fuel.get("enroute_burn")) * k),
-        "reserve_fuel_lbs": round(num(fuel.get("reserve")) * k), "taxi_fuel_lbs": round(num(fuel.get("taxi")) * k),
-        "payload_lbs": round(num(wts.get("payload")) * k), "cargo_lbs": round(num(wts.get("cargo")) * k),
-        "zfw_lbs": round(num(wts.get("est_zfw")) * k), "tow_lbs": round(num(wts.get("est_tow")) * k),
-        "ldw_lbs": round(num(wts.get("est_ldw")) * k),
+        "block_fuel_lbs": weight(fuel, "plan_ramp"), "trip_fuel_lbs": weight(fuel, "enroute_burn"),
+        "reserve_fuel_lbs": weight(fuel, "reserve"), "taxi_fuel_lbs": taxi,
+        "payload_lbs": payload_lbs, "cargo_lbs": weight(wts, "cargo"),
+        "payload_reported_lbs": payload_reported, "payload_tolerance_lbs": payload_tolerance,
+        "zfw_lbs": zfw, "tow_lbs": tow, "ldw_lbs": weight(wts, "est_ldw"),
+        "ramp_weight_lbs": weight(wts, "est_ramp") or (tow + taxi if tow else 0),
+        "dow_lbs": weight(wts, "dow") or max(0, zfw - payload_lbs),
         # the SimBrief airframe's own limits, as printed in the OFP: how PAC tells a cargo cap from a load that won't fit
-        "oew_lbs": round(num(wts.get("oew")) * k), "max_zfw_lbs": round(num(wts.get("max_zfw")) * k),
-        "max_tow_lbs": round(num(wts.get("max_tow")) * k), "max_ldw_lbs": round(num(wts.get("max_ldw")) * k),
+        "oew_lbs": weight(wts, "oew"), "max_zfw_lbs": weight(wts, "max_zfw"),
+        "max_tow_lbs": weight(wts, "max_tow"), "max_ldw_lbs": weight(wts, "max_ldw"),
+        "max_ramp_weight_lbs": weight(wts, "max_ramp"),
         "airframe_id": str(ac.get("internal_id") or "") if AIRFRAME_ID_RE.fullmatch(str(ac.get("internal_id") or "")) else "",
         "est_block_min": round(num(times.get("est_block")) / 60), "est_enroute_min": round(num(times.get("est_time_enroute")) / 60),
         "route_points": route_pts,
@@ -809,12 +888,67 @@ def fetch_simbrief_ofp_id(ofp_id) -> dict:
         raise ValueError(f"Could not reach SimBrief: {e.reason}")
 
 
+def requested_ofp(body):
+    if body.get("raw"):
+        if not isinstance(body["raw"], str):
+            raise ValueError("Paste the SimBrief OFP as JSON or XML text.")
+        text = body["raw"].lstrip("\ufeff \t\r\n")
+        raw = xml_to_obj(ET.fromstring(text)) if text.startswith("<") else json.loads(text)
+    elif body.get("ofp_id"):
+        raw = fetch_simbrief_ofp_id(body["ofp_id"])
+    else:
+        raw = fetch_simbrief(simbrief_settings())
+    return parse_ofp(raw)
+
+
+def payload_comparison(ofp, manifest):
+    totals = manifest["totals"]
+    loaded = manifest["weights"]["payload_lbs"]
+    imported, tolerance = ofp_payload_precision(ofp)
+    difference = imported - loaded if imported is not None else None
+    return dict(net_freight_lbs=totals.get("weight_lbs", loaded), uld_tare_lbs=totals.get("uld_tare_lbs") or 0,
+                loaded_payload_lbs=loaded, imported_payload_lbs=imported, difference_lbs=difference,
+                tolerance_lbs=tolerance, matches=difference is not None and abs(difference) <= tolerance + 1e-8)
+
+
+def ofp_payload_precision(ofp):
+    imported = aircraft_performance.number(ofp.get("payload_lbs"))
+    tolerance = 2.0  # Bookings and API clients that predate source precision metadata.
+    if ofp.get("source_units") in ("lbs", "kgs"):
+        imported = aircraft_performance.number(ofp.get("payload_reported_lbs"))
+        tolerance = aircraft_performance.number(ofp.get("payload_tolerance_lbs")) or 0
+        tolerance = min(tolerance, KG_TO_LB if ofp["source_units"] == "kgs" else 1.0)
+    return imported, tolerance
+
+
+def payload_mismatch(comparison):
+    if comparison["matches"]:
+        return None
+    def both(lbs):
+        return "missing" if lbs is None else f"{lbs:,.2f} lb ({lbs / KG_TO_LB:,.2f} kg)"
+    net, tare, loaded, imported, difference = (both(comparison[key]) for key in (
+        "net_freight_lbs", "uld_tare_lbs", "loaded_payload_lbs", "imported_payload_lbs", "difference_lbs"))
+    return (f"The SimBrief payload must match the reviewed load including ULD equipment. Net freight {net}, ULD tare {tare}, "
+            f"required loaded payload {loaded}, OFP payload {imported}, difference (OFP minus required) {difference}. "
+            "Enter the required loaded payload as SimBrief cargo with zero passengers and the correct aircraft profile, "
+            "then generate a new OFP. If the cargo needs to change, revise and review the load sheet first.")
+
+
 def ofp_takeoff_weight_error(ofp):
     tow = num((ofp or {}).get("tow_lbs"))
     limit = num((ofp or {}).get("max_tow_lbs"))
     if limit > 0 and tow > limit:
         return (f"Your SimBrief plan is {tow - limit:,.0f} lb over its take-off weight limit "
                 f"({tow:,.0f} lb planned, {limit:,.0f} lb allowed). Revise the load or fuel plan and generate a new OFP.")
+    return None
+
+
+def ofp_aircraft_problem(ofp, aircraft_code):
+    ac = FLEET.get(aircraft_code)
+    filed = (ofp or {}).get("aircraft_icao")
+    if ac and filed and filed not in (ac["icao"], ac["simbrief_type"]):
+        return (f"Your SimBrief plan is for a {filed}, but you selected the {ac['name']} ({ac['icao']}). "
+                f"Generate a new OFP using a {ac['icao']} profile for this flight.")
     return None
 
 
@@ -830,12 +964,10 @@ def validate_ofp(ofp, mission, aircraft_code):
     takeoff_error = ofp_takeoff_weight_error(ofp)
     if takeoff_error:
         errors.append(takeoff_error)
+    if problem := ofp_aircraft_problem(ofp, aircraft_code):
+        errors.append(problem)
     ac = FLEET.get(aircraft_code)
     if ac:
-        if ofp.get("aircraft_icao") and ofp["aircraft_icao"] not in (ac["icao"], ac["simbrief_type"]):
-            # pilots may plan with their own SimBrief airframe, but it has to be the same aircraft type
-            errors.append(f"Your SimBrief plan is for a {ofp['aircraft_icao']}, but this flight is booked on the {ac['name']} ({ac['icao']}). "
-                          f"Plan it again with a {ac['icao']} airframe (your own SimBrief airframe is fine, as long as it's a {ac['icao']}).")
         if ofp.get("payload_lbs", 0) > ac["max_payload_lbs"]:
             errors.append(f"Your plan carries {ofp['payload_lbs']:,} lb, more than the {ac['name']}'s limit of {ac['max_payload_lbs']:,} lb. Check the aircraft picked in step 1, or lower the payload in SimBrief.")
         if mission.get("volume_cap") and ofp.get("payload_lbs", 0) > mission["payload_lbs"]:
@@ -867,8 +999,14 @@ def ofp_performance_problem(ofp, code):
     profile = FLEET[code]
     if problem := aircraft_performance.ofp_weight_problem(ofp, code, profile):
         return problem
+    ramp_limit = aircraft_performance.number(ofp.get("max_ramp_weight_lbs")) or 0
+    if ramp_limit and (aircraft_performance.number(ofp.get("ramp_weight_lbs")) or 0) > ramp_limit:
+        return "The OFP ramp weight exceeds the SimBrief airframe ramp weight limit."
     block = aircraft_performance.number(ofp.get("block_fuel_lbs")) or 0
-    if block and block > (profile.get("usable_fuel_lbs") or 0):
+    capacity = aircraft_performance.number(profile.get("usable_fuel_lbs")) or 0
+    if block and capacity <= 0:
+        return "The aircraft needs verified usable fuel capacity for release."
+    if block > capacity:
         return "The OFP block fuel exceeds verified tank capacity."
     if not complete_ofp(ofp):
         return None
@@ -925,8 +1063,8 @@ def flight_configuration(rec):
             "dep_config": departure, "arr_config": arrival}
 
 
-def economic_rules(rules):
-    return dict(rules, _fuel_pricing=fuel_pricing.context(rules, AIRPORTS, db))
+def economic_rules(rules, *, con=None):
+    return dict(rules, _fuel_pricing=fuel_pricing.context(rules, AIRPORTS, db, con=con))
 
 
 def prepare_cargo_commercial(con, booking):
@@ -2212,12 +2350,14 @@ def fleet_stats():
 def serialize_aircraft(ac):
     """Include usable hold volume in API responses without changing the fleet specification."""
     capacity = volume.effective_capacity_m3(ac)
-    return {**{k: v for k, v in ac.items() if k != "_legacy_costs"},
+    private_fields = {"_legacy_costs", "maint_per_bh", "ownership_per_bh", "crew_per_bh"}
+    return {**{k: v for k, v in ac.items() if k not in private_fields},
             "usable_cargo_m3": capacity if capacity and math.isfinite(capacity) else None}
 
 
 def serialize_fleet():
-    return {code: serialize_aircraft(ac) for code, ac in FLEET.items()}
+    fleet = programme_fleet()
+    return {code: dict(serialize_aircraft(ac), division=fleet_division(code, fleet)) for code, ac in fleet.items()}
 
 
 def save_fleet_custom(code, edits):
@@ -2481,13 +2621,36 @@ def staff_fleet_type_delete(code):
     return jsonify({"ok": True})
 
 
+FLEET_ARTWORK = {p.stem: p.name for p in (Path(app.static_folder) / "fleet" / "profiles").glob("*.png")}
+
+
+@lru_cache(maxsize=32)
+def cargo_catalogue(code):
+    layout = uld_load.profile(code)
+    if not layout:
+        return None
+    widebody = any(row["compartment"] != "main_deck" and row["equipment"][0] != "BULK" for row in layout.values())
+    positions = [dict(position=position, compartment=uld_load.COMPARTMENT_LABELS[row["compartment"]],
+                      equipment=[dict(code=uld, limit=uld_load.group_limits(row, uld)[0]) for uld in row["equipment"]])
+                 for position, row in layout.items()]
+    return dict(body="widebody" if widebody else "narrowbody",
+                main=sum(row["compartment"] == "main_deck" for row in layout.values()),
+                lower=sum(row["compartment"] != "main_deck" for row in layout.values()), positions=positions)
+
+
 @app.get("/api/fleet")
 def get_fleet():
     import auth
     import liveries
-    return jsonify({"fleet": serialize_fleet(), "stats": fleet_stats(), "liveries": liveries.listing(bool(auth.current())),
-                    "discord_invite": (va.site().get("discord_invite") or "").strip(),
-                    "livery_max_mb": liveries.max_file_bytes() // (1024 * 1024)})
+    fleet = serialize_fleet()
+    with closing(db()) as con:
+        counts = fleet_locations.active_counts(con)
+    artwork = {code: name for code, name in FLEET_ARTWORK.items() if code in fleet}
+    cargo = {code: cargo_catalogue(code) for code in fleet}
+    return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, cargo=cargo, stats=fleet_stats(),
+                   liveries=liveries.listing(bool(auth.current())),
+                   discord_invite=(va.site().get("discord_invite") or "").strip(),
+                   livery_max_mb=liveries.max_file_bytes() // (1024 * 1024)), 200, {"Cache-Control": "private, no-store"}
 
 
 @app.post("/api/fleet/<code>")
@@ -3196,7 +3359,8 @@ def bootstrap():
 
 
 STAFF_ONLY_SETTINGS = ("discord_webhook", "discord_departures", "discord_arrivals",  # changed through their own staff pages only
-                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING, cargo_orders.SETTING,
+                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING, cargo_orders.SETTING, cargo_daily.SETTING, cargo_daily.ORDINARY,
+                       cargo_daily.STRATEGIC, cargo_departures.SETTING, cargo_retention.SETTING,
                        "mail_from", "mail_from_name", "mail_reply_to", "smtp_host", "smtp_port", "smtp_security",
                        "smtp_user", "smtp_pass", "mail_auto_welcome", "mail_auto_decline")
 
@@ -3292,7 +3456,8 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
+    if set(b) & {cargo_orders.SETTING, cargo_daily.SETTING, cargo_daily.ORDINARY,
+                 cargo_daily.STRATEGIC, cargo_departures.SETTING, cargo_retention.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
                  cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
@@ -3417,48 +3582,56 @@ def import_ofp():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     try:
-        if body.get("raw"):
-            text = body["raw"].strip()
-            raw = json.loads(text) if text.startswith("{") else xml_to_obj(ET.fromstring(text))
-        elif body.get("ofp_id"):      # generated from PAC through the SimBrief API
-            raw = fetch_simbrief_ofp_id(body["ofp_id"])
-        else:
-            raw = fetch_simbrief(simbrief_settings())
-        ofp = parse_ofp(raw)
-    except (ValueError, ET.ParseError) as e:
+        ofp = requested_ofp(body)
+    except (ValueError, ET.ParseError, TypeError, AttributeError) as e:
         return jsonify({"error": str(e)}), 400
-    ac_code = body.get("aircraft")
-    if not mission.get("charter") and ofp.get("aircraft_icao"):
-        cur = FLEET.get(ac_code)
-        if not cur or ofp["aircraft_icao"] not in (cur["icao"], cur["simbrief_type"]):
-            # the plan is for another type this flight allows (e.g. the 767 on the 757/767 checkride): use that one
-            match = next((a for a in mission.get("aircraft") or [] if FLEET.get(a) and ofp["aircraft_icao"] in (FLEET[a]["icao"], FLEET[a]["simbrief_type"])), None)
-            if match:
-                ac_code = match
+    ac_code = mission["aircraft"][0] if mission.get("charter") else body.get("aircraft")
+    if not isinstance(ac_code, str) or ac_code not in FLEET:
+        return jsonify(error="Choose the aircraft for this flight before importing its OFP."), 400
+    if problem := ofp_aircraft_problem(ofp, ac_code):
+        return jsonify(ofp=ofp, errors=[problem], warnings=[], aircraft=ac_code)
     rules = settings()
     wet_lease = volume.enabled(rules) and wet_lease_airframe(ac_code, body.get("airframe"))
     fitted = fit_mission(mission, ac_code, rules=rules, wet_lease=wet_lease)
     transfer_lbs = 0
-    if fitted.get(cargo_orders.SETTING) or body.get("cargo_transfer_ids"):
+    comparison = None
+    reviewed = body.get("load_revision")
+    unified = fitted.get(cargo_orders.SETTING)
+    if reviewed or unified or body.get("cargo_transfer_ids"):
         try:
-            selected, transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, ofp)
-            if fitted.get(cargo_orders.SETTING):
-                now = time.time()
-                preview = dict(mission=fitted, aircraft=ac_code, airframe=body.get("airframe"),
-                               flight_number=fitted["id"], requested_at=now, ofp=None,
-                               manifest_seed=flight_manifest_seed(fitted, ac_code, body.get("manifest_seed")))
-                packed = build_dispatch_with_transfers(preview, selected, preliminary=True,
-                                                       room_lbs=transfer_room(fitted, ac_code, ofp))
-                transfer_lbs = packed["weights"]["payload_lbs"]
+            if reviewed or unified:
+                preview = dict(mission=fitted, aircraft=ac_code, airframe=(body.get("airframe") or "").upper() or None,
+                               flight_number=fitted["id"], requested_at=time.time(), ofp=ofp,
+                               manifest_seed=flight_manifest_seed(fitted, ac_code, body.get("manifest_seed")),
+                               offload_units=offload_ids(body))
+                preview = planning_cargo_preview(preview)
+                selected, transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, room=preview["cargo_room_lbs"])
+                packed = build_dispatch_with_transfers(preview, selected, preliminary=True)
+                check_planning_load_revision(reviewed, preview, packed)
+                comparison = payload_comparison(ofp, packed)
+            else:
+                _, transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, ofp)
         except ValueError as exc:
-            if fitted.get(cargo_orders.SETTING):
+            if reviewed or unified:
                 return jsonify(error=str(exc)), 409
             transfer_lbs = 0
-    if fitted.get(cargo_orders.SETTING) and abs((ofp.get("payload_lbs") or 0) - transfer_lbs) > 2:
-        return jsonify(error="The SimBrief payload must match the loaded payload including ULD equipment."), 409
-    if transfer_lbs:
+    if comparison and (problem := payload_mismatch(comparison)):
+        return jsonify(error=problem, payload_comparison=comparison), 409
+    if transfer_lbs and not unified:
         fitted = dict(fitted, payload_lbs=int(fitted.get("payload_lbs") or 0) + transfer_lbs)
     errors, warnings = validate_ofp(ofp, fitted, ac_code)
+    if comparison:
+        ofp["payload_comparison"] = comparison
+        if reviewed:
+            ofp["reviewed_load_revision"] = reviewed
+        try:
+            candidate = dict(preview, ofp=ofp, reviewed_load_revision=reviewed)
+            review_human_performance(candidate)
+            if comparison["loaded_payload_lbs"] > candidate["cargo_room_lbs"]:
+                errors.append("The reviewed cargo and ULD equipment exceed the available payload with this fuel plan. Review the fuel plan and aircraft limits.")
+        except ValueError as exc:
+            if not errors:
+                errors.append(str(exc))
     # compare the plan with the load sheet the pilot actually has (its total includes ticked transfer freight and
     # leaves out units that didn't fit), not the mission's headline load (Rayman, 1 Dec 2026: a 40,877 lb load sheet
     # was checked against 52,800 lb, so the box said 12,815 lb was left behind instead of 892)
@@ -3466,7 +3639,10 @@ def import_ofp():
         sheet = int(float(body.get("loadsheet_lbs") or 0))
     except (TypeError, ValueError):
         sheet = 0
-    checked = dict(fitted, payload_lbs=sheet) if 0 < sheet <= int(fitted.get("payload_lbs") or 0) + 500 else fitted
+    if comparison:
+        checked = dict(fitted, payload_lbs=comparison["loaded_payload_lbs"])
+    else:
+        checked = dict(fitted, payload_lbs=sheet) if 0 < sheet <= int(fitted.get("payload_lbs") or 0) + 500 else fitted
     check = airframe_check(ofp, checked, ac_code)
     own = checked.get("payload_lbs", 0) - transfer_lbs
     if check and transfer_lbs and check["status"] != "ok" and abs(check["carried"] - own) <= max(200, own * 0.02):
@@ -3616,6 +3792,8 @@ def create_booking():
     ofp = body.get("ofp")
     if ofp is not None and not isinstance(ofp, dict):
         return jsonify(error="The OFP must be a flight plan object."), 400
+    if problem := ofp_aircraft_problem(ofp, ac):
+        return jsonify(error=problem), 400
     takeoff_error = ofp_takeoff_weight_error(ofp)
     if takeoff_error:
         return jsonify({"error": takeoff_error}), 400
@@ -3645,6 +3823,10 @@ def create_booking():
         booking["conflict"] = zone
     # the preliminary load sheet the pilot reviewed: same units, positions and waybills on the release
     booking["manifest_seed"] = flight_manifest_seed(m, ac, body.get("manifest_seed"))
+    if body.get("load_revision"):
+        booking["reviewed_load_revision"] = body["load_revision"]
+    if (ofp or {}).get("reviewed_load_revision") and ofp["reviewed_load_revision"] != booking.get("reviewed_load_revision"):
+        return jsonify(error="The load sheet changed after OFP import. Review the load and import a matching OFP again."), 409
     if offload_ids(body):
         booking["offload_units"] = offload_ids(body)   # units the pilot left behind on the load sheet
     try:
@@ -3666,7 +3848,11 @@ def create_booking():
     booking["dep_stand"] = va.assign_stand(m["origin"]["icao"], ac, fn, "dep", _reg)
     booking["arr_stand"] = va.assign_stand(m["destination"]["icao"], ac, fn, "arr", _reg)
     try:
-        commit_booking(booking, frame, rules, offer)
+        if (cargo_departures.enabled(rules) and body.get("cargo_transfer_ids") is None and not ofp
+                and not booking.get("reviewed_load_revision") and not booking.get("offload_units")):
+            commit_booking(booking, frame, rules, offer, supplement=True, selected=transfer_rows)
+        else:
+            commit_booking(booking, frame, rules, offer)
     except BookingStorageBusy:
         return jsonify(error="Booking could not start because the logbook is busy. Try again shortly.",
                        state="database_busy"), 503, {"Retry-After": "1"}
@@ -4832,10 +5018,12 @@ class BookingSnapshot(dict):
             self["requested_at"] = row["requested_at"]
 
 
-def load_booking(pid=None):
+def load_booking(pid=None, *, con=None, prior=None):
     """The flight this pilot has booked, or None."""
-    with closing(db()) as con:
-        r = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (_booking_pid(pid),)).fetchone()
+    with (closing(db()) if con is None else nullcontext(con)) as connection:
+        r = connection.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (_booking_pid(pid),)).fetchone()
+    if r and prior is not None and prior.saved_data == r["data"] and prior["requested_at"] == r["requested_at"]:
+        return prior
     return BookingSnapshot(r) if r else None
 
 
@@ -4859,6 +5047,8 @@ def persist_booking(con, booking, pid, *, new=False):
     if not current:
         communications.capture_preference(con, pid, booking)
     previous = BookingSnapshot(current) if current else {}
+    if previous.get("uplinks"):
+        booking["uplinks"] = communications.merge_uplinks(previous["uplinks"], booking.get("uplinks") or [])
     # Protect the resolved fleet identity in the same transaction as cargo and
     # the booking. Existing bookings can still save dispatch/checkpoint data.
     if not current or acmi_fleet.booking_identity(booking) != acmi_fleet.booking_identity(previous):
@@ -4899,7 +5089,7 @@ def persist_booking(con, booking, pid, *, new=False):
     return data
 
 
-def commit_booking(booking, frame, rules, offer=None):
+def commit_booking(booking, frame, rules, offer=None, *, supplement=False, selected=()):
     """Hold the same short write transaction for the tail, offer and booking."""
     pid = va.current_pilot_id()
     mission = booking["mission"]
@@ -4997,6 +5187,15 @@ def commit_booking(booking, frame, rules, offer=None):
             if table != "urgent" or not relief.event_key(current_offer):
                 con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
                             (pid, data, mission["id"]))
+        if supplement and cargo_departures.enabled(settings()):
+            added = cargo_departures.capture(con, globals(), mission, booking["aircraft"], booking["cargo_room_lbs"],
+                selected, now, pilot_id=pid, in_commit=True,
+                arrival_at=now + booking["dispatch"]["block_min"] * 60)
+            if added:
+                # The pre-commit estimate is not a reviewed or committed manifest.
+                booking.pop("dispatch", None)
+                booking["dispatch"] = build_dispatch_with_transfers(booking, [*selected, *added])
+                shipments.enrich(booking["dispatch"])
         if rotation:
             plan = rotations.read_opportunity(con, rotation["id"], fleet, rotation_equipment(fleet))
             rotations.reserve(con, plan, rotation["index"], booking.get("asset_id"), equipment, pid,
@@ -5335,38 +5534,90 @@ BACKUP_DIR = DATA / "backups"
 BACKUP_KEEP = 14
 
 
+def backup_limit():
+    value = os.environ.get("PAC_APP_BACKUP_KEEP", str(BACKUP_KEEP))
+    return min(100, max(1, int(value))) if value.isascii() and value.isdecimal() and len(value) <= 3 else BACKUP_KEEP
+
+
 def portable_logbook_snapshot(target):
-    """Create a standalone download that can also be opened by a rollback-journal installation."""
-    with closing(sqlite3.connect(DB_PATH)) as source, closing(sqlite3.connect(target)) as snapshot:
-        source.backup(snapshot)
+    """Create a verified standalone logbook using the online SQLite backup API."""
+    database = Path(DB_PATH).resolve()
+    with closing(database_maintenance.connect(database, readonly=True)) as source:
+        size = database_maintenance.storage(source, database)["allocated"]
+        if shutil.disk_usage(target.parent).free < size + database_maintenance.RESERVE:
+            raise OSError("Insufficient filesystem headroom for a verified backup.")
+        database_maintenance.engine.verified_backup(source, database, target, size,
+                                                    full_check=True, space_check=False)
+    with closing(sqlite3.connect(target)) as snapshot:
         if snapshot.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
             raise ValueError("Could not prepare a standalone backup logbook.")
 
 
 def backup_data(reason="startup"):
-    """Copies the logbook database (safely, with SQLite's backup API) and the settings files into data/backups."""
+    """Serialize server backups with administrative database maintenance."""
+    with hold_maintenance(DB_PATH):
+        database_maintenance.require_online(DB_PATH)
+        return _backup_data(reason)
+
+
+def _backup_data(reason):
     if not DB_PATH.exists():
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = BACKUP_DIR / f"{stamp}-{reason}"
-    dest.mkdir(parents=True, exist_ok=True)
-    portable_logbook_snapshot(dest / "logbook.db")
-    for f in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key", "stand_positions.json",
-              "liveries.json", acars_checkpoints.LEGACY_NAME):
-        if (DATA / f).exists():
-            shutil.copy2(DATA / f, dest / f)
-    for f in DATA.glob("pilot_photo.*"):
-        shutil.copy2(f, dest / f.name)
-    for d in ("fleet_photos", shop_art.DIRECTORY):
-        if (DATA / d).exists():
-            shutil.copytree(DATA / d, dest / d, dirs_exist_ok=True)
-    for f in DATA.glob("pilot_photo.*"):
-        shutil.copy2(f, dest / f.name)
-    olds = sorted([p for p in BACKUP_DIR.iterdir() if p.is_dir()], key=lambda p: p.name)
-    for old in olds[:-BACKUP_KEEP]:
+    if dest.exists():
+        dest = BACKUP_DIR / f"{stamp}-{reason}-{uuid4().hex[:8]}"
+    BACKUP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="backup-", dir=DATA) as folder:
+        prepared = Path(folder) / "prepared"
+        prepared.mkdir(mode=0o700)
+        portable_logbook_snapshot(prepared / "logbook.db")
+        for name in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key",
+                     "stand_positions.json", "liveries.json", acars_checkpoints.LEGACY_NAME):
+            if (DATA / name).exists():
+                shutil.copy2(DATA / name, prepared / name)
+        for photo in DATA.glob("pilot_photo.*"):
+            shutil.copy2(photo, prepared / photo.name)
+        for directory in ("fleet_photos", shop_art.DIRECTORY):
+            if (DATA / directory).exists():
+                shutil.copytree(DATA / directory, prepared / directory)
+        verified = time.time()
+        (prepared / "backup-complete.json").write_text(
+            json.dumps({"completed_at": verified, "integrity_verified_at": verified}), encoding="utf-8")
+        database_maintenance.flush_file(prepared / "logbook.db")
+        database_maintenance.flush_file(prepared / "backup-complete.json")
+        database_maintenance.flush_directory(prepared)
+        os.replace(prepared, dest)
+        database_maintenance.flush_directory(BACKUP_DIR)
+    # Only routinely generated copies participate in rotating retention.
+    rotating = sorted(path for path in BACKUP_DIR.iterdir() if path.is_dir() and not path.is_symlink()
+                      and re.fullmatch(r"\d{8}-\d{6}-(startup|manual)(-[a-f0-9]{8})?", path.name)
+                      and (path / "backup-complete.json").is_file())
+    for old in rotating[:-backup_limit()]:
         shutil.rmtree(old, ignore_errors=True)
-    (dest / "backup-complete.json").write_text(json.dumps({"completed_at": time.time()}), encoding="utf-8")
     return dest
+
+
+def last_verified_backup():
+    verified = None
+    try:
+        at = int((DATA / ".backup-verified").read_text(encoding="ascii"))
+        if 0 < at <= time.time():
+            verified = at
+    except (OSError, ValueError):
+        pass
+    if BACKUP_DIR.is_dir():
+        for path in BACKUP_DIR.iterdir():
+            marker = path / "backup-complete.json"
+            if path.is_symlink() or not marker.is_file() or not (path / "logbook.db").is_file():
+                continue
+            try:
+                at = json.loads(marker.read_text(encoding="utf-8"))["integrity_verified_at"]
+                if type(at) in (float, int) and 0 < at <= time.time():
+                    verified = max(verified or 0, at)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+    return verified
 
 
 # ---------------------------------------------------------------- full backup and restore (download / upload)
@@ -5421,7 +5672,9 @@ def backup_download():
     # Each download owns its archive until the WSGI response closes.
     archive = tempfile.TemporaryFile(dir=DATA)
     try:
-        full_backup_zip(archive)
+        with hold_maintenance(DB_PATH):
+            database_maintenance.require_online(DB_PATH)
+            full_backup_zip(archive)
         length = archive.tell()
         archive.seek(0)
         filename = f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
@@ -5430,6 +5683,9 @@ def backup_download():
         response.cache_control.private = True
         response.cache_control.no_store = True
         return response
+    except MaintenanceBusy as exc:
+        archive.close()
+        return jsonify(error=str(exc)), 409
     except BaseException:
         archive.close()
         raise
@@ -5464,17 +5720,25 @@ def backup_release_changes(archive, names):
 @app.post("/api/staff/backup/restore")
 def backup_restore():
     """Puts a full backup back. The current data is backed up first, so a restore can itself be undone."""
-    import sqlite3 as _sq
-    import staff_roles
-    import tempfile
-    import zipfile
-
     actor = auth.current_id()
     with closing(db()) as con:
         if not staff_roles.can_administer(con, actor):
             return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
     if not auth.same_origin_browser_request(app):
         return jsonify(error="Use a same-origin request to restore a backup."), 403
+    try:
+        with hold_maintenance(DB_PATH):
+            database_maintenance.require_online(DB_PATH, exclusive_change=True)
+            return _backup_restore(actor)
+    except MaintenanceBusy as exc:
+        return jsonify(error=str(exc)), 409
+
+
+def _backup_restore(actor):
+    import tempfile
+    import zipfile
+
+    _sq = sqlite3
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
@@ -5534,7 +5798,7 @@ def backup_restore():
                         restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
                 except ValueError as exc:
                     return jsonify({"error": str(exc)}), 400
-                before = backup_data("before-restore")  # the current state, in case you want it back
+                before = _backup_data("before-restore")  # the current state, in case you want it back
                 for d in USER_DIRS:
                     if any(n.startswith(d + "/") for n in names) and (DATA / d).exists():
                         shutil.rmtree(DATA / d)
@@ -5575,12 +5839,18 @@ def list_backups():
 
 @app.get("/api/staff/backups")
 def staff_backups():
-    return jsonify({"folder": str(BACKUP_DIR), "keep": BACKUP_KEEP, "backups": list_backups()})
+    return jsonify({"folder": str(BACKUP_DIR), "keep": backup_limit(), "backups": list_backups()})
 
 
 @app.post("/api/staff/backups")
 def staff_backup_now():
-    d = backup_data("manual")
+    try:
+        d = backup_data("manual")
+    except MaintenanceBusy as exc:
+        return jsonify(error=str(exc)), 409
+    except (OSError, sqlite3.Error, ValueError):
+        app.logger.exception("Server backup failed")
+        return jsonify(error="The server backup could not be created and verified."), 503
     return jsonify({"ok": bool(d), "folder": str(BACKUP_DIR), "backups": list_backups()})
 
 
@@ -5851,9 +6121,18 @@ def pick_runway(icao, min_ft, wx):
             "gust_kt": w.get("gust")}
 
 
-def suggest_alternate(dest, min_ft):
+def suggest_alternate(dest, min_ft, *, nearby=None):
+    if nearby is None and AIRPORTS is _ALTERNATE_AIRPORTS:
+        match = next(((d, icao) for _, d, icao, runway in _scheduled_alternates(dest["icao"], dest["lat"], dest["lon"])
+                      if runway >= min_ft), None)
+        if match is None:
+            return None
+        d, icao = match
+        airport = AIRPORTS[icao]
+        return {"icao": icao, "name": airport["name"], "city": airport.get("city"),
+                "distance_nm": round(d), "rwy_ft": airport.get("rwy_ft")}
     cands = []
-    for icao, a in AIRPORTS.items():
+    for icao, a in AIRPORTS.items() if nearby is None else nearby:
         if icao == dest["icao"] or (a.get("rwy_ft") or 0) < min_ft or a.get("size") not in ("L", "M"):
             continue
         if abs(a["lat"] - dest["lat"]) > 4.2:   # latitude alone already exceeds the 250 nm search radius
@@ -5867,10 +6146,27 @@ def suggest_alternate(dest, min_ft):
     return {"icao": icao, "name": a["name"], "city": a.get("city"), "distance_nm": round(d), "rwy_ft": a.get("rwy_ft")}
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=4096)
+def _scheduled_alternates(icao, lat, lon):
+    """Reuse immutable geometry across equipment with different runway requirements."""
+    latitude = math.floor(lat)
+    candidates = []
+    for band in range(latitude - 5, latitude + 6):
+        for key, airport in _ALTERNATES_BY_LATITUDE.get(band, ()):
+            if key == icao or airport.get("size") not in ("L", "M") or abs(airport["lat"] - lat) > 4.2:
+                continue
+            distance = gc_distance_nm(lat, lon, airport["lat"], airport["lon"])
+            if aircraft_performance.MIN_ALTERNATE_NM <= distance <= 250:
+                candidates.append((airport["size"] != "L", distance, key, airport.get("rwy_ft") or 0))
+    return tuple(sorted(candidates))
+
+
 def scheduled_alternate_nm(icao, lat, lon, min_ft):
-    alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft)
-    return alternate["distance_nm"] if alternate else 150
+    if AIRPORTS is not _ALTERNATE_AIRPORTS:
+        alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft)
+        return alternate["distance_nm"] if alternate else 150
+    return next((round(distance) for _, distance, _, runway in _scheduled_alternates(icao, lat, lon)
+                 if runway >= min_ft), 150)
 
 
 def scheduled_payload_limit(route, code):
@@ -5934,12 +6230,12 @@ def learned_dow(code, pilot_id=None, *, con=None):
     return _learned_dow(code, "", con=con)
 
 
-def _learned_dow(code, pilot_id, *, con=None):
+def _learned_dow(code, pilot_id, *, con=None, profile=None, fresh=False):
     key = (code, pilot_id)
     hit = _DOW_CACHE.get(key)
-    if hit and time.time() - hit[0] < 600:
+    if not fresh and hit and time.time() - hit[0] < 600:
         return hit[1]
-    mtow = (FLEET.get(code) or {}).get("mtow_lbs") or 0
+    mtow = (profile if profile is not None else FLEET.get(code) or {}).get("mtow_lbs") or 0
     vals = []
     try:
         with (closing(db()) if con is None else nullcontext(con)) as source:
@@ -5967,17 +6263,17 @@ def _learned_dow(code, pilot_id, *, con=None):
         vals.sort()
         mid = len(vals) // 2
         out = {"dow": round(vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2), "flights": len(vals), "mine": bool(pilot_id)}
-    _DOW_CACHE[key] = (time.time(), out)
+    if not fresh:
+        _DOW_CACHE[key] = (time.time(), out)
     return out
 
 
 def airframe_ownership(code, reg):
     if reg:
         with db() as con:
-            row = con.execute("SELECT * FROM airframes WHERE reg=? AND type=?",
-                              (str(reg).upper(), code)).fetchone()
-            if row:
-                return dict(row).get("ownership")
+            row = con.execute("SELECT type,ownership FROM airframes WHERE reg=?", (str(reg).upper(),)).fetchone()
+            if row and row["type"] in (code, *heritage_types(code)):
+                return row["ownership"]
     return None
 
 
@@ -6039,16 +6335,17 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None, con=None):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None, con=None,
+                  profile=None, estimate_dow=True):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
-    ac = FLEET.get(code) or {}
+    ac = profile if profile is not None else FLEET.get(code) or {}
     max_pl = int(ac.get("max_payload_lbs") or 0)
     if not max_pl:
         return 0
     dow = dry_weight_lbs
-    if dow is None:
+    if dow is None and estimate_dow:
         learned = learned_dow(code, pilot_id, con=con)
         dow = round(learned["dow"], -2) if learned else None
     import people
@@ -6107,7 +6404,7 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
             problem = str(exc)
     if following := mission.get("rotation_payload_sectors"):
         room = min(room, *(stock_payload_limit(leg, code) for leg in following))
-    if validated:
+    if validated and not (mission.get(cargo_orders.SETTING) or booking.get("reviewed_load_revision") or booking.get("dispatch")):
         room = min(room, int(float(ofp["payload_lbs"])))
     if problem:
         problem += " Review the load and routing or provide a validated SimBrief OFP."
@@ -6120,7 +6417,7 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
 
 
 def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None,
-                    arrival_at=None, check_manifest=None):
+                    arrival_at=None, check_manifest=None, initial=(), diagnostics=None):
     """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
@@ -6128,7 +6425,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                                                   now=now, release_fields=True, mission=mission)
     unload = (mission.get("soc_rotation") or {}).get("unload", dest)
     if not eligible:
-        return []
+        return list(initial)
     if cargo_network.revised_dispatch():
         if arrival_at is None:
             block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
@@ -6147,8 +6444,18 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                    physically_available_lbs=sum(slot[2] for slot in slots))
     buildup = dispatch.uses_buildup(booking)
     occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
-    selected, remaining = [], cargo_manifest.weight(room)
+    selected, remaining = list(initial), cargo_manifest.weight(room)
+    if selected:
+        existing = build_dispatch_with_transfers(booking, selected, room_lbs=room, captain=captain, packing_state=packing)
+        if check_manifest:
+            check_manifest(existing)
+        remaining -= cargo_manifest.weight(existing["totals" if packing.get("can_repack") else "weights"][
+            "weight_lbs" if packing.get("can_repack") else "payload_lbs"])
+        occupied = volume.consignment(existing)[1] if usable else 0
+    seen = {item["id"] for item in selected}
     for item in options:
+        if item["id"] in seen:
+            continue
         if ((not buildup and packing["positions"] == 0) or remaining <= 0
                 or (max_shipments is not None and len(selected) >= max_shipments)):
             break
@@ -6172,7 +6479,10 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                                                      captain=captain, packing_state=trial)
             if check_manifest:
                 check_manifest(manifest)
-        except ValueError:
+        except ValueError as exc:
+            if diagnostics is not None:
+                reason = getattr(exc, "reason", "Aircraft weight, ULD positions or cargo volume")
+                diagnostics[reason] = diagnostics.get(reason, 0) + 1
             continue
         selected.append(item)
         # A later trial may recover equipment tare by reusing or repacking positions.
@@ -6184,14 +6494,15 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     return selected
 
 
-def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None):
+def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None, pilot_id=None):
     ids = body.get("cargo_transfer_ids")
+    pilot_id = pilot_id or va.current_pilot_id()
     unified = mission.get(cargo_orders.SETTING) is True
     rotation = mission.get("soc_rotation")
     if rotation and rotation["technical_origin"] and not booking_key:
         with closing(db()) as con:
             selected = cargo_network.transfer_options(con, mission["origin"]["icao"], mission["destination"]["icao"],
-                                                       (), va.current_pilot_id(), mission=mission)
+                                                       (), pilot_id, mission=mission)
         return selected, cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     automatic = unified and ids is None and not booking_key
     if not ids and not automatic:
@@ -6204,10 +6515,10 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
         room = transfer_room(mission, aircraft, ofp)
     with closing(db()) as con:
         if automatic:
-            selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=va.current_pilot_id())
+            selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=pilot_id)
         else:
             selected = cargo_network.selected_transfers(con, ids, origin, destination, scheduled_connectivity(con),
-                booking_key, va.current_pilot_id(), mission=mission if unified or rotation else None)
+                booking_key, pilot_id, mission=mission if unified or rotation else None)
     weight = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if weight > room:
         raise ValueError(f"Selected transfer cargo weighs {round(weight):,} lb, more than this aircraft can lift on this leg "
@@ -6219,6 +6530,38 @@ def offload_ids(body):
     """Units the pilot ticked to leave behind (load sheet or booking request): short plain strings only."""
     raw = (body or {}).get("offload_units")
     return [str(x)[:24] for x in raw[:60] if isinstance(x, str) and x.isprintable()] if isinstance(raw, list) else []
+
+
+def planning_cargo_preview(booking, estimate=None):
+    preview = dict(booking, ofp=None)
+    review_human_performance(preview, preliminary=True, estimate=estimate)
+    ofp = booking.get("ofp")
+    if preview["performance_plan"]["problem"] and isinstance(ofp, dict) and complete_ofp(ofp):
+        alternative = dict(preview, ofp=ofp)
+        review_human_performance(alternative, preliminary=True)
+        if not alternative["performance_plan"]["problem"]:
+            # The imported OFP can establish feasible fuel for a marginal sector.
+            # Cargo is still generated from the reviewed inputs and physical headroom.
+            preview = dict(alternative, ofp=None)
+    return preview
+
+
+def planning_load_revision(booking, manifest):
+    mission = booking["mission"]
+    scheduled = mission.get("soc") or mission.get("soc_basic") or {}
+    rotation = mission.get("soc_rotation") or {}
+    positions = [tuple(p.get(key) for key in ("pos", "unit", "awb", "pieces", "weight_lbs", "tare_lbs", "allocations"))
+                 for p in manifest["positions"]]
+    awbs = [tuple(s.get(key) for key in ("shipment_id", "awb", "pieces", "weight_lbs")) for s in manifest["shipments"]]
+    data = (mission["id"], scheduled.get("rev"), rotation.get("version"), mission.get("programme_revision"),
+            booking["aircraft"], booking.get("airframe"), booking.get("manifest_seed"), booking.get("offload_units") or [],
+            positions, awbs, manifest.get("uld_catalogue_version"), manifest["weights"]["payload_lbs"])
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_planning_load_revision(expected, booking, manifest):
+    if expected and expected != planning_load_revision(booking, manifest):
+        raise ValueError("The reviewed load sheet changed. Reopen the load sheet, review the cargo, and generate or import a matching OFP.")
 
 
 def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None):
@@ -6239,23 +6582,25 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     rotation = booking["mission"].get("soc_rotation")
     if rotation and (rotation["stop"] == "technical" or rotation["technical_origin"]):
         booking["manifest_seed"] = f"{rotation['id']}:{rotation['load_sector']}:{booking['aircraft']}"
-    manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
     previous = booking.get("dispatch")
-    freeze_cargo = previous and (
-        unified or selected or previous.get("dg") or booking.get("signed")
-        or any(p.get("protected_equipment") for p in previous.get("positions", ()))
-    )
-    if freeze_cargo:
-        # Keep booked warehouse freight, signed loads and existing DG evidence
-        # when amending the OFP, even if the generation catalogue has changed.
+    reviewed = booking.get("reviewed_load_revision")
+    if reviewed and not previous and not preliminary:
+        preview = planning_cargo_preview(booking)
+        previous = build_dispatch_with_transfers(preview, selected, preliminary=True, captain=captain)
+        check_planning_load_revision(reviewed, preview, previous)
+    manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
+    if previous:
+        # Fuel and route amendments preserve the reviewed cargo and its recorded equipment and DG evidence.
         gross = previous["weights"]["payload_lbs"]
         room = booking.get("cargo_room_lbs")
-        ofp_payload = (booking.get("ofp") or {}).get("payload_lbs")
-        if (room is not None and gross > room) or (ofp_payload is not None and abs(ofp_payload - gross) > 2):
-            raise ValueError("The new fuel and payload plan must fit the booked cargo and ULD equipment.")
+        if ofp := booking.get("ofp"):
+            if problem := payload_mismatch(payload_comparison(ofp, previous)):
+                raise ValueError(problem)
+        if room is not None and gross > room:
+            raise ValueError("The new fuel plan must fit the booked cargo and ULD equipment within the aircraft limits.")
         flight_fields = ("sta", "block_min", "alternate", "route", "cruise", "distance_nm", "ofp_id", "fuel")
         manifest = dict(deepcopy(previous), **{key: manifest[key] for key in flight_fields},
-                        weights=dict(manifest["weights"], payload_lbs=gross))
+                        flight=manifest["flight"], weights=dict(manifest["weights"], payload_lbs=gross))
     else:
         if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
             shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
@@ -6276,8 +6621,8 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         if loaded_payload > booking["cargo_room_lbs"]:
             raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
         ofp = booking.get("ofp")
-        if ofp and abs((ofp.get("payload_lbs") or 0) - loaded_payload) > 2:
-            raise ValueError("The SimBrief payload must match the loaded payload including ULD equipment. Generate a new OFP from this load sheet.")
+        if ofp and (problem := payload_mismatch(payload_comparison(ofp, manifest))):
+            raise ValueError(problem)
     if unified or booking["mission"].get("scheduled_demand"):
         usable = volume.effective_capacity_m3(FLEET[booking["aircraft"]])
         if usable:
@@ -6327,19 +6672,30 @@ def plan_loadsheet():
     f = est["fuel"]
     seed = flight_manifest_seed(m, ac_code, b.get("seed"))
     airframe = (b.get("airframe") or "").upper() or None
-    fake = {"mission": m, "aircraft": ac_code, "ofp": None, "flight_number": (m.get("soc") or m.get("soc_basic") or {}).get("number", m["id"]),
+    fake = {"mission": m, "aircraft": ac_code, "ofp": b.get("ofp"), "flight_number": (m.get("soc") or m.get("soc_basic") or {}).get("number", m["id"]),
             "requested_at": time.time(), "airframe": airframe, "manifest_seed": seed, "offload_units": offload_ids(b)}
-    review_human_performance(fake, preliminary=True, estimate=est)
-    if fake["performance_plan"]["problem"] and isinstance(b.get("ofp"), dict) and complete_ofp(b["ofp"]):
-        alternative = dict(fake, ofp=b["ofp"])
-        review_human_performance(alternative, preliminary=True)
-        if not alternative["performance_plan"]["problem"]:
-            fake = alternative
-            reviewed = fake["performance_plan"]["fuel"]
-            f = {**f, **dict(zip(("block", "trip", "taxi", "final_reserve"), (reviewed[key] for key in OFP_FUEL))),
-                 "est_block_min": b["ofp"].get("est_block_min") or f["est_block_min"]}
+    fake = planning_cargo_preview(fake, estimate=est)
+    if fake["performance_plan"]["method"] == "simbrief":
+        reviewed = fake["performance_plan"]["fuel"]
+        f = {**f, **dict(zip(("block", "trip", "taxi", "final_reserve"), (reviewed[key] for key in OFP_FUEL))),
+             "est_block_min": b["ofp"].get("est_block_min") or f["est_block_min"]}
+    diagnostics = {}
     try:
         transfer_rows, transfer_weight = cargo_transfer_selection(b, m, ac_code, room=fake["cargo_room_lbs"])
+        if (b.get("fill_available") is True and m.get(cargo_orders.SETTING)
+                and not (m.get("soc_rotation") or {}).get("technical_origin")):
+            with closing(db()) as con:
+                blocked_fill = []
+                options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"],
+                    scheduled_connectivity(con), va.current_pilot_id(), release_fields=True, mission=m, blocked=blocked_fill)
+                before = len(transfer_rows)
+                transfer_rows = automatic_cargo(con, m, ac_code, room=fake["cargo_room_lbs"],
+                    pilot_id=va.current_pilot_id(), eligible=options, initial=transfer_rows,
+                    max_shipments=cargo_network.TRANSFER_LIMIT, diagnostics=diagnostics)
+                transfer_weight = cargo_manifest.total(item["gross_weight_lbs"] for item in transfer_rows)
+                diagnostics["added"] = len(transfer_rows) - before
+                diagnostics["remaining_eligible"] = len(options) - len(transfer_rows)
+                diagnostics["excluded"] = len(blocked_fill)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     if not m.get("soc_basic") and not cargo_orders.enabled(rules):
@@ -6392,7 +6748,8 @@ def plan_loadsheet():
     out["position_limits"].update({p["pos"]: p["gross_limit_lbs"] for p in out["positions"] if "gross_limit_lbs" in p})
     if d.get("uld_catalogue_version"):
         out["uld_catalogue_version"] = d["uld_catalogue_version"]
-    out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
+    out.update({"seed": seed, "load_revision": planning_load_revision(fake, d), "mission_id": m["id"],
+                "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
                 "commercial_unload": (m.get("soc_rotation") or {}).get("unload") or m["destination"]["icao"],
                 "loading_brief": paper["loading_brief"],
                 "consolidation": uld_load.consolidation_space(d, fake["cargo_room_lbs"], volume.effective_capacity_m3(ac)),
@@ -6419,6 +6776,9 @@ def plan_loadsheet():
                 "erg": paper["erg"], "ok": not fake["performance_plan"]["problem"] and all(c["ok"] for c in checks)
                 and (d.get("usable_cube") or {}).get("ok", True),
                 "dow_source": {"kind": "learned", "flights": learned["flights"], "mine": learned.get("mine", False)} if learned else {"kind": "estimate"}})
+    if b.get("fill_available") is True:
+        out["fill_result"] = diagnostics
+        out["chargeable_kg"] = round(sum((row.get("awb_doc") or {}).get("chg_kg") or 0 for row in d["shipments"]), 1)
     out["fuel_order"] = planning_fuel_order(m, ac_code, airframe, f["block"], rules=rules)
     if "ofp_block_fuel_lbs" in b:
         block = aircraft_fuel._quantity(b["ofp_block_fuel_lbs"], 1_000_000)
@@ -6468,7 +6828,7 @@ OFP_WATCH_MIN = 90
 
 def start_ofp_watch(booking):
     """Booked without a SimBrief plan: keep checking SimBrief and attach the plan when it's generated."""
-    s = settings()
+    s = simbrief_settings()
     if booking.get("ofp") or not (s.get("simbrief_username") or s.get("simbrief_userid")):
         return
     state["ofp_watch"] = {"requested_at": booking.get("requested_at"), "flight": booking["flight_number"],
@@ -6519,7 +6879,8 @@ def check_ofp_watch(pid=None):
     try:
         review_human_performance(booking)
         transfer_rows, _ = cargo_transfer_selection(
-            booking, booking["mission"], booking["aircraft"], ofp, f"{pid}:{booking.get('requested_at')}", room=booking["cargo_room_lbs"])
+            booking, booking["mission"], booking["aircraft"], ofp, f"{pid}:{booking.get('requested_at')}",
+            room=booking["cargo_room_lbs"], pilot_id=pid)
         booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
     except ValueError as e:
         w["last_error"] = str(e)
@@ -6560,7 +6921,7 @@ def ofp_watch_api():
     if b.get("on") is False or not booking:
         state["ofp_watch"] = None
         return jsonify({"ok": True, "watch": None})
-    s = settings()
+    s = simbrief_settings()
     if not (s.get("simbrief_username") or s.get("simbrief_userid")):
         return jsonify({"error": "Add your SimBrief username or pilot ID in Settings first."}), 400
     start_ofp_watch(booking)
@@ -6877,6 +7238,7 @@ def acars_app_hello():
     """What the ACARS app needs to start: the booked flight, a few settings and company NOTAMs."""
     s = pilot_settings()
     booking = load_booking()
+    release_revision = releases.revision(booking) if booking else None
     departure_window = None
     if has_dated_departure(booking):
         with closing(db()) as con:
@@ -6898,9 +7260,15 @@ def acars_app_hello():
             booking = dict(booking, cargo_weights=weights, dispatch=dict(manifest, positions=positions))
             payload = weights["loaded_payload_lbs"]
         booking = dict(booking, mission=dict(mission, payload_lbs=payload))
-    return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
+    if booking:
+        with closing(db()) as con:
+            uplinks = communications.printer_uplinks(con, booking, va.current_pilot_id(), uplink_important)
+        if uplinks or "uplinks" in booking:
+            booking["uplinks"] = uplinks
+    return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking, "release_revision": release_revision,
                     "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
+                                 "simbrief_type": ac.get("simbrief_type"),
                                  "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs"),
                                  "ceiling_fl": ac.get("ceiling_fl") or CEILING_FL.get((booking or {}).get("aircraft"), 370),   # 1.4: max altitude estimate
                                  "mlw_lbs": (dispatch.LIMITS.get((booking or {}).get("aircraft")) or (None, None))[1],
@@ -6911,10 +7279,73 @@ def acars_app_hello():
                     "latest_app": None if linux else downloads.get("version"),
                     "latest_installer": installer, "latest_linux": (downloads.get("linux") or {}).get("version") if linux else None,
                     "discord_app_id": str(va.site().get("discord_app_id") or "").strip() or None,
-                    "checkpoint": checkpoint_meta(booking), "communications_sync": True,
+                    "checkpoint": checkpoint_meta(booking), "communications_sync": True, "company_aoc": True,
                     "conflict": flight_zone(booking["mission"], booking.get("ofp")) if booking and booking.get("mission") else None,
                     "ofp_watch": ofp_watch_status(),
                     "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})
+
+
+def company_response(con, booking, fields):
+    """Answer only from the current booking or company records. None routes the request to OCC."""
+    kind = fields["type"]
+    mission = booking.get("mission") or {}
+    if kind == "position":
+        return "POSITION REPORT RECORDED."
+    if kind == "revised_eta":
+        destination = (mission.get("destination") or {}).get("icao", "")
+        return f"REVISED ETA {destination} {fields['eta']}Z RECORDED."
+    if kind in ("departure_stand", "arrival_stand"):
+        side = "departure" if kind == "departure_stand" else "arrival"
+        stand = booking.get("dep_stand" if side == "departure" else "arr_stand") or {}
+        airport = (mission.get("origin" if side == "departure" else "destination") or {}).get("icao")
+        if stand.get("stand") and stand.get("icao") == airport:
+            return f"BOOKING {side.upper()} STAND: {airport} {stand['stand']}. VERIFY LOCAL AVAILABILITY."
+        return None
+    if kind in ("loadsheet", "release"):
+        release = booking.get("dispatch") or {}
+        if not release:
+            return None
+        label = "DISPATCH RELEASE" if kind == "release" else "LOADSHEET"
+        signature = "SIGNED" if releases.valid_signature(booking) else "SIGNATURE REQUIRED"
+        weights, totals = release.get("weights") or {}, release.get("totals") or {}
+        figures = []
+        for title, value in (("LOADED PAYLOAD", weights.get("payload_lbs", totals.get("loaded_payload_lbs"))),
+                             ("ZFW", weights.get("zfw_lbs", totals.get("zfw_lbs"))),
+                             ("BLOCK FUEL", weights.get("block_fuel_lbs", (booking.get("ofp") or {}).get("block_fuel_lbs")))):
+            if isinstance(value, (int, float)):
+                figures.append(f"{title} {value:,.0f} LB.")
+        return " ".join([f"{label} EDNO {releases.edition(booking)} {signature}.", *figures,
+                         "OPEN DISPATCH RELEASE FOR THE CURRENT PAPERWORK."])
+    if kind == "notams":
+        current = con.execute("""SELECT title,body FROM news WHERE kind='notam' AND (expires IS NULL OR expires>?)
+                                 ORDER BY important DESC,time DESC LIMIT 5""", (time.time(),)).fetchall()
+        notices = [" ".join(part for part in (communications.clean_body(row["title"], 70),
+                           communications.clean_body(row["body"], 110)) if part) for row in current]
+        return ("RECENT ACTIVE COMPANY NOTAMS:\n" + "\n".join(notices)
+                if current else "NO ACTIVE COMPANY NOTAMS ON FILE.")
+    return None
+
+
+@app.post("/api/acars/app/company")
+def acars_company():
+    import auth
+    pid = auth.current_id()
+    if not pid:
+        return jsonify(error="Sign in to PAC ACARS first."), 401
+    if not request.is_json or (request.content_length or 0) > 12000:
+        return jsonify(error="Send a valid company message."), 400
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(error="Send a valid company message."), 400
+    try:
+        if "event" in body:
+            return jsonify(communications.acknowledge(db, pid, body))
+        return jsonify(communications.send_pilot(db, pid, body, _hoppie_callsign, company_response, code=hoppie.logon(DATA)))
+    except communications.Rejected as exc:
+        return jsonify(error=str(exc)), exc.status
+    except sqlite3.Error as exc:
+        app.logger.warning("Company message journal interrupted (%s)", type(exc).__name__)
+        return jsonify(error="Company message journal temporarily unavailable."), 503
 
 
 def acars_start_unavailable():
@@ -6938,6 +7369,8 @@ def acars_app_start():
             booking = BookingSnapshot(row)
             if b.get("requested_at") is not None and b["requested_at"] != booking.get("requested_at"):
                 return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
+            if b.get("release_revision") and b["release_revision"] != releases.revision(booking):
+                return jsonify(error="The dispatch release changed. Review the current release and start tracking again."), 409
             if not has_dated_departure(booking) and con.execute(
                     "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(booking["requested_at"]))).fetchone():
                 return jsonify(error="A PIREP has already been submitted for this booking."), 409
@@ -7022,33 +7455,39 @@ def _thin(track, n=160):
 def live_flights(member=True, *, booking_keys=False):
     """Everyone flying for PAC right now, from what their PAC ACARS reports."""
     now, out = time.time(), []
-    names = {}
-    try:
-        with db() as con:
-            names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM pilots")}
-    except Exception:
-        pass
+    reporting = {}
     for pid, sess in list(SESSIONS.items()):
-        st = sess.get("remote_status") or {}
-        live = st.get("live") or {}
-        if not sess.get("remote") or now - (sess.get("remote_seen") or 0) > LIVE_STALE_S or live.get("lat") is None:
-            continue
-        b = load_booking(pid) or {}
+        remote, seen = sess.get("remote"), sess.get("remote_seen") or 0
+        status = sess.get("remote_status") or {}
+        position = status.get("live") or {}
+        if remote and now - seen <= LIVE_STALE_S and position.get("lat") is not None:
+            reporting[pid] = remote, seen, status, position
+    if not reporting:
+        return []
+    with closing(db()) as con:
+        rows = con.execute("""SELECT current.value AS pilot_id, b.data, b.requested_at, p.id AS named_pilot, p.name
+            FROM json_each(?) AS current
+            LEFT JOIN bookings b ON b.pilot_id=current.value
+            LEFT JOIN pilots p ON ? AND p.id=current.value""", (json.dumps(list(reporting)), member)).fetchall()
+    for row in rows:
+        pid = row["pilot_id"]
+        remote, seen, st, live = reporting[pid]
+        b = BookingSnapshot(row) if row["data"] is not None else {}
         m = b.get("mission") or {}
         ac = FLEET.get(b.get("aircraft"), {})
-        f = {"flight": b.get("flight_number") or (sess.get("remote") or {}).get("flight") or "", "aircraft": ac.get("icao") or b.get("aircraft") or "",
+        f = {"flight": b.get("flight_number") or remote.get("flight") or "", "aircraft": ac.get("icao") or b.get("aircraft") or "",
              "aircraft_name": ac.get("name", ""), "dep": (m.get("origin") or {}).get("icao"), "arr": (m.get("destination") or {}).get("icao"),
              "lat": round(live["lat"], 4), "lon": round(live["lon"], 4), "alt_ft": round(live.get("alt_ft") or 0),
              "gs": round(live.get("gs") or 0), "hdg": round(live.get("hdg") or 0), "on_ground": bool(live.get("on_ground")),
              "phase": st.get("phase"), "phase_label": st.get("phase_label") or "", "dtg_nm": st.get("dtg_nm"),
-             "track": _thin(st.get("track")), "seen": round(now - (sess.get("remote_seen") or now))}
+             "track": _thin(st.get("track")), "seen": round(now - (seen or now))}
         dest = AIRPORTS.get(f["arr"] or "")
         if dest:
             f["arr_pos"] = [dest["lat"], dest["lon"]]
         if member:
-            f.update(pilot_id=pid, pilot=names.get(pid, pid), reg=b.get("airframe"), mission=m.get("title", ""),
+            f.update(pilot_id=pid, pilot=row["name"] if row["named_pilot"] is not None else pid, reg=b.get("airframe"), mission=m.get("title", ""),
                      cargo=m.get("cargo", ""))
-        if booking_keys and b.get("requested_at") == sess["remote"].get("requested_at") and b.get("requested_at"):
+        if booking_keys and b.get("requested_at") == remote.get("requested_at") and b.get("requested_at"):
             f["booking_at"] = b["requested_at"]
         out.append(f)
     return sorted(out, key=lambda x: x["flight"])
@@ -7117,7 +7556,7 @@ def _journal_recorder(pilot, expected, payload, *, legacy=False):
     try:
         code = hoppie.logon(DATA)
         saved = communications.sync_recorder(db, pilot, expected, batch, _hoppie_callsign,
-                                            lambda text: staff_hoppie.redacted(text, code))
+                                            lambda text: staff_hoppie.redacted(text, code), legacy=legacy)
     except communications.Rejected:
         return []
     except sqlite3.Error as exc:
@@ -7140,25 +7579,29 @@ def acars_app_live():
     expected = body.get("requested_at")
     if expected is not None and (state.get("remote") or {}).get("requested_at") not in (None, expected):
         return jsonify({"error": "The booking changed. Reload the flight in the ACARS app."}), 409
-    booking = load_booking()
-    if has_dated_departure(booking):
-        if expected not in (None, booking["requested_at"]):
-            return jsonify(error="The booking changed. Reload the flight in the ACARS app."), 409
-        if error := verify_dated_telemetry(booking, st):
-            return jsonify(error=error), 409
-    if not remote_active() and not readopt_remote(st, expected):
-        return jsonify({"error": "No flight is registered from the ACARS app. Start tracking again."}), 409
-    st.pop("booking", None)
-    state.update(remote_status=st, remote_seen=time.time())
-    discord_departure(st)
-    try:
-        hoppie_oooi(st, expected)
-    except sqlite3.Error as exc:
-        # Keep accepting telemetry. An uncommitted acknowledgment can be issued on the next update.
-        print("hoppie OOOI: local write failed", type(exc).__name__)
-    booking = load_booking()
-    remote_key = (state.get("remote") or {}).get("requested_at")
-    ups = booking.get("uplinks", []) if booking and booking["requested_at"] == (expected or remote_key) else []
+    with closing(db()) as con:
+        booking = load_booking(con=con)
+        if has_dated_departure(booking):
+            if expected not in (None, booking["requested_at"]):
+                return jsonify(error="The booking changed. Reload the flight in the ACARS app."), 409
+            if error := verify_dated_telemetry(booking, st):
+                return jsonify(error=error), 409
+        if not remote_active() and not readopt_remote(st, expected):
+            return jsonify({"error": "No flight is registered from the ACARS app. Start tracking again."}), 409
+        st.pop("booking", None)
+        state.update(remote_status=st, remote_seen=time.time())
+        discord_departure(st)
+        try:
+            hoppie_oooi(st, expected)
+        except sqlite3.Error as exc:
+            # Keep accepting telemetry. An uncommitted acknowledgment can be issued on the next update.
+            print("hoppie OOOI: local write failed", type(exc).__name__)
+        # Each SELECT reads current committed state. Decode a changed booking
+        # after the notification paths before merging in the printer journal.
+        booking = load_booking(con=con, prior=booking)
+        remote_key = (state.get("remote") or {}).get("requested_at")
+        ups = (communications.printer_uplinks(con, booking, auth.current_id(), uplink_important)
+               if booking and booking["requested_at"] == (expected or remote_key) else [])
     legacy = "communications" not in body
     saved = _journal_recorder(auth.current_id(), expected if expected is not None else remote_key,
                               st.get("messages") if legacy else body["communications"], legacy=legacy)
@@ -7281,13 +7724,13 @@ def hoppie_oooi(st, expected=None):
 
 def discord_departure(st):
     """Posts the departure to Discord once per flight, as the takeoff roll begins."""
+    if st.get("phase") not in ("TAKEOFF", "TAKEOFF_ROLL", "INITIAL_CLIMB", "CLIMB", "CRUISE"):
+        return
     import botlink
     s = settings()
     hook = bool(s.get("discord_webhook") and s.get("discord_departures", True))
     bot = botlink.enabled() and s.get("discord_departures", True) and not hook   # the webhook already posts departures: never twice
     if not (hook or bot):
-        return
-    if st.get("phase") not in ("TAKEOFF", "TAKEOFF_ROLL", "INITIAL_CLIMB", "CLIMB", "CRUISE"):
         return
     booking = load_booking()
     if not booking or state.get("discord_dep_for") == booking.get("requested_at") or (state.get("remote") or {}).get("source") == "Demo" \
@@ -7417,16 +7860,13 @@ def acars_app_ofp():
     if remote_active() and (state.get("remote_status") or {}).get("phase") not in (None, "PREFLIGHT"):
         return jsonify({"error": "The flight is already under way. Import the OFP before pushback."}), 409
     b = request.json or {}
+    if b.get("requested_at") is not None and b["requested_at"] != booking.get("requested_at"):
+        return jsonify(error="The booking changed. Refresh the flight and import its OFP again."), 409
+    if b.get("release_revision") and b["release_revision"] != releases.revision(booking):
+        return jsonify(error="The release changed. Refresh the flight and review the current load before importing an OFP."), 409
     try:
-        if b.get("raw"):
-            text = b["raw"].strip()
-            raw = json.loads(text) if text.startswith("{") else xml_to_obj(ET.fromstring(text))
-        elif b.get("ofp_id"):      # generated from the My bids page through the SimBrief API
-            raw = fetch_simbrief_ofp_id(b["ofp_id"])
-        else:
-            raw = fetch_simbrief(simbrief_settings())
-        ofp = parse_ofp(raw)
-    except (ValueError, ET.ParseError) as e:
+        ofp = requested_ofp(b)
+    except (ValueError, ET.ParseError, TypeError, AttributeError) as e:
         return jsonify({"error": str(e)}), 400
     errors, warnings = validate_ofp(ofp, booking["mission"], booking["aircraft"])
     if errors:
@@ -7644,7 +8084,7 @@ def file_pirep():
                            p["aircraft"], p["registration"], p["dep"], p["arr"], p["planned_arr"], p["block_min"],
                            p["flight_min"], p["distance_nm"], p["fuel_used_lbs"], p["payload_lbs"], p["landing_rate"],
                            p["landing_g"], p["score"], p["grade"], p["status"], p["points"], int(p["demo"]),
-                           p["source"], remarks, json.dumps(detail),
+                           p["source"], remarks, pirep_telemetry.serialize_detail(detail),
                            va.current_pilot_id(), p["review_status"], json.dumps(p["flags"]), p["bonus_points"], p.get("airframe"),
                            p["economics"]["revenue"], p["economics"]["total_cost"], p["economics"]["profit"], booking_key, asset_id))
         filed = con.execute("SELECT id FROM pireps WHERE pilot_id=? AND booking_key=?",
@@ -7687,7 +8127,7 @@ def file_pirep():
                     p["economics"] = {**p["economics"], "cargo_provisional": True,
                         "cargo_revenue": cargo_revenue.unposted(p["economics"]["cargo_revenue"], "pending_review")}
                     detail["economics"] = p["economics"]
-                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(detail), pid))
+                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (pirep_telemetry.serialize_detail(detail), pid))
                 else:
                     p["economics"] = cargo_revenue.settle_pirep(con, pid, detail, p["review_status"] == "Accepted")
                     p["pay"] = detail["pay"]
@@ -7718,9 +8158,10 @@ def file_pirep():
             if p.get("debrief") is not None:
                 p["debrief"]["accounts"] = accounts.flight_effect(con, pid)
                 stored = json.loads(con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()[0] or "{}")
-                if isinstance(stored.get("debrief"), dict):   # only the one key changes (a filing retry keeps the first record)
-                    stored["debrief"]["accounts"] = p["debrief"]["accounts"]
-                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(stored), pid))
+                debrief = stored.get("debrief")
+                if isinstance(debrief, dict) and ("accounts" not in debrief or debrief["accounts"] != p["debrief"]["accounts"]):
+                    debrief["accounts"] = p["debrief"]["accounts"]
+                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (pirep_telemetry.serialize_detail(stored), pid))
         except Exception as e:
             app.logger.exception("debrief accounts: %s", e)
         if p.get("conflict_note") and con.execute("SELECT review_note FROM pireps WHERE id=?", (pid,)).fetchone()[0] is None:
@@ -8358,7 +8799,7 @@ def release_idle_cargo(*, now=None):
         return None
 
 
-def commercial_connectivity(con, now):
+def commercial_connectivity(con, now, *, days=None):
     fleet = schedule_fleet()
     estimate = scheduled_aircraft.estimator(globals(), fleet)
     rules = settings()
@@ -8376,23 +8817,26 @@ def commercial_connectivity(con, now):
         routes = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
         config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
         offers = rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet),
-                                      days=config["fields"]["history_days"],
+                                      days=days or config["fields"]["history_days"],
                                       airport_allowed=cargo_orders.stock_airport_filter(con, rules, now))
     else:
         offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
                       scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
                   for route in ROUTES.values() if cargo_orders.scheduled(route)]
+        if days == 1 and cargo_daily.enabled(rules):
+            offers = legacy_otto_rotations.cargo_routes(con, globals(), offers, now)
     offers = cargo_orders.airspace_eligible_routes(con, offers, rules, now)
     if cargo_supply.availability_enabled(rules):
         return [dict(offer, **{cargo_supply.AVAILABILITY_SETTING: True}) for offer in offers]
     return offers
 
 
-def stock_payload_limit(route, code, *, con=None):
+def stock_payload_limit(route, code, *, con=None, fleet_snapshot=None, dry_weight=None):
     if route.get("rotation_path"):
-        return rotations.path_payload(route, code, lambda leg, kind: stock_payload_limit(leg, kind, con=con))
+        return rotations.path_payload(route, code, lambda leg, kind: stock_payload_limit(
+            leg, kind, con=con, fleet_snapshot=fleet_snapshot, dry_weight=dry_weight))
     mission = cargo_orders.empty_offer(route)
-    aircraft = FLEET[code]
+    aircraft = (fleet_snapshot if fleet_snapshot is not None else FLEET)[code]
     origin, destination = mission["origin"], mission["destination"]
     distance = gc_distance_nm(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
     # Warehouse capacity needs the release fuel estimate, not a cruise recommendation.
@@ -8403,14 +8847,77 @@ def stock_payload_limit(route, code, *, con=None):
         return 0
     return transfer_room(mission, code, {
         "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],
-    }, pilot_id="", con=con)
+    }, pilot_id="", con=con, **(dict(profile=aircraft, estimate_dow=False, dry_weight_lbs=dry_weight(code))
+                                 if fleet_snapshot is not None else {}))
 
 
 _stock_attempt_lock = threading.Lock()
 _last_stock_attempt = {}
+_legacy_daily_projection = None
+_daily_export_graph = None
+
+
+def daily_stock_routes(con, now, rules, identity):
+    """Reuse legacy catalogue eligibility until the reviewed publications or fleet change."""
+    global _legacy_daily_projection
+    if dated.mode(con)["mode"] != "legacy" or conflict_zones.enabled(rules):
+        return commercial_connectivity(con, now, days=1)
+    day = schedules.today(now).isoformat()
+    stamp = (identity, day, id(ROUTES), id(FLEET), _fleet_file_stamp(), cargo_supply.availability_enabled(rules),
+             rules.get("technical_stop_policy"),
+             con.execute("SELECT MAX(id) FROM operational_programme_audit").fetchone()[0],
+             tuple(tuple(row) for row in con.execute("""SELECT id,asset,aircraft,status,updated
+                 FROM soc_rotation_instance WHERE service_day=? ORDER BY id""", (day,))))
+    cached = _legacy_daily_projection
+    if cached and cached[0] == stamp:
+        return cached[1]
+    routes = commercial_connectivity(con, now, days=1)
+    _legacy_daily_projection = stamp, routes
+    return routes
+
+
+def daily_export_graph(routes, rules, config):
+    global _daily_export_graph
+    if rules.get(cargo_daily.STRATEGIC, True) is not True or not any(
+            cargo_supply.export_target(config, origin, cargo_orders.HUBS) for origin in config["overrides"]):
+        return None
+    allocation = cargo_supply.allocation_enabled(rules)
+    cached = _daily_export_graph
+    if cached and cached[0] is routes and cached[1] == allocation:
+        return cached[2]
+    graph = cargo_supply.network(routes, recurring=frozenset(), revised_allocation=allocation)
+    _daily_export_graph = routes, allocation, graph
+    return graph
+
+
+def daily_stock_payload(con, *, fleet_snapshot=None, observe_weight=None):
+    """Use the same empty commercial-sector capacity for stocking and demand previews."""
+    def read_weight(source, code):
+        value = _learned_dow(code, "", con=source, profile=fleet_snapshot[code], fresh=True)
+        return round(value["dow"], -2) if value else None
+
+    @lru_cache(maxsize=None)
+    def dry_weight(code):
+        return observe_weight(read_weight, code) if observe_weight is not None else read_weight(con, code)
+
+    @lru_cache(maxsize=None)
+    def station_payload(origin, destination, code):
+        route = dict(origin=AIRPORTS[origin], destination=AIRPORTS[destination])
+        if fleet_snapshot is not None:
+            return stock_payload_limit(route, code, con=con, fleet_snapshot=fleet_snapshot, dry_weight=dry_weight)
+        return stock_payload_limit(route, code, con=con)
+
+    def payload(route, code):
+        if route.get("rotation_path"):
+            return rotations.path_payload(route, code, payload)
+        return station_payload(route["origin"]["icao"], route["destination"]["icao"], code)
+
+    return payload
 
 
 def stock_attempt():
+    if cargo_worker.dedicated():
+        return cargo_worker.health(sys.modules[__name__])
     with _stock_attempt_lock:
         try:
             identity = database_identity(Path(DB_PATH))
@@ -8428,18 +8935,23 @@ def _report_stock_attempt(identity, attempt, result):
             _last_stock_attempt = dict(database=identity, at=attempt, result=result)
 
 
-def stock_cargo_orders(*, background=False, force=False, release_reservations=True):
+def stock_cargo_orders(*, background=False, force=False, release_reservations=True, dedicated_owner=False,
+                       progress=lambda *_: None):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
     attempt, identity = time.time(), None
     try:
         rules = settings()
         unified = cargo_orders.enabled(rules)
+        if background and cargo_worker.dedicated() and not dedicated_owner:
+            return {"created": 0, "withdrawn": 0}
         if unified != background and not force:
             return {"created": 0, "withdrawn": 0}
         if release_reservations:
             release_idle_cargo()
         if not unified and not cargo_orders.policy(rules)["enabled"]:
             return {"created": 0, "withdrawn": 0}
+        if background and cargo_admission.enabled(rules):
+            return cargo_admission.stock(sys.modules[__name__], progress)
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")
@@ -8449,8 +8961,37 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             if not cargo_orders.due(con, planning_time, unified=unified, force=force):
                 return {"created": 0, "withdrawn": 0}
             planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+            designed = cargo_daily.enabled(rules)
+            daily_ordinary = rules.get(cargo_daily.ORDINARY, True)
+            daily_routes = []
+            markets = {}
+            daily_work = None
+            export_graph = None
+            publication = None
+            daily_withdrawals = None
+            if designed:
+                publication = cargo_daily.publication_revision(con)
+                daily_routes = daily_stock_routes(con, planning_time, rules, identity)
+                planned_payload = daily_stock_payload(con)
+                markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time, planned_payload)
+                export_graph = daily_export_graph(daily_routes, rules, planned_config)
+                daily_withdrawals = [row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, planning_time)
+                    if disposition == "origin" or disposition == "intermediate" and rules.get("cargo_intermediate_rollover_enabled", True)]
+                if export_graph is not None:
+                    # Cache published connectivity before taking the SQLite writer.
+                    # Live queue pressure, allowances and inventory are read in the transaction.
+                    for origin, strategy in planned_config["overrides"].items():
+                        if cargo_supply.export_target(planned_config, origin, cargo_orders.HUBS):
+                            export_graph.export_paths(origin, strategy.get("organic_export_gateways", ()))
+                    try:
+                        cargo_orders.accounts.refresh(con, planning_time)
+                    except (sqlite3.Error, ValueError, TypeError):
+                        app.logger.exception("Could not refresh shipper accounts for strategic generation")
+                if daily_ordinary:
+                    pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
+                    daily_work = cargo_daily.plan_batch(con, markets, daily_routes, FLEET, pilot, rules, planned_config, planning_time)
             reputation = None
-            if background:
+            if background and not designed:
                 try:
                     reputation = cargo_orders.lane_reputation(con, planning_time, unified, planned_config,
                                                               rotation_history=True)
@@ -8478,18 +9019,29 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 reputation = None
             else:
                 now = planning_time
+            if designed != cargo_daily.enabled(rules) or (designed and (
+                    config != planned_config or daily_ordinary != rules.get(cargo_daily.ORDINARY, True)
+                    or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY)
+                    or publication != cargo_daily.publication_revision(con))):
+                return {"created": 0, "withdrawn": 0}
             _report_stock_attempt(identity, attempt, "running")
             if unified:
-                routes = commercial_connectivity(con, now)
-                published = (cargo_supply.published_frequencies(con, now, config["fields"]["history_days"], routes=routes)
-                             if dated.mode(con)["mode"] == "soc" else None)
+                routes = daily_routes if designed else commercial_connectivity(con, now)
+                published = None
+                if not designed and dated.mode(con)["mode"] == "soc":
+                    published = cargo_supply.published_frequencies(con, now, config["fields"]["history_days"], routes=routes)
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
                 published = None
-            payload_limit = (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None
+            payload_limit = (planned_payload if designed else
+                             (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None)
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                       payload_limit=payload_limit, published=published, config=config, reputation=reputation)
+                                       payload_limit=payload_limit, published=published, config=config, reputation=reputation,
+                                       daily_markets=markets, daily_work=daily_work, daily_network=export_graph,
+                                       daily_withdrawals=daily_withdrawals)
+            if unified and rules.get(cargo_retention.SETTING) is True:
+                result["retention"] = cargo_retention.advance(con, now)
         _report_stock_attempt(identity, attempt, "success")
         return result
     except Exception:
@@ -8822,8 +9374,7 @@ def cargo_shipments_api():
                 sum(n for n, _ in groups.values()), sum(lbs for _, lbs in groups.values()))
             admin = view == "opportunities" and auth.scheduling_administrator(con, auth.session_pilot(con))
             can_manage = bool(admin and cargo_orders.enabled(settings()))
-            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage else set()))
-            counts = dict(station_counts=[dict(icao=code, shipments=groups.get(code, (0, 0))[0]) for code in stations],
+            counts = dict(station_counts=[dict(icao=code, shipments=groups[code][0]) for code in sorted(groups) if code],
                           can_manage_inventory=can_manage)
         else:
             total, total_lbs = con.execute(
@@ -9327,9 +9878,6 @@ app.config.update(SESSION_COOKIE_NAME="pac_session", SESSION_COOKIE_HTTPONLY=Tru
                   SESSION_COOKIE_SECURE=PUBLIC_MODE,
                   MAX_CONTENT_LENGTH=int(os.environ.get("PAC_MAX_UPLOAD_MB", "2048")) * 1024 * 1024,
                   PERMANENT_SESSION_LIFETIME=_dt_auth.timedelta(days=auth.SESSION_DAYS))
-if PUBLIC_MODE:
-    from werkzeug.middleware.proxy_fix import ProxyFix
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
 @app.after_request
@@ -9459,6 +10007,10 @@ occ_flight_context.register(app, globals())
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
 import diagnostic_backups
 diagnostic_backups.register(app, globals())
+import database_maintenance_api
+database_maintenance_api.register(app, lambda: Path(DB_PATH).resolve(), last_verified_backup, lambda: BACKUP_DIR)
+import planning_api
+planning_api_service = planning_api.register(app, lambda: DB_PATH, globals())
 import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))
@@ -9476,9 +10028,23 @@ def start_background_workers():
         _background_started = True
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
+    if cargo_worker.dedicated():
+        stop_stock = threading.Event()
+        atexit.register(stop_stock.set)
+        threading.Thread(target=cargo_worker.supervise, args=(sys.modules[__name__], stop_stock), daemon=True).start()
+    if otto_worker.queue.enabled():
+        stop_otto = threading.Event()
+        atexit.register(stop_otto.set)
+        threading.Thread(target=otto_worker.supervise, args=(sys.modules[__name__], stop_otto), daemon=True).start()
+
+    def maintain_stock():
+        if cargo_worker.dedicated():
+            return release_idle_cargo()
+        return stock_cargo_orders(background=True)
+
     threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings),
                      kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
-                             "maintain_cargo": lambda: stock_cargo_orders(background=True)},
+                             "maintain_cargo": maintain_stock},
                      daemon=True).start()
     threading.Thread(target=schedules.otto_watcher, args=(db, app.logger),
                      kwargs={"context": globals()}, daemon=True).start()
@@ -9489,6 +10055,26 @@ def start_background_workers():
     except Exception:
         app.logger.exception("Could not load the saved Interline partner network")
     threading.Thread(target=bridge.watcher, daemon=True).start()
+
+
+def serve_public(host, port):
+    try:
+        from waitress import serve
+    except ImportError:
+        print("\n  Public mode needs waitress:  pip install waitress\n")
+        raise SystemExit(1)
+
+    # Waitress strips untrusted forwarding headers before Flask sees the request.
+    # Caddy connects over loopback and preserves the original Host. Normalize only
+    # the scheme and client address from this single, protected backend hop.
+    proxy = {}
+    if host in ("127.0.0.1", "::1"):
+        proxy = dict(trusted_proxy=host, trusted_proxy_count=1,
+                     trusted_proxy_headers={"x-forwarded-proto", "x-forwarded-for"})
+    else:
+        app.logger.warning("PAC proxy headers are disabled without a numeric loopback PAC_HOST.")
+    return serve(app, host=host, port=port, threads=12, ident="PAC",
+                 clear_untrusted_proxy_headers=True, **proxy)
 
 
 if __name__ == "__main__":
@@ -9514,13 +10100,8 @@ if __name__ == "__main__":
     port = int(os.environ.get("PAC_PORT", "5050"))
     host = os.environ.get("PAC_HOST", "127.0.0.1")
     if PUBLIC_MODE:
-        try:
-            from waitress import serve as _serve
-        except ImportError:
-            print("\n  Public mode needs waitress:  pip install waitress\n")
-            raise SystemExit(1)
         print(f"\n  Pagani Air Cargo serving on {host}:{port} (public mode, behind a web server providing HTTPS)\n")
-        _serve(app, host=host, port=port, threads=12, ident="PAC")
+        serve_public(host, port)
     else:
         print(f"\n  Pagani Air Cargo ACARS running at http://localhost:{port}\n")
         app.run(host=host, port=port, debug=False, threaded=True)

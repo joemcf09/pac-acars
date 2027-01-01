@@ -72,15 +72,16 @@ def test_staff_analytics_and_dispatch_handoff():
                 extra = page.get_by_label(f"Select AWB {consolidation[2]}")
                 expect(extra).to_have_count(0)
                 summary = page.locator("[data-release-summary]")
+                details = summary.locator("[data-release-extra]")
 
                 def check_summary(quote):
                     def field(label, display):
                         expect(summary.get_by_text(label, exact=True).locator("..")).to_contain_text(display)
 
                     expect(summary).to_contain_text("Current release review")
-                    field("Selected AWBs", str(len(quote["shipments"])))
-                    field("Selected weight", f"{quote['payload_lbs']:,.0f} lb")
+                    field("Selected freight", f"{len(quote['shipments'])} AWBs · {quote['payload_lbs']:,.0f} lb")
                     field("Maximum allowable payload", f"{quote['room_lbs']:,.0f} lb")
+                    expect(details).to_have_js_property("open", True)
                     finance = quote["finance"]
                     assert finance["basis"] == "legacy" and finance["recognized_revenue"] == quote["revenue"]
                     field("Known freight revenue · incomplete" if finance["incomplete"] else "Estimated freight revenue",
@@ -92,6 +93,7 @@ def test_staff_analytics_and_dispatch_handoff():
                     field("Contribution on recorded basis", "Unavailable" if finance["incomplete"] else
                           ("-" if contribution < 0 else "") + f"${abs(contribution):,.0f}")
 
+                details.locator("summary").first.click()
                 check_summary(original_quote)
                 cargo_view.select_option("all")
                 expect(extra).not_to_be_checked()

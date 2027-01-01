@@ -31,7 +31,7 @@ INVITE_DAYS = 7
 API_KEY_USAGE_INTERVAL = 60
 
 # Requests anyone may make (the public pages: Home, Fleet, Handbook, applying, downloading PAC ACARS)
-PUBLIC_GET = ("/api/academy/", "/api/group/", "/api/conflict-zones", "/api/bootstrap", "/api/va/home", "/api/va/board", "/api/fleet", "/api/news", "/api/gallery",
+PUBLIC_GET = ("/api/academy/", "/api/group/", "/api/conflict-zones", "/api/bootstrap", "/api/va/home", "/api/va/board", "/api/fleet", "/api/news", "/api/site-updates", "/api/gallery",
               "/api/profile/photo", "/api/acars/app/download", "/api/auth/", "/api/live",
               "/api/bot/",   # the Discord bot's own API checks its secret itself (botlink.py)
               "/api/partner-photos", "/api/partner-photo/", "/api/public/roster", "/api/public/group-flight", "/api/public/track/", "/api/public/network", "/healthz",
@@ -252,6 +252,8 @@ def may_staff_path(con, pilot, path, method):
 
         if report_access(con, pilot, "ledger"):
             return True
+    if website_session and rule == "/api/staff/site-updates":
+        return scheduling_administrator(con, pilot)
     if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
         if scheduling_administrator(con, pilot):
             return True
@@ -273,6 +275,12 @@ def gatekeeper():
     """Runs before every request."""
     import company
     path, method = request.path, request.method
+    if request.blueprint == "planning_api":
+        return None  # the dedicated service credential is checked by the Planning API
+    if path.startswith("/api/"):
+        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "bearer" and bearer.startswith("pacp_"):
+            return jsonify(error="Planning credentials are only accepted by the Planning API."), 401
     # Public handbook rules contain no pilot records or credentials.
     if path == "/api/va/config" and method == "GET":
         return None
@@ -293,7 +301,8 @@ def gatekeeper():
         return jsonify(error="Sign in on the PAC website."), 401, {"Cache-Control": "private, no-store"}
     # These readers check the active web session and current grants inside their own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
-    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel"):
+    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
+                             "database_maintenance", "planning_admin"):
         return None
     p = current()
     if not p:

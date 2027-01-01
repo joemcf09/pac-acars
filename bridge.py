@@ -143,12 +143,16 @@ def _set_meta(con, key, value):
     con.execute("INSERT OR REPLACE INTO bridge_meta (key, value) VALUES (?,?)", (key, json.dumps(value)))
 
 
+def network_snapshot(con):
+    return _meta(con, "networks", {}) or {}
+
+
 def load_partners(con=None):
     """Members' networks as last read from the Bridge, for group.partner_cargo (also on start, before any sync)."""
     own = con is None
     con = con or C["db"]()
     try:
-        net = _meta(con, "networks", {}) or {}
+        net = network_snapshot(con)
         group.PARTNERS.update(members=net.get("members") or [], at=net.get("at") or 0)
     except Exception:
         pass
@@ -765,12 +769,76 @@ def _onward_route(routes, station, dest, lb=0):
     return None, None
 
 
+def partner_names():
+    names = {m.get("code"): m.get("name") for m in group.PARTNERS.get("members") or []}
+    names.setdefault("PRA", "Pagani Remote Aviation")
+    return names
+
+
+def outbound_view(con, me_id, now, names):
+    pieces = con.execute("""SELECT b.*, p.flight_number, p.filed_at, p.dep, p.arr, p.pilot_id,
+                                json_extract(p.detail, '$.dispatch.onward') AS onward,h.piece,h.otto_id,h.partner,h.arrived_at
+                            FROM bridge_pieces b LEFT JOIN pireps p ON p.id = b.pirep_id
+                            LEFT JOIN bridge_handoffs h ON b.ref=h.ref
+                            WHERE b.sent_at > ? ORDER BY b.sent_at DESC LIMIT 60""", (now - 45 * 86400,)).fetchall()
+    pids = {r["pilot_id"] for r in pieces if r["pilot_id"]}
+    pilot_names = {r["id"]: r["name"] for r in con.execute(
+        f"SELECT id, name FROM pilots WHERE id IN ({','.join('?' * len(pids))})", tuple(pids))} if pids else {}
+    outbound = []
+    for r in pieces:
+        try:
+            info = (json.loads(r["piece"]) if r["piece"] else
+                    next((c for c in json.loads(r["onward"] or "[]") if c.get("ref") == r["ref"]), {}))
+        except (TypeError, ValueError):
+            info = {}
+        status = r["status"] or "waiting"
+        gw = info.get("gateway") or r["arr"] or ""
+        partner = r["partner"] or info.get("partner") or ("PRA" if r["dest"] in (group.GATEWAYS.get(gw) or {}).get("strips", {}) else "")
+        outbound.append({"ref": r["ref"], "description": r["description"] or info.get("desc") or "Freight", "pcs": info.get("pcs"), "lb": info.get("lb"),
+                         "shc": [x for x in info.get("shc") or [] if x != "GEN"], "gateway": gw, "dest": r["dest"],
+                         "dest_name": info.get("dest_name") or group.strip_name(r["dest"]), "flight": r["flight_number"] or r["flight"],
+                         "flown_at": r["arrived_at"] or r["filed_at"] or r["sent_at"],
+                         "pilot": OTTO_OPERATOR if r["otto_id"] else _short_name(pilot_names.get(r["pilot_id"]), r["pilot_id"]),
+                         "mine": bool(me_id and r["pilot_id"] == me_id),
+                         "status": "delivered" if status == "delivered" else "on_way" if status == "claimed" else "waiting",
+                         "carrier": r["carrier_va"] or "", "carrier_name": names.get(r["carrier_va"]) or r["carrier_va"] or "",
+                         "carrier_flight": r["carrier_flight"] or "", "delivered_at": r["delivered_at"] or "",
+                         "updated": r["updated"] or r["sent_at"],
+                         "partner": partner, "fly_there": _members_for(gw, r["dest"]) or ([partner] if partner else [])})
+
+    for row in interline_handoffs.pending(con):
+        piece = json.loads(row["piece"])
+        outbound.append({"ref": row["ref"], "description": piece["description"], "gateway": piece["gateway"],
+                         "dest": piece["dest"], "dest_name": piece["dest_name"], "flight": piece["arrived_flight"],
+                         "flown_at": row["arrived_at"], "pilot": OTTO_OPERATOR if row["otto_id"] else "",
+                         "status": "sync_pending" if row["last_error"] else "handoff_pending",
+                         "lb": piece["lb"], "pcs": piece["pcs"], "shc": piece["shc"], "partner": row["partner"], "fly_there": [row["partner"]]})
+    outbound.sort(key=lambda item: item["flown_at"] or 0, reverse=True)
+    return outbound
+
+
+def member_view():
+    city = lambda i: ((C.get("airports") or {}).get(i) or {}).get("city") or group.strip_name(i)
+    members = []
+    for m in group.PARTNERS.get("members") or []:
+        gws = m.get("gateways") or {}
+        if m.get("code") == "PAC":
+            continue
+        members.append({"code": m.get("code"), "name": m.get("name") or m.get("code"), "site": m.get("site") or "",
+                        "gateways": [{"icao": g, "name": city(g), "dests": list(d or [])[:12], "more": max(0, len(d or []) - 12)}
+                                     for g, d in sorted(gws.items(), key=lambda kv: -len(kv[1] or []))][:6]})
+    members = [m for m in members if not (m["code"] == "PRA" and not m["gateways"])]   # PRA without a Bridge network: its strips below
+    if not any(m["code"] == "PRA" for m in members):
+        members.insert(0, {"code": "PRA", "name": "Pagani Remote Aviation", "site": "",
+                           "gateways": [{"icao": g, "name": x["region"], "dests": [], "more": 0} for g, x in group.GATEWAYS.items()]})
+    return members
+
+
 def interline_view(con, me_id=None, now=None):
     now = now or time.time()
     routes = C["routes"]()
     city = lambda i: ((C.get("airports") or {}).get(i) or {}).get("city") or group.strip_name(i)
-    names = {m.get("code"): m.get("name") for m in group.PARTNERS.get("members") or []}
-    names.setdefault("PRA", "Pagani Remote Aviation")
+    names = partner_names()
 
     waiting = []
     for b in con.execute("""SELECT i.bridge_id,i.shipment_id,i.from_va,i.gateway,i.dest,i.taken_at,i.status AS sync_status,
@@ -803,44 +871,9 @@ def interline_view(con, me_id=None, now=None):
                         "booked": bool(b["reserved_booking_key"]),
                         "route": {"id": route["id"], "from": at, "to": route["destination"]["icao"], "via": via} if route else None})
 
-    pieces = con.execute("""SELECT b.*, p.flight_number, p.filed_at, p.dep, p.arr, p.pilot_id,
-                                json_extract(p.detail, '$.dispatch.onward') AS onward,h.piece,h.otto_id,h.partner,h.arrived_at
-                            FROM bridge_pieces b LEFT JOIN pireps p ON p.id = b.pirep_id
-                            LEFT JOIN bridge_handoffs h ON b.ref=h.ref
-                            WHERE b.sent_at > ? ORDER BY b.sent_at DESC LIMIT 60""", (now - 45 * 86400,)).fetchall()
-    pids = {r["pilot_id"] for r in pieces if r["pilot_id"]}
-    pilot_names = {r["id"]: r["name"] for r in con.execute(
-        f"SELECT id, name FROM pilots WHERE id IN ({','.join('?' * len(pids))})", tuple(pids))} if pids else {}
-    outbound = []
-    for r in pieces:
-        try:
-            info = (json.loads(r["piece"]) if r["piece"] else
-                    next((c for c in json.loads(r["onward"] or "[]") if c.get("ref") == r["ref"]), {}))
-        except (TypeError, ValueError):
-            info = {}
-        status = r["status"] or "waiting"
-        gw = info.get("gateway") or r["arr"] or ""
-        partner = r["partner"] or info.get("partner") or ("PRA" if r["dest"] in (group.GATEWAYS.get(gw) or {}).get("strips", {}) else "")
-        outbound.append({"ref": r["ref"], "description": r["description"] or info.get("desc") or "Freight", "pcs": info.get("pcs"), "lb": info.get("lb"),
-                         "shc": [x for x in info.get("shc") or [] if x != "GEN"], "gateway": gw, "dest": r["dest"],
-                         "dest_name": info.get("dest_name") or group.strip_name(r["dest"]), "flight": r["flight_number"] or r["flight"],
-                         "flown_at": r["arrived_at"] or r["filed_at"] or r["sent_at"],
-                         "pilot": OTTO_OPERATOR if r["otto_id"] else _short_name(pilot_names.get(r["pilot_id"]), r["pilot_id"]),
-                         "mine": bool(me_id and r["pilot_id"] == me_id),
-                         "status": "delivered" if status == "delivered" else "on_way" if status == "claimed" else "waiting",
-                         "carrier": r["carrier_va"] or "", "carrier_name": names.get(r["carrier_va"]) or r["carrier_va"] or "",
-                         "carrier_flight": r["carrier_flight"] or "", "delivered_at": r["delivered_at"] or "",
-                         "updated": r["updated"] or r["sent_at"],
-                         "fly_there": _members_for(gw, r["dest"]) or ([partner] if partner else [])})
-
-    for row in interline_handoffs.pending(con):
-        piece = json.loads(row["piece"])
-        outbound.append({"ref": row["ref"], "description": piece["description"], "gateway": piece["gateway"],
-                         "dest": piece["dest"], "dest_name": piece["dest_name"], "flight": piece["arrived_flight"],
-                         "flown_at": row["arrived_at"], "pilot": OTTO_OPERATOR if row["otto_id"] else "",
-                         "status": "sync_pending" if row["last_error"] else "handoff_pending",
-                         "lb": piece["lb"], "pcs": piece["pcs"], "shc": piece["shc"], "fly_there": [row["partner"]]})
-    outbound.sort(key=lambda item: item["flown_at"] or 0, reverse=True)
+    outbound = outbound_view(con, me_id, now, names)
+    for item in outbound:
+        item.pop("partner", None)
     month = time.strftime("%Y-%m", time.gmtime(now))
     month_start = calendar.timegm(time.strptime(month + "-01", "%Y-%m-%d"))
     delivered = con.execute("SELECT COUNT(*) FROM bridge_pieces WHERE status='delivered' AND delivered_at LIKE ?", (month + "%",)).fetchone()[0] \
@@ -848,18 +881,7 @@ def interline_view(con, me_id=None, now=None):
     moving = con.execute("SELECT COUNT(*) FROM bridge_pieces WHERE status != 'delivered' AND status != 'released'").fetchone()[0] + sum(row["phase"] != "delivered" for row in waiting) + sum(
         row["status"] in ("sync_pending", "handoff_pending") for row in outbound)
 
-    members = []
-    for m in group.PARTNERS.get("members") or []:
-        gws = m.get("gateways") or {}
-        if m.get("code") == "PAC":
-            continue
-        members.append({"code": m.get("code"), "name": m.get("name") or m.get("code"), "site": m.get("site") or "",
-                        "gateways": [{"icao": g, "name": city(g), "dests": list(d or [])[:12], "more": max(0, len(d or []) - 12)}
-                                     for g, d in sorted(gws.items(), key=lambda kv: -len(kv[1] or []))][:6]})
-    members = [m for m in members if not (m["code"] == "PRA" and not m["gateways"])]   # PRA without a Bridge network: its strips below
-    if not any(m["code"] == "PRA" for m in members):
-        members.insert(0, {"code": "PRA", "name": "Pagani Remote Aviation", "site": "",
-                           "gateways": [{"icao": g, "name": x["region"], "dests": [], "more": 0} for g, x in group.GATEWAYS.items()]})
+    members = member_view()
     on, url, _ = _cfg()
     return {"enabled": on, "bridge_url": url, "stats": {"delivered_month": delivered, "moving": moving, "members": len(members) + 1},
             "waiting": waiting, "outbound": outbound, "members": members, "updated": STATUS.get("last_ok")}
@@ -873,6 +895,14 @@ def interline_page():
         return jsonify({"error": "Sign in to see Interline freight."}), 401
     con = C["db"]()
     try:
+        if request.args.get("workspace") == "marketplace":
+            from bridge_marketplace import marketplace
+
+            con.execute("BEGIN")
+            data = marketplace(con, me["id"], request.args, time.time())
+            if data is None:
+                return jsonify(error="Interline shipment not found."), 404
+            return jsonify(data), 200, {"Cache-Control": "private, no-store"}
         return jsonify(interline_view(con, me.get("id")))
     finally:
         con.close()

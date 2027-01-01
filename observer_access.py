@@ -36,7 +36,7 @@ SAFE_READ = _rules("""
 /api/staff/hoppie/audit /api/staff/hoppie/stations /api/staff/lanes
 /api/staff/maintenance/<int:iid>/context
 /api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
-/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id> /api/staff/otto/priorities /api/staff/otto/rotations /api/staff/otto/routings /api/staff/otto/navigation
+/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id> /api/staff/otto/priorities /api/staff/otto/fleet-locations /api/staff/otto/rotations /api/staff/otto/routings /api/staff/otto/navigation
 /api/staff/notifications
 /api/staff/personnel/directory /api/staff/personnel/links /api/staff/personnel/record/<subject>
 /api/staff/personnel/record/<subject>/<section> /api/staff/personnel/record/<subject>/flights/<int:report_id>
@@ -64,6 +64,7 @@ REDACTED_READ = _rules("""
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
 /api/staff/fleet-types/economics
+/api/staff/site-updates
 /api/staff/mx
 /api/staff/mx/activation
 /api/staff/mx/aircraft/<asset>
@@ -73,7 +74,8 @@ PRIVILEGED_READ = _rules("""
 /api/staff/mx/recommend
 /api/staff/finance/publications /api/staff/finance/publications/<key>
 /api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
-/api/staff/diagnostic-backups /api/staff/diagnostic-backups/progress
+/api/staff/diagnostic-backups /api/staff/diagnostic-backups/progress /api/staff/database-maintenance
+/api/staff/planning-api /api/staff/planning-api/contract
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
@@ -81,8 +83,8 @@ PRIVILEGED_READ = _rules("""
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id> /api/staff/cargo-demand/airport/<code>/inventory
 /api/staff/acmi/settings
-/api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules
-/api/staff/hoppie/flights /api/staff/hoppie/conversations
+/api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules /api/staff/otto/queue
+/api/staff/hoppie/flights /api/staff/hoppie/conversations /api/staff/hoppie/templates
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
 /api/staff/schedules/network-health
@@ -210,6 +212,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/airspace/refresh'),
     ('POST', '/api/staff/otto-policy'),
     ('POST', '/api/staff/otto/dispatch'),
+    ('POST', '/api/staff/otto/queue'),
     ('POST', '/api/staff/otto/loadsheet'),
     ('POST', '/api/staff/otto/plan'),
     ('POST', '/api/staff/otto/rotations'),
@@ -255,6 +258,11 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/applications/clear-old'),
     ('POST', '/api/staff/backup/restore'),
     ('POST', '/api/staff/backups'),
+    ('POST', '/api/staff/database-maintenance'),
+    ('POST', '/api/staff/planning-api'),
+    ('PATCH', '/api/staff/planning-api/config'),
+    ('PATCH', '/api/staff/planning-api/keys/<key_id>'),
+    ('POST', '/api/staff/planning-api/keys/<key_id>/<action>'),
     ('POST', '/api/staff/diagnostic-backups/analysis'),
     ('POST', '/api/staff/diagnostic-backups/download'),
     ('POST', '/api/staff/booking/release'),
@@ -305,6 +313,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/hoppie'),
     ('POST', '/api/staff/hoppie/review'),
     ('POST', '/api/staff/hoppie/send'),
+    ('POST', '/api/staff/hoppie/templates'),
     ('POST', '/api/staff/hoppie/stations/<station>'),
     ('POST', '/api/staff/letter/send'),
     ('POST', '/api/staff/liveries'),
@@ -320,6 +329,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/holiday-logos'),
     ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
+    ('POST', '/api/staff/site-updates'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
     ('POST', '/api/staff/pilots/<pid>/signin-link'),
     ('POST', '/api/staff/pra-pass'),
