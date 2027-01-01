@@ -108,6 +108,7 @@ def view(detail):
     unload = (mission.get("soc_rotation") or {}).get("unload") or (mission.get("destination") or {}).get("icao")
     routing = booking.get("otto_cargo_routing") or {}
     return dict(deck=manifest.get("deck"), positions=manifest["positions"], totals=manifest["totals"],
+                uld_handling_policy_version=manifest.get("uld_handling_policy_version"),
                 retained_buildup=manifest.get("retained_buildup", False),
                 shipments=[dict(awb=item["awb"], id=item.get("shipment_id"), contents=item.get("contents"),
                                 pieces=item.get("pieces"), weight_lbs=item.get("weight_lbs"),

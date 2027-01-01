@@ -131,7 +131,7 @@ def run(args, data):
 
     results = []
     cpu, elapsed = time.process_time(), time.perf_counter()
-    for count in SIZES:
+    for count in (() if args.mixed_only else SIZES):
         with closing(app.db()) as con, con:
             con.execute("""UPDATE cargo_shipments SET current_station=CASE WHEN id<=? THEN origin ELSE 'ZZZZ' END
                 WHERE id>=? AND id<=? AND reserved_booking_key IS NULL""", (ids[count-1], ids[0], ids[-1]))
@@ -216,6 +216,7 @@ if __name__ == "__main__":
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=12)
+    parser.add_argument("--mixed-only", action="store_true", help="Repeat the mixed workload at full fixture size.")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()
     if args.repeats < 1 or args.output.exists():

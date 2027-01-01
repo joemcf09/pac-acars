@@ -21,7 +21,8 @@ def arrival_units(dispatch, shipments, station):
     onward = {row["awb"] for row in shipments if (row.get("destination") or {}).get("icao") != station}
     evidence = {}
     for position in dispatch.get("positions", ()):
-        if (position.get("uld") in ("BULK", "COMPACT") or position.get("protected_equipment")
+        intact = position.get("warehouse_action") == "intact_transfer"
+        if (position.get("uld") in ("BULK", "COMPACT") or position.get("protected_equipment") and not intact
                 or position.get("commercial_unload") != station
                 or position.get("consolidation_restriction") not in (None, "intact_transfer")):
             continue
@@ -34,7 +35,8 @@ def arrival_units(dispatch, shipments, station):
             evidence.setdefault(awb, {"units": [], "expected": []})["expected"].append(position["unit"])
         evidence[min(awbs)]["units"].append(dict(
             unit=position["unit"], uld=position["uld"], tare_lbs=position["tare_lbs"],
-            height_in=layout["height_in"], contour=layout.get("contour"),
+            height_in=position["max_piece_height_in"] if intact else layout["height_in"],
+            contour=layout.get("contour"),
             allocations=[{key: line[key] for key in ("awb", "weight_lbs", "pieces", "volume_m3")}
                          for line in units]))
     return evidence

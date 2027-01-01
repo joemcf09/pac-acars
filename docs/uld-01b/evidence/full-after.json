@@ -1,0 +1,754 @@
+{
+  "revision": "33ad29b96e8e93abda3220954436ed5a8eb8033d",
+  "samples": [
+    {
+      "inventory": 25,
+      "timing": {
+        "manual_increment": {
+          "samples": 36,
+          "median_ms": 40.768,
+          "p95_ms": 86.095,
+          "p99_ms": 120.884,
+          "max_ms": 120.884
+        },
+        "automatic": {
+          "samples": 12,
+          "median_ms": 149.996,
+          "p95_ms": 162.618,
+          "p99_ms": 162.618,
+          "max_ms": 162.618
+        }
+      },
+      "allocation": {
+        "awbs": 26,
+        "net_lbs": 61771,
+        "gross_lbs": 64686,
+        "positions": 11,
+        "lower_positions": 0,
+        "tare_lbs": 2915,
+        "cube": {
+          "capacity_m3": 587.46,
+          "occupied_m3": 90.84,
+          "ok": true
+        },
+        "homogeneous": 11,
+        "intact": 0,
+        "rebuilt": 0,
+        "weight_utilization": 0.2876211649622054
+      }
+    },
+    {
+      "inventory": 100,
+      "timing": {
+        "manual_increment": {
+          "samples": 36,
+          "median_ms": 43.728,
+          "p95_ms": 88.006,
+          "p99_ms": 91.51,
+          "max_ms": 91.51
+        },
+        "automatic": {
+          "samples": 12,
+          "median_ms": 1146.199,
+          "p95_ms": 1218.152,
+          "p99_ms": 1218.152,
+          "max_ms": 1218.152
+        }
+      },
+      "allocation": {
+        "awbs": 84,
+        "net_lbs": 178554,
+        "gross_lbs": 188359,
+        "positions": 37,
+        "lower_positions": 10,
+        "tare_lbs": 9805,
+        "cube": {
+          "capacity_m3": 587.46,
+          "occupied_m3": 249.68,
+          "ok": true
+        },
+        "homogeneous": 37,
+        "intact": 0,
+        "rebuilt": 0,
+        "weight_utilization": 0.8375233437083148
+      }
+    },
+    {
+      "inventory": 250,
+      "timing": {
+        "manual_increment": {
+          "samples": 36,
+          "median_ms": 51.303,
+          "p95_ms": 90.725,
+          "p99_ms": 105.086,
+          "max_ms": 105.086
+        },
+        "automatic": {
+          "samples": 12,
+          "median_ms": 1840.858,
+          "p95_ms": 1900.27,
+          "p99_ms": 1900.27,
+          "max_ms": 1900.27
+        }
+      },
+      "allocation": {
+        "awbs": 117,
+        "net_lbs": 181615,
+        "gross_lbs": 191420,
+        "positions": 37,
+        "lower_positions": 10,
+        "tare_lbs": 9805,
+        "cube": {
+          "capacity_m3": 587.46,
+          "occupied_m3": 251.4,
+          "ok": true
+        },
+        "homogeneous": 37,
+        "intact": 0,
+        "rebuilt": 0,
+        "weight_utilization": 0.8511338372610049
+      }
+    },
+    {
+      "inventory": 640,
+      "timing": {
+        "manual_increment": {
+          "samples": 36,
+          "median_ms": 71.524,
+          "p95_ms": 126.8,
+          "p99_ms": 144.936,
+          "max_ms": 144.936
+        },
+        "automatic": {
+          "samples": 12,
+          "median_ms": 3084.91,
+          "p95_ms": 3242.304,
+          "p99_ms": 3242.304,
+          "max_ms": 3242.304
+        }
+      },
+      "allocation": {
+        "awbs": 151,
+        "net_lbs": 179108,
+        "gross_lbs": 188913,
+        "positions": 37,
+        "lower_positions": 10,
+        "tare_lbs": 9805,
+        "cube": {
+          "capacity_m3": 587.46,
+          "occupied_m3": 250.07,
+          "ok": true
+        },
+        "homogeneous": 37,
+        "intact": 0,
+        "rebuilt": 0,
+        "weight_utilization": 0.8399866607381058
+      }
+    },
+    {
+      "inventory": 1000,
+      "timing": {
+        "manual_increment": {
+          "samples": 36,
+          "median_ms": 92.044,
+          "p95_ms": 175.588,
+          "p99_ms": 185.713,
+          "max_ms": 185.713
+        },
+        "automatic": {
+          "samples": 12,
+          "median_ms": 3184.414,
+          "p95_ms": 3286.057,
+          "p99_ms": 3286.057,
+          "max_ms": 3286.057
+        }
+      },
+      "allocation": {
+        "awbs": 152,
+        "net_lbs": 179758,
+        "gross_lbs": 189563,
+        "positions": 37,
+        "lower_positions": 10,
+        "tare_lbs": 9805,
+        "cube": {
+          "capacity_m3": 587.46,
+          "occupied_m3": 250.64,
+          "ok": true
+        },
+        "homogeneous": 37,
+        "intact": 0,
+        "rebuilt": 0,
+        "weight_utilization": 0.8428768341485104
+      }
+    }
+  ],
+  "mixed": {
+    "acars_live": {
+      "samples": 48,
+      "median_ms": 17.449,
+      "p95_ms": 41.262,
+      "p99_ms": 120.79,
+      "max_ms": 120.79
+    },
+    "live_position": {
+      "samples": 48,
+      "median_ms": 13.451,
+      "p95_ms": 43.439,
+      "p99_ms": 130.789,
+      "max_ms": 130.789
+    },
+    "otto_plan": {
+      "samples": 2,
+      "median_ms": 213.577,
+      "p95_ms": 299.065,
+      "p99_ms": 299.065,
+      "max_ms": 299.065
+    },
+    "stock": {
+      "samples": 2,
+      "median_ms": 326.511,
+      "p95_ms": 386.455,
+      "p99_ms": 386.455,
+      "max_ms": 386.455
+    },
+    "otto_queue": {
+      "samples": 2,
+      "median_ms": 127.976,
+      "p95_ms": 145.538,
+      "p99_ms": 145.538,
+      "max_ms": 145.538
+    },
+    "acars_checkpoint": {
+      "samples": 48,
+      "median_ms": 42.767,
+      "p95_ms": 111.953,
+      "p99_ms": 391.168,
+      "max_ms": 391.168
+    },
+    "human_preview": {
+      "samples": 24,
+      "median_ms": 162.477,
+      "p95_ms": 452.204,
+      "p99_ms": 529.938,
+      "max_ms": 529.938
+    },
+    "otto_commit": {
+      "samples": 2,
+      "median_ms": 95.906,
+      "p95_ms": 137.41,
+      "p99_ms": 137.41,
+      "max_ms": 137.41
+    },
+    "human_booking": {
+      "samples": 4,
+      "median_ms": 288.79,
+      "p95_ms": 348.358,
+      "p99_ms": 348.358,
+      "max_ms": 348.358
+    },
+    "human_release": {
+      "samples": 4,
+      "median_ms": 57.953,
+      "p95_ms": 66.846,
+      "p99_ms": 66.846,
+      "max_ms": 66.846
+    }
+  },
+  "windows": [
+    {
+      "created": 2,
+      "withdrawn": 0,
+      "embargoed": [],
+      "season": 0,
+      "stations_visited": 32
+    },
+    {
+      "created": 1,
+      "withdrawn": 0,
+      "embargoed": [],
+      "season": 0,
+      "stations_visited": 32
+    }
+  ],
+  "errors": {},
+  "sqlite": [
+    {
+      "actor": "acars_checkpoint",
+      "phase": "commit",
+      "calls": 48,
+      "total_ms": 382.197,
+      "max_ms": 80.364
+    },
+    {
+      "actor": "acars_checkpoint",
+      "phase": "insert",
+      "calls": 48,
+      "total_ms": 1018.318,
+      "max_ms": 243.178
+    },
+    {
+      "actor": "acars_checkpoint",
+      "phase": "select",
+      "calls": 96,
+      "total_ms": 657.455,
+      "max_ms": 56.222
+    },
+    {
+      "actor": "acars_checkpoint",
+      "phase": "write_transaction",
+      "calls": 48,
+      "total_ms": 383.734,
+      "max_ms": 80.401
+    },
+    {
+      "actor": "acars_live",
+      "phase": "select",
+      "calls": 192,
+      "total_ms": 626.307,
+      "max_ms": 29.693
+    },
+    {
+      "actor": "background",
+      "phase": "begin",
+      "calls": 2,
+      "total_ms": 0.146,
+      "max_ms": 0.08
+    },
+    {
+      "actor": "background",
+      "phase": "commit",
+      "calls": 2,
+      "total_ms": 3.081,
+      "max_ms": 1.71
+    },
+    {
+      "actor": "background",
+      "phase": "create",
+      "calls": 2,
+      "total_ms": 4.72,
+      "max_ms": 2.482
+    },
+    {
+      "actor": "background",
+      "phase": "fetchall",
+      "calls": 2,
+      "total_ms": 0.011,
+      "max_ms": 0.007
+    },
+    {
+      "actor": "background",
+      "phase": "insert",
+      "calls": 8,
+      "total_ms": 0.832,
+      "max_ms": 0.247
+    },
+    {
+      "actor": "background",
+      "phase": "read_transaction",
+      "calls": 2,
+      "total_ms": 25.987,
+      "max_ms": 16.201
+    },
+    {
+      "actor": "background",
+      "phase": "select",
+      "calls": 12,
+      "total_ms": 50.748,
+      "max_ms": 15.701
+    },
+    {
+      "actor": "background",
+      "phase": "transaction_exit",
+      "calls": 2,
+      "total_ms": 0.056,
+      "max_ms": 0.031
+    },
+    {
+      "actor": "background",
+      "phase": "update",
+      "calls": 2,
+      "total_ms": 0.099,
+      "max_ms": 0.053
+    },
+    {
+      "actor": "background",
+      "phase": "write_transaction",
+      "calls": 2,
+      "total_ms": 4.235,
+      "max_ms": 2.294
+    },
+    {
+      "actor": "human_booking",
+      "phase": "commit",
+      "calls": 4,
+      "total_ms": 19.795,
+      "max_ms": 9.759
+    },
+    {
+      "actor": "human_booking",
+      "phase": "fetchall",
+      "calls": 12,
+      "total_ms": 0.068,
+      "max_ms": 0.019
+    },
+    {
+      "actor": "human_booking",
+      "phase": "insert",
+      "calls": 12,
+      "total_ms": 2.075,
+      "max_ms": 0.425
+    },
+    {
+      "actor": "human_booking",
+      "phase": "select",
+      "calls": 188,
+      "total_ms": 739.681,
+      "max_ms": 81.0
+    },
+    {
+      "actor": "human_booking",
+      "phase": "update",
+      "calls": 4,
+      "total_ms": 3.978,
+      "max_ms": 1.893
+    },
+    {
+      "actor": "human_booking",
+      "phase": "write_transaction",
+      "calls": 4,
+      "total_ms": 73.715,
+      "max_ms": 22.153
+    },
+    {
+      "actor": "human_booking",
+      "phase": "writer_acquire",
+      "calls": 4,
+      "total_ms": 104.305,
+      "max_ms": 103.93
+    },
+    {
+      "actor": "human_preview",
+      "phase": "fetchall",
+      "calls": 171,
+      "total_ms": 251.045,
+      "max_ms": 59.617
+    },
+    {
+      "actor": "human_preview",
+      "phase": "select",
+      "calls": 843,
+      "total_ms": 2175.521,
+      "max_ms": 95.382
+    },
+    {
+      "actor": "human_release",
+      "phase": "commit",
+      "calls": 4,
+      "total_ms": 50.662,
+      "max_ms": 25.893
+    },
+    {
+      "actor": "human_release",
+      "phase": "delete",
+      "calls": 4,
+      "total_ms": 0.794,
+      "max_ms": 0.278
+    },
+    {
+      "actor": "human_release",
+      "phase": "fetchall",
+      "calls": 4,
+      "total_ms": 0.027,
+      "max_ms": 0.009
+    },
+    {
+      "actor": "human_release",
+      "phase": "insert",
+      "calls": 8,
+      "total_ms": 1.201,
+      "max_ms": 0.21
+    },
+    {
+      "actor": "human_release",
+      "phase": "select",
+      "calls": 44,
+      "total_ms": 117.788,
+      "max_ms": 19.705
+    },
+    {
+      "actor": "human_release",
+      "phase": "update",
+      "calls": 4,
+      "total_ms": 1.118,
+      "max_ms": 0.351
+    },
+    {
+      "actor": "human_release",
+      "phase": "write_transaction",
+      "calls": 4,
+      "total_ms": 104.012,
+      "max_ms": 37.278
+    },
+    {
+      "actor": "human_release",
+      "phase": "writer_acquire",
+      "calls": 4,
+      "total_ms": 0.075,
+      "max_ms": 0.034
+    },
+    {
+      "actor": "live_position",
+      "phase": "select",
+      "calls": 144,
+      "total_ms": 688.548,
+      "max_ms": 96.108
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "begin",
+      "calls": 2,
+      "total_ms": 0.006,
+      "max_ms": 0.003
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "commit",
+      "calls": 8,
+      "total_ms": 27.812,
+      "max_ms": 10.57
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "fetchall",
+      "calls": 6,
+      "total_ms": 9.395,
+      "max_ms": 3.619
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "insert",
+      "calls": 8,
+      "total_ms": 0.73,
+      "max_ms": 0.279
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "pragma",
+      "calls": 8,
+      "total_ms": 0.093,
+      "max_ms": 0.023
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "read_transaction",
+      "calls": 2,
+      "total_ms": 82.583,
+      "max_ms": 44.304
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "rollback",
+      "calls": 2,
+      "total_ms": 0.014,
+      "max_ms": 0.008
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "select",
+      "calls": 208,
+      "total_ms": 55.385,
+      "max_ms": 12.645
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "update",
+      "calls": 12,
+      "total_ms": 20.968,
+      "max_ms": 18.726
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "write_transaction",
+      "calls": 8,
+      "total_ms": 75.563,
+      "max_ms": 54.545
+    },
+    {
+      "actor": "otto_commit",
+      "phase": "writer_acquire",
+      "calls": 4,
+      "total_ms": 0.05,
+      "max_ms": 0.017
+    },
+    {
+      "actor": "otto_plan",
+      "phase": "begin",
+      "calls": 2,
+      "total_ms": 0.066,
+      "max_ms": 0.06
+    },
+    {
+      "actor": "otto_plan",
+      "phase": "fetchall",
+      "calls": 7,
+      "total_ms": 79.573,
+      "max_ms": 41.324
+    },
+    {
+      "actor": "otto_plan",
+      "phase": "read_transaction",
+      "calls": 2,
+      "total_ms": 377.24,
+      "max_ms": 268.811
+    },
+    {
+      "actor": "otto_plan",
+      "phase": "select",
+      "calls": 89,
+      "total_ms": 80.198,
+      "max_ms": 14.555
+    },
+    {
+      "actor": "otto_plan",
+      "phase": "transaction_exit",
+      "calls": 2,
+      "total_ms": 0.052,
+      "max_ms": 0.034
+    },
+    {
+      "actor": "otto_queue",
+      "phase": "commit",
+      "calls": 2,
+      "total_ms": 19.342,
+      "max_ms": 9.841
+    },
+    {
+      "actor": "otto_queue",
+      "phase": "insert",
+      "calls": 4,
+      "total_ms": 0.958,
+      "max_ms": 0.489
+    },
+    {
+      "actor": "otto_queue",
+      "phase": "pragma",
+      "calls": 2,
+      "total_ms": 0.538,
+      "max_ms": 0.32
+    },
+    {
+      "actor": "otto_queue",
+      "phase": "select",
+      "calls": 26,
+      "total_ms": 46.757,
+      "max_ms": 16.801
+    },
+    {
+      "actor": "otto_queue",
+      "phase": "write_transaction",
+      "calls": 2,
+      "total_ms": 39.187,
+      "max_ms": 19.953
+    },
+    {
+      "actor": "otto_queue",
+      "phase": "writer_acquire",
+      "calls": 2,
+      "total_ms": 147.239,
+      "max_ms": 93.663
+    },
+    {
+      "actor": "stock",
+      "phase": "begin",
+      "calls": 2,
+      "total_ms": 0.004,
+      "max_ms": 0.002
+    },
+    {
+      "actor": "stock",
+      "phase": "commit",
+      "calls": 2,
+      "total_ms": 14.985,
+      "max_ms": 10.028
+    },
+    {
+      "actor": "stock",
+      "phase": "create",
+      "calls": 27,
+      "total_ms": 4.603,
+      "max_ms": 1.959
+    },
+    {
+      "actor": "stock",
+      "phase": "fetchall",
+      "calls": 21,
+      "total_ms": 0.02,
+      "max_ms": 0.001
+    },
+    {
+      "actor": "stock",
+      "phase": "insert",
+      "calls": 11,
+      "total_ms": 8.34,
+      "max_ms": 5.187
+    },
+    {
+      "actor": "stock",
+      "phase": "pragma",
+      "calls": 13,
+      "total_ms": 0.361,
+      "max_ms": 0.114
+    },
+    {
+      "actor": "stock",
+      "phase": "read_transaction",
+      "calls": 2,
+      "total_ms": 21.976,
+      "max_ms": 12.87
+    },
+    {
+      "actor": "stock",
+      "phase": "rollback",
+      "calls": 2,
+      "total_ms": 0.009,
+      "max_ms": 0.006
+    },
+    {
+      "actor": "stock",
+      "phase": "select",
+      "calls": 95,
+      "total_ms": 214.685,
+      "max_ms": 84.639
+    },
+    {
+      "actor": "stock",
+      "phase": "update",
+      "calls": 3,
+      "total_ms": 5.446,
+      "max_ms": 4.992
+    },
+    {
+      "actor": "stock",
+      "phase": "with",
+      "calls": 3,
+      "total_ms": 28.624,
+      "max_ms": 16.671
+    },
+    {
+      "actor": "stock",
+      "phase": "write_transaction",
+      "calls": 2,
+      "total_ms": 544.796,
+      "max_ms": 335.748
+    },
+    {
+      "actor": "stock",
+      "phase": "writer_acquire",
+      "calls": 2,
+      "total_ms": 0.03,
+      "max_ms": 0.017
+    }
+  ],
+  "peak_rss_kib": 225552,
+  "cpu_percent": 101.75
+}

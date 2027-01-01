@@ -6747,7 +6747,8 @@ def plan_loadsheet():
     ls, lim = paper["loadsheet"], paper["limits"]
     checks = dispatch.loadsheet_checks(ls, lim)
     keep = ("ferry", "aircraft", "aircraft_name", "icao", "tail", "origin", "destination", "deck", "positions", "dg", "shc",
-            "totals", "shipments", "onward", "international", "block_min", "retained_buildup")
+            "totals", "shipments", "onward", "international", "block_min", "retained_buildup",
+            "uld_handling_policy_version")
     out = {k: d.get(k) for k in keep}
     transfer_awbs = {sh.get("awb") for sh in d.get("shipments") or [] if sh.get("transfer")}
     out["positions"] = [dict(p, transfer=p.get("awb") in transfer_awbs, key=dispatch.unit_key(p)) for p in d.get("positions") or []]

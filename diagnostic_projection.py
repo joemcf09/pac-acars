@@ -85,7 +85,8 @@ EXCLUSION = obj("awb:awb origin:airport destination:airport gross_weight_lbs kin
 EQUIPMENT_LIMIT = obj("gross_lbs tare_lbs cube_m3")
 POSITION_LIMIT = obj("compartment:uld_compartment height_in", equipment=("map", "uld_type", EQUIPMENT_LIMIT))
 COMPARTMENT_LIMIT = obj("positions gross_lbs volume_m3 independent_weight_limit_lbs")
-DISPATCH = obj("flight:flight flight_number:flight uld_catalogue_version:catalogue_version retained_buildup",
+DISPATCH = obj("flight:flight flight_number:flight uld_catalogue_version:catalogue_version "
+               "uld_handling_policy_version:catalogue_version retained_buildup",
                origin=AIRPORT, destination=AIRPORT, shipments=[MANIFEST_LINE],
                positions=[POSITION], dg=[DG_ENTRY], offloaded_cargo=[MANIFEST_LINE],
                uld_position_limits=("map", "uld_position", POSITION_LIMIT),

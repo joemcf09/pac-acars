@@ -219,7 +219,7 @@ def restriction(item, source, codes=None):
 
 
 def consolidation_status(item):
-    return selection_handling(item)["consolidation"]
+    return dict(selection_handling(item)["consolidation"], policy_version=HANDLING_POLICY_VERSION)
 
 
 def selection_handling(item, *, assess=True):
@@ -231,7 +231,7 @@ def selection_handling(item, *, assess=True):
     reasons = [restriction(item, source, codes) for source, codes in entries]
     restricted = sorted({RESTRICTIONS[reason] for reason in reasons if reason})
     return dict(shc=codes, consolidation=dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons),
-                                               reasons=restricted, policy_version=HANDLING_POLICY_VERSION))
+                                               reasons=restricted))
 
 
 def shared_key(item, source, across_awbs, unload=None):

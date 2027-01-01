@@ -57,7 +57,7 @@ ROUTE_FIXTURES = [
 
 @pytest.mark.parametrize(("aircraft", "origin", "unload", "final"), ROUTE_FIXTURES)
 def test_mixed_density_and_common_unload_on_every_aircraft(aircraft, origin, unload, final):
-    mission = dict(id="ULD-01B-FIXTURE", origin={"icao": origin}, destination={"icao": unload},
+    mission = dict(id="ULD-01B-FIXTURE", title="Controlled fleet fixture", origin={"icao": origin}, destination={"icao": unload},
                    payload_lbs=0, unified_persistent_cargo=True, category="Scheduled")
     plan = dict(mission=mission, aircraft=aircraft, requested_at=1798632000, flight_number="ULD-01B-FIXTURE",
                 manifest_seed="Regional ULD fixture")
@@ -78,15 +78,16 @@ def test_commercial_warehouse_custody_and_breakdown():
     import app
 
     now = datetime(2026, 12, 30, 12, tzinfo=timezone.utc).timestamp()
-    origin, hub, final = "VHHH", "PANC", "KCVG"
+    origin, hub, onward_hub, final = "VHHH", "PANC", "KCVG", "EDDP"
     items = [parcel(n, 1_000, 2, origin=origin, destination=final) for n in range(3)]
     for item in items:
-        item["data"]["organic_export_path"] = [hub, final]
+        item["data"]["organic_export_path"] = [hub, onward_hub, final]
     records, _, _ = stock_items(app, now, items, "B77F")
     ids = [record[1] for record in records]
     route = dict(app.ROUTES["PAC7001"], unified_persistent_cargo=True)
     onward = dict(app.ROUTES["PAC7008"], unified_persistent_cargo=True)
-    route["payload_lbs"] = onward["payload_lbs"] = 0
+    last = dict(app.ROUTES["PAC3023"], unified_persistent_cargo=True)
+    route["payload_lbs"] = onward["payload_lbs"] = last["payload_lbs"] = 0
 
     def booking(mission, clock, aircraft="B77F"):
         return dict(mission=mission, requested_at=clock, aircraft=aircraft,
@@ -114,8 +115,8 @@ def test_commercial_warehouse_custody_and_breakdown():
             "SELECT current_station,status,reserved_booking_key FROM cargo_shipments"))
         assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL'").fetchone()[0] == 3
 
-        human = cargo_network.selected_transfers(con, ids, hub, final, routes, mission=onward)
-        otto = otto_cargo.shipments(con, hub, final, routes, now + 121, otto_cargo.ROUTE_COMPATIBLE,
+        human = cargo_network.selected_transfers(con, ids, hub, onward_hub, routes, mission=onward)
+        otto = otto_cargo.shipments(con, hub, onward_hub, routes, now + 121, otto_cargo.ROUTE_COMPATIBLE,
                                     mission=onward, shipment_ids=ids)
         assert all(item.get("commercial_uld") for item in human)
         assert sum(len(item["commercial_uld"]["units"]) for item in human) == 1
@@ -137,8 +138,18 @@ def test_commercial_warehouse_custody_and_breakdown():
 
         cargo_network.register_booking(con, continued, "PAC0001", now=now + 160)
         key = cargo_network.booking_cargo_key(continued, "PAC0001")
-        cargo_network.record_arrival(con, continued, loaded["shipments"], {"arr": final, "status": "Delivered"},
-                                     key, "uld-test-outbound", now + 300)
+        cargo_network.record_arrival(con, continued, loaded["shipments"], {"arr": onward_hub, "status": "Delivered"},
+                                     key, "uld-test-second-hub", now + 300)
+        selected = cargo_network.selected_transfers(con, ids, onward_hub, final, routes, mission=last)
+        delivery = booking(last, now + 500)
+        final_load = pack(delivery, selected)
+        assert final_load["positions"][0]["unit"] == built["unit"]
+        assert final_load["positions"][0]["warehouse_action"] == "intact_transfer"
+        assert final_load["totals"] == inbound_load["totals"]
+        cargo_network.register_booking(con, delivery, "PAC0001", now=now + 500)
+        key = cargo_network.booking_cargo_key(delivery, "PAC0001")
+        cargo_network.record_arrival(con, delivery, final_load["shipments"], {"arr": final, "status": "Delivered"},
+                                     key, "uld-test-outbound", now + 700)
         assert all(tuple(r) == (final, "DELIVERED", None) for r in con.execute(
             "SELECT current_station,status,reserved_booking_key FROM cargo_shipments"))
-        assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL'").fetchone()[0] == 6
+        assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL'").fetchone()[0] == 9
