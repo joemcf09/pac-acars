@@ -32,7 +32,7 @@ SAFE_READ = _rules("""
 /api/staff/discord-bot /api/staff/engagement/roster /api/staff/events
 /api/staff/featured-shipments /api/staff/fleet-catalog /api/staff/fleet-recs
 /api/staff/fleet-types /api/staff/flight-incidents/<int:iid>/evidence
-/api/staff/flight-ops /api/staff/growth /api/staff/hoppie
+/api/staff/flight-ops /api/staff/flight-ops/<pid>/booking /api/staff/growth /api/staff/hoppie
 /api/staff/hoppie/audit /api/staff/hoppie/stations /api/staff/lanes
 /api/staff/maintenance/<int:iid>/context
 /api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
@@ -79,7 +79,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
-/api/staff/roster.csv /api/staff/features
+/api/staff/roster.csv /api/staff/features /api/staff/booking-expiration
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id> /api/staff/cargo-demand/airport/<code>/inventory
 /api/staff/acmi/settings
@@ -302,6 +302,8 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/flight-incidents'),
     ('POST', '/api/staff/flight-incidents/<int:iid>/close'),
     ('POST', '/api/staff/flight-incidents/<int:iid>/goodwill'),
+    ('POST', '/api/staff/booking-expiration'),
+    ('POST', '/api/staff/flight-ops/<pid>/extend'),
     ('POST', '/api/staff/flight-ops/<pid>/intervene'),
     ('POST', '/api/staff/fuel'),
     ('POST', '/api/staff/fuel/preview'),

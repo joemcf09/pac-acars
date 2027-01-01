@@ -185,12 +185,17 @@ def register(app, context):
             except FileNotFoundError:
                 wal_bytes = 0
             return {"journal_mode": journal, "wal_bytes": wal_bytes, "sqlite": sqlite3.sqlite_version, "pirep_telemetry": telemetry}
+        def booking_expiration_health():
+            import booking_expiration
+            with closing(context["db"]()) as con:
+                return booking_expiration.health(con)
         response=jsonify({'checked_at':now,'worker':safe(lambda:worker_health(context['DATA'],now)),
                           'boards':safe(lambda:board_health(context['DB_PATH'],now)),
                           'discord':safe(discord),'backups':safe(lambda:backup_health(context['BACKUP_DIR'],now)),
                           'timetable':safe(timetable),
                           'logbook':safe(logbook), 'otto_worker':schedules.WORKER_HEALTH.get("otto_last_poll"),
-                          'background_workers':background_health.all_workers(),
+                           'background_workers':background_health.all_workers(),
+                          'booking_expiration':safe(booking_expiration_health),
                           'vatsim':safe(lambda:vatsim_readiness(context['DB_PATH'],context['filing_icao'](),now))})
         response.headers['Cache-Control']='private, no-store'
         return response

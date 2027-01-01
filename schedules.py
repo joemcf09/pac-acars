@@ -1149,16 +1149,19 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
 
 
 def timetable_watcher(db, logger, maintain_bookings=None, *,
-                      maintain_campaigns=None, maintain_cargo=None, monotonic=None, sleep=None):
+                      maintain_campaigns=None, maintain_cargo=None, booking_expiration=None,
+                      booking_interval=None, monotonic=None, sleep=None):
     """Run each existing task on its own deadline, isolating failures and retries."""
     global _maintenance_failed
     monotonic = monotonic or time.monotonic
     sleep = sleep or time.sleep
     tracker = worker_health.Worker("maintenance", "Timetable and cargo maintenance", monotonic=monotonic, wall=time.time)
+    from booking_expiration import TASK as expiry_task
     tasks = {
         name: fn for name, fn in (
             ("Timetable", lambda: maintain_timetable(db, clock=time.time, logger=logger)),
             ("Dated booking", maintain_bookings),
+            (expiry_task, booking_expiration),
             ("Cargo campaign", maintain_campaigns),
             ("Cargo stocking", maintain_cargo),
         ) if fn is not None
@@ -1175,7 +1178,9 @@ def timetable_watcher(db, logger, maintain_bookings=None, *,
                 interrupted = False
                 try:
                     result = fn()
-                    if result is False:
+                    if isinstance(result, worker_health.Outcome):
+                        outcome = result
+                    elif result is False:
                         outcome = worker_health.Outcome("retry", "Task did not finish this pass")
                     elif name == "Cargo stocking" and result is None:
                         outcome = worker_health.Outcome("retry", "Stocking check failed")
@@ -1187,7 +1192,13 @@ def timetable_watcher(db, logger, maintain_bookings=None, *,
                     outcome = worker_health.Outcome("retry", type(exc).__name__)
                 if name == "Timetable":
                     _maintenance_failed = interrupted
-                deadlines[name] = monotonic() + (MAINTENANCE_RETRY_S if outcome else TIMETABLE_INTERVAL_S)
+                delay = MAINTENANCE_RETRY_S if outcome else TIMETABLE_INTERVAL_S
+                if name == expiry_task and booking_interval is not None:
+                    try:
+                        delay = booking_interval()
+                    except Exception:
+                        logger.exception("Could not read the booking expiration schedule")
+                deadlines[name] = monotonic() + delay
                 tracker.finish(name, outcome, deadlines[name])
             sleep(max(0, min(deadlines.values())-monotonic()))
     finally:

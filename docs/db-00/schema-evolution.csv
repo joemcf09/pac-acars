@@ -1,0 +1,152 @@
+upstream_commit,author_date,subject,changed_ddl_source
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),cargo_admission.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),cargo_daily.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),cargo_departures.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),cargo_network.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),cargo_retention.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),otto_queue.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),otto_state.py
+dfbbf2646f5b9f5e1d3ab8e5b44067440eb3f2fd,2026-12-31,DC-07A — Daily scheduled cargo and persistent operations (#271),warehouses.py
+659f518cc273806f6e00dc50cced184807e8f2eb,2026-12-31,PAC-INT-05 — Dedicated Read-Only Airline Planning API (#274),planning_credentials.py
+e8ac39185b377913455a94ee450981a84295836a,2026-12-30,Expand PAC ACARS company communications in 1.4.6.2 (#270),communications.py
+a494a22bb4ad70fde1e4d939e24161356eb25b90,2026-12-30,ADM-03 — Administrative Database Maintenance (#262),database_maintenance.py
+a494a22bb4ad70fde1e4d939e24161356eb25b90,2026-12-30,ADM-03 — Administrative Database Maintenance (#262),pirep_telemetry.py
+ef7566392a9f5a679ca497ec5227ac8f37d4b5e1,2026-12-29,Ship the ULD catalogue in PAC deployment archives (#261),va.py
+c3d0b4127d8e4021abe4b95b41c227b608e6d512,2026-12-29,FIN-03 / FIN-03A — Finance reporting performance and PIREP telemetry (#259),diagnostic_backups.py
+c3d0b4127d8e4021abe4b95b41c227b608e6d512,2026-12-29,FIN-03 / FIN-03A — Finance reporting performance and PIREP telemetry (#259),finance_reporting.py
+c3d0b4127d8e4021abe4b95b41c227b608e6d512,2026-12-29,FIN-03 / FIN-03A — Finance reporting performance and PIREP telemetry (#259),pirep_telemetry.py
+f64ca6d79ae56cddb4a16d13c91fad93c8791ec0,2026-12-29,DC-04L: Verified Bulk Legacy Cargo Reconciliation (#256),cargo_integrity_bulk.py
+31e0eb08836e23700784048de951cb0347fcd961,2026-12-28,SOC-ROT-01A / UX-03 — Legacy Otto Rotations and Programme Management (#251),schedule_rotations.py
+a0ec2de2a998586970e8477e0bf62c6e1032084e,2026-12-28,AIRSPACE-01 — Dynamic Airspace and Conflict Zone Management (#253),airspace_policy.py
+bfe1bd9c9c7dead5c91c1a3e1d0850bef03ef46e,2026-12-28,Extract ADM-02 diagnostic snapshots and storage analysis (#252),diagnostic_backups.py
+25b50b9b093b6c5f4925f36c38ee0dd228fb50d5,2026-12-28,"NAV-01: Shared Navigation Database, Preferred Routing, SimBrief Integration and Navigation Map Overlays (#249)",nav_import.py
+25b50b9b093b6c5f4925f36c38ee0dd228fb50d5,2026-12-28,"NAV-01: Shared Navigation Database, Preferred Routing, SimBrief Integration and Navigation Map Overlays (#249)",nav_store.py
+25b50b9b093b6c5f4925f36c38ee0dd228fb50d5,2026-12-28,"NAV-01: Shared Navigation Database, Preferred Routing, SimBrief Integration and Navigation Map Overlays (#249)",nav_terminal.py
+25b50b9b093b6c5f4925f36c38ee0dd228fb50d5,2026-12-28,"NAV-01: Shared Navigation Database, Preferred Routing, SimBrief Integration and Navigation Map Overlays (#249)",soc_positioning_numbers.py
+1a63c8a19daf24dbff99f2c2d92c2752f136f605,2026-12-28,"SOC-ROT-01 / OTTO-ROT-01: Operational Rotations, Autonomous Dispatch and Preferred Routings (#247)",otto_state.py
+1a63c8a19daf24dbff99f2c2d92c2752f136f605,2026-12-28,"SOC-ROT-01 / OTTO-ROT-01: Operational Rotations, Autonomous Dispatch and Preferred Routings (#247)",schedule_rotations.py
+eb0315bccc9018388d90bd609827137d21bffd66,2026-12-28,"PAC-OPT-01 — System Performance, Scalability and Stabilization (#244)",app.py
+eb0315bccc9018388d90bd609827137d21bffd66,2026-12-28,"PAC-OPT-01 — System Performance, Scalability and Stabilization (#244)",cargo_network.py
+7cbcac9291b6a317524646dca6cc6aabe467ea0e,2026-12-27,REL-01: Award humanitarian operation patches (#242),relief.py
+7cbcac9291b6a317524646dca6cc6aabe467ea0e,2026-12-27,REL-01: Award humanitarian operation patches (#242),shop_art.py
+ea80dde0644c4b6cb430cc5d1c68727c42dc4ed1,2026-12-27,FIN-03 — Fleet Economics and Expense Sustainability (#241),app.py
+d6c28632ea9b7f1883b4d61fef809b7ddeb731ba,2026-12-27,Complete ACMI-04A commercial administration and SOC planning (#239),acmi.py
+d6c28632ea9b7f1883b4d61fef809b7ddeb731ba,2026-12-27,Complete ACMI-04A commercial administration and SOC planning (#239),acmi_lifecycle.py
+d6c28632ea9b7f1883b4d61fef809b7ddeb731ba,2026-12-27,Complete ACMI-04A commercial administration and SOC planning (#239),acmi_numbers.py
+d6c28632ea9b7f1883b4d61fef809b7ddeb731ba,2026-12-27,Complete ACMI-04A commercial administration and SOC planning (#239),acmi_operations.py
+d6c28632ea9b7f1883b4d61fef809b7ddeb731ba,2026-12-27,Complete ACMI-04A commercial administration and SOC planning (#239),legacy_partner.py
+f90b90e9ff7aa95882b659dcd91876b4bfcb9e46,2026-12-27,"DC-03B — AWB Manifest Integrity, Loadsheet Reconciliation and Interline Revenue Remediation (#237)",cargo_reconciliation.py
+f90b90e9ff7aa95882b659dcd91876b4bfcb9e46,2026-12-27,"DC-03B — AWB Manifest Integrity, Loadsheet Reconciliation and Interline Revenue Remediation (#237)",cargo_revenue.py
+71f4e3754c64ac3b5e35b89e852f06f690a64dfc,2026-12-26,"DC-03A — Cargo Operations Modernization, Inventory Reconciliation and Otto Workspace Refinement (#236)",cargo_orders.py
+71f4e3754c64ac3b5e35b89e852f06f690a64dfc,2026-12-26,"DC-03A — Cargo Operations Modernization, Inventory Reconciliation and Otto Workspace Refinement (#236)",otto_state.py
+fb3ec7e9593f9afb59b49491becc588091a5df26,2026-12-26,MX-01 / MX-02 — Aircraft Maintenance Program and MRO Management (#235),maintenance.py
+ec1d4720626d7f9878ec85dbff483f67016eb884,2026-12-26,OTTO-01G — Cargo Consolidation and Flexible Routing (#232),bridge.py
+ec1d4720626d7f9878ec85dbff483f67016eb884,2026-12-26,OTTO-01G — Cargo Consolidation and Flexible Routing (#232),interline_handoffs.py
+fca669539889d8bb752ac1ca8a134ec577ad403c,2026-12-26,DC-03 — Unified Persistent Cargo for scheduled operations (#231),app.py
+fca669539889d8bb752ac1ca8a134ec577ad403c,2026-12-26,DC-03 — Unified Persistent Cargo for scheduled operations (#231),cargo_orders.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),cargo_network.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),ceo.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),problem_reports.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),staff_hoppie.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),system_flights.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),transfers.py
+e5465c6139648ab69dda4f068f68b39c722717fb,2026-12-25,UX-01C — Staff Actionable Notification Badges (#229),va.py
+ada87fbf06a44683ad01e527ea6f4346a3a35cb2,2026-12-25,SOC-03A — Scheduling Administration and Legacy Migration Corrections (#224),schedules.py
+181233b5b959cfd67f7fb834725b7c10eb2897a3,2026-12-25,SOC-03 — Unified Basic and Advanced Scheduling (#223),schedules.py
+d7cbc7e84164776f075fd222d5b20a685689d84e,2026-12-25,Advanced cargo campaign management (#222),cargo_programs.py
+c8734867f00b94d52dd4b087112bad5d7ef1d572,2026-12-25,"OTTO-01 — Staff Automated Cargo Operations, SimBrief Integration and Commercial Settlement (#219)",otto_state.py
+c8734867f00b94d52dd4b087112bad5d7ef1d572,2026-12-25,"OTTO-01 — Staff Automated Cargo Operations, SimBrief Integration and Commercial Settlement (#219)",schedule_operations.py
+c8734867f00b94d52dd4b087112bad5d7ef1d572,2026-12-25,"OTTO-01 — Staff Automated Cargo Operations, SimBrief Integration and Commercial Settlement (#219)",system_flights.py
+87e2cf7ee89ecb37783eae5331e3963495ef4577,2026-12-24,DC-FIN-01: Correct shipment cargo revenue and sector settlement (#218),cargo_network.py
+87e2cf7ee89ecb37783eae5331e3963495ef4577,2026-12-24,DC-FIN-01: Correct shipment cargo revenue and sector settlement (#218),cargo_revenue.py
+3263f33391f98429138cb6a83b2d933f9025228a,2026-12-24,UX-01 — Staff Workspace Modernization and Centralized Feature Management (#215),shop_art.py
+b498e03d6b9d07c50600cb35be2ab12dd1ebf2ad,2026-12-24,ACMI Lite PR4 — SOC Integration and Operational Generation (#212),acmi_numbers.py
+b498e03d6b9d07c50600cb35be2ab12dd1ebf2ad,2026-12-24,ACMI Lite PR4 — SOC Integration and Operational Generation (#212),acmi_operations.py
+cf9ef01046721c518ded19a1f626d68e00b8dcfd,2026-12-24,ACMI Lite PR3 — Aircraft Commitment and Fleet Protection (#211),acmi_fleet.py
+849854f2ea3c5bc85118dbca2afd3c12d1136234,2026-12-23,"DC-01 — Cargo inventory, reservation and lifecycle integrity (#154) (#208)",cargo_network.py
+91a89750dc5f02e339a171aaaee37b65d0256cdd,2026-12-22,ACMI Lite PR2: Staff contract administration and SOC compatibility (#202),acmi.py
+4422d3a74f0dc63403fb86ef5026717b39a0e917,2026-12-22,SOC-02 — Pilot scheduling and controlled cutover (#198),schedule_operations.py
+4422d3a74f0dc63403fb86ef5026717b39a0e917,2026-12-22,SOC-02 — Pilot scheduling and controlled cutover (#198),schedules.py
+14923dd722f5abab779bea61b346703410c581bf,2026-12-22,Unify PAC ACARS and Hoppie company communications (#200),app.py
+14923dd722f5abab779bea61b346703410c581bf,2026-12-22,Unify PAC ACARS and Hoppie company communications (#200),communications.py
+14923dd722f5abab779bea61b346703410c581bf,2026-12-22,Unify PAC ACARS and Hoppie company communications (#200),staff_hoppie.py
+9c4c4d95d32a7861b0c758cf6e8f02c86d2d15ce,2026-12-21,Add scheduled holiday themes and staff logo uploads (#197),holiday_logos.py
+435532a62e7f663d5a76ad910bff55d2c4ce0766,2026-12-21,SOC-01: Staff scheduling and dated timetable publication (#196),schedules.py
+89333fda25cd6534cbffea50c7caeb1a82575564,2026-12-20,Configurable Staff Roles and Permission Management (#190),staff_roles.py
+e30399ed106be0d1ff0b3ca7c6b072409ee4408b,2026-12-20,Add aircraft fuel orders and optional inventory settlement (#187),aircraft_fuel.py
+4ad6dcc44f646fcdbfca0d16e65415c2fe911bee,2026-12-19,Track persistent aircraft fuel inventory in shadow mode (#184),aircraft_fuel.py
+edfbd161b542beb22d67e24539d4becaaec0f960,2026-12-18,"Add persistent, staff-managed Tours & Rotations (#179)",programme_catalogue.py
+b8414d7bb1012c822f746b2074ea3a5c662e182b,2026-12-17,Fix multi-pilot ACARS checkpoint isolation and recovery (#183),acars_checkpoints.py
+2ac8b0bcf15ceb787bcd01135f45c3ecdeb5ffc9,2026-12-17,Cockpit tablet: read-only dispatch release JSON with personal tablet keys (#182),tablet.py
+5bca8c1a4ef1b745b70621025bde23718298f555,2026-12-17,Add read-only Staff Observer role with additive permissions (#180),company.py
+89880c40f1985ce2d79e1b242a368d84b8cd6538,2026-12-16,"Add a persistent, staff-managed Shop catalogue and custom artwork (#178)",auth.py
+89880c40f1985ce2d79e1b242a368d84b8cd6538,2026-12-16,"Add a persistent, staff-managed Shop catalogue and custom artwork (#178)",shop_admin.py
+89880c40f1985ce2d79e1b242a368d84b8cd6538,2026-12-16,"Add a persistent, staff-managed Shop catalogue and custom artwork (#178)",shop_art.py
+89880c40f1985ce2d79e1b242a368d84b8cd6538,2026-12-16,"Add a persistent, staff-managed Shop catalogue and custom artwork (#178)",shop_catalogue.py
+65afd7975fa97e41c8df3a57d3b68b2d476dede1,2026-12-16,"Optional market-indexed, regional and airport fuel pricing (#176)",fuel_market.py
+57582944b43c917fc0f0f040d253a727e01f2c70,2026-12-16,ACMI PR1: Contract schema and disabled-by-default feature control (#171) (#174),acmi.py
+a91d2b1174c6dd59abdd4a2c683c18f97da69219,2026-12-12,Feature: Multi-leg automated aircraft repositioning (#165),system_flights.py
+45e181110fca142760e74ed8d1782955d4629236,2026-12-11,Add the Staff Hoppie Communications Center (#161),staff_hoppie.py
+a7171946c30351335546c613757929ddd41da583,2026-12-11,Harden PACLD and PACOPS Hoppie station reliability (#158),app.py
+a7171946c30351335546c613757929ddd41da583,2026-12-11,Harden PACLD and PACOPS Hoppie station reliability (#158),hoppie_retention.py
+6e9ee65bfd694a5546bb5a7388c42dc6cb75fe9d,2026-12-09,Record automated ferry flights and fleet operating costs (#153),app.py
+6e9ee65bfd694a5546bb5a7388c42dc6cb75fe9d,2026-12-09,Record automated ferry flights and fleet operating costs (#153),system_flights.py
+2817532f1fb5a0ce9fa7f78be337646fbe4ef5e3,2026-11-30,"CEO letter: pinned on the home page for 3 weeks and announced in Discord #announcements (whole, over several posts) (#117)",ceo.py
+5236b6c5333bc0a928be1bac74a7fd65a9304e52,2026-11-30,"Interline beyond PRA: freight on for any member's gateway, and members' freight into PAC's warehouses (#115)",bridge.py
+ec3423eb1536e1b193df779b8408646230936f5f,2026-11-30,Site speed: the insurance check no longer reads every repaired flight's record on each page load (#109),insurance.py
+08fb0cd6bf5adcc743f5a88499d02fb99a1bf211,2026-11-28,"Interline Bridge, PAC side: hand Anchorage freight on to PRA, and a Fly for PRA pass (#87)",bridge.py
+74a46274337ff4f4545a402bec12d3c302f9a8ef,2026-11-22,"Anonymous usage counts, with a Staff › Operations › Usage page (#68)",usage.py
+33316ce698fc8c9644792bb902181a629ef0a0f9,2026-11-20,Prefill manual PIREPs from recent PAC bookings (#46),manual_pireps.py
+b0345fa5410ec18b0d0d57da93b0c6f2c478efd1,2026-11-20,Add Ops exception desk for diversions and AOG (#43),ops_exception_desk.py
+4c8a0f1c62b0ce19b5b2eaab0b82b2fba1046ca7,2026-11-20,Add CEO flight intervention and incident desk (#40),staff_flight_ops.py
+bd6b5bb4408988a5607f77906549bd03d20f8bc4,2026-11-20,Offer postflight cargo handoff and network briefing (#35),cargo_network.py
+85508a2cecc66d4b2a20925bc91c4497a9a57a83,2026-11-19,Allow PDF and image attachments on Academy material (#32),academy_content.py
+3380efbf8322f8eda5e1dd1c38b58a9f3a566928,2026-11-19,Add Academy Director role and content desk (#30),academy_content.py
+71c005a2696ac692c14ac0acfe192393ba1855d5,2026-11-17,Fleet acquisitions: recommend-then-approve workflow,ceo.py
+000831fcbcd7d9d1114c5b0f79fddaa12dd5c95e,2026-11-17,Crew mail: an in-site message system for pilots and staff,messaging.py
+35a7eeb308299f3eb23c6fbf693edc73f657ee44,2026-11-16,Payroll: weekly staff stipend for role-holders,payroll.py
+8104ee42497fdda6a8bdea7b6df7be41102f36b9,2026-11-16,"PAC pay statements: site notice, statement breakdown, and Discord DM",payroll.py
+57c1a8bc6ca84c56de9ffebe96888d244857576f,2026-11-16,"Weekly base pay: an activity-gated, rank-scaled retainer",payroll.py
+4d0a0dcd465c47cc7ece6114ddcdbd8e470a9c8c,2026-11-14,Add 'where did you hear about us' to applications + engagement self-test,va.py
+1c0da6bc551999bdd892a2363f069b14b21625d2,2026-11-14,Fix inflated reminder count in engagement panel,engagement.py
+b0b0e1bb40b4fdc402062154d9fb70a4f3239e06,2026-11-14,Add pilot engagement reminders + CEO-desk panel,engagement.py
+20aab3f952bf18141eec4a01213fc7d22ae24bb5,2026-11-13,"Network and tracking pages: header navigation back to PAC; monthly pilot report email on the 1st (flew / first flight / missed you), one per pilot, unsubscribe link, staff preview",monthly_report.py
+52247b761b6d63e1fb41370a57437fae94fe8111,2026-11-13,"Open new hubs from the CEO desk: candidates from PAC's busiest stations or any ICAO; setup and monthly station costs on the ledger; one hub list for missions, trips, cargo orders, AOG, warehouses, crew bases",hubs.py
+9db56d52c792ad34be9fcf38745959e3054e5ff6,2026-11-13,"Badge sign-in: optional 'ask for my badge every visit' (session ends with the browser, site opens on the reader)",auth.py
+12441847443ab0220f4bac2c817e66968cc4cc2d,2026-11-13,"Crew rest: KCVG HQ rest rooms (6, free), company-paid trip hotels, pilot-paid stays away from base (night 1 free, nights 2-4 charged, then off duty); badge sign-in limited to staff preview",hotels.py
+4a21a4687165657521354ef6590529159ca2c9e0,2026-11-13,"Prototype: badge sign-in at /badge-login (issue a badge to this browser, tap it on the reader to sign in; token hashed, opt-in)",auth.py
+a6cc042d1c8ae6dd31006772bef430c7dc680418,2026-11-12,"Insurance: monthly hull and liability premiums, deductibles cap repair costs, claims raise premiums",insurance.py
+db0dd14d7c2a19c5573d122c84b61582df733119,2026-11-12,"Growth: route proving flights, hub candidates, ramp inspections, yearly safety audit, press releases, competitors, mentoring and seniority bidding",growth.py
+b0a17a6c59058cd047f32443ce0ccc511b5678b6,2026-11-12,"Company layer: management roles, company ledger and monthly P&L, CEO desk (hub and account visits, monthly letter), fleet market (buy new, convert, lease, wet lease with real companies), shipper complaints, pilot of the month",ceo.py
+b0a17a6c59058cd047f32443ce0ccc511b5678b6,2026-11-12,"Company layer: management roles, company ledger and monthly P&L, CEO desk (hub and account visits, monthly letter), fleet market (buy new, convert, lease, wet lease with real companies), shipper complaints, pilot of the month",company.py
+b0a17a6c59058cd047f32443ce0ccc511b5678b6,2026-11-12,"Company layer: management roles, company ledger and monthly P&L, CEO desk (hub and account visits, monthly letter), fleet market (buy new, convert, lease, wet lease with real companies), shipper complaints, pilot of the month",fleet_market.py
+88f4923416d083ef73f5375b8cf106aa78e509f3,2026-11-11,"Trip pairings: multi-day trips with duty limits, layover rest and per diem",trips.py
+0bc2670215a98469702df16262ef6ddd91acedf6,2026-11-11,"Aircraft that age: heavy (C) check every 6,000 hours at the KCVG maintenance base, ferry flight on the board, three weeks in the hangar",heavy_check.py
+992580c61af899402b2faa079332374d07f8a7cb,2026-11-11,"Humanitarian relief missions from real disasters (GDACS), staff-approved with four checks, calm styling and no bonus; HUM now means human remains",relief.py
+5dcc88ed132ef37a44b4b9ad49cde27e16bad8a5,2026-11-10,"PAC ACARS 1.1.7: auto-start, SayIntentions gate, CG check, aborted flights logged",app.py
+ec69aa5e7b98fe7cd8a9381ae05ad9346717a62d,2026-11-09,"AOG recovery: grounded aircraft get a recovery kit and mission from the nearest hub, repair on delivery, automatic return to service, contractor fallback",aog.py
+42ce18f7a284963d037114d35927e176e6305b3f,2026-11-09,"Discord freight board and claims: hold waiting freight for 24 h (website or /claim), seasonal and short-deadline orders posted in the dispatch channel, deliveries announced",cargo_network.py
+b8e50eb5ff7a9177291b1614c1abf0b50b642ebc,2026-11-09,"Real cargo seasons: Valentine's flowers, Chilean cherries, Beaujolais, holiday peak and more drive extra orders on matching lanes, with a once-a-year news post",cargo_orders.py
+08d42ba2a8f3b5afaf60428621f3111a1149263f,2026-11-09,Handover notes: pilots leave a note on freight they flew in; the next pilot sees it on the load sheet and in the history,cargo_network.py
+f9525bb4517ca888f581c91c1fb61ecea71c4a01,2026-11-08,Cargo orders: planning a scheduled leg makes sure customer freight is waiting for it,cargo_orders.py
+cc3c74720a9bf341b2498082697cbdb8fd65f47c,2026-11-08,"Operations: campaign patch, cash reward, starting total, top contributors, Home progress card and one-time wrap-up with payout",cargo_programs.py
+ae2f230752a29fec76b6708ae4fd27b743c99637,2026-11-08,Customer orders: stations stocked with real-company freight before anyone books; withdrawn a day past deadline,cargo_orders.py
+e64c7bfbf4af05dc29ef4126a93978c14b247b55,2026-11-08,Add hub-and-spoke cargo transfers,cargo_network.py
+0c36e3a9e1d061f674f96f14755fc771a43dabcb,2026-11-07,Add persistent shipment records and flight movement history,cargo_network.py
+ae4873c147713c643964a22a52d31a7e6214d7a1,2026-11-07,PIREP fix,va.py
+d90d6f7e23d0c3e3934d610c200f1d505096e604,2026-11-04,"Transfer hours: pilots request verified hours from other VAs, staff review them",transfers.py
+678a71dd71281a8a1f8c1c77c5b21fb7e984cddf,2026-11-03,"Weekly group flight, globe live map, link previews, robots.txt and sitemap",group_flight.py
+08388dcbe35bdfdc9f8da8d999dbc5625b28e79a,2026-11-02,Speed update,app.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,app.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,auth.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,botlink.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,cargo_experience.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,cargo_programs.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,crew_planning.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,group.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,manual_pireps.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,problem_reports.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,rotation_planner.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,sayintentions.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,shop.py
+e0e2d682624c4f99de0076b8826c357ba59cbf03,2026-11-02,Initial commit,va.py

@@ -362,6 +362,18 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(not observer_access.observer_read_allowed(path, method)
                and company.capability_for(path, method) is None for method, path in site_updates)
     staff_routes -= site_updates
+    expiry_routes = {
+        ("GET", "/api/staff/booking-expiration"): "privileged_read",
+        ("POST", "/api/staff/booking-expiration"): "mutation",
+        ("GET", "/api/staff/flight-ops/<pid>/booking"): "safe_read",
+        ("POST", "/api/staff/flight-ops/<pid>/extend"): "mutation",
+    }
+    assert expiry_routes.keys() <= staff_routes
+    assert observer_access.observer_read_allowed("/api/staff/flight-ops/<pid>/booking", "GET")
+    for method, rule in expiry_routes:
+        assert company.capability_for(rule, method) is None
+        assert observer_access.classification(method, rule) is not None
+    staff_routes -= expiry_routes.keys()
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

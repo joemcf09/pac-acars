@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 from copy import deepcopy
 import json
+
+import legacy_partner
 import sqlite3
 import logging
 import re
@@ -1233,6 +1235,7 @@ def release_idle(con, bookings, flying=(), now=None, idle_s=IDLE_RELEASE_S, *, p
 _RELEASE_EVENTS = {
     "cancelled": ("TRANSFER_CANCELLED", "Booking cancelled"),
     "expired": ("TRANSFER_CANCELLED", "Dated booking expired"),
+    "human_expired": ("TRANSFER_CANCELLED", "Human booking expired"),
     "idle": ("TRANSFER_RELEASED", "The booked flight wasn't flown within three days"),
     "amended": ("TRANSFER_RELEASED", "Cargo removed in a dispatch amendment"),
 }
@@ -1263,6 +1266,60 @@ def local_bridge_custody(con, shipment_id):
     return len(rows) == 1 and rows[0]["status"] == "taken"
 
 
+def booking_release_rows(con, key, own=True):
+    return con.execute("""SELECT id, awb, booking_key, origin, current_station, data, reserved_booking_key,
+                  reserved_previous_status, gross_weight_lbs, pieces
+           FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key=?
+           UNION ALL
+           SELECT id, awb, booking_key, origin, current_station, data, reserved_booking_key,
+                  reserved_previous_status, gross_weight_lbs, pieces
+           FROM cargo_shipments INDEXED BY idx_cargo_booked_origin
+           WHERE ? AND status='BOOKED' AND booking_key=? AND reserved_booking_key IS NULL""",
+                       (key, own, key)).fetchall()
+
+
+def releasable(con, row, origin, manifest_ids, manifest_awbs):
+    sid, station = row["id"], row["current_station"]
+    explicit = row["reserved_booking_key"] is not None
+    external = row["booking_key"].startswith("INTERLINE:") or bool(shipment_data(row["data"]).get("interline"))
+    prior = row["reserved_previous_status"]
+    return not (sid in manifest_ids or row["awb"] in manifest_awbs or not station_code(station)
+                or (origin and origin != station) or (not explicit and (station != row["origin"] or external))
+                or (explicit and prior is not None and prior not in WAITING_STATES)
+                or (external and not local_bridge_custody(con, sid))
+                or (not explicit and con.execute("""SELECT 1 FROM cargo_movements WHERE shipment_id=?
+                                           AND event_type='FLIGHT_ARRIVAL' LIMIT 1""", (sid,)).fetchone()))
+
+
+def expiration_problem(con, booking, pilot_id):
+    """Read-only custody checks for the same reservation identities the release will use."""
+    key = booking_cargo_key(booking, pilot_id)
+    mission = booking.get("mission") or {}
+    if legacy_partner.offer(mission):
+        return "Legacy partner freight requires staff reconciliation."
+    if con.execute("""SELECT 1 FROM cargo_shipments WHERE reserved_booking_key=? AND status!='BOOKED'
+                      LIMIT 1""", (key,)).fetchone():
+        return "Cargo is still in this booking's custody and needs reconciliation."
+    rows = booking_release_rows(con, key)
+    ids = {r["id"] for r in rows}
+    known = {item["shipment_id"] for item in held_booking_lines(booking) if item.get("shipment_id")}
+    if not known <= ids:
+        return "The dispatch manifest and current cargo reservations disagree."
+    if con.execute("""SELECT 1 FROM cargo_shipments WHERE booking_key=? AND reserved_booking_key IS NULL
+                      AND status NOT IN ('BOOKED','WITHDRAWN') LIMIT 1""", (key,)).fetchone():
+        return "Booking-origin cargo already has a custody movement."
+    if not rows:
+        return None
+    origin = ((booking.get("dispatch") or {}).get("origin") or mission.get("origin") or {}).get("icao")
+    aboard = set(booking.get("rotation_aboard") or [])
+    manifest_ids, manifest_awbs = current_manifest_refs(con, other_than=pilot_id)
+    if not origin or any(not releasable(con, r, origin, manifest_ids, manifest_awbs) for r in rows):
+        return "Cargo movement, overlapping reservations or partner custody needs reconciliation."
+    if not aboard <= ids:
+        return "Through-cargo custody needs rotation reconciliation."
+    return None
+
+
 def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, only_ids=None, now=None, owner_key=None):
     """Release only exact booking-owned cargo, inside the caller's booking write transaction."""
     key = owner_key or booking_cargo_key(booking, pilot_id)
@@ -1273,15 +1330,7 @@ def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, o
     dispatch = booking.get("dispatch") or {}
     origin = (dispatch.get("origin") or (booking.get("mission") or {}).get("origin") or {}).get("icao")
     own = reason != "idle"
-    rows = con.execute("""SELECT id, awb, booking_key, origin, current_station, data, reserved_booking_key,
-                  reserved_previous_status, gross_weight_lbs, pieces
-           FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key=?
-           UNION ALL
-           SELECT id, awb, booking_key, origin, current_station, data, reserved_booking_key,
-                  reserved_previous_status, gross_weight_lbs, pieces
-           FROM cargo_shipments INDEXED BY idx_cargo_booked_origin
-           WHERE ? AND status='BOOKED' AND booking_key=? AND reserved_booking_key IS NULL""",
-                       (key, own, key)).fetchall()
+    rows = booking_release_rows(con, key, own)
     released = []
     manifest_ids, manifest_awbs = current_manifest_refs(con, other_than=pilot_id) if rows else (set(), set())
     for row in rows:
@@ -1289,17 +1338,9 @@ def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, o
         if only_ids is not None and sid not in only_ids:
             continue
         explicit = row["reserved_booking_key"] is not None
-        external = row["booking_key"].startswith("INTERLINE:") or bool(shipment_data(row["data"]).get("interline"))
         prior = row["reserved_previous_status"]
-        if (sid in manifest_ids or row["awb"] in manifest_awbs or not station_code(station) or (origin and origin != station)
-                or (not explicit and (station != row["origin"] or external))
-                or (explicit and prior is not None and prior not in WAITING_STATES)
-                or (external and not local_bridge_custody(con, sid))):
+        if not releasable(con, row, origin, manifest_ids, manifest_awbs):
             LOG.warning("Cargo reservation for shipment %s requires reconciliation", sid)
-            continue
-        if not explicit and con.execute("""SELECT 1 FROM cargo_movements WHERE shipment_id=?
-                                           AND event_type='FLIGHT_ARRIVAL' LIMIT 1""", (sid,)).fetchone():
-            LOG.warning("Booking-origin cargo %s has arrival history and requires reconciliation", sid)
             continue
         status = (prior or "AT_STATION") if explicit else "WITHDRAWN"
         event = transfer_event if explicit else "BOOKING_CANCELLED"

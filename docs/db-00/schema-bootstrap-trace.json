@@ -1,0 +1,4036 @@
+{
+  "entry_calls": [
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 555
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 226
+    },
+    {
+      "file": "heavy_check.py",
+      "symbol": "migrate",
+      "line": 24
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 26
+    },
+    {
+      "file": "airspace_policy.py",
+      "symbol": "migrate",
+      "line": 18
+    },
+    {
+      "file": "legacy_partner.py",
+      "symbol": "migrate",
+      "line": 11
+    },
+    {
+      "file": "holiday_logos.py",
+      "symbol": "migrate",
+      "line": 14
+    },
+    {
+      "file": "shop.py",
+      "symbol": "init_db",
+      "line": 115
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 22
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 26
+    },
+    {
+      "file": "shop_admin.py",
+      "symbol": "migrate",
+      "line": 30
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "migrate",
+      "line": 19
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 15
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 10
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 43
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 20
+    },
+    {
+      "file": "fuel_market.py",
+      "symbol": "migrate",
+      "line": 22
+    },
+    {
+      "file": "tablet.py",
+      "symbol": "migrate",
+      "line": 40
+    },
+    {
+      "file": "acars_checkpoints.py",
+      "symbol": "migrate",
+      "line": 10
+    },
+    {
+      "file": "aog.py",
+      "symbol": "init",
+      "line": 74
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 39
+    },
+    {
+      "file": "manual_pireps.py",
+      "symbol": "migrate",
+      "line": 17
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 52
+    },
+    {
+      "file": "planning_credentials.py",
+      "symbol": "migrate",
+      "line": 29
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 72
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 85
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 23
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate_scheduler",
+      "line": 57
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate_maintenance",
+      "line": 79
+    },
+    {
+      "file": "academy_content.py",
+      "symbol": "migrate",
+      "line": 18
+    },
+    {
+      "file": "group.py",
+      "symbol": "migrate",
+      "line": 157
+    },
+    {
+      "file": "bridge.py",
+      "symbol": "migrate",
+      "line": 69
+    },
+    {
+      "file": "interline_handoffs.py",
+      "symbol": "migrate",
+      "line": 12
+    },
+    {
+      "file": "rotation_planner.py",
+      "symbol": "migrate",
+      "line": 14
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 20
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate",
+      "line": 73
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 80
+    },
+    {
+      "file": "staff_flight_ops.py",
+      "symbol": "migrate",
+      "line": 11
+    },
+    {
+      "file": "ops_exception_desk.py",
+      "symbol": "migrate",
+      "line": 21
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 25
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 85
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 23
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate_scheduler",
+      "line": 57
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate_maintenance",
+      "line": 79
+    },
+    {
+      "file": "transfers.py",
+      "symbol": "migrate",
+      "line": 47
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 23
+    },
+    {
+      "file": "warehouses.py",
+      "symbol": "migrate",
+      "line": 22
+    },
+    {
+      "file": "cargo_daily.py",
+      "symbol": "migrate",
+      "line": 58
+    },
+    {
+      "file": "cargo_admission.py",
+      "symbol": "migrate",
+      "line": 192
+    },
+    {
+      "file": "cargo_retention.py",
+      "symbol": "migrate",
+      "line": 27
+    },
+    {
+      "file": "cargo_departures.py",
+      "symbol": "migrate",
+      "line": 39
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 20
+    },
+    {
+      "file": "cargo_reconciliation.py",
+      "symbol": "migrate",
+      "line": 25
+    },
+    {
+      "file": "cargo_integrity_bulk.py",
+      "symbol": "migrate",
+      "line": 33
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 51
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 46
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "migrate",
+      "line": 42
+    },
+    {
+      "file": "soc_positioning_numbers.py",
+      "symbol": "migrate",
+      "line": 13
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 144
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 10
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 43
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 25
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 13
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 17
+    },
+    {
+      "file": "acmi_lifecycle.py",
+      "symbol": "migrate",
+      "line": 19
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 87
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4562
+    },
+    {
+      "file": "hoppie_retention.py",
+      "symbol": "migrate",
+      "line": 16
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 33
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 58
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 36
+    },
+    {
+      "file": "growth.py",
+      "symbol": "migrate",
+      "line": 33
+    },
+    {
+      "file": "messaging.py",
+      "symbol": "migrate",
+      "line": 10
+    },
+    {
+      "file": "hubs.py",
+      "symbol": "migrate",
+      "line": 18
+    },
+    {
+      "file": "cargo_experience.py",
+      "symbol": "migrate",
+      "line": 14
+    },
+    {
+      "file": "engagement.py",
+      "symbol": "migrate",
+      "line": 33
+    },
+    {
+      "file": "hotels.py",
+      "symbol": "migrate",
+      "line": 35
+    },
+    {
+      "file": "monthly_report.py",
+      "symbol": "migrate",
+      "line": 21
+    },
+    {
+      "file": "payroll.py",
+      "symbol": "migrate",
+      "line": 49
+    },
+    {
+      "file": "trips.py",
+      "symbol": "migrate",
+      "line": 27
+    }
+  ],
+  "ddl_execution_events": [
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 559,
+      "ddl": "CREATE TABLE IF NOT EXISTS pireps (\n            id INTEGER PRIMARY KEY AUTOINCREMENT, filed_at REAL, mission_id TEXT, mission_title TEXT, category TEXT,\n            flight_number TEXT, aircraft TEXT, registration TEXT, dep TEXT, arr TEXT, planned_arr TEXT,\n            block_min REAL, flight_min REAL, distance_nm REAL, fuel_used_lbs REAL, payload_lbs REAL,\n            landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,\n            demo INTEGER, source TEXT, remarks TEXT, detail TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN pilot_id TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN review_status TEXT DEFAULT 'Accepted'"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN review_note TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN reviewed_at REAL"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN flags TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN bonus_points INTEGER DEFAULT 0"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN airframe TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN revenue REAL"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN cost REAL"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN profit REAL"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 232,
+      "ddl": "ALTER TABLE pireps ADD COLUMN booking_key TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 233,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS idx_pireps_booking_key ON pireps(pilot_id, booking_key) WHERE booking_key IS NOT NULL"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 234,
+      "ddl": "CREATE TABLE IF NOT EXISTS pirep_effects (pirep_id INTEGER PRIMARY KEY, applied REAL NOT NULL)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 235,
+      "ddl": "CREATE TABLE IF NOT EXISTS pilots (id TEXT PRIMARY KEY, name TEXT, email TEXT, country TEXT, discord TEXT,\n        simulator TEXT, hub TEXT, joined REAL, status TEXT, checkride TEXT, transfer_hours REAL DEFAULT 0, staff INTEGER DEFAULT 0,\n        rank_override TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 240,
+      "ddl": "ALTER TABLE pilots ADD COLUMN location TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 245,
+      "ddl": "CREATE TABLE IF NOT EXISTS applications (id INTEGER PRIMARY KEY AUTOINCREMENT, submitted REAL, name TEXT, email TEXT,\n        country TEXT, discord TEXT, simulator TEXT, experience TEXT, hub TEXT, motivation TEXT, status TEXT, note TEXT, pilot_id TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 247,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_applications_pending ON applications(id) WHERE status='Pending'"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 249,
+      "ddl": "ALTER TABLE applications ADD COLUMN source TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 250,
+      "ddl": "CREATE TABLE IF NOT EXISTS airframes (reg TEXT PRIMARY KEY, type TEXT, location TEXT, status TEXT,\n        hours REAL DEFAULT 0, cycles INTEGER DEFAULT 0, hours_since_check REAL DEFAULT 0, last_flight TEXT, last_pilot TEXT,\n        updated REAL, note TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 254,
+      "ddl": "ALTER TABLE pilots ADD COLUMN simbrief TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 256,
+      "ddl": "ALTER TABLE pilots ADD COLUMN prefs TEXT"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 258,
+      "ddl": "ALTER TABLE airframes ADD COLUMN stand TEXT"
+    },
+    {
+      "file": "heavy_check.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "ALTER TABLE airframes ADD COLUMN hours_since_heavy REAL DEFAULT 0"
+    },
+    {
+      "file": "heavy_check.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "ALTER TABLE airframes ADD COLUMN heavy_until REAL"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 261,
+      "ddl": "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, data TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 262,
+      "ddl": "CREATE TABLE IF NOT EXISTS maint (id INTEGER PRIMARY KEY AUTOINCREMENT, reg TEXT, ata INTEGER, description TEXT,\n        severity TEXT, category TEXT, due REAL, status TEXT DEFAULT 'open', source TEXT, reported_by TEXT, flight TEXT, pirep_id INTEGER,\n        time REAL, cleared_time REAL, cleared_by TEXT, note TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 265,
+      "ddl": "CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, title TEXT, body TEXT,\n        important INTEGER DEFAULT 0, expires REAL, author TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 276,
+      "ddl": "CREATE TABLE IF NOT EXISTS gallery (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT, pirep_id INTEGER, time REAL,\n        caption TEXT, file TEXT, thumb TEXT, featured INTEGER DEFAULT 0)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 278,
+      "ddl": "CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, category TEXT, aircraft TEXT,\n        sim TEXT, version TEXT, description TEXT, filename TEXT, stored TEXT, size INTEGER, uploaded REAL, downloads INTEGER DEFAULT 0)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 280,
+      "ddl": "CREATE TABLE IF NOT EXISTS bookings (pilot_id TEXT PRIMARY KEY, data TEXT, requested_at REAL)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 281,
+      "ddl": "CREATE TABLE IF NOT EXISTS live_missions (id TEXT PRIMARY KEY, data TEXT, scenario_key TEXT, created REAL, expires REAL,\n        status TEXT, pilot_id TEXT)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 283,
+      "ddl": "CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT, kind TEXT, target REAL,\n        period TEXT, deadline REAL, created REAL)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 285,
+      "ddl": "CREATE TABLE IF NOT EXISTS type_ratings (pilot_id TEXT, family TEXT, source TEXT, date REAL, score INTEGER,\n        pirep_id INTEGER, PRIMARY KEY (pilot_id, family))"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 287,
+      "ddl": "CREATE TABLE IF NOT EXISTS wallet (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT, time REAL, kind TEXT,\n        amount REAL, description TEXT, pirep_id INTEGER)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 290,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_wallet_flight_pay_by_pirep\n        ON wallet(pirep_id) WHERE kind='flight_pay'"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 292,
+      "ddl": "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, day TEXT, kind TEXT, data TEXT, status TEXT, pilot_id TEXT, created REAL)"
+    },
+    {
+      "file": "va.py",
+      "symbol": "migrate",
+      "line": 293,
+      "ddl": "CREATE TABLE IF NOT EXISTS urgent (id TEXT PRIMARY KEY, data TEXT, created REAL, expires REAL, status TEXT, pilot_id TEXT)"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE TABLE IF NOT EXISTS pirep_telemetry (\n        pirep_id INTEGER PRIMARY KEY REFERENCES pireps(id) ON DELETE CASCADE,\n        version INTEGER NOT NULL, encoding TEXT NOT NULL, raw_bytes INTEGER NOT NULL,\n        digest BLOB NOT NULL, payload BLOB NOT NULL)"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 32,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS pirep_telemetry_cleanup\n        AFTER DELETE ON pireps BEGIN\n            DELETE FROM pirep_telemetry WHERE pirep_id=OLD.id;\n        END"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS pirep_telemetry_migration (\n        id INTEGER PRIMARY KEY CHECK(id=1),\n        state TEXT NOT NULL, last_id INTEGER NOT NULL, end_id INTEGER NOT NULL,\n        moved INTEGER NOT NULL, skipped INTEGER NOT NULL)"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "ALTER TABLE pirep_telemetry_migration ADD COLUMN processed INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "ALTER TABLE pirep_telemetry_migration ADD COLUMN before_bytes INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "ALTER TABLE pirep_telemetry_migration ADD COLUMN after_bytes INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "ALTER TABLE pirep_telemetry_migration ADD COLUMN generation INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "pirep_telemetry.py",
+      "symbol": "migrate",
+      "line": 46,
+      "ddl": "CREATE TABLE IF NOT EXISTS pirep_telemetry_skips (\n        generation INTEGER NOT NULL, pirep_id INTEGER NOT NULL,\n        reason TEXT NOT NULL, PRIMARY KEY (generation, pirep_id)) WITHOUT ROWID"
+    },
+    {
+      "file": "airspace_policy.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "CREATE TABLE IF NOT EXISTS airspace_revisions (\n        serial INTEGER PRIMARY KEY, restriction_id TEXT NOT NULL, state TEXT NOT NULL,\n        effective REAL NOT NULL, recorded REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,\n        document TEXT NOT NULL)"
+    },
+    {
+      "file": "airspace_policy.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE INDEX IF NOT EXISTS airspace_revision_lookup\n        ON airspace_revisions(restriction_id, effective, serial)"
+    },
+    {
+      "file": "airspace_policy.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE TABLE IF NOT EXISTS airspace_audit (\n        serial INTEGER PRIMARY KEY, recorded REAL NOT NULL, actor TEXT NOT NULL,\n        action TEXT NOT NULL, detail TEXT NOT NULL)"
+    },
+    {
+      "file": "airspace_policy.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE INDEX IF NOT EXISTS airspace_audit_action ON airspace_audit(action,serial)"
+    },
+    {
+      "file": "airspace_policy.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE TABLE IF NOT EXISTS airspace_boundaries (\n        id TEXT PRIMARY KEY, document TEXT NOT NULL)"
+    },
+    {
+      "file": "legacy_partner.py",
+      "symbol": "migrate",
+      "line": 14,
+      "ddl": "CREATE TABLE IF NOT EXISTS legacy_partner_withdrawal (\n        offer_id TEXT PRIMARY KEY, withdrawn_at INTEGER NOT NULL,\n        previous_status TEXT NOT NULL, reason TEXT NOT NULL) WITHOUT ROWID"
+    },
+    {
+      "file": "legacy_partner.py",
+      "symbol": "migrate",
+      "line": 17,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS legacy_partner_withdraw\n        AFTER UPDATE OF status ON jobs\n        WHEN OLD.kind='contract' AND OLD.status IN ('open','booked') AND NEW.status='retired'\n        BEGIN INSERT OR IGNORE INTO legacy_partner_withdrawal VALUES\n            (OLD.id,CAST(strftime('%s','now') AS INTEGER),OLD.status,\n             CASE OLD.status WHEN 'open' THEN 'Programme retired' ELSE 'Protected booking released' END);\n        END"
+    },
+    {
+      "file": "legacy_partner.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS legacy_partner_no_offer\n        BEFORE INSERT ON jobs WHEN NEW.kind='contract' AND NEW.status='open'\n        BEGIN SELECT RAISE(ABORT,'Legacy partner programme retired'); END"
+    },
+    {
+      "file": "legacy_partner.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS legacy_partner_no_reopen\n        BEFORE UPDATE ON jobs WHEN NEW.kind='contract' AND\n            (NEW.status='open' OR (NEW.status='booked' AND OLD.status<>'booked'))\n        BEGIN SELECT RAISE(ABORT,'Legacy partner programme retired'); END"
+    },
+    {
+      "file": "holiday_logos.py",
+      "symbol": "migrate",
+      "line": 15,
+      "ddl": "CREATE TABLE IF NOT EXISTS holiday_logos (\n        id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,\n        image BLOB NOT NULL, revision INTEGER NOT NULL DEFAULT 1\n    )"
+    },
+    {
+      "file": "holiday_logos.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "CREATE TABLE IF NOT EXISTS holiday_schedule (\n        id INTEGER PRIMARY KEY CHECK (id = 1), entries TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "shop.py",
+      "symbol": "init_db",
+      "line": 116,
+      "ddl": "CREATE TABLE IF NOT EXISTS shop_owned (pilot_id TEXT, item TEXT, qty INTEGER DEFAULT 1, bought REAL,\n        PRIMARY KEY (pilot_id, item))"
+    },
+    {
+      "file": "shop.py",
+      "symbol": "init_db",
+      "line": 119,
+      "ddl": "ALTER TABLE shop_owned ADD COLUMN expires REAL"
+    },
+    {
+      "file": "shop.py",
+      "symbol": "init_db",
+      "line": 122,
+      "ddl": "ALTER TABLE airframes ADD COLUMN name TEXT"
+    },
+    {
+      "file": "shop.py",
+      "symbol": "init_db",
+      "line": 123,
+      "ddl": "ALTER TABLE airframes ADD COLUMN named_by TEXT"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE TABLE IF NOT EXISTS shop_schema(version INTEGER PRIMARY KEY)"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 32,
+      "ddl": "CREATE TABLE shop_product(\n        id TEXT PRIMARY KEY NOT NULL,\n        kind TEXT NOT NULL CHECK(kind IN ('gear','timed','perk','patch','frame','collectible','service')),\n        seed_order INTEGER NOT NULL,\n        seeded INTEGER NOT NULL DEFAULT 0)"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE TABLE shop_revision(\n        item TEXT NOT NULL REFERENCES shop_product(id), revision INTEGER NOT NULL CHECK(revision>0),\n        state TEXT NOT NULL CHECK(state IN ('active','disabled','retired','deleted','draft')),\n        position INTEGER NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)),\n        PRIMARY KEY(item, revision))"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "CREATE TABLE shop_subject(\n        subject TEXT PRIMARY KEY NOT NULL, pilot_id TEXT UNIQUE, former_id TEXT, archived_prefs TEXT)"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TABLE shop_purchase(\n        subject TEXT NOT NULL REFERENCES shop_subject(subject), request_key TEXT NOT NULL,\n        item TEXT NOT NULL, revision INTEGER NOT NULL, detail TEXT NOT NULL,\n        purchased REAL, price INTEGER, wallet_id INTEGER, starts REAL, expires REAL,\n        source TEXT NOT NULL CHECK(source IN ('opening','purchase')),\n        PRIMARY KEY(subject, request_key),\n        FOREIGN KEY(item,revision) REFERENCES shop_revision(item,revision))"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 51,
+      "ddl": "CREATE INDEX shop_intervals ON shop_purchase(subject,item,expires)"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TRIGGER shop_revision_no_UPDATE BEFORE UPDATE ON shop_revision\n                BEGIN SELECT RAISE(ABORT,'Immutable shop history'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TRIGGER shop_revision_no_DELETE BEFORE DELETE ON shop_revision\n                BEGIN SELECT RAISE(ABORT,'Immutable shop history'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TRIGGER shop_purchase_no_UPDATE BEFORE UPDATE ON shop_purchase\n                BEGIN SELECT RAISE(ABORT,'Immutable shop history'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TRIGGER shop_purchase_no_DELETE BEFORE DELETE ON shop_purchase\n                BEGIN SELECT RAISE(ABORT,'Immutable shop history'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "CREATE TRIGGER shop_purchase_reference BEFORE INSERT ON shop_purchase\n        WHEN EXISTS(SELECT 1 FROM shop_purchase WHERE subject=NEW.subject AND request_key=NEW.request_key)\n          OR EXISTS(SELECT 1 FROM shop_purchase WHERE wallet_id=NEW.wallet_id)\n          OR NOT EXISTS(SELECT 1 FROM shop_subject WHERE subject=NEW.subject)\n          OR NOT EXISTS(SELECT 1 FROM shop_revision WHERE item=NEW.item AND revision=NEW.revision)\n          OR (NEW.source='purchase' AND NOT EXISTS(\n              SELECT 1 FROM wallet w JOIN shop_subject s ON s.pilot_id=w.pilot_id\n              WHERE s.subject=NEW.subject AND w.id=NEW.wallet_id AND w.kind='shop' AND w.amount=-NEW.price))\n        BEGIN SELECT RAISE(ABORT,'Invalid shop receipt'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE UNIQUE INDEX shop_wallet_link ON shop_purchase(wallet_id)"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 66,
+      "ddl": "CREATE TABLE shop_unresolved(\n        pilot_id TEXT, item TEXT, reason TEXT NOT NULL, reg TEXT)"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 68,
+      "ddl": "CREATE TRIGGER shop_reserve_id BEFORE INSERT ON shop_product\n        WHEN EXISTS(SELECT 1 FROM shop_product WHERE id=NEW.id)\n          OR EXISTS(SELECT 1 FROM shop_unresolved WHERE item=NEW.id)\n        BEGIN SELECT RAISE(ABORT,'Reserved shop identity'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 72,
+      "ddl": "CREATE TRIGGER shop_fixed_identity BEFORE UPDATE ON shop_product\n        BEGIN SELECT RAISE(ABORT,'Immutable shop identity'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 74,
+      "ddl": "CREATE TRIGGER shop_keep_identity BEFORE DELETE ON shop_product\n        BEGIN SELECT RAISE(ABORT,'Reserved shop identity'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 76,
+      "ddl": "CREATE TRIGGER shop_valid_revision BEFORE INSERT ON shop_revision\n        WHEN NOT EXISTS(SELECT 1 FROM shop_product WHERE id=NEW.item)\n          OR NEW.revision != COALESCE((SELECT max(revision) FROM shop_revision WHERE item=NEW.item),0)+1\n          OR EXISTS(SELECT 1 FROM shop_revision WHERE item=NEW.item AND state='deleted')\n        BEGIN SELECT RAISE(ABORT,'Invalid shop revision'); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 92,
+      "ddl": "CREATE TABLE shop_archived_names(\n        subject TEXT NOT NULL, reg TEXT NOT NULL, name TEXT, PRIMARY KEY(subject,reg))"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 94,
+      "ddl": "CREATE TRIGGER shop_enrol AFTER INSERT ON pilots\n        BEGIN INSERT INTO shop_subject(subject,pilot_id) VALUES(lower(hex(randomblob(16))),NEW.id); END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 96,
+      "ddl": "CREATE TRIGGER shop_archive BEFORE DELETE ON pilots BEGIN\n        UPDATE shop_owned SET pilot_id='archived:'||(SELECT subject FROM shop_subject WHERE pilot_id=OLD.id)\n            WHERE pilot_id=OLD.id;\n        INSERT INTO shop_archived_names SELECT s.subject,a.reg,a.name FROM airframes a\n            JOIN shop_subject s ON a.named_by=s.pilot_id WHERE s.pilot_id=OLD.id;\n        UPDATE airframes SET named_by=NULL WHERE named_by=OLD.id;\n        UPDATE shop_subject SET former_id=OLD.id, pilot_id=NULL,\n            archived_prefs=CASE WHEN json_valid(OLD.prefs) THEN json_object(\n                'frame',json_extract(OLD.prefs,'$.frame'),'shelf',json_extract(OLD.prefs,'$.shelf'),\n                'featured_patches',json_extract(OLD.prefs,'$.featured_patches')) END\n            WHERE pilot_id=OLD.id;\n        END"
+    },
+    {
+      "file": "shop_catalogue.py",
+      "symbol": "migrate",
+      "line": 141,
+      "ddl": "CREATE INDEX shop_former_pilot ON shop_subject(former_id)"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE TABLE IF NOT EXISTS shop_asset(\n        id TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL,\n        created REAL NOT NULL, hashes TEXT NOT NULL)"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 30,
+      "ddl": "CREATE TABLE IF NOT EXISTS achievement_artwork(\n        kind TEXT NOT NULL, subject TEXT NOT NULL, asset TEXT NOT NULL REFERENCES shop_asset(id),\n        PRIMARY KEY(kind,subject))"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE INDEX IF NOT EXISTS achievement_artwork_asset ON achievement_artwork(asset)"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE TABLE IF NOT EXISTS achievement_artwork_history(\n        kind TEXT NOT NULL, subject TEXT NOT NULL, asset TEXT NOT NULL REFERENCES shop_asset(id),\n        PRIMARY KEY(kind,subject,asset))"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 38,
+      "ddl": "CREATE INDEX IF NOT EXISTS shop_asset_ref_artwork ON shop_revision(json_extract(terms,'$.artwork'))"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 38,
+      "ddl": "CREATE INDEX IF NOT EXISTS shop_asset_ref_badge_overlay ON shop_revision(json_extract(terms,'$.badge_overlay'))"
+    },
+    {
+      "file": "shop_art.py",
+      "symbol": "migrate",
+      "line": 38,
+      "ddl": "CREATE INDEX IF NOT EXISTS shop_asset_ref_portrait_overlay ON shop_revision(json_extract(terms,'$.portrait_overlay'))"
+    },
+    {
+      "file": "shop_admin.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE TABLE IF NOT EXISTS shop_admin_audit(\n        id INTEGER PRIMARY KEY, actor TEXT NOT NULL, subject TEXT NOT NULL, occurred REAL NOT NULL,\n        item TEXT NOT NULL, action TEXT NOT NULL, before_revision INTEGER, revision INTEGER NOT NULL,\n        source_item TEXT, source_revision INTEGER)"
+    },
+    {
+      "file": "shop_admin.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE INDEX IF NOT EXISTS shop_audit_item ON shop_admin_audit(item,id)"
+    },
+    {
+      "file": "shop_admin.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS shop_audit_no_UPDATE BEFORE UPDATE ON shop_admin_audit\n            BEGIN SELECT RAISE(ABORT,'Immutable shop audit'); END"
+    },
+    {
+      "file": "shop_admin.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS shop_audit_no_DELETE BEFORE DELETE ON shop_admin_audit\n            BEGIN SELECT RAISE(ABORT,'Immutable shop audit'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "migrate",
+      "line": 20,
+      "ddl": "CREATE TABLE IF NOT EXISTS operational_programme_schema(version INTEGER PRIMARY KEY)"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 38,
+      "ddl": "CREATE TABLE IF NOT EXISTS operational_programme(\n        id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('tour','rotation')),\n        created REAL NOT NULL, created_by TEXT NOT NULL, current_revision INTEGER,\n        reserved_series INTEGER NOT NULL)"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 42,
+      "ddl": "CREATE TABLE IF NOT EXISTS operational_programme_revision(\n        programme_id TEXT NOT NULL REFERENCES operational_programme(id), revision INTEGER NOT NULL,\n        state TEXT NOT NULL CHECK(state IN ('draft','published','retired')),\n        position INTEGER NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)),\n        actor TEXT NOT NULL, occurred REAL NOT NULL,\n        PRIMARY KEY(programme_id,revision))"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 53,
+      "ddl": "CREATE TABLE IF NOT EXISTS operational_programme_audit(\n        id INTEGER PRIMARY KEY, programme_id TEXT NOT NULL, revision INTEGER NOT NULL,\n        action TEXT NOT NULL, actor TEXT NOT NULL, occurred REAL NOT NULL)"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 56,
+      "ddl": "CREATE INDEX IF NOT EXISTS operational_programme_state ON operational_programme_revision(programme_id,state,revision)"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 57,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS programme_revision_immutable_update\n        BEFORE UPDATE ON operational_programme_revision WHEN OLD.state!='draft'\n        BEGIN SELECT RAISE(ABORT,'Published programme revisions are immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS programme_revision_immutable_delete\n        BEFORE DELETE ON operational_programme_revision WHEN OLD.state!='draft'\n        BEGIN SELECT RAISE(ABORT,'Published programme revisions are immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 63,
+      "ddl": "DROP TRIGGER IF EXISTS programme_identity_immutable"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 64,
+      "ddl": "CREATE TRIGGER programme_identity_immutable\n        BEFORE UPDATE OF id,kind,reserved_series ON operational_programme\n        BEGIN SELECT RAISE(ABORT,'Programme identity is immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 67,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS programme_audit_immutable_update\n        BEFORE UPDATE ON operational_programme_audit\n        BEGIN SELECT RAISE(ABORT,'Programme audit is immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 70,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS programme_audit_immutable_delete\n        BEFORE DELETE ON operational_programme_audit\n        BEGIN SELECT RAISE(ABORT,'Programme audit is immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 73,
+      "ddl": "CREATE TABLE operational_programme_leg(\n        mission_id TEXT PRIMARY KEY NOT NULL,\n        programme_id TEXT NOT NULL REFERENCES operational_programme(id),\n        leg INTEGER NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        UNIQUE(programme_id, leg))"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 79,
+      "ddl": "CREATE TRIGGER programme_leg_no_UPDATE BEFORE UPDATE ON operational_programme_leg\n            BEGIN SELECT RAISE(ABORT,'Reserved programme leg is immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "_migrate_catalogue",
+      "line": 79,
+      "ddl": "CREATE TRIGGER programme_leg_no_DELETE BEFORE DELETE ON operational_programme_leg\n            BEGIN SELECT RAISE(ABORT,'Reserved programme leg is immutable'); END"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "migrate",
+      "line": 26,
+      "ddl": "CREATE TABLE operational_programme_cache(\n        singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n        generation INTEGER NOT NULL, legacy_pirep_max INTEGER NOT NULL)"
+    },
+    {
+      "file": "programme_catalogue.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE TRIGGER programme_generation AFTER UPDATE OF current_revision ON operational_programme\n        WHEN NEW.current_revision IS NOT OLD.current_revision\n        BEGIN UPDATE operational_programme_cache SET generation=generation+1 WHERE singleton=1; END"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "ALTER TABLE airframes ADD COLUMN asset_id TEXT"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 21,
+      "ddl": "ALTER TABLE airframes ADD COLUMN legacy_history INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS idx_airframes_asset ON airframes(asset_id)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS assign_airframe_asset AFTER INSERT ON airframes\n        WHEN NEW.asset_id IS NULL BEGIN\n            UPDATE airframes SET asset_id=lower(hex(randomblob(16))) WHERE reg=NEW.reg;\n        END"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "ALTER TABLE pireps ADD COLUMN asset_id TEXT"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 30,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_asset_filed ON pireps(asset_id, filed_at)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_tail_filed ON pireps(airframe, filed_at)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "ALTER TABLE maint ADD COLUMN system_flight_id TEXT"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE TABLE IF NOT EXISTS system_flights (\n        id TEXT PRIMARY KEY NOT NULL, flight_number TEXT UNIQUE NOT NULL, operation_type TEXT NOT NULL,\n        request_key TEXT UNIQUE NOT NULL, asset_id TEXT NOT NULL, registration TEXT NOT NULL,\n        aircraft TEXT NOT NULL, operator TEXT NOT NULL, requester TEXT NOT NULL,\n        dep TEXT NOT NULL, arr TEXT NOT NULL, distance_nm REAL NOT NULL, modeled_nm REAL NOT NULL,\n        block_min REAL NOT NULL, flight_min REAL NOT NULL, fuel_used_lbs REAL NOT NULL,\n        cycles INTEGER NOT NULL CHECK(cycles>0), payload_lbs REAL NOT NULL CHECK(payload_lbs=0),\n        revenue REAL NOT NULL CHECK(revenue=0), cost REAL NOT NULL CHECK(cost>=0),\n        wallet_fee REAL NOT NULL CHECK(wallet_fee>=0), wallet_discount REAL NOT NULL CHECK(wallet_discount>=0),\n        requested_at REAL NOT NULL, completed_at REAL NOT NULL, execution_mode TEXT NOT NULL,\n        status TEXT NOT NULL, method_version INTEGER NOT NULL, detail TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 47,
+      "ddl": "ALTER TABLE maint ADD COLUMN asset_id TEXT"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 52,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_maint_asset_status ON maint(asset_id,status)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_maint_open ON maint(reg,asset_id) WHERE status='open'"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS assign_maintenance_asset AFTER INSERT ON maint\n        WHEN NEW.asset_id IS NULL BEGIN\n            UPDATE maint SET asset_id=(SELECT asset_id FROM airframes WHERE reg=NEW.reg) WHERE id=NEW.id;\n        END"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_system_flight_asset ON system_flights(asset_id, completed_at, id)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_system_flight_time ON system_flights(completed_at, id)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TABLE IF NOT EXISTS system_flight_operations (\n        id TEXT PRIMARY KEY NOT NULL, request_key TEXT UNIQUE NOT NULL, requester TEXT NOT NULL,\n        asset_id TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        leg_count INTEGER NOT NULL CHECK(leg_count BETWEEN 1 AND 6),\n        wallet_fee REAL NOT NULL, wallet_discount REAL NOT NULL, requested_at REAL NOT NULL,\n        completed_at REAL NOT NULL, quote_snapshot TEXT NOT NULL, receipt TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 69,
+      "ddl": "ALTER TABLE system_flights ADD COLUMN operation_id TEXT REFERENCES system_flight_operations(id)"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 71,
+      "ddl": "ALTER TABLE system_flights ADD COLUMN leg_sequence INTEGER"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 72,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS idx_system_flight_leg ON system_flights(operation_id,leg_sequence)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 11,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_flights (\n        id TEXT PRIMARY KEY NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,\n        network TEXT NOT NULL CHECK(network IN ('legacy','soc')), source_id TEXT NOT NULL,\n        flight_number TEXT NOT NULL, asset_id TEXT NOT NULL, registration TEXT NOT NULL,\n        aircraft TEXT NOT NULL, dep TEXT NOT NULL, arr TEXT NOT NULL,\n        committed_at REAL NOT NULL, out_at REAL NOT NULL, in_at REAL NOT NULL,\n        block_min REAL NOT NULL, flight_min REAL NOT NULL, distance_nm REAL NOT NULL,\n        payload_lbs REAL NOT NULL, fuel_used_lbs INTEGER NOT NULL,\n        status TEXT NOT NULL CHECK(status IN ('Committed','Enroute','Settling','Completed','Cancelled')),\n        next_at REAL, departed_at REAL, arrived_at REAL, completed_at REAL,\n        attempts INTEGER NOT NULL DEFAULT 0, issue TEXT, revenue REAL, cost REAL,\n        detail TEXT NOT NULL, settlement TEXT,\n        UNIQUE(actor,request_key)\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS otto_held_tail ON otto_flights(asset_id)\n        WHERE status IN ('Committed','Enroute','Settling')"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS otto_held_sector ON otto_flights(source_id)\n        WHERE network='soc' AND status!='Cancelled'"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_due ON otto_flights(next_at,id) WHERE status IN ('Committed','Enroute','Settling')"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 30,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_live_order ON otto_flights(id) WHERE status IN ('Enroute','Settling')"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_history ON otto_flights(completed_at,id)\n        WHERE status='Completed'"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_history_period ON otto_flights(COALESCE(completed_at,committed_at) DESC,id DESC)\n        WHERE NOT (status IN ('Committed','Enroute','Settling'))"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_recent ON otto_flights(committed_at DESC,id)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_policy (\n        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),\n        maximum INTEGER NOT NULL CHECK(maximum BETWEEN 1 AND 100), revision INTEGER NOT NULL\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "ALTER TABLE otto_flights ADD COLUMN loading_mode TEXT NOT NULL DEFAULT 'commercial' CHECK(loading_mode IN ('commercial','positioning'))"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "ALTER TABLE otto_flights ADD COLUMN planning_method TEXT NOT NULL DEFAULT 'estimated' CHECK(planning_method IN ('estimated','simbrief'))"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "ALTER TABLE otto_flights ADD COLUMN expedited_at REAL"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "ALTER TABLE otto_flights ADD COLUMN expedited_by TEXT"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "ALTER TABLE otto_flights ADD COLUMN expedite_reason TEXT"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 49,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_simbrief_clock (\n        id INTEGER PRIMARY KEY CHECK(id=1), timestamp INTEGER NOT NULL\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_audit (\n        id INTEGER PRIMARY KEY, flight_id TEXT REFERENCES otto_flights(id), actor TEXT, event TEXT NOT NULL,\n        occurred_at REAL NOT NULL, processed_at REAL NOT NULL, detail TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_audit_flight ON otto_audit(flight_id,id)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_rotation_dispatch(\n        instance TEXT PRIMARY KEY REFERENCES soc_rotation_instance(id), actor TEXT NOT NULL,\n        request_key TEXT NOT NULL, options TEXT NOT NULL CHECK(json_valid(options)), sector INTEGER NOT NULL,\n        flight TEXT REFERENCES otto_flights(id), status TEXT NOT NULL\n        CHECK(status IN ('flight','ground','hold','completed','interrupted')),\n        next_at REAL, issue TEXT, caution TEXT, updated REAL NOT NULL, UNIQUE(actor,request_key))"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_rotation_due ON otto_rotation_dispatch(next_at,instance)\n        WHERE status='ground'"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 67,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_live_ground_order ON otto_rotation_dispatch(updated DESC)\n        WHERE flight IS NULL AND status IN ('ground','hold') AND sector>0"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 69,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_preferred_route(\n        id TEXT PRIMARY KEY, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        types TEXT NOT NULL CHECK(json_valid(types)), data TEXT NOT NULL CHECK(json_valid(data)),\n        status TEXT NOT NULL CHECK(status IN ('active','inactive','archived')),\n        is_default INTEGER NOT NULL CHECK(is_default IN (0,1)), version INTEGER NOT NULL,\n        created REAL NOT NULL, updated REAL NOT NULL, validated REAL NOT NULL, actor TEXT NOT NULL)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_preferred_pair ON otto_preferred_route(origin,destination,status,is_default)"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_dispatch_queue(\n        id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('dispatch','rotation','continuation')),\n        occurrence TEXT NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,\n        packet TEXT NOT NULL CHECK(json_valid(packet)), state TEXT NOT NULL\n            CHECK(state IN ('queued','planning','ready','committing','retry','released','cancelled','failed')),\n        enqueued_at REAL NOT NULL, requested_at REAL NOT NULL, scheduled_at REAL,\n        available_at REAL NOT NULL, updated_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,\n        owner TEXT, finished_at REAL, result TEXT, issue TEXT, planning_ms REAL NOT NULL DEFAULT 0,\n        commit_ms REAL NOT NULL DEFAULT 0, first_planned_at REAL,\n        UNIQUE(kind,actor,request_key))"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS otto_queue_occurrence\n        ON otto_dispatch_queue(occurrence) WHERE state IN ('queued','planning','ready','committing','retry')"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_queue_pending\n        ON otto_dispatch_queue(state,available_at,enqueued_at,id) WHERE state IN ('queued','planning','ready','committing','retry')"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_queue_occurrence_history\n        ON otto_dispatch_queue(occurrence,updated_at DESC)"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_queue_recent\n        ON otto_dispatch_queue(updated_at DESC,id)"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 62,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_queue_control (\n        id INTEGER PRIMARY KEY CHECK(id=1), sealed INTEGER NOT NULL CHECK(sealed IN (0,1)))"
+    },
+    {
+      "file": "system_flights.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "CREATE VIEW IF NOT EXISTS flight_operations AS\n        SELECT 'human' AS source, p.id, p.asset_id, p.airframe AS registration, p.filed_at,\n               p.flight_number, p.mission_title, p.category, p.aircraft, p.dep, p.arr, p.block_min,\n               p.flight_min, p.distance_nm, p.fuel_used_lbs, p.payload_lbs, p.landing_rate,\n               p.grade, p.status, p.pilot_id, p.revenue, p.cost, p.profit, p.demo, p.review_status, p.detail\n        FROM pireps p\n        UNION ALL\n        SELECT 'system', s.id, s.asset_id, s.registration, s.completed_at,\n               s.flight_number, 'Automatic ferry', 'Automatic ferry', s.aircraft, s.dep, s.arr, s.block_min,\n               s.flight_min, s.distance_nm, s.fuel_used_lbs, s.payload_lbs, NULL,\n               NULL, s.status, NULL, s.revenue, s.cost, -s.cost, 0, NULL, s.detail\n        FROM system_flights s WHERE s.status='Completed'\n        UNION ALL\n        SELECT 'otto', o.id, o.asset_id, o.registration, o.completed_at,\n               o.flight_number,\n               CASE WHEN o.source_id LIKE 'positioning:%' AND o.loading_mode='commercial' THEN 'Unscheduled Cargo'\n                    WHEN o.expedited_at IS NOT NULL THEN 'Expedited Otto flight' ELSE 'Otto flight' END,\n               CASE WHEN o.loading_mode='positioning' THEN 'Otto positioning'\n                    WHEN o.source_id LIKE 'positioning:%' THEN 'Unscheduled Cargo' ELSE 'Otto cargo' END,\n               o.aircraft, o.dep, o.arr, o.block_min,\n               o.flight_min, o.distance_nm, o.fuel_used_lbs, o.payload_lbs, NULL,\n               NULL, o.status, NULL, o.revenue, o.cost, o.revenue-o.cost, 0, NULL, o.settlement\n        FROM otto_flights o WHERE o.status='Completed'"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_onboard_lbs REAL"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_value_usd REAL"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_updated_at REAL"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_observation_pirep_id INTEGER"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_observation_otto_id TEXT"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_inventory_note TEXT"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "ALTER TABLE airframes ADD COLUMN fuel_continuity INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "aircraft_fuel.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS clear_fuel_continuity\n        AFTER UPDATE OF location,type,cycles ON airframes\n        WHEN OLD.location IS NOT NEW.location OR OLD.type IS NOT NEW.type OR OLD.cycles IS NOT NEW.cycles\n        BEGIN UPDATE airframes SET fuel_continuity=0 WHERE asset_id=NEW.asset_id; END"
+    },
+    {
+      "file": "fuel_market.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE TABLE IF NOT EXISTS fuel_market (\n        id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT, series TEXT, currency TEXT, units TEXT,\n        observation_date TEXT, benchmark REAL, retrieved_at REAL, attempted_at REAL,\n        status TEXT NOT NULL, error TEXT)"
+    },
+    {
+      "file": "tablet.py",
+      "symbol": "migrate",
+      "line": 41,
+      "ddl": "CREATE TABLE IF NOT EXISTS tablet_keys (\n        key_hash TEXT PRIMARY KEY, pilot_id TEXT NOT NULL, hint TEXT NOT NULL, created REAL NOT NULL, last_used REAL)"
+    },
+    {
+      "file": "tablet.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "CREATE INDEX IF NOT EXISTS tablet_keys_pilot ON tablet_keys(pilot_id)"
+    },
+    {
+      "file": "tablet.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS tablet_keys_revoke_on_pilot_delete\n        AFTER DELETE ON pilots BEGIN DELETE FROM tablet_keys WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "acars_checkpoints.py",
+      "symbol": "migrate",
+      "line": 15,
+      "ddl": "CREATE TABLE acars_checkpoints (\n        pilot_id TEXT PRIMARY KEY, booking_at REAL NOT NULL, data TEXT\n    )"
+    },
+    {
+      "file": "acars_checkpoints.py",
+      "symbol": "migrate",
+      "line": 18,
+      "ddl": "CREATE TRIGGER acars_checkpoint_booking_deleted AFTER DELETE ON bookings\n        BEGIN DELETE FROM acars_checkpoints WHERE pilot_id=OLD.pilot_id; END"
+    },
+    {
+      "file": "acars_checkpoints.py",
+      "symbol": "migrate",
+      "line": 20,
+      "ddl": "CREATE TRIGGER acars_checkpoint_booking_replaced AFTER UPDATE OF requested_at ON bookings\n        WHEN OLD.requested_at IS NOT NEW.requested_at\n        BEGIN DELETE FROM acars_checkpoints WHERE pilot_id=OLD.pilot_id; END"
+    },
+    {
+      "file": "acars_checkpoints.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE TRIGGER acars_checkpoint_pilot_deleted AFTER DELETE ON pilots\n        BEGIN DELETE FROM acars_checkpoints WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "aog.py",
+      "symbol": "init",
+      "line": 75,
+      "ddl": "CREATE TABLE IF NOT EXISTS aog_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, reg TEXT, type TEXT, station TEXT,\n        kind TEXT, title TEXT, kit TEXT, item_ids TEXT, cause_flight TEXT, cause_pirep INTEGER, opened REAL, status TEXT,\n        mission_id TEXT, hub TEXT, parts_due REAL, parts_arrived REAL, delivered_by TEXT, delivered_flight TEXT,\n        repair_until REAL, closed REAL, cost_usd REAL, contractor INTEGER DEFAULT 0, note TEXT)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "ALTER TABLE airframes ADD COLUMN mx_legacy_ferry INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_control (\n        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, revision INTEGER NOT NULL, initialized REAL NOT NULL)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 46,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_programs (\n        id TEXT PRIMARY KEY, selector TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, data TEXT NOT NULL)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 49,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_baselines (\n        asset_id TEXT NOT NULL, check_code TEXT NOT NULL, hours REAL NOT NULL, cycles INTEGER NOT NULL,\n        calendar_start REAL NOT NULL, basis TEXT NOT NULL, event_id TEXT,\n        PRIMARY KEY(asset_id,check_code))"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_events (\n        id TEXT PRIMARY KEY, asset_id TEXT, registration TEXT, aircraft_type TEXT,\n        kind TEXT NOT NULL, recorded REAL NOT NULL, actor TEXT NOT NULL, data TEXT NOT NULL)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "CREATE INDEX IF NOT EXISTS mx_events_asset ON mx_events(asset_id,recorded DESC)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 57,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_movements (\n        source TEXT NOT NULL, flight_id TEXT NOT NULL, asset_id TEXT NOT NULL,\n        arrived REAL NOT NULL, hours REAL NOT NULL, result TEXT NOT NULL,\n        PRIMARY KEY(source,flight_id))"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 61,
+      "ddl": "CREATE INDEX IF NOT EXISTS mx_movements_recent ON mx_movements(asset_id,arrived)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 62,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_providers (\n        id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL, data TEXT NOT NULL)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 64,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_facilities (\n        id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, airport TEXT NOT NULL, name TEXT NOT NULL,\n        active INTEGER NOT NULL, data TEXT NOT NULL)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 67,
+      "ddl": "CREATE TABLE IF NOT EXISTS mx_orders (\n        id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, check_code TEXT NOT NULL,\n        facility_id TEXT NOT NULL, state TEXT NOT NULL, starts REAL, ends REAL, inducted REAL,\n        completed REAL, updated REAL NOT NULL, data TEXT NOT NULL)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 71,
+      "ddl": "CREATE INDEX IF NOT EXISTS mx_orders_asset ON mx_orders(asset_id,state)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 72,
+      "ddl": "CREATE INDEX IF NOT EXISTS mx_orders_slots ON mx_orders(facility_id,state,starts,ends)"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 73,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS mx_orders_occupied ON mx_orders(asset_id)\n        WHERE state IN ('in_maintenance','awaiting_approval')"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS mx_orders_open_check ON mx_orders(asset_id,check_code)\n        WHERE state NOT IN ('completed','cancelled')"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 83,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS mx_initialize_insert AFTER INSERT ON airframes\n            WHEN NEW.asset_id IS NOT NULL BEGIN INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'LINE',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'A',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'B',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'C',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'D',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'UNSCHEDULED',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL); END"
+    },
+    {
+      "file": "maintenance.py",
+      "symbol": "migrate",
+      "line": 83,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS mx_initialize_update AFTER UPDATE OF asset_id ON airframes\n            WHEN OLD.asset_id IS NULL AND NEW.asset_id IS NOT NULL BEGIN INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'LINE',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'A',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'B',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'C',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'D',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL);INSERT OR IGNORE INTO mx_baselines VALUES\n            (NEW.asset_id,'UNSCHEDULED',COALESCE(NEW.hours,0),COALESCE(NEW.cycles,0),\n             CAST(strftime('%s','now') AS REAL),'simulated initialization',NULL); END"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 591,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 592,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_feed ON pireps(demo, review_status, filed_at)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 594,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_home_totals\n            ON pireps(filed_at,id,block_min,payload_lbs,distance_nm,status)\n            WHERE demo=0 AND review_status='Accepted'"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 597,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_personnel\n            ON pireps(pilot_id,filed_at,id,block_min,score)\n            WHERE demo=0 AND review_status='Accepted'"
+    },
+    {
+      "file": "manual_pireps.py",
+      "symbol": "migrate",
+      "line": 18,
+      "ddl": "CREATE TABLE IF NOT EXISTS manual_pirep_evidence (pirep_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, image BLOB NOT NULL)"
+    },
+    {
+      "file": "manual_pireps.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "CREATE TABLE IF NOT EXISTS manual_pirep_booking_snapshots (\n        pilot_id TEXT NOT NULL, booking_key TEXT NOT NULL, flight TEXT NOT NULL,\n        dep TEXT NOT NULL, arr TEXT NOT NULL, aircraft TEXT NOT NULL, tail TEXT,\n        booked_at REAL NOT NULL, PRIMARY KEY (pilot_id, booking_key))"
+    },
+    {
+      "file": "manual_pireps.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_manual_booking_recent ON manual_pirep_booking_snapshots(pilot_id, booked_at DESC)"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "ALTER TABLE pilots ADD COLUMN password_hash TEXT"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "ALTER TABLE pilots ADD COLUMN password_set REAL"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE TABLE IF NOT EXISTS invites (token_hash TEXT PRIMARY KEY, pilot_id TEXT, created REAL, expires REAL,\n        used REAL, purpose TEXT)"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 61,
+      "ddl": "CREATE TABLE IF NOT EXISTS badge_tokens (token_hash TEXT PRIMARY KEY, pilot_id TEXT, created REAL,\n        last_used REAL, agent TEXT)"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 64,
+      "ddl": "ALTER TABLE badge_tokens ADD COLUMN every_visit INTEGER DEFAULT 0"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS auth_revoke_badges_on_pilot_delete\n        AFTER DELETE ON pilots BEGIN DELETE FROM badge_tokens WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 67,
+      "ddl": "CREATE TABLE IF NOT EXISTS api_keys (key_hash TEXT PRIMARY KEY, pilot_id TEXT, label TEXT, created REAL,\n        last_used REAL)"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 72,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS auth_revoke_invites_on_pilot_delete\n        AFTER DELETE ON pilots BEGIN DELETE FROM invites WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "auth.py",
+      "symbol": "migrate",
+      "line": 74,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS auth_revoke_api_keys_on_pilot_delete\n        AFTER DELETE ON pilots BEGIN DELETE FROM api_keys WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "planning_credentials.py",
+      "symbol": "migrate",
+      "line": 30,
+      "ddl": "CREATE TABLE IF NOT EXISTS planning_api_config (\n        id INTEGER PRIMARY KEY CHECK(id=1), installation_id TEXT NOT NULL,\n        enabled INTEGER NOT NULL, generation INTEGER NOT NULL)"
+    },
+    {
+      "file": "planning_credentials.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE TABLE IF NOT EXISTS planning_api_keys (\n        id TEXT PRIMARY KEY, verifier TEXT UNIQUE, name TEXT NOT NULL, description TEXT NOT NULL,\n        scopes TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL, enabled INTEGER NOT NULL,\n        revoked_at REAL, rotated_at REAL, last_used_at REAL, last_source TEXT, version INTEGER NOT NULL)"
+    },
+    {
+      "file": "planning_credentials.py",
+      "symbol": "migrate",
+      "line": 39,
+      "ddl": "CREATE TABLE IF NOT EXISTS planning_api_audit (\n        id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,\n        credential_id TEXT, scopes TEXT)"
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 87,
+      "ddl": "CREATE TABLE IF NOT EXISTS roles (pilot_id TEXT, role TEXT, note TEXT, since REAL, PRIMARY KEY (pilot_id, role))"
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 89,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS company_revoke_roles_on_pilot_delete\n        AFTER DELETE ON pilots BEGIN DELETE FROM roles WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 91,
+      "ddl": "CREATE TABLE IF NOT EXISTS company_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, amount REAL,\n        description TEXT, ref TEXT, by_pilot TEXT)"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE TABLE IF NOT EXISTS staff_role_migrations (version INTEGER PRIMARY KEY)"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TABLE staff_role_definitions (\n        role_id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,\n        watch TEXT NOT NULL, action TEXT NOT NULL, stipend_cents INTEGER NOT NULL,\n        protected INTEGER NOT NULL CHECK (protected IN (0,1)), built_in INTEGER NOT NULL,\n        status TEXT NOT NULL CHECK (status IN ('active','retired')),\n        revision INTEGER NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,\n        activated_at REAL NOT NULL)"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE TABLE staff_role_permissions (role_id TEXT NOT NULL, capability_key TEXT NOT NULL,\n        PRIMARY KEY (role_id, capability_key))"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE TABLE staff_role_rates (role_id TEXT NOT NULL, effective_at REAL NOT NULL,\n        stipend_cents INTEGER NOT NULL, PRIMARY KEY (role_id, effective_at))"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 39,
+      "ddl": "CREATE TABLE staff_role_tombstones (role_id TEXT PRIMARY KEY)"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "CREATE TABLE staff_role_audit (audit_id INTEGER PRIMARY KEY, actor_pilot_id TEXT NOT NULL,\n        action TEXT NOT NULL, role_id TEXT NOT NULL, pilot_id TEXT, before_state TEXT, after_state TEXT,\n        timestamp REAL NOT NULL)"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 43,
+      "ddl": "CREATE INDEX staff_role_assignments_by_role ON roles (role, pilot_id)"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN ownership TEXT"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN owner_company TEXT"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN lease_rate REAL"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN lease_until REAL"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN next_payment REAL"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN deliver_at REAL"
+    },
+    {
+      "file": "fleet_market.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "ALTER TABLE airframes ADD COLUMN deliver_to TEXT"
+    },
+    {
+      "file": "academy_content.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "CREATE TABLE IF NOT EXISTS academy_content (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,\n        course_id INTEGER, title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',\n        body TEXT NOT NULL DEFAULT '', published INTEGER NOT NULL DEFAULT 0,\n        position INTEGER NOT NULL DEFAULT 0, filename TEXT, stored_name TEXT,\n        mime TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL,\n        FOREIGN KEY (course_id) REFERENCES academy_content(id))"
+    },
+    {
+      "file": "academy_content.py",
+      "symbol": "migrate",
+      "line": 26,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_academy_list ON academy_content(published, kind, course_id, position)"
+    },
+    {
+      "file": "academy_content.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE TABLE IF NOT EXISTS academy_attachments (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL,\n        filename TEXT NOT NULL, stored_name TEXT NOT NULL, mime TEXT NOT NULL,\n        created_at REAL NOT NULL,\n        FOREIGN KEY (item_id) REFERENCES academy_content(id))"
+    },
+    {
+      "file": "academy_content.py",
+      "symbol": "migrate",
+      "line": 32,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_academy_attachments ON academy_attachments(item_id, id)"
+    },
+    {
+      "file": "group.py",
+      "symbol": "migrate",
+      "line": 160,
+      "ddl": "ALTER TABLE pilots ADD COLUMN pra INTEGER DEFAULT 0"
+    },
+    {
+      "file": "bridge.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "CREATE TABLE IF NOT EXISTS bridge_inbound (\n        bridge_id TEXT PRIMARY KEY,   -- the Bridge's id (e.g. ARC-ARC-48213-1)\n        shipment_id TEXT, awb TEXT, from_va TEXT, gateway TEXT, dest TEXT, description TEXT, lb INTEGER,\n        status TEXT DEFAULT 'taken',  -- taken | delivered | released\n        taken_at REAL, delivered_at REAL, flight TEXT DEFAULT '')"
+    },
+    {
+      "file": "bridge.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE TABLE IF NOT EXISTS bridge_meta (key TEXT PRIMARY KEY, value TEXT)"
+    },
+    {
+      "file": "bridge.py",
+      "symbol": "migrate",
+      "line": 76,
+      "ddl": "CREATE TABLE IF NOT EXISTS bridge_pieces (\n        id TEXT PRIMARY KEY,          -- the Bridge's id, PAC-<ref>\n        pirep_id INTEGER, ref TEXT, flight TEXT, dest TEXT, description TEXT,\n        status TEXT DEFAULT 'waiting', carrier_va TEXT DEFAULT '', carrier_flight TEXT DEFAULT '',\n        sent_at REAL, delivered_at TEXT DEFAULT '', updated REAL)"
+    },
+    {
+      "file": "bridge.py",
+      "symbol": "migrate",
+      "line": 81,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_bridge_inbound_shipment ON bridge_inbound(shipment_id)"
+    },
+    {
+      "file": "bridge.py",
+      "symbol": "migrate",
+      "line": 82,
+      "ddl": "CREATE TABLE IF NOT EXISTS bridge_intake (id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+    },
+    {
+      "file": "interline_handoffs.py",
+      "symbol": "migrate",
+      "line": 13,
+      "ddl": "CREATE TABLE IF NOT EXISTS bridge_handoffs(\n        shipment_id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, arrival_key TEXT NOT NULL UNIQUE,\n        pirep_id INTEGER, otto_id TEXT, partner TEXT NOT NULL, piece TEXT NOT NULL,\n        arrived_at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'pending', last_error TEXT,\n        CHECK((pirep_id IS NULL) != (otto_id IS NULL)))"
+    },
+    {
+      "file": "interline_handoffs.py",
+      "symbol": "migrate",
+      "line": 18,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_bridge_handoffs_pending ON bridge_handoffs(state, arrived_at)"
+    },
+    {
+      "file": "rotation_planner.py",
+      "symbol": "migrate",
+      "line": 15,
+      "ddl": "CREATE TABLE IF NOT EXISTS pilot_rotation_plans (\n        pilot_id TEXT PRIMARY KEY, saved_at REAL NOT NULL, after_pirep INTEGER NOT NULL,\n        data TEXT NOT NULL)"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 21,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_campaigns (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT NOT NULL,\n        starts REAL NOT NULL, ends REAL NOT NULL, target_lbs INTEGER NOT NULL,\n        destinations TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft',\n        created_at REAL NOT NULL, created_by TEXT NOT NULL, archived_at REAL)"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "ALTER TABLE cargo_campaigns ADD COLUMN patch TEXT"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "ALTER TABLE cargo_campaigns ADD COLUMN reward_cash REAL DEFAULT 0"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "ALTER TABLE cargo_campaigns ADD COLUMN baseline_lbs INTEGER DEFAULT 0"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "ALTER TABLE cargo_campaigns ADD COLUMN launch_at REAL"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "ALTER TABLE cargo_campaigns ADD COLUMN rules TEXT"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_campaign_wrapups (campaign_id INTEGER PRIMARY KEY, at REAL NOT NULL,\n        cargo_lbs REAL, flights INTEGER, pilots INTEGER, goal_met INTEGER, paid INTEGER DEFAULT 0)"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 32,
+      "ddl": "ALTER TABLE cargo_campaign_wrapups ADD COLUMN summary TEXT"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_campaign_deliveries (\n        campaign_id INTEGER NOT NULL, id INTEGER NOT NULL, pilot_id TEXT NOT NULL, filed_at REAL NOT NULL,\n        dep TEXT NOT NULL, arr TEXT NOT NULL, aircraft TEXT, payload_lbs REAL NOT NULL,\n        PRIMARY KEY(campaign_id,id)) WITHOUT ROWID"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_campaign_delivery_report ON cargo_campaign_deliveries(id)"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 38,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_campaign_deliveries_pilot ON cargo_campaign_deliveries(campaign_id,pilot_id)"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 39,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_pilot_reports ON pireps(pilot_id,review_status,demo,filed_at)"
+    },
+    {
+      "file": "cargo_programs.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_campaign_reports ON pireps(review_status,demo,filed_at,arr)"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate",
+      "line": 74,
+      "ddl": "CREATE TABLE IF NOT EXISTS relief_drafts (\n        id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,\n        post_after REAL, mission_id TEXT)"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate",
+      "line": 77,
+      "ddl": "CREATE TABLE IF NOT EXISTS relief_meta (k TEXT PRIMARY KEY, v TEXT)"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 82,
+      "ddl": "CREATE TABLE IF NOT EXISTS relief_events (\n        id TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT NOT NULL, operation_date REAL NOT NULL,\n        recognition_enabled INTEGER NOT NULL CHECK (recognition_enabled IN (0,1)))"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 85,
+      "ddl": "CREATE TABLE IF NOT EXISTS relief_patch_earned (\n        pilot_id TEXT NOT NULL, event_id TEXT NOT NULL REFERENCES relief_events(id), first_earned REAL NOT NULL,\n        PRIMARY KEY(pilot_id, event_id))"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 88,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_relief_earned_event ON relief_patch_earned(event_id)"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 90,
+      "ddl": "ALTER TABLE pireps ADD COLUMN relief_event_id TEXT REFERENCES relief_events(id)"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 91,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_relief_pireps_event ON pireps(relief_event_id, pilot_id)\n        WHERE relief_event_id IS NOT NULL"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 93,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_relief_pireps_pilot ON pireps(pilot_id, relief_event_id)\n        WHERE relief_event_id IS NOT NULL"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 95,
+      "ddl": "CREATE VIEW IF NOT EXISTS relief_qualifying_flights AS\n        SELECT id, relief_event_id AS event_id, pilot_id, category, MAX(0, COALESCE(payload_lbs, 0)) AS cargo_lbs\n        FROM pireps WHERE relief_event_id IS NOT NULL AND pilot_id IS NOT NULL AND pilot_id!=''\n        AND pilot_id NOT LIKE 'OTTO%' AND demo=0 AND review_status='Accepted'\n        AND LOWER(COALESCE(source,'')) NOT IN ('otto','demo') AND arr=planned_arr\n        AND (status IN ('Delivered','Delivered late') OR (source='Manual' AND status='Manual'))"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 107,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS relief_grant_insert AFTER INSERT ON pireps\n            WHEN NEW.relief_event_id IS NOT NULL\n            BEGIN\n                INSERT OR IGNORE INTO relief_patch_earned(pilot_id,event_id,first_earned)\n                SELECT q.pilot_id,q.event_id,COALESCE(NEW.reviewed_at,NEW.filed_at,strftime('%s','now'))\n                FROM relief_qualifying_flights q JOIN relief_events e ON e.id=q.event_id\n                WHERE q.id=NEW.id AND e.recognition_enabled=1;\n            END"
+    },
+    {
+      "file": "relief.py",
+      "symbol": "migrate_recognition",
+      "line": 107,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS relief_grant_update AFTER UPDATE OF relief_event_id,pilot_id,source,demo,review_status,status,arr,planned_arr ON pireps\n            WHEN NEW.relief_event_id IS NOT NULL\n            BEGIN\n                INSERT OR IGNORE INTO relief_patch_earned(pilot_id,event_id,first_earned)\n                SELECT q.pilot_id,q.event_id,COALESCE(NEW.reviewed_at,NEW.filed_at,strftime('%s','now'))\n                FROM relief_qualifying_flights q JOIN relief_events e ON e.id=q.event_id\n                WHERE q.id=NEW.id AND e.recognition_enabled=1;\n            END"
+    },
+    {
+      "file": "staff_flight_ops.py",
+      "symbol": "migrate",
+      "line": 12,
+      "ddl": "CREATE TABLE IF NOT EXISTS flight_interventions (\n        id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL, pilot_id TEXT NOT NULL,\n        flight TEXT, action TEXT NOT NULL, reason TEXT NOT NULL)"
+    },
+    {
+      "file": "staff_flight_ops.py",
+      "symbol": "migrate",
+      "line": 15,
+      "ddl": "CREATE TABLE IF NOT EXISTS flight_incidents (\n        id INTEGER PRIMARY KEY, created_at REAL NOT NULL, created_by TEXT NOT NULL,\n        pilot_id TEXT NOT NULL, flight TEXT, kind TEXT NOT NULL, summary TEXT NOT NULL,\n        evidence_note TEXT, evidence_mime TEXT, evidence_image BLOB,\n        status TEXT NOT NULL DEFAULT 'Open', goodwill_amount REAL, goodwill_at REAL,\n        goodwill_by TEXT, goodwill_note TEXT, closed_at REAL, closed_by TEXT, resolution TEXT)"
+    },
+    {
+      "file": "ops_exception_desk.py",
+      "symbol": "migrate",
+      "line": 22,
+      "ddl": "CREATE TABLE IF NOT EXISTS ops_exception_actions (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, case_key TEXT NOT NULL, at REAL NOT NULL,\n        actor TEXT NOT NULL, choice TEXT NOT NULL, target_pilot TEXT,\n        target_flight TEXT, note TEXT NOT NULL)"
+    },
+    {
+      "file": "ops_exception_desk.py",
+      "symbol": "migrate",
+      "line": 26,
+      "ddl": "CREATE INDEX IF NOT EXISTS ix_ops_exception_case ON ops_exception_actions(case_key, id)"
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 87,
+      "ddl": "CREATE TABLE IF NOT EXISTS roles (pilot_id TEXT, role TEXT, note TEXT, since REAL, PRIMARY KEY (pilot_id, role))"
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 89,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS company_revoke_roles_on_pilot_delete\n        AFTER DELETE ON pilots BEGIN DELETE FROM roles WHERE pilot_id=OLD.id; END"
+    },
+    {
+      "file": "company.py",
+      "symbol": "migrate",
+      "line": 91,
+      "ddl": "CREATE TABLE IF NOT EXISTS company_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, amount REAL,\n        description TEXT, ref TEXT, by_pilot TEXT)"
+    },
+    {
+      "file": "staff_roles.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE TABLE IF NOT EXISTS staff_role_migrations (version INTEGER PRIMARY KEY)"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE TABLE IF NOT EXISTS ceo_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT, kind TEXT, place TEXT, shipper TEXT, time REAL, pirep_id INTEGER)"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TABLE IF NOT EXISTS account_adjust (id INTEGER PRIMARY KEY AUTOINCREMENT, shipper TEXT, delta INTEGER, until REAL, reason TEXT, time REAL)"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE TABLE IF NOT EXISTS complaints (id INTEGER PRIMARY KEY AUTOINCREMENT, shipper TEXT, awb TEXT, kind TEXT, station TEXT,\n        created REAL, status TEXT DEFAULT 'open', response TEXT, answered_by TEXT, answered REAL)"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE INDEX IF NOT EXISTS complaints_open ON complaints(id) WHERE status='open'"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 32,
+      "ddl": "CREATE TABLE IF NOT EXISTS awards (month TEXT PRIMARY KEY, pilot_id TEXT, data TEXT, posted REAL)"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE TABLE IF NOT EXISTS ceo_letters (month TEXT PRIMARY KEY, body TEXT, posted REAL, by_pilot TEXT)"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "ALTER TABLE ceo_letters ADD COLUMN discord_at REAL"
+    },
+    {
+      "file": "ceo.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS fleet_recs (id INTEGER PRIMARY KEY AUTOINCREMENT, by_pilot TEXT, created REAL,\n        offer_id TEXT, aircraft TEXT, aircraft_name TEXT, way TEXT, reg TEXT, hub TEXT, weeks INTEGER, note TEXT,\n        status TEXT DEFAULT 'pending', decided_by TEXT, decided_at REAL, decide_note TEXT)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 627,
+      "ddl": "CREATE INDEX IF NOT EXISTS staff_role_audit_by_action\n            ON staff_role_audit (action, role_id, audit_id)"
+    },
+    {
+      "file": "transfers.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "CREATE TABLE IF NOT EXISTS transfer_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT,\n        submitted REAL, status TEXT DEFAULT 'Pending', sources TEXT, comment TEXT, credited REAL, note TEXT,\n        reviewed_at REAL, reviewed_by TEXT, previous_hours REAL)"
+    },
+    {
+      "file": "transfers.py",
+      "symbol": "migrate",
+      "line": 51,
+      "ddl": "CREATE INDEX IF NOT EXISTS transfer_req_pilot ON transfer_requests(pilot_id, submitted)"
+    },
+    {
+      "file": "transfers.py",
+      "symbol": "migrate",
+      "line": 52,
+      "ddl": "CREATE INDEX IF NOT EXISTS transfer_req_pending ON transfer_requests(id) WHERE status='Pending'"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 24,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_shipments (\n        id TEXT PRIMARY KEY,\n        awb TEXT NOT NULL UNIQUE,\n        booking_key TEXT NOT NULL,\n        source_awb TEXT NOT NULL,\n        origin TEXT NOT NULL,\n        destination TEXT NOT NULL,\n        current_station TEXT NOT NULL,\n        status TEXT NOT NULL,\n        shipper TEXT NOT NULL,\n        consignee TEXT NOT NULL,\n        commodity TEXT NOT NULL,\n        pieces INTEGER NOT NULL,\n        gross_weight_lbs REAL NOT NULL,\n        chargeable_weight_kg REAL,\n        priority TEXT,\n        handling TEXT NOT NULL,\n        security_status TEXT,\n        reserved_booking_key TEXT,\n        reserved_previous_status TEXT,\n        data TEXT NOT NULL,\n        created_at REAL NOT NULL,\n        updated_at REAL NOT NULL,\n        UNIQUE (booking_key, source_awb)\n    )"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 49,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_movements (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        shipment_id TEXT NOT NULL,\n        event_key TEXT NOT NULL UNIQUE,\n        event_type TEXT NOT NULL,\n        event_time REAL NOT NULL,\n        from_station TEXT,\n        to_station TEXT,\n        pilot_id TEXT,\n        flight_number TEXT,\n        pirep_id INTEGER,\n        status TEXT NOT NULL,\n        details TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "_notes_table",
+      "line": 1414,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, shipment_id TEXT NOT NULL,\n        pilot_id TEXT NOT NULL, station TEXT, text TEXT NOT NULL, created_at REAL NOT NULL)"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "_notes_table",
+      "line": 1416,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_notes_shipment ON cargo_notes(shipment_id, created_at)"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 64,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_shipments_station ON cargo_shipments(current_station, status)"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_station_market_stock\n        ON cargo_shipments(current_station,destination)\n        WHERE status IN ('AT_STATION','HELD_AT_STATION','BOOKED')"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 68,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_movements_shipment ON cargo_movements(shipment_id, event_time)"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 69,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_movements_time ON cargo_movements(event_time)"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_movement_pirep_arrival\n                  ON cargo_movements(pirep_id) WHERE event_type='FLIGHT_ARRIVAL'"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 72,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_latest_arrival\n                  ON cargo_movements(shipment_id,id) WHERE event_type='FLIGHT_ARRIVAL'"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 74,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_receipt_report_period\n                  ON cargo_movements(event_time,shipment_id) WHERE event_type='ORDER_RECEIVED'"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 76,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_receipt_first\n                  ON cargo_movements(shipment_id,event_time) WHERE event_type='ORDER_RECEIVED'"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_delivery_report_period\n                  ON cargo_movements(event_time,shipment_id,pirep_id)\n                  WHERE event_type='FLIGHT_ARRIVAL' AND status IN ('DELIVERED','DELIVERED_LATE')"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 87,
+      "ddl": "ALTER TABLE cargo_shipments ADD COLUMN claimed_by TEXT"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 89,
+      "ddl": "ALTER TABLE cargo_shipments ADD COLUMN claimed_until REAL"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 90,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_reservation ON cargo_shipments(reserved_booking_key, status)\n        WHERE reserved_booking_key IS NOT NULL"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 92,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_booked_origin ON cargo_shipments(booking_key)\n        WHERE status='BOOKED' AND reserved_booking_key IS NULL"
+    },
+    {
+      "file": "cargo_network.py",
+      "symbol": "migrate",
+      "line": 94,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_status_updated ON cargo_shipments(status, updated_at)"
+    },
+    {
+      "file": "warehouses.py",
+      "symbol": "migrate",
+      "line": 23,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_warehouse_physical_stock\n        ON cargo_shipments(current_station, reserved_booking_key, gross_weight_lbs)\n        WHERE status IN ('AT_STATION','HELD_AT_STATION','BOOKED','AWAITING_PARTNER')"
+    },
+    {
+      "file": "cargo_daily.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_daily_markets (\n        period INTEGER NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        reference_lbs INTEGER NOT NULL, roll REAL NOT NULL, directional REAL NOT NULL,\n        seasonal REAL NOT NULL, target_lbs INTEGER NOT NULL, schedules TEXT NOT NULL,\n        allowance_lbs REAL NOT NULL, generated_lbs REAL NOT NULL DEFAULT 0,\n        generated_awbs INTEGER NOT NULL DEFAULT 0, available_lbs REAL NOT NULL,\n        committed_lbs REAL NOT NULL, last_visit REAL NOT NULL, reason TEXT NOT NULL,\n        PRIMARY KEY(period,origin,destination))"
+    },
+    {
+      "file": "cargo_daily.py",
+      "symbol": "migrate",
+      "line": 67,
+      "ddl": "CREATE INDEX IF NOT EXISTS cargo_daily_origin\n        ON cargo_daily_markets(origin,destination,period DESC)"
+    },
+    {
+      "file": "cargo_daily.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE cargo_daily_markets ADD COLUMN diagnostics TEXT NOT NULL DEFAULT '{}'"
+    },
+    {
+      "file": "cargo_admission.py",
+      "symbol": "migrate",
+      "line": 194,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_stock_batches (\n        cycle INTEGER NOT NULL, batch INTEGER NOT NULL, origins TEXT NOT NULL,\n        ordinary_awbs INTEGER NOT NULL, ordinary_lbs REAL NOT NULL, markets INTEGER NOT NULL,\n        strategic TEXT, strategic_awbs INTEGER NOT NULL, strategic_lbs REAL NOT NULL,\n        PRIMARY KEY(cycle,batch))"
+    },
+    {
+      "file": "cargo_retention.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_unused_native_daily (\n        generated_day INTEGER NOT NULL, withdrawn_day INTEGER NOT NULL, origin TEXT NOT NULL,\n        destination TEXT NOT NULL, source TEXT NOT NULL, commodity TEXT NOT NULL, service TEXT NOT NULL,\n        shipments INTEGER NOT NULL, pieces INTEGER NOT NULL, pounds REAL NOT NULL, chargeable_kg REAL NOT NULL,\n        foregone_cents INTEGER NOT NULL, PRIMARY KEY(generated_day,withdrawn_day,origin,destination,source,commodity,service))"
+    },
+    {
+      "file": "cargo_retention.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_retention_state (\n        id INTEGER PRIMARY KEY CHECK(id=1), cursor TEXT NOT NULL, last_run REAL NOT NULL, last_count INTEGER NOT NULL)"
+    },
+    {
+      "file": "cargo_retention.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE INDEX IF NOT EXISTS cargo_retention_terminal\n        ON cargo_shipments(id) WHERE status='WITHDRAWN'"
+    },
+    {
+      "file": "cargo_departures.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_departure_opportunities (\n        opportunity TEXT PRIMARY KEY, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        captured_at REAL NOT NULL, pounds REAL NOT NULL, awbs INTEGER NOT NULL,\n        offered_lbs REAL, attempts INTEGER, deferred INTEGER)"
+    },
+    {
+      "file": "cargo_departures.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "CREATE INDEX IF NOT EXISTS cargo_departure_recent\n        ON cargo_departure_opportunities(origin, captured_at, destination)"
+    },
+    {
+      "file": "cargo_departures.py",
+      "symbol": "migrate",
+      "line": 50,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_departure_market_awards (\n        opportunity TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        captured_at REAL NOT NULL, pounds REAL NOT NULL, PRIMARY KEY(opportunity,destination))"
+    },
+    {
+      "file": "cargo_departures.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE INDEX IF NOT EXISTS cargo_departure_market_recent\n        ON cargo_departure_market_awards(origin,captured_at,destination)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 22,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_commercial_terms (\n        shipment_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, model TEXT NOT NULL,\n        origin TEXT NOT NULL, destination TEXT NOT NULL, basis_nm REAL NOT NULL,\n        rate REAL, chargeable_kg REAL NOT NULL, weight_lbs REAL NOT NULL,\n        maximum_cents INTEGER NOT NULL CHECK(maximum_cents>=0),\n        provenance TEXT NOT NULL, recorded_at REAL NOT NULL)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_commercial_root ON cargo_commercial_terms(root_id)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_commercial_effects (\n        id INTEGER PRIMARY KEY, operation TEXT NOT NULL, shipment_id TEXT NOT NULL,\n        lower_bound INTEGER NOT NULL, upper_bound INTEGER NOT NULL,\n        amount_cents INTEGER NOT NULL CHECK(amount_cents>=0), recorded_at REAL NOT NULL,\n        voided_at REAL, void_reason TEXT,\n        CHECK(lower_bound>=0 AND upper_bound>lower_bound AND upper_bound<=1000000))"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_commercial_coverage\n        ON cargo_commercial_effects(shipment_id, lower_bound) WHERE voided_at IS NULL"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_commercial_operation ON cargo_commercial_effects(operation)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 38,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_commercial_operations (\n        operation TEXT PRIMARY KEY, state TEXT NOT NULL, result TEXT NOT NULL)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_commercial_reviews (\n        shipment_id TEXT PRIMARY KEY, disposition TEXT NOT NULL,\n        eligible_cents INTEGER, reference TEXT NOT NULL, reviewer TEXT NOT NULL,\n        recorded_at REAL NOT NULL)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_commercial_review_decisions (\n        sequence INTEGER PRIMARY KEY, operation TEXT NOT NULL UNIQUE, shipment_id TEXT NOT NULL,\n        disposition TEXT NOT NULL, eligible_cents INTEGER, reference TEXT NOT NULL,\n        reviewer TEXT NOT NULL, recorded_at REAL NOT NULL, reason TEXT NOT NULL, previous TEXT NOT NULL)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 48,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_commercial_decision_awb\n        ON cargo_commercial_review_decisions(shipment_id, sequence)"
+    },
+    {
+      "file": "cargo_revenue.py",
+      "symbol": "migrate",
+      "line": 50,
+      "ddl": "CREATE VIEW IF NOT EXISTS cargo_effective_commercial_reviews AS\n        SELECT r.*, NULL AS operation, NULL AS reason FROM cargo_commercial_reviews r\n        WHERE NOT EXISTS (SELECT 1 FROM cargo_commercial_review_decisions d WHERE d.shipment_id=r.shipment_id)\n        UNION ALL\n        SELECT shipment_id,disposition,eligible_cents,reference,reviewer,recorded_at,operation,reason\n        FROM cargo_commercial_review_decisions d\n        WHERE d.sequence=(SELECT MAX(later.sequence) FROM cargo_commercial_review_decisions later\n                          WHERE later.shipment_id=d.shipment_id)"
+    },
+    {
+      "file": "cargo_reconciliation.py",
+      "symbol": "migrate",
+      "line": 26,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_integrity_snapshot (\n        id INTEGER PRIMARY KEY CHECK(id=1), completed_at REAL NOT NULL, summary TEXT NOT NULL)"
+    },
+    {
+      "file": "cargo_reconciliation.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_integrity_findings (\n        shipment_id TEXT PRIMARY KEY, awb TEXT NOT NULL, station TEXT NOT NULL, source TEXT NOT NULL,\n        classification TEXT NOT NULL, gross_weight_lbs REAL, data TEXT NOT NULL)"
+    },
+    {
+      "file": "cargo_reconciliation.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_manifest_repairs (\n        operation TEXT PRIMARY KEY, actor TEXT NOT NULL, recorded_at REAL NOT NULL,\n        request TEXT NOT NULL, changes TEXT NOT NULL, reverses TEXT UNIQUE)"
+    },
+    {
+      "file": "cargo_integrity_bulk.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_bulk_operations (\n        id TEXT PRIMARY KEY, actor TEXT NOT NULL, subject TEXT, created_at REAL NOT NULL, state TEXT NOT NULL,\n        preview TEXT, expires_at REAL, reason TEXT, approved_at REAL, finished_at REAL)"
+    },
+    {
+      "file": "cargo_integrity_bulk.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_bulk_records (\n        operation TEXT NOT NULL REFERENCES cargo_bulk_operations(id), ordinal INTEGER NOT NULL,\n        shipment_id TEXT NOT NULL, awb TEXT NOT NULL, station TEXT NOT NULL, lbs REAL NOT NULL,\n        outcome TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT NOT NULL, result TEXT,\n        PRIMARY KEY(operation, ordinal)) WITHOUT ROWID"
+    },
+    {
+      "file": "cargo_integrity_bulk.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS cargo_bulk_active_shipment ON cargo_bulk_records(shipment_id)\n        WHERE status='queued'"
+    },
+    {
+      "file": "cargo_integrity_bulk.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE INDEX IF NOT EXISTS cargo_bulk_queue ON cargo_bulk_records(operation,status,ordinal)"
+    },
+    {
+      "file": "cargo_integrity_bulk.py",
+      "symbol": "migrate",
+      "line": 45,
+      "ddl": "CREATE INDEX IF NOT EXISTS cargo_bulk_history ON cargo_bulk_operations(created_at DESC,id)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 639,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_staff_cargo_configuration ON staff_role_audit(audit_id)\n            WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'"
+    },
+    {
+      "file": "app.py",
+      "symbol": "prepare_database",
+      "line": 641,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_cargo_shipments_created ON cargo_shipments(created_at)"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_customers (\n        id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id)) > 0),\n        code TEXT NOT NULL UNIQUE CHECK(length(code) > 0 AND code NOT GLOB '*[^A-Z0-9_-]*'),\n        name TEXT NOT NULL CHECK(length(trim(name)) > 0),\n        branding TEXT,\n        active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_contracts (\n        id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id)) > 0),\n        customer_id TEXT NOT NULL REFERENCES acmi_customers(id),\n        name TEXT NOT NULL CHECK(length(trim(name)) > 0),\n        status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft', 'awarded', 'positioning', 'active', 'suspended', 'draining', 'completed', 'terminated')),\n        starts_at INTEGER NOT NULL CHECK(typeof(starts_at)='integer' AND starts_at > 0),\n        ends_at INTEGER NOT NULL CHECK(typeof(ends_at)='integer' AND ends_at <= 253402300799),\n        base TEXT NOT NULL CHECK(base GLOB '[A-Z][A-Z][A-Z][A-Z]'),\n        approved_aircraft_count INTEGER NOT NULL DEFAULT 1 CHECK(approved_aircraft_count IN (1,2)),\n        current_version INTEGER, current_tier INTEGER,\n        CHECK(starts_at < ends_at),\n        CHECK((status='draft' AND current_version IS NULL AND current_tier IS NULL)\n              OR (current_version IS NOT NULL AND current_tier IS NOT NULL)),\n        FOREIGN KEY(id,current_version,current_tier) REFERENCES acmi_tiers(contract_id,version,ordinal)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_contract_customer ON acmi_contracts(customer_id,status)"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 76,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_contract_terms (\n        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),\n        version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version > 0),\n        effective_at INTEGER NOT NULL CHECK(typeof(effective_at)='integer'),\n        eligible_types TEXT NOT NULL CHECK(json_valid(eligible_types) AND json_array_length(eligible_types) > 0),\n        cost_policy TEXT NOT NULL CHECK(json_valid(cost_policy) AND json_type(cost_policy)='object'),\n        livery TEXT,\n        PRIMARY KEY(contract_id,version),\n        UNIQUE(contract_id,effective_at)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_migrate_tiers",
+      "line": 193,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_tiers (\n        contract_id TEXT NOT NULL, version INTEGER NOT NULL,\n        ordinal INTEGER NOT NULL CHECK(typeof(ordinal)='integer' AND ordinal > 0),\n        name TEXT NOT NULL CHECK(length(trim(name)) > 0),\n        target_minutes INTEGER NOT NULL CHECK(typeof(target_minutes)='integer' AND target_minutes > 0),\n        rate_cents INTEGER NOT NULL CHECK(typeof(rate_cents)='integer' AND rate_cents > 0),\n        PRIMARY KEY(contract_id,version,ordinal),\n        FOREIGN KEY(contract_id,version) REFERENCES acmi_contract_terms(contract_id,version)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_migrate_routes",
+      "line": 126,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_routes (\n        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),\n        route_id TEXT NOT NULL CHECK(length(trim(route_id)) > 0),\n        origin TEXT NOT NULL CHECK(origin GLOB '[A-Z][A-Z][A-Z][A-Z]'),\n        destination TEXT NOT NULL CHECK(destination GLOB '[A-Z][A-Z][A-Z][A-Z]' AND destination <> origin),\n        flight_number TEXT CHECK(length(trim(flight_number)) > 0),\n        planned_minutes INTEGER CHECK(planned_minutes IS NULL OR\n                                      (typeof(planned_minutes)='integer' AND planned_minutes > 0)),\n        payload_profile TEXT,\n        PRIMARY KEY(contract_id,route_id)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 89,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_tier_routes (\n        contract_id TEXT NOT NULL, version INTEGER NOT NULL, ordinal INTEGER NOT NULL,\n        route_id TEXT NOT NULL,\n        frequency INTEGER NOT NULL CHECK(typeof(frequency)='integer' AND frequency > 0),\n        operating_days INTEGER NOT NULL CHECK(typeof(operating_days)='integer' AND operating_days BETWEEN 1 AND 127),\n        start_minute INTEGER NOT NULL DEFAULT 0 CHECK(typeof(start_minute)='integer' AND start_minute >= 0),\n        end_minute INTEGER NOT NULL DEFAULT 1440 CHECK(typeof(end_minute)='integer' AND end_minute <= 1440),\n        CHECK(start_minute < end_minute),\n        PRIMARY KEY(contract_id,version,ordinal,route_id),\n        FOREIGN KEY(contract_id,version,ordinal) REFERENCES acmi_tiers(contract_id,version,ordinal),\n        FOREIGN KEY(contract_id,route_id) REFERENCES acmi_routes(contract_id,route_id)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 101,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_history (\n        id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id)) > 0),\n        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),\n        action TEXT NOT NULL CHECK(length(trim(action)) > 0),\n        old_state TEXT, new_state TEXT,\n        actor TEXT NOT NULL CHECK(length(trim(actor)) > 0),\n        reason TEXT NOT NULL CHECK(length(trim(reason)) > 0),\n        at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER))\n            CHECK(typeof(at)='integer' AND at BETWEEN 1 AND 253402300799)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "migrate",
+      "line": 111,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_history_contract ON acmi_history(contract_id,at)"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_admin_schema",
+      "line": 147,
+      "ddl": "ALTER TABLE acmi_contracts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_admin_schema",
+      "line": 147,
+      "ddl": "ALTER TABLE acmi_customers ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_admin_schema",
+      "line": 151,
+      "ddl": "ALTER TABLE acmi_customers ADD COLUMN number_namespace TEXT"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_admin_schema",
+      "line": 152,
+      "ddl": "ALTER TABLE acmi_customers ADD COLUMN number_start INTEGER"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_admin_schema",
+      "line": 153,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_draft_revisions (\n        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),\n        revision INTEGER NOT NULL CHECK(revision > 0),\n        proposal TEXT NOT NULL CHECK(json_valid(proposal) AND json_type(proposal)='object'),\n        PRIMARY KEY(contract_id,revision)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_admin_schema",
+      "line": 159,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_terms_models (\n        contract_id TEXT NOT NULL,\n        version INTEGER NOT NULL,\n        service_model TEXT NOT NULL CHECK(service_model IN ('fixed_timetable', 'flexible_frequency', 'on_demand')),\n        aircraft_commitment TEXT NOT NULL CHECK(aircraft_commitment IN ('dedicated', 'shared_fleet')),\n        operating_divisions TEXT NOT NULL CHECK(json_valid(operating_divisions)\n                                               AND json_type(operating_divisions)='array'),\n        operating_restrictions TEXT,\n        requirements TEXT NOT NULL CHECK(json_valid(requirements) AND json_type(requirements)='object'),\n        PRIMARY KEY(contract_id,version),\n        FOREIGN KEY(contract_id,version) REFERENCES acmi_contract_terms(contract_id,version)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_customers_immutable BEFORE UPDATE OF id,code ON acmi_customers\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_terms_models_immutable BEFORE UPDATE ON acmi_terms_models\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contracts_immutable BEFORE UPDATE OF id,customer_id ON acmi_contracts\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_routes_immutable BEFORE UPDATE ON acmi_routes\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_history_immutable BEFORE UPDATE ON acmi_history\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tiers_immutable BEFORE UPDATE ON acmi_tiers\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tier_routes_immutable BEFORE UPDATE ON acmi_tier_routes\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contract_terms_immutable BEFORE UPDATE ON acmi_contract_terms\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 224,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_draft_revisions_immutable BEFORE UPDATE ON acmi_draft_revisions\n            BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_customers_duplicate BEFORE INSERT ON acmi_customers\n            WHEN EXISTS (SELECT 1 FROM acmi_customers WHERE id=NEW.id OR code=NEW.code)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_terms_models_duplicate BEFORE INSERT ON acmi_terms_models\n            WHEN EXISTS (SELECT 1 FROM acmi_terms_models WHERE contract_id=NEW.contract_id AND version=NEW.version)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contracts_duplicate BEFORE INSERT ON acmi_contracts\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=NEW.id)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_routes_duplicate BEFORE INSERT ON acmi_routes\n            WHEN EXISTS (SELECT 1 FROM acmi_routes WHERE contract_id=NEW.contract_id AND route_id=NEW.route_id)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_history_duplicate BEFORE INSERT ON acmi_history\n            WHEN EXISTS (SELECT 1 FROM acmi_history WHERE id=NEW.id)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tiers_duplicate BEFORE INSERT ON acmi_tiers\n            WHEN EXISTS (SELECT 1 FROM acmi_tiers WHERE contract_id=NEW.contract_id AND version=NEW.version AND ordinal=NEW.ordinal)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 227,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tier_routes_duplicate BEFORE INSERT ON acmi_tier_routes\n            WHEN EXISTS (SELECT 1 FROM acmi_tier_routes WHERE contract_id=NEW.contract_id AND version=NEW.version AND ordinal=NEW.ordinal AND route_id=NEW.route_id)\n            BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 231,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_customers_retain BEFORE DELETE ON acmi_customers\n        BEGIN SELECT RAISE(ABORT,'Retain ACMI customers'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 233,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_no_return_to_draft BEFORE UPDATE OF status ON acmi_contracts\n        WHEN OLD.status <> 'draft' AND NEW.status = 'draft'\n        BEGIN SELECT RAISE(ABORT,'Cannot return an established contract to draft'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 236,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contracts_retain BEFORE DELETE ON acmi_contracts\n        WHEN OLD.status <> 'draft'\n        BEGIN SELECT RAISE(ABORT,'Only draft contracts can be deleted'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tier_routes_retain BEFORE DELETE ON acmi_tier_routes\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_terms_models_retain BEFORE DELETE ON acmi_terms_models\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tiers_retain BEFORE DELETE ON acmi_tiers\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_routes_retain BEFORE DELETE ON acmi_routes\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contract_terms_retain BEFORE DELETE ON acmi_contract_terms\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_history_retain BEFORE DELETE ON acmi_history\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 242,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_draft_revisions_retain BEFORE DELETE ON acmi_draft_revisions\n            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 246,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_discard_draft AFTER DELETE ON acmi_contracts\n        BEGIN DELETE FROM acmi_tier_routes WHERE contract_id=OLD.id;\nDELETE FROM acmi_terms_models WHERE contract_id=OLD.id;\nDELETE FROM acmi_tiers WHERE contract_id=OLD.id;\nDELETE FROM acmi_routes WHERE contract_id=OLD.id;\nDELETE FROM acmi_contract_terms WHERE contract_id=OLD.id;\nDELETE FROM acmi_history WHERE contract_id=OLD.id;\nDELETE FROM acmi_draft_revisions WHERE contract_id=OLD.id; END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 249,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contract_parent BEFORE INSERT ON acmi_contracts\n        WHEN NEW.current_version IS NOT NULL OR NOT EXISTS (SELECT 1 FROM acmi_customers WHERE id=NEW.customer_id)\n        BEGIN SELECT RAISE(ABORT,'Start with a draft for an existing customer'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 252,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contract_header BEFORE UPDATE OF\n        name,base,approved_aircraft_count,starts_at,ends_at ON acmi_contracts\n        WHEN OLD.status <> 'draft'\n        BEGIN SELECT RAISE(ABORT,'Immutable established contract header'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 256,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_draft_revision_insert BEFORE INSERT ON acmi_draft_revisions\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_contracts WHERE id=NEW.contract_id\n                          AND status='draft' AND revision>=NEW.revision)\n          OR EXISTS (SELECT 1 FROM acmi_draft_revisions WHERE contract_id=NEW.contract_id AND revision=NEW.revision)\n        BEGIN SELECT RAISE(ABORT,'Invalid or duplicate ACMI draft revision'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 261,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_contract_dates BEFORE UPDATE OF starts_at,ends_at ON acmi_contracts\n        WHEN EXISTS (SELECT 1 FROM acmi_contract_terms WHERE contract_id=OLD.id)\n        BEGIN SELECT RAISE(ABORT,'Contract dates already have terms'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 264,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_terms_models_parent BEFORE INSERT ON acmi_terms_models\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_contract_terms WHERE contract_id=NEW.contract_id AND version=NEW.version)\n        BEGIN SELECT RAISE(ABORT,'Missing ACMI terms'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 267,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_current_tier BEFORE UPDATE OF current_version,current_tier ON acmi_contracts\n        WHEN COALESCE(NEW.current_version,0) < OLD.current_version OR\n             (NEW.current_version IS NOT NULL AND NOT EXISTS (\n                SELECT 1 FROM acmi_tiers t\n                LEFT JOIN acmi_terms_models m ON m.contract_id=t.contract_id AND m.version=t.version\n                WHERE t.contract_id=NEW.id AND t.version=NEW.current_version AND t.ordinal=NEW.current_tier\n                  AND (CASE WHEN m.service_model IS NULL OR m.service_model='fixed_timetable'\n                      THEN EXISTS (SELECT 1 FROM acmi_tier_routes r WHERE\n                          r.contract_id=t.contract_id AND r.version=t.version AND r.ordinal=t.ordinal)\n                      ELSE json_array_length(m.requirements, '$.\"' || t.ordinal || '\"') > 0 END)))\n        BEGIN SELECT RAISE(ABORT,'Select a configured tier without reverting terms'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 279,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_history_parent BEFORE INSERT ON acmi_history\n            WHEN NOT EXISTS (SELECT 1 FROM acmi_contracts WHERE id=NEW.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Unknown ACMI contract'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 279,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_routes_parent BEFORE INSERT ON acmi_routes\n            WHEN NOT EXISTS (SELECT 1 FROM acmi_contracts WHERE id=NEW.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Unknown ACMI contract'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 283,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_next_terms BEFORE INSERT ON acmi_contract_terms\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_contracts WHERE id=NEW.contract_id\n            AND NEW.effective_at >= starts_at AND NEW.effective_at < ends_at\n            AND (NEW.version > 1 OR NEW.effective_at=starts_at))\n          OR NEW.version <> (SELECT COALESCE(MAX(version),0)+1 FROM acmi_contract_terms WHERE contract_id=NEW.contract_id)\n          OR NEW.effective_at <= (SELECT MAX(effective_at) FROM acmi_contract_terms WHERE contract_id=NEW.contract_id)\n        BEGIN SELECT RAISE(ABORT,'Invalid ACMI terms version or effective date'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 290,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tier_parent BEFORE INSERT ON acmi_tiers\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_contract_terms WHERE contract_id=NEW.contract_id AND version=NEW.version)\n        BEGIN SELECT RAISE(ABORT,'Missing ACMI terms'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 293,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_entitlement_parents BEFORE INSERT ON acmi_tier_routes\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_tiers WHERE contract_id=NEW.contract_id\n                        AND version=NEW.version AND ordinal=NEW.ordinal)\n          OR NOT EXISTS (SELECT 1 FROM acmi_routes WHERE contract_id=NEW.contract_id AND route_id=NEW.route_id)\n        BEGIN SELECT RAISE(ABORT,'Missing ACMI tier or route'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 299,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tiers_sealed BEFORE INSERT ON acmi_tiers\n            WHEN NEW.version <= (SELECT current_version FROM acmi_contracts WHERE id=NEW.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Create a new terms version'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 299,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_tier_routes_sealed BEFORE INSERT ON acmi_tier_routes\n            WHEN NEW.version <= (SELECT current_version FROM acmi_contracts WHERE id=NEW.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Create a new terms version'); END"
+    },
+    {
+      "file": "acmi.py",
+      "symbol": "_integrity",
+      "line": 299,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_terms_models_sealed BEFORE INSERT ON acmi_terms_models\n            WHEN NEW.version <= (SELECT current_version FROM acmi_contracts WHERE id=NEW.contract_id)\n            BEGIN SELECT RAISE(ABORT,'Create a new terms version'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 49,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_aircraft_identities (\n        asset_id TEXT PRIMARY KEY NOT NULL\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 52,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_aircraft_commitments (\n        id TEXT PRIMARY KEY NOT NULL,\n        contract_id TEXT NOT NULL,\n        version INTEGER NOT NULL,\n        asset_id TEXT NOT NULL REFERENCES acmi_aircraft_identities(asset_id),\n        registration TEXT NOT NULL,\n        assigned_at INTEGER NOT NULL,\n        assigned_by TEXT NOT NULL,\n        assignment_reason TEXT NOT NULL CHECK(length(trim(assignment_reason)) > 0),\n        released_at INTEGER,\n        released_by TEXT,\n        release_reason TEXT,\n        replaces_id TEXT UNIQUE,\n        live_asset_id TEXT GENERATED ALWAYS AS\n            (CASE WHEN released_at IS NULL THEN asset_id END) VIRTUAL REFERENCES airframes(asset_id),\n        CHECK((released_at IS NULL AND released_by IS NULL AND release_reason IS NULL)\n           OR (released_at IS NOT NULL AND released_at >= assigned_at AND released_by IS NOT NULL\n               AND release_reason IS NOT NULL AND length(trim(release_reason)) > 0)),\n        UNIQUE(contract_id, id),\n        FOREIGN KEY(contract_id, version) REFERENCES acmi_contract_terms(contract_id, version),\n        FOREIGN KEY(contract_id, replaces_id) REFERENCES acmi_aircraft_commitments(contract_id, id)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 74,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS idx_acmi_active_asset\n        ON acmi_aircraft_commitments(asset_id) WHERE released_at IS NULL"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 76,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_commitments_contract\n        ON acmi_aircraft_commitments(contract_id, assigned_at DESC, id DESC)"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 78,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_live_asset_fk ON acmi_aircraft_commitments(live_asset_id)"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 79,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_pending_manual_asset ON pireps(asset_id,registration)\n        WHERE source='Manual' AND review_status='Pending' AND COALESCE(demo,0)=0"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 83,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_commitment_validate BEFORE INSERT ON acmi_aircraft_commitments\n        WHEN NEW.released_at IS NOT NULL\n          OR EXISTS (SELECT 1 FROM acmi_aircraft_commitments WHERE id=NEW.id OR replaces_id=NEW.replaces_id)\n          OR NOT EXISTS (SELECT 1 FROM acmi_aircraft_identities WHERE asset_id=NEW.asset_id)\n          OR NOT EXISTS (SELECT 1 FROM airframes WHERE asset_id=NEW.asset_id AND reg=NEW.registration)\n          OR NOT EXISTS (SELECT 1 FROM acmi_contracts c JOIN acmi_contract_terms t ON t.contract_id=c.id\n                          WHERE c.id=NEW.contract_id AND t.version=NEW.version AND c.current_version=NEW.version)\n          OR (NEW.replaces_id IS NOT NULL AND NOT EXISTS (\n              SELECT 1 FROM acmi_aircraft_commitments WHERE id=NEW.replaces_id AND contract_id=NEW.contract_id\n                  AND version=NEW.version AND released_at=NEW.assigned_at AND asset_id<>NEW.asset_id))\n        BEGIN SELECT RAISE(ABORT,'Invalid ACMI aircraft commitment'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 94,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_commitment_close_only BEFORE UPDATE ON acmi_aircraft_commitments\n        WHEN OLD.released_at IS NOT NULL OR NEW.released_at IS NULL\n          OR NEW.id IS NOT OLD.id OR NEW.contract_id IS NOT OLD.contract_id OR NEW.version IS NOT OLD.version\n          OR NEW.asset_id IS NOT OLD.asset_id OR NEW.registration IS NOT OLD.registration\n          OR NEW.assigned_at IS NOT OLD.assigned_at OR NEW.assigned_by IS NOT OLD.assigned_by\n          OR NEW.assignment_reason IS NOT OLD.assignment_reason OR NEW.replaces_id IS NOT OLD.replaces_id\n        BEGIN SELECT RAISE(ABORT,'ACMI aircraft commitment history is permanent'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 102,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_aircraft_commitments_no_delete\n            BEFORE DELETE ON acmi_aircraft_commitments\n            BEGIN SELECT RAISE(ABORT,'ACMI aircraft commitment history is permanent'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 102,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_aircraft_identities_no_delete\n            BEFORE DELETE ON acmi_aircraft_identities\n            BEGIN SELECT RAISE(ABORT,'ACMI aircraft commitment history is permanent'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 105,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_aircraft_identity_no_update BEFORE UPDATE ON acmi_aircraft_identities\n        BEGIN SELECT RAISE(ABORT,'ACMI aircraft identity is permanent'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 107,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_airframe_no_disposal BEFORE DELETE ON airframes\n        WHEN NOT (NOT EXISTS (SELECT 1 FROM acmi_aircraft_commitments c\n                            WHERE c.asset_id=OLD.asset_id AND c.released_at IS NULL))\n        BEGIN SELECT RAISE(ABORT,'This aircraft is commercially committed and unavailable for ordinary operations.'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 110,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_airframe_no_replacement BEFORE INSERT ON airframes\n        WHEN EXISTS (SELECT 1 FROM acmi_aircraft_identities WHERE asset_id=NEW.asset_id)\n          OR EXISTS (SELECT 1 FROM airframes WHERE reg=NEW.reg AND NOT (NOT EXISTS (SELECT 1 FROM acmi_aircraft_commitments c\n                            WHERE c.asset_id=airframes.asset_id AND c.released_at IS NULL)))\n        BEGIN SELECT RAISE(ABORT,'This aircraft is commercially committed and unavailable for ordinary operations.'); END"
+    },
+    {
+      "file": "acmi_fleet.py",
+      "symbol": "migrate",
+      "line": 114,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_airframe_no_retype BEFORE UPDATE OF asset_id,type,ownership,status ON airframes\n        WHEN (NEW.asset_id IS NOT OLD.asset_id AND EXISTS (\n              SELECT 1 FROM acmi_aircraft_identities WHERE asset_id IN (OLD.asset_id,NEW.asset_id)))\n          OR ((NEW.type IS NOT OLD.type OR NEW.ownership IS NOT OLD.ownership\n                OR (NEW.status IS NOT OLD.status AND NEW.status IN ('Retired','Booked')))\n              AND NOT (NOT EXISTS (SELECT 1 FROM acmi_aircraft_commitments c\n                            WHERE c.asset_id=OLD.asset_id AND c.released_at IS NULL)))\n        BEGIN SELECT RAISE(ABORT,'This aircraft is commercially committed and unavailable for ordinary operations.'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_schema(version INTEGER PRIMARY KEY)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_generation(\n            id INTEGER PRIMARY KEY CHECK(id=1), epoch INTEGER NOT NULL, covered_through TEXT)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_airport_zone(\n            airport TEXT PRIMARY KEY NOT NULL, zone TEXT NOT NULL)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_number_block(\n            id INTEGER PRIMARY KEY, namespace TEXT NOT NULL, first INTEGER NOT NULL,\n            last INTEGER NOT NULL CHECK(last>=first), reserved INTEGER NOT NULL CHECK(reserved IN (0,1)),\n            parity TEXT NOT NULL CHECK(parity IN ('any','odd','even')), customer TEXT NOT NULL,\n            label TEXT NOT NULL)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_number_policy ON soc_number_block(namespace, first, last)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_service(\n            id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL, draft TEXT CHECK(json_valid(draft)),\n            updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_revision(\n            service TEXT NOT NULL REFERENCES soc_service(id), rev INTEGER NOT NULL,\n            effective TEXT NOT NULL, end_day TEXT NOT NULL,\n            state TEXT NOT NULL CHECK(state IN ('published','retired')),\n            terms TEXT NOT NULL CHECK(json_valid(terms)), release TEXT NOT NULL CHECK(json_valid(release)),\n            actor TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT NOT NULL,\n            PRIMARY KEY(service, rev)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_revision_dates ON soc_revision(effective, end_day, state)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_revision_number(\n            namespace TEXT NOT NULL, number INTEGER NOT NULL, service TEXT NOT NULL, rev INTEGER NOT NULL,\n            PRIMARY KEY(namespace, number, service, rev),\n            FOREIGN KEY(service, rev) REFERENCES soc_revision(service, rev)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_sector(\n            id TEXT PRIMARY KEY NOT NULL, service TEXT NOT NULL, service_day TEXT NOT NULL, leg INTEGER NOT NULL,\n            rev INTEGER NOT NULL, namespace TEXT NOT NULL, number INTEGER NOT NULL,\n            origin TEXT NOT NULL, destination TEXT NOT NULL, dep INTEGER NOT NULL, arr INTEGER NOT NULL CHECK(arr>dep),\n            dep_local TEXT, arr_local TEXT, types TEXT NOT NULL CHECK(json_valid(types)),\n            state TEXT NOT NULL CHECK(state IN ('planned','withdrawn')),\n            UNIQUE(service, service_day, leg),\n            FOREIGN KEY(service, rev) REFERENCES soc_revision(service, rev))"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_sector_departures ON soc_sector(dep,id)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_sector_origin ON soc_sector(origin,dep,id)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_sector_destination ON soc_sector(destination,arr,id)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_sector_number ON soc_sector(namespace,number,dep,id)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_rotation(\n            id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)),\n            updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_audit(\n            id INTEGER PRIMARY KEY, service TEXT, actor TEXT NOT NULL, at INTEGER NOT NULL,\n            action TEXT NOT NULL, detail TEXT NOT NULL CHECK(json_valid(detail)))"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE INDEX soc_audit_service ON soc_audit(service,id DESC)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TABLE soc_command(\n            actor TEXT NOT NULL, command TEXT NOT NULL, result TEXT NOT NULL CHECK(json_valid(result)),\n            PRIMARY KEY(actor, command)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TRIGGER soc_revision_parent BEFORE INSERT ON soc_revision\n            WHEN NOT EXISTS(SELECT 1 FROM soc_service WHERE id=NEW.service)\n            BEGIN SELECT RAISE(ABORT,'Unknown schedule service'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TRIGGER soc_number_parent BEFORE INSERT ON soc_revision_number\n            WHEN NOT EXISTS(SELECT 1 FROM soc_revision WHERE service=NEW.service AND rev=NEW.rev)\n            BEGIN SELECT RAISE(ABORT,'Unknown schedule revision'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TRIGGER soc_sector_parent BEFORE INSERT ON soc_sector\n            WHEN NOT EXISTS(SELECT 1 FROM soc_revision WHERE service=NEW.service AND rev=NEW.rev)\n            BEGIN SELECT RAISE(ABORT,'Unknown sector revision'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TRIGGER soc_sector_identity BEFORE UPDATE ON soc_sector\n            WHEN OLD.id!=NEW.id OR OLD.service!=NEW.service OR OLD.service_day!=NEW.service_day OR OLD.leg!=NEW.leg\n              OR NOT EXISTS(SELECT 1 FROM soc_revision WHERE service=NEW.service AND rev=NEW.rev)\n            BEGIN SELECT RAISE(ABORT,'Invalid change to sector identity or revision'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 165,
+      "ddl": "CREATE TRIGGER soc_service_keep BEFORE DELETE ON soc_service\n            WHEN EXISTS(SELECT 1 FROM soc_revision WHERE service=OLD.id)\n            BEGIN SELECT RAISE(ABORT,'Published schedule services are retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_revision_retain_UPDATE BEFORE UPDATE ON soc_revision\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_revision_retain_DELETE BEFORE DELETE ON soc_revision\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_revision_number_retain_UPDATE BEFORE UPDATE ON soc_revision_number\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_revision_number_retain_DELETE BEFORE DELETE ON soc_revision_number\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_audit_retain_UPDATE BEFORE UPDATE ON soc_audit\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_audit_retain_DELETE BEFORE DELETE ON soc_audit\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_command_retain_UPDATE BEFORE UPDATE ON soc_command\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 168,
+      "ddl": "CREATE TRIGGER soc_command_retain_DELETE BEFORE DELETE ON soc_command\n                          BEGIN SELECT RAISE(ABORT,'Schedule history is retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v1",
+      "line": 170,
+      "ddl": "CREATE TRIGGER soc_sector_retain BEFORE DELETE ON soc_sector\n                   BEGIN SELECT RAISE(ABORT,'Scheduled sectors are retained'); END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v2",
+      "line": 85,
+      "ddl": "CREATE TABLE soc_import_source(\n        source_key TEXT NOT NULL, service TEXT NOT NULL REFERENCES soc_service(id),\n        PRIMARY KEY(source_key,service)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v2",
+      "line": 88,
+      "ddl": "CREATE INDEX soc_import_service ON soc_import_source(service)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v2",
+      "line": 89,
+      "ddl": "CREATE TABLE soc_draft_generation(id INTEGER PRIMARY KEY CHECK(id=1), epoch INTEGER NOT NULL)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v2",
+      "line": 93,
+      "ddl": "CREATE TRIGGER soc_draft_generation_insert AFTER INSERT ON soc_service\n                       BEGIN UPDATE soc_draft_generation SET epoch=epoch+1 WHERE id=1; END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v2",
+      "line": 93,
+      "ddl": "CREATE TRIGGER soc_draft_generation_update AFTER UPDATE OF draft ON soc_service\n                       BEGIN UPDATE soc_draft_generation SET epoch=epoch+1 WHERE id=1; END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v2",
+      "line": 93,
+      "ddl": "CREATE TRIGGER soc_draft_generation_delete AFTER DELETE ON soc_service\n                       BEGIN UPDATE soc_draft_generation SET epoch=epoch+1 WHERE id=1; END"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v3",
+      "line": 74,
+      "ddl": "CREATE TABLE soc_cancellation(\n        id TEXT PRIMARY KEY, service TEXT NOT NULL, service_day TEXT NOT NULL, leg INTEGER NOT NULL,\n        rev INTEGER NOT NULL, flight TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        dep INTEGER NOT NULL, arr INTEGER NOT NULL, cancelled_at INTEGER NOT NULL, reason TEXT NOT NULL,\n        source TEXT NOT NULL, pilot_id TEXT, aircraft TEXT, airframe TEXT) WITHOUT ROWID"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v3",
+      "line": 79,
+      "ddl": "CREATE INDEX soc_cancellation_departure ON soc_cancellation(dep,id)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "_migrate_v3",
+      "line": 80,
+      "ddl": "CREATE INDEX soc_cancellation_service ON soc_cancellation(service,dep DESC,id)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_legacy_migration(\n        source TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, service TEXT NOT NULL,\n        actor TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_model_policy(id INTEGER PRIMARY KEY CHECK(id=1),\n                    default_model TEXT NOT NULL, allow_advanced INTEGER NOT NULL)"
+    },
+    {
+      "file": "schedules.py",
+      "symbol": "migrate",
+      "line": 61,
+      "ddl": "ALTER TABLE soc_legacy_migration ADD COLUMN number_source INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "soc_positioning_numbers.py",
+      "symbol": "migrate",
+      "line": 14,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_positioning_number(\n        number INTEGER PRIMARY KEY, block INTEGER NOT NULL REFERENCES soc_number_block(id),\n        draft TEXT NOT NULL, actor TEXT NOT NULL, asset TEXT NOT NULL,\n        origin TEXT NOT NULL, destination TEXT NOT NULL, expires REAL,\n        UNIQUE(draft,origin,destination))"
+    },
+    {
+      "file": "soc_positioning_numbers.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_positioning_owner ON soc_positioning_number(actor,asset,expires)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 11,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_flights (\n        id TEXT PRIMARY KEY NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,\n        network TEXT NOT NULL CHECK(network IN ('legacy','soc')), source_id TEXT NOT NULL,\n        flight_number TEXT NOT NULL, asset_id TEXT NOT NULL, registration TEXT NOT NULL,\n        aircraft TEXT NOT NULL, dep TEXT NOT NULL, arr TEXT NOT NULL,\n        committed_at REAL NOT NULL, out_at REAL NOT NULL, in_at REAL NOT NULL,\n        block_min REAL NOT NULL, flight_min REAL NOT NULL, distance_nm REAL NOT NULL,\n        payload_lbs REAL NOT NULL, fuel_used_lbs INTEGER NOT NULL,\n        status TEXT NOT NULL CHECK(status IN ('Committed','Enroute','Settling','Completed','Cancelled')),\n        next_at REAL, departed_at REAL, arrived_at REAL, completed_at REAL,\n        attempts INTEGER NOT NULL DEFAULT 0, issue TEXT, revenue REAL, cost REAL,\n        detail TEXT NOT NULL, settlement TEXT,\n        UNIQUE(actor,request_key)\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS otto_held_tail ON otto_flights(asset_id)\n        WHERE status IN ('Committed','Enroute','Settling')"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS otto_held_sector ON otto_flights(source_id)\n        WHERE network='soc' AND status!='Cancelled'"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_due ON otto_flights(next_at,id) WHERE status IN ('Committed','Enroute','Settling')"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 30,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_live_order ON otto_flights(id) WHERE status IN ('Enroute','Settling')"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 31,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_history ON otto_flights(completed_at,id)\n        WHERE status='Completed'"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_history_period ON otto_flights(COALESCE(completed_at,committed_at) DESC,id DESC)\n        WHERE NOT (status IN ('Committed','Enroute','Settling'))"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 35,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_recent ON otto_flights(committed_at DESC,id)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_policy (\n        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),\n        maximum INTEGER NOT NULL CHECK(maximum BETWEEN 1 AND 100), revision INTEGER NOT NULL\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 49,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_simbrief_clock (\n        id INTEGER PRIMARY KEY CHECK(id=1), timestamp INTEGER NOT NULL\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_audit (\n        id INTEGER PRIMARY KEY, flight_id TEXT REFERENCES otto_flights(id), actor TEXT, event TEXT NOT NULL,\n        occurred_at REAL NOT NULL, processed_at REAL NOT NULL, detail TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_audit_flight ON otto_audit(flight_id,id)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_rotation_dispatch(\n        instance TEXT PRIMARY KEY REFERENCES soc_rotation_instance(id), actor TEXT NOT NULL,\n        request_key TEXT NOT NULL, options TEXT NOT NULL CHECK(json_valid(options)), sector INTEGER NOT NULL,\n        flight TEXT REFERENCES otto_flights(id), status TEXT NOT NULL\n        CHECK(status IN ('flight','ground','hold','completed','interrupted')),\n        next_at REAL, issue TEXT, caution TEXT, updated REAL NOT NULL, UNIQUE(actor,request_key))"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_rotation_due ON otto_rotation_dispatch(next_at,instance)\n        WHERE status='ground'"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 67,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_live_ground_order ON otto_rotation_dispatch(updated DESC)\n        WHERE flight IS NULL AND status IN ('ground','hold') AND sector>0"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 69,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_preferred_route(\n        id TEXT PRIMARY KEY, origin TEXT NOT NULL, destination TEXT NOT NULL,\n        types TEXT NOT NULL CHECK(json_valid(types)), data TEXT NOT NULL CHECK(json_valid(data)),\n        status TEXT NOT NULL CHECK(status IN ('active','inactive','archived')),\n        is_default INTEGER NOT NULL CHECK(is_default IN (0,1)), version INTEGER NOT NULL,\n        created REAL NOT NULL, updated REAL NOT NULL, validated REAL NOT NULL, actor TEXT NOT NULL)"
+    },
+    {
+      "file": "otto_state.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_preferred_pair ON otto_preferred_route(origin,destination,status,is_default)"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_dispatch_queue(\n        id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('dispatch','rotation','continuation')),\n        occurrence TEXT NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,\n        packet TEXT NOT NULL CHECK(json_valid(packet)), state TEXT NOT NULL\n            CHECK(state IN ('queued','planning','ready','committing','retry','released','cancelled','failed')),\n        enqueued_at REAL NOT NULL, requested_at REAL NOT NULL, scheduled_at REAL,\n        available_at REAL NOT NULL, updated_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,\n        owner TEXT, finished_at REAL, result TEXT, issue TEXT, planning_ms REAL NOT NULL DEFAULT 0,\n        commit_ms REAL NOT NULL DEFAULT 0, first_planned_at REAL,\n        UNIQUE(kind,actor,request_key))"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS otto_queue_occurrence\n        ON otto_dispatch_queue(occurrence) WHERE state IN ('queued','planning','ready','committing','retry')"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_queue_pending\n        ON otto_dispatch_queue(state,available_at,enqueued_at,id) WHERE state IN ('queued','planning','ready','committing','retry')"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_queue_occurrence_history\n        ON otto_dispatch_queue(occurrence,updated_at DESC)"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE INDEX IF NOT EXISTS otto_queue_recent\n        ON otto_dispatch_queue(updated_at DESC,id)"
+    },
+    {
+      "file": "otto_queue.py",
+      "symbol": "migrate",
+      "line": 62,
+      "ddl": "CREATE TABLE IF NOT EXISTS otto_queue_control (\n        id INTEGER PRIMARY KEY CHECK(id=1), sealed INTEGER NOT NULL CHECK(sealed IN (0,1)))"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 148,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_operating_mode (\n        id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL CHECK(mode IN ('legacy','soc')),\n        changed_at INTEGER, actor TEXT)"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 153,
+      "ddl": "ALTER TABLE soc_operating_mode ADD COLUMN lifecycle_since INTEGER"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 155,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS soc_held_sector ON bookings(CASE WHEN json_valid(data) THEN json_extract(data,'$.mission.soc.id') END)"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 156,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_held_departure ON bookings(CASE WHEN json_valid(data) THEN json_extract(data,'$.mission.soc.dep') END)"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 157,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_held_route ON bookings(CASE WHEN json_valid(data) THEN json_extract(data,'$.mission.soc.route_key') END)"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 158,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_sector_reports ON pireps(mission_id)"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 160,
+      "ddl": "ALTER TABLE manual_pirep_booking_snapshots ADD COLUMN soc TEXT"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 161,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_booked_history ON manual_pirep_booking_snapshots(json_extract(soc,'$.id'))\n                   WHERE soc IS NOT NULL"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 163,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_retention (\n        service TEXT NOT NULL, departure_day TEXT NOT NULL, state TEXT NOT NULL, sectors INTEGER NOT NULL,\n        PRIMARY KEY(service,departure_day,state)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 166,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_sector_recurrence\n                   ON soc_sector(service,leg,dep) WHERE state='planned'"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 168,
+      "ddl": "DROP TRIGGER IF EXISTS soc_sector_retain"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 169,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_sector_protected_delete BEFORE DELETE ON soc_sector\n                   WHEN NOT EXISTS (SELECT 1 FROM soc_retention WHERE service=OLD.service\n                                    AND departure_day=date(OLD.dep,'unixepoch') AND state=\n                                        CASE WHEN EXISTS (SELECT 1 FROM soc_cancellation WHERE id=OLD.id)\n                                             THEN 'cancelled' ELSE OLD.state END)\n                     OR EXISTS (SELECT 1 FROM manual_pirep_booking_snapshots h WHERE h.soc IS NOT NULL\n                                AND json_extract(h.soc,'$.id')=OLD.id)\n                     OR EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id='SOC:' || OLD.id)\n                     OR EXISTS (SELECT 1 FROM otto_flights o WHERE o.source_id=OLD.id AND o.network='soc' AND o.status!='Cancelled')\n                   BEGIN SELECT RAISE(ABORT,'Scheduled sector must be retained'); END"
+    },
+    {
+      "file": "schedule_operations.py",
+      "symbol": "migrate",
+      "line": 179,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_otto_protected_update BEFORE UPDATE OF rev,state,dep,arr ON soc_sector\n        WHEN (OLD.rev!=NEW.rev OR OLD.state!=NEW.state OR OLD.dep!=NEW.dep OR OLD.arr!=NEW.arr)\n         AND EXISTS (SELECT 1 FROM otto_flights o WHERE o.source_id=OLD.id AND o.network='soc' AND o.status!='Cancelled')\n        BEGIN SELECT RAISE(ABORT,'An Otto release protects this published departure'); END"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 26,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_rotation_instance(\n    id TEXT PRIMARY KEY, rotation TEXT REFERENCES soc_rotation(id),\n    service_day TEXT NOT NULL, version INTEGER NOT NULL, plan TEXT NOT NULL CHECK(json_valid(plan)),\n    asset TEXT NOT NULL, aircraft TEXT NOT NULL, pilot TEXT,\n    status TEXT NOT NULL CHECK(status IN ('active','review','completed','interrupted')),\n    updated INTEGER NOT NULL, UNIQUE(rotation,service_day),\n    CHECK(rotation IS NOT NULL OR json_type(plan,'$.legacy_source.id') IS 'text')\n)"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE INDEX IF NOT EXISTS legacy_rotation_instance_source ON soc_rotation_instance(\n        json_extract(plan,'$.legacy_source.id'),service_day) WHERE rotation IS NULL"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS legacy_rotation_review(\n        programme TEXT PRIMARY KEY REFERENCES operational_programme(id),\n        revision INTEGER NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)),\n        actor TEXT NOT NULL, updated REAL NOT NULL)"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "CREATE UNIQUE INDEX IF NOT EXISTS soc_rotation_live_asset\n        ON soc_rotation_instance(asset) WHERE status IN ('active','review')"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_rotation_execution(\n        instance TEXT NOT NULL REFERENCES soc_rotation_instance(id), sector INTEGER NOT NULL,\n        status TEXT NOT NULL CHECK(status IN ('waiting','booked','review','completed','interrupted')),\n        booking TEXT UNIQUE, report INTEGER UNIQUE, arrived INTEGER, payload INTEGER,\n        PRIMARY KEY(instance,sector)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 47,
+      "ddl": "CREATE INDEX IF NOT EXISTS soc_rotation_completed_arrival ON soc_rotation_execution(arrived,instance)\n        WHERE status='completed'"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 49,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_rotation_automated_execution(\n        instance TEXT NOT NULL, sector INTEGER NOT NULL, operation TEXT NOT NULL UNIQUE,\n        PRIMARY KEY(instance,sector),\n        FOREIGN KEY(instance,sector) REFERENCES soc_rotation_execution(instance,sector)) WITHOUT ROWID"
+    },
+    {
+      "file": "schedule_rotations.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_rotation_accounted_sector(\n        id TEXT PRIMARY KEY, departure INTEGER NOT NULL) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 14,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_pirep_flight ON pireps(upper(flight_number))"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 15,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_pirep_mission ON pireps(mission_id)"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 16,
+      "ddl": "CREATE TABLE IF NOT EXISTS soc_acmi_block (\n        id TEXT PRIMARY KEY, contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),\n        customer_id TEXT NOT NULL REFERENCES acmi_customers(id),\n        namespace TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,\n        parity TEXT NOT NULL CHECK(parity IN ('any','odd','even')),\n        actor TEXT NOT NULL, created INTEGER NOT NULL, reason TEXT NOT NULL,\n        previous TEXT UNIQUE REFERENCES soc_acmi_block(id),\n        released INTEGER, CHECK(first BETWEEN 1 AND last AND last<=999999)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 25,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_soc_acmi_live_range\n        ON soc_acmi_block(namespace,first,last) WHERE released IS NULL"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 27,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_soc_acmi_contract_range ON soc_acmi_block(contract_id,created,id)"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_acmi_block_collision BEFORE INSERT ON soc_acmi_block\n        WHEN EXISTS (SELECT 1 FROM soc_acmi_block WHERE id=NEW.id OR previous=NEW.previous\n          OR (namespace=NEW.namespace AND released IS NULL AND first<=NEW.last AND last>=NEW.first))\n          OR NOT EXISTS (SELECT 1 FROM acmi_contracts c WHERE c.id=NEW.contract_id AND c.customer_id=NEW.customer_id)\n        BEGIN SELECT RAISE(ABORT,'Overlapping allocation or invalid commercial association'); END"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 33,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_acmi_block_immutable BEFORE UPDATE ON soc_acmi_block\n        WHEN OLD.released IS NOT NULL OR NEW.released IS NULL OR NEW.id IS NOT OLD.id\n          OR NEW.contract_id IS NOT OLD.contract_id OR NEW.customer_id IS NOT OLD.customer_id\n          OR NEW.namespace IS NOT OLD.namespace OR NEW.first IS NOT OLD.first OR NEW.last IS NOT OLD.last\n          OR NEW.parity IS NOT OLD.parity OR NEW.actor IS NOT OLD.actor OR NEW.created IS NOT OLD.created\n          OR NEW.reason IS NOT OLD.reason OR NEW.previous IS NOT OLD.previous\n        BEGIN SELECT RAISE(ABORT,'ACMI number allocation history is immutable'); END"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_acmi_block_no_delete BEFORE DELETE ON soc_acmi_block\n        BEGIN SELECT RAISE(ABORT,'ACMI number allocation history is permanent'); END"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_acmi_programme_guard BEFORE INSERT ON operational_programme_leg\n        WHEN substr(NEW.mission_id,1,3)='PAC' AND EXISTS (\n            SELECT 1 FROM soc_acmi_block WHERE namespace='PAC' AND released IS NULL\n            AND CAST(substr(NEW.mission_id,4) AS INTEGER) BETWEEN first AND last)\n        BEGIN SELECT RAISE(ABORT,'PAC mission number is reserved for ACMI'); END"
+    },
+    {
+      "file": "acmi_numbers.py",
+      "symbol": "migrate",
+      "line": 47,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS soc_acmi_ordinary_number_guard BEFORE INSERT ON soc_revision_number\n        WHEN EXISTS (SELECT 1 FROM soc_acmi_block WHERE namespace=NEW.namespace AND released IS NULL\n            AND NEW.number BETWEEN first AND last)\n        BEGIN SELECT RAISE(ABORT,'SOC number is reserved for ACMI'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 18,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_operational_plan (\n        id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES acmi_customers(id),\n        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id), terms_version INTEGER NOT NULL,\n        tier INTEGER NOT NULL, kind TEXT NOT NULL, fleet_model TEXT NOT NULL,\n        request_key TEXT NOT NULL, scope_key TEXT NOT NULL, supersedes TEXT REFERENCES acmi_operational_plan(id),\n        window_start INTEGER NOT NULL, window_end INTEGER NOT NULL CHECK(window_end>window_start),\n        input TEXT NOT NULL CHECK(json_valid(input)), result TEXT NOT NULL CHECK(json_valid(result)),\n        fingerprint TEXT NOT NULL, actor TEXT NOT NULL, created INTEGER NOT NULL, reason TEXT NOT NULL,\n        UNIQUE(contract_id,request_key), UNIQUE(contract_id,scope_key),\n        FOREIGN KEY(contract_id,terms_version,tier) REFERENCES acmi_tiers(contract_id,version,ordinal)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 29,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_plan_approval (\n        plan_id TEXT PRIMARY KEY REFERENCES acmi_operational_plan(id),\n        replaces TEXT UNIQUE REFERENCES acmi_operational_plan(id),\n        actor TEXT NOT NULL, approved INTEGER NOT NULL, reason TEXT NOT NULL\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_prepared_sector (\n        plan_id TEXT NOT NULL REFERENCES acmi_operational_plan(id), sector_id TEXT NOT NULL,\n        obligation_id TEXT, ordinal INTEGER NOT NULL, route_id TEXT,\n        soc_service TEXT, soc_version INTEGER, service_day TEXT,\n        block_id TEXT REFERENCES soc_acmi_block(id), namespace TEXT, number INTEGER,\n        dep INTEGER NOT NULL, arr INTEGER NOT NULL CHECK(arr>dep), detail TEXT NOT NULL CHECK(json_valid(detail)),\n        PRIMARY KEY(plan_id,sector_id)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_plan_withdrawal (\n        plan_id TEXT PRIMARY KEY REFERENCES acmi_operational_plan(id),\n        actor TEXT NOT NULL, withdrawn INTEGER NOT NULL, reason TEXT NOT NULL\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_plan_window ON acmi_operational_plan(contract_id,window_start,window_end)"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_plan_recent ON acmi_operational_plan(contract_id,created DESC,id DESC)"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_prepared_block ON acmi_prepared_sector(block_id,number)"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_soc_draft_contract ON soc_service(json_extract(draft,'$.contract_id'))\n           WHERE draft IS NOT NULL"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_operational_plan_immutable_update BEFORE UPDATE ON acmi_operational_plan\n                BEGIN SELECT RAISE(ABORT,'Prepared operational history is immutable'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_operational_plan_immutable_delete BEFORE DELETE ON acmi_operational_plan\n                BEGIN SELECT RAISE(ABORT,'Prepared operational history is immutable'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 62,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_operational_plan_no_replace BEFORE INSERT ON acmi_operational_plan\n            WHEN EXISTS(SELECT 1 FROM acmi_operational_plan WHERE id=NEW.id OR (contract_id=NEW.contract_id AND (request_key=NEW.request_key OR scope_key=NEW.scope_key)))\n            BEGIN SELECT RAISE(ABORT,'Prepared operational identity already exists'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_plan_approval_immutable_update BEFORE UPDATE ON acmi_plan_approval\n                BEGIN SELECT RAISE(ABORT,'Prepared operational history is immutable'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_plan_approval_immutable_delete BEFORE DELETE ON acmi_plan_approval\n                BEGIN SELECT RAISE(ABORT,'Prepared operational history is immutable'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 62,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_plan_approval_no_replace BEFORE INSERT ON acmi_plan_approval\n            WHEN EXISTS(SELECT 1 FROM acmi_plan_approval WHERE plan_id=NEW.plan_id OR replaces=NEW.replaces)\n            BEGIN SELECT RAISE(ABORT,'Prepared operational identity already exists'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_prepared_sector_immutable_update BEFORE UPDATE ON acmi_prepared_sector\n                BEGIN SELECT RAISE(ABORT,'Prepared operational history is immutable'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_prepared_sector_immutable_delete BEFORE DELETE ON acmi_prepared_sector\n                BEGIN SELECT RAISE(ABORT,'Prepared operational history is immutable'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 62,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_prepared_sector_no_replace BEFORE INSERT ON acmi_prepared_sector\n            WHEN EXISTS(SELECT 1 FROM acmi_prepared_sector WHERE plan_id=NEW.plan_id AND sector_id=NEW.sector_id)\n            BEGIN SELECT RAISE(ABORT,'Prepared operational identity already exists'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_prepared_sector_parent BEFORE INSERT ON acmi_prepared_sector\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_operational_plan p WHERE p.id=NEW.plan_id)\n          OR (NEW.block_id IS NOT NULL AND NOT EXISTS (\n              SELECT 1 FROM soc_acmi_block b JOIN acmi_operational_plan p ON p.contract_id=b.contract_id\n              WHERE p.id=NEW.plan_id AND b.id=NEW.block_id AND b.released IS NULL\n                AND NEW.namespace=b.namespace AND NEW.number BETWEEN b.first AND b.last))\n        BEGIN SELECT RAISE(ABORT,'Invalid prepared sector references'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 72,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_plan_approval_parent BEFORE INSERT ON acmi_plan_approval\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_operational_plan WHERE id=NEW.plan_id AND supersedes IS NEW.replaces)\n        BEGIN SELECT RAISE(ABORT,'Invalid prepared approval references'); END"
+    },
+    {
+      "file": "acmi_operations.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE TRIGGER IF NOT EXISTS acmi_plan_commercial_identity BEFORE INSERT ON acmi_operational_plan\n        WHEN NOT EXISTS (SELECT 1 FROM acmi_contracts c JOIN acmi_tiers t ON t.contract_id=c.id\n            WHERE c.id=NEW.contract_id AND c.customer_id=NEW.customer_id\n              AND t.version=NEW.terms_version AND t.ordinal=NEW.tier)\n          OR (NEW.supersedes IS NOT NULL AND NOT EXISTS (SELECT 1 FROM acmi_operational_plan p\n              WHERE p.id=NEW.supersedes AND p.contract_id=NEW.contract_id AND p.kind=NEW.kind))\n        BEGIN SELECT RAISE(ABORT,'Invalid prepared commercial identity'); END"
+    },
+    {
+      "file": "acmi_lifecycle.py",
+      "symbol": "migrate",
+      "line": 20,
+      "ddl": "CREATE TABLE IF NOT EXISTS acmi_successor (\n        successor TEXT PRIMARY KEY REFERENCES acmi_contracts(id),\n        predecessor TEXT NOT NULL REFERENCES acmi_contracts(id),\n        kind TEXT NOT NULL CHECK(kind IN ('renewal','extension','amendment')),\n        CHECK(successor<>predecessor)\n    ) WITHOUT ROWID"
+    },
+    {
+      "file": "acmi_lifecycle.py",
+      "symbol": "migrate",
+      "line": 26,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_acmi_successor_predecessor ON acmi_successor(predecessor,successor)"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 90,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_finance_summary\n        ON pireps(filed_at,id,category,mission_id,block_min,fuel_used_lbs,payload_lbs,\n                  revenue,cost,profit,status,demo,review_status,CASE WHEN json_valid(detail) THEN json_extract(detail,'$.economics.aircraft_allocation','$.economics.cargo_revenue.unresolved_awbs','$.economics.cargo_revenue.exceptions.external_unresolved','$.economics.cargo_revenue.exceptions.unresolved','$[#]') END)\n        WHERE demo=0 AND review_status='Accepted'"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 96,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_pireps_report_reference ON pireps(id)"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 99,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_finance_otto_cash\n        ON otto_flights(completed_at,revenue,cost) WHERE status='Completed'"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 101,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_finance_wallet_time\n        ON wallet(time,kind,amount,pirep_id)"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 103,
+      "ddl": "CREATE INDEX IF NOT EXISTS idx_finance_company_time\n        ON company_ledger(time,kind,amount)"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 105,
+      "ddl": "DROP INDEX IF EXISTS idx_wallet_finance_time"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 106,
+      "ddl": "DROP INDEX IF EXISTS idx_company_ledger_finance_time"
+    },
+    {
+      "file": "finance_reporting.py",
+      "symbol": "migrate",
+      "line": 107,
+      "ddl": "DROP INDEX IF EXISTS idx_finance_pirep_cash"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4563,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_inbox (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, received_at REAL NOT NULL, sender TEXT NOT NULL,\n        kind TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', detail TEXT,\n        updated_at REAL NOT NULL, pilot_id TEXT, booking_at REAL\n    )"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4576,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_inbox_status_id ON hoppie_inbox(status,id)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4577,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_inbox_status_time ON hoppie_inbox(status,updated_at)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4578,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_station (station TEXT PRIMARY KEY, next_poll_at REAL NOT NULL)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4579,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_oooi (\n        pilot_id TEXT NOT NULL, booking_at REAL NOT NULL, event TEXT NOT NULL, uplink_id TEXT NOT NULL,\n        status TEXT NOT NULL, detail TEXT, updated_at REAL NOT NULL, PRIMARY KEY (pilot_id,booking_at,event)\n    )"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4583,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_oooi_status_time ON hoppie_oooi(status,updated_at)"
+    },
+    {
+      "file": "app.py",
+      "symbol": "_hoppie_inbox_init",
+      "line": 4584,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_oooi_uplink ON hoppie_oooi(uplink_id)"
+    },
+    {
+      "file": "hoppie_retention.py",
+      "symbol": "migrate",
+      "line": 18,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_inbox_warning (\n        station TEXT PRIMARY KEY, warned_at REAL NOT NULL\n    )"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE TABLE IF NOT EXISTS native_communications (\n        id TEXT PRIMARY KEY, at REAL NOT NULL, direction TEXT NOT NULL, origin TEXT NOT NULL,\n        station TEXT NOT NULL, callsign TEXT, kind TEXT NOT NULL, body TEXT NOT NULL,\n        status TEXT NOT NULL, pilot_id TEXT NOT NULL, booking_at REAL NOT NULL,\n        actor TEXT, request_key TEXT UNIQUE, reply_to TEXT, flight_number TEXT,\n        registration TEXT, asset_id TEXT, sector_id TEXT, contract_id TEXT\n    )"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE native_communications ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal'"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE native_communications ADD COLUMN response_requested INTEGER NOT NULL DEFAULT 0"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE native_communications ADD COLUMN received_at REAL"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE native_communications ADD COLUMN read_at REAL"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE native_communications ADD COLUMN attention INTEGER"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 70,
+      "ddl": "ALTER TABLE native_communications ADD COLUMN request_data TEXT"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 71,
+      "ddl": "CREATE TABLE IF NOT EXISTS company_message_templates (\n        id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL, priority TEXT NOT NULL,\n        response_requested INTEGER NOT NULL, updated_at REAL NOT NULL, updated_by TEXT NOT NULL\n    )"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 75,
+      "ddl": "CREATE INDEX IF NOT EXISTS native_comms_time ON native_communications(at DESC,id DESC)"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 76,
+      "ddl": "CREATE INDEX IF NOT EXISTS native_comms_flight ON native_communications(pilot_id,booking_at,at DESC)"
+    },
+    {
+      "file": "communications.py",
+      "symbol": "migrate",
+      "line": 77,
+      "ddl": "CREATE INDEX IF NOT EXISTS native_comms_actor ON native_communications(actor,at DESC)"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE INDEX IF NOT EXISTS native_comms_inbox ON native_communications(status,id)\n        WHERE direction='in'"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 40,
+      "ddl": "ALTER TABLE hoppie_inbox ADD COLUMN station TEXT NOT NULL DEFAULT 'PACLD'"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 42,
+      "ddl": "ALTER TABLE hoppie_inbox ADD COLUMN classification TEXT"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_station_policy (\n        station TEXT PRIMARY KEY, enabled INTEGER NOT NULL, last_attempt REAL, last_success REAL,\n        last_error TEXT, changed_by TEXT, changed_at REAL\n    )"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 51,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_inbox_station_status ON hoppie_inbox(station,status,id)"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 52,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_inbox_review ON hoppie_inbox(id) WHERE status='review'"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 53,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_outbound (\n        id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, station TEXT NOT NULL, recipient TEXT NOT NULL,\n        kind TEXT NOT NULL, body TEXT, created_at REAL NOT NULL, attempt_at REAL, updated_at REAL NOT NULL,\n        status TEXT NOT NULL, detail TEXT, actor TEXT, pilot_id TEXT, booking_at REAL, reply_to INTEGER\n    )"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 58,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_outbound_station_status ON hoppie_outbound(station,status,created_at)"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 59,
+      "ddl": "CREATE INDEX IF NOT EXISTS hoppie_outbound_actor_time ON hoppie_outbound(actor,created_at)"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 60,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_review (\n        source TEXT NOT NULL, ref TEXT NOT NULL, actor TEXT NOT NULL, note TEXT, reviewed_at REAL NOT NULL,\n        PRIMARY KEY (source, ref)\n    )"
+    },
+    {
+      "file": "staff_hoppie.py",
+      "symbol": "migrate",
+      "line": 65,
+      "ddl": "CREATE TABLE IF NOT EXISTS hoppie_flight_context (\n        journal TEXT NOT NULL, ref TEXT NOT NULL, flight_number TEXT, registration TEXT,\n        asset_id TEXT, sector_id TEXT, contract_id TEXT, native_reply_to TEXT,\n        PRIMARY KEY (journal, ref)\n    )"
+    },
+    {
+      "file": "botlink.py",
+      "symbol": "init",
+      "line": 28,
+      "ddl": "CREATE TABLE IF NOT EXISTS bot_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL,\n            kind TEXT, data TEXT)"
+    },
+    {
+      "file": "botlink.py",
+      "symbol": "init",
+      "line": 30,
+      "ddl": "CREATE TABLE IF NOT EXISTS discord_codes (code TEXT PRIMARY KEY, pilot_id TEXT, expires REAL)"
+    },
+    {
+      "file": "botlink.py",
+      "symbol": "init",
+      "line": 33,
+      "ddl": "ALTER TABLE pilots ADD COLUMN discord_id TEXT"
+    },
+    {
+      "file": "botlink.py",
+      "symbol": "init",
+      "line": 34,
+      "ddl": "ALTER TABLE pilots ADD COLUMN discord_name TEXT"
+    },
+    {
+      "file": "botlink.py",
+      "symbol": "init",
+      "line": 36,
+      "ddl": "ALTER TABLE pilots ADD COLUMN rank_seen TEXT"
+    },
+    {
+      "file": "sayintentions.py",
+      "symbol": "init",
+      "line": 37,
+      "ddl": "ALTER TABLE pilots ADD COLUMN si_key TEXT"
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS views (day TEXT, view TEXT, kind TEXT, device TEXT, opens INTEGER DEFAULT 0,\n                visitors INTEGER DEFAULT 0, PRIMARY KEY (day, view, kind, device));"
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS seen (day TEXT, scope TEXT, fp TEXT, PRIMARY KEY (day, scope, fp));"
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS day_keys (day TEXT PRIMARY KEY, key TEXT);"
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS visitors (day TEXT, kind TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (day, kind));"
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS loads (day TEXT, kind TEXT, device TEXT, bucket INTEGER, n INTEGER DEFAULT 0,\n                PRIMARY KEY (day, kind, device, bucket));"
+    },
+    {
+      "file": "usage.py",
+      "symbol": "init",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS errors (day TEXT, message TEXT, place TEXT, n INTEGER DEFAULT 0, last_at REAL,\n                PRIMARY KEY (day, message, place));"
+    },
+    {
+      "file": "growth.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE TABLE IF NOT EXISTS route_proposals (id INTEGER PRIMARY KEY AUTOINCREMENT, origin TEXT, dest TEXT, proposed REAL,\n        by_pilot TEXT, status TEXT DEFAULT 'proposed', proven REAL, proven_by TEXT, pirep_id INTEGER, route TEXT)"
+    },
+    {
+      "file": "growth.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS ramp_checks (id INTEGER PRIMARY KEY AUTOINCREMENT, pirep_id INTEGER, pilot_id TEXT, station TEXT, time REAL, findings TEXT)"
+    },
+    {
+      "file": "growth.py",
+      "symbol": "migrate",
+      "line": 37,
+      "ddl": "CREATE TABLE IF NOT EXISTS press (key TEXT PRIMARY KEY, time REAL)"
+    },
+    {
+      "file": "growth.py",
+      "symbol": "migrate",
+      "line": 38,
+      "ddl": "CREATE TABLE IF NOT EXISTS mentorships (id INTEGER PRIMARY KEY AUTOINCREMENT, mentor TEXT, mentee TEXT, started REAL,\n        flights INTEGER DEFAULT 0, status TEXT DEFAULT 'active', finished REAL)"
+    },
+    {
+      "file": "messaging.py",
+      "symbol": "migrate",
+      "line": 11,
+      "ddl": "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, recipient TEXT,\n        subject TEXT, body TEXT, time REAL, read_at REAL, del_s INTEGER DEFAULT 0, del_r INTEGER DEFAULT 0)"
+    },
+    {
+      "file": "messaging.py",
+      "symbol": "migrate",
+      "line": 13,
+      "ddl": "CREATE INDEX IF NOT EXISTS ix_msg_recipient ON messages(recipient, del_r, read_at)"
+    },
+    {
+      "file": "messaging.py",
+      "symbol": "migrate",
+      "line": 14,
+      "ddl": "CREATE INDEX IF NOT EXISTS ix_msg_sender ON messages(sender, del_s)"
+    },
+    {
+      "file": "hubs.py",
+      "symbol": "migrate",
+      "line": 19,
+      "ddl": "CREATE TABLE IF NOT EXISTS hubs_opened (icao TEXT PRIMARY KEY, city TEXT, opened_at REAL, opened_by TEXT,\n        closed_at REAL, last_billed TEXT)"
+    },
+    {
+      "file": "cargo_experience.py",
+      "symbol": "migrate",
+      "line": 15,
+      "ddl": "CREATE TABLE IF NOT EXISTS cargo_features (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,\n        description TEXT NOT NULL, starts REAL NOT NULL, ends REAL NOT NULL,\n        destinations TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft',\n        created_at REAL NOT NULL, created_by TEXT NOT NULL)"
+    },
+    {
+      "file": "crew_planning.py",
+      "symbol": "register",
+      "line": 10,
+      "ddl": "CREATE TABLE IF NOT EXISTS crew_plans (id INTEGER PRIMARY KEY,owner TEXT NOT NULL,owner_name TEXT NOT NULL,dep TEXT NOT NULL,arr TEXT NOT NULL,aircraft TEXT NOT NULL,departure REAL NOT NULL,mode TEXT NOT NULL,simulator TEXT NOT NULL,addon TEXT NOT NULL,note TEXT NOT NULL,contact TEXT NOT NULL,capacity INTEGER NOT NULL,state TEXT NOT NULL,created REAL NOT NULL)"
+    },
+    {
+      "file": "crew_planning.py",
+      "symbol": "register",
+      "line": 11,
+      "ddl": "CREATE TABLE IF NOT EXISTS crew_plan_members (plan_id INTEGER NOT NULL,pilot TEXT NOT NULL,name TEXT NOT NULL,contact TEXT NOT NULL,joined REAL NOT NULL,PRIMARY KEY(plan_id,pilot))"
+    },
+    {
+      "file": "group_flight.py",
+      "symbol": "register",
+      "line": 40,
+      "ddl": "CREATE TABLE IF NOT EXISTS group_flight_config (key TEXT PRIMARY KEY, data TEXT NOT NULL)"
+    },
+    {
+      "file": "group_flight.py",
+      "symbol": "register",
+      "line": 41,
+      "ddl": "CREATE TABLE IF NOT EXISTS group_flight_signups (event TEXT NOT NULL, pilot TEXT NOT NULL, name TEXT NOT NULL, aircraft TEXT NOT NULL DEFAULT '', joined REAL NOT NULL, PRIMARY KEY (event, pilot))"
+    },
+    {
+      "file": "problem_reports.py",
+      "symbol": "register",
+      "line": 42,
+      "ddl": "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,pilot TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,status TEXT NOT NULL,description TEXT NOT NULL,expected TEXT NOT NULL,page TEXT NOT NULL,version TEXT NOT NULL,browser TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',screenshot BLOB,token TEXT NOT NULL,UNIQUE(pilot,token))"
+    },
+    {
+      "file": "problem_reports.py",
+      "symbol": "register",
+      "line": 43,
+      "ddl": "CREATE INDEX IF NOT EXISTS report_pilot_time ON reports(pilot,created)"
+    },
+    {
+      "file": "problem_reports.py",
+      "symbol": "register",
+      "line": 44,
+      "ddl": "CREATE INDEX IF NOT EXISTS report_status ON reports(status)"
+    },
+    {
+      "file": "engagement.py",
+      "symbol": "migrate",
+      "line": 34,
+      "ddl": "CREATE TABLE IF NOT EXISTS engagement_nudges (pilot_id TEXT, tag TEXT, channel TEXT, sent_at REAL,\n                   PRIMARY KEY (pilot_id, tag, channel))"
+    },
+    {
+      "file": "engagement.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS engagement_meta (k TEXT PRIMARY KEY, v TEXT)"
+    },
+    {
+      "file": "hotels.py",
+      "symbol": "migrate",
+      "line": 36,
+      "ddl": "CREATE TABLE IF NOT EXISTS crew_rest (pilot_id TEXT PRIMARY KEY, station TEXT, since REAL, nights INTEGER DEFAULT 0,\n        kind TEXT, updated REAL)"
+    },
+    {
+      "file": "monthly_report.py",
+      "symbol": "migrate",
+      "line": 22,
+      "ddl": "CREATE TABLE IF NOT EXISTS monthly_reports (pilot_id TEXT, month TEXT, sent_at REAL, kind TEXT, PRIMARY KEY (pilot_id, month))"
+    },
+    {
+      "file": "payroll.py",
+      "symbol": "migrate",
+      "line": 50,
+      "ddl": "CREATE TABLE IF NOT EXISTS payroll_runs (pilot_id TEXT, period TEXT, issued_at REAL, base REAL, rank TEXT,\n        PRIMARY KEY (pilot_id, period))"
+    },
+    {
+      "file": "payroll.py",
+      "symbol": "migrate",
+      "line": 54,
+      "ddl": "ALTER TABLE payroll_runs ADD COLUMN notified INTEGER DEFAULT 0"
+    },
+    {
+      "file": "payroll.py",
+      "symbol": "migrate",
+      "line": 56,
+      "ddl": "ALTER TABLE payroll_runs ADD COLUMN dm_sent INTEGER DEFAULT 0"
+    },
+    {
+      "file": "payroll.py",
+      "symbol": "migrate",
+      "line": 57,
+      "ddl": "CREATE TABLE IF NOT EXISTS role_pay_runs (pilot_id TEXT, role TEXT, period TEXT, issued_at REAL, amount REAL,\n        PRIMARY KEY (pilot_id, role, period))"
+    },
+    {
+      "file": "trips.py",
+      "symbol": "migrate",
+      "line": 28,
+      "ddl": "CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL, pilot_id TEXT,\n        created REAL, expires REAL, legs_done INTEGER DEFAULT 0, next_after REAL, started REAL, finished REAL)"
+    },
+    {
+      "file": "database_maintenance.py",
+      "symbol": "control",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS jobs (\n                kind TEXT PRIMARY KEY, state TEXT NOT NULL, actor TEXT NOT NULL,\n                started REAL NOT NULL, updated REAL NOT NULL, details TEXT NOT NULL\n            );"
+    },
+    {
+      "file": "database_maintenance.py",
+      "symbol": "control",
+      "line": 44,
+      "ddl": "CREATE TABLE IF NOT EXISTS audit (\n                id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL,\n                kind TEXT NOT NULL, event TEXT NOT NULL\n            );"
+    },
+    {
+      "file": "nav_store.py",
+      "symbol": "control",
+      "line": 74,
+      "ddl": "CREATE TABLE IF NOT EXISTS state(slot INTEGER PRIMARY KEY CHECK(slot=1),\n                        active TEXT,previous TEXT,staged TEXT,revision INTEGER NOT NULL);"
+    },
+    {
+      "file": "nav_store.py",
+      "symbol": "control",
+      "line": 74,
+      "ddl": "CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,action TEXT NOT NULL,\n                        actor TEXT NOT NULL,version TEXT NOT NULL,at TEXT NOT NULL);"
+    }
+  ]
+}

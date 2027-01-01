@@ -4,6 +4,10 @@ import binascii
 import json
 import re
 import time
+from contextlib import closing
+
+import auth
+import booking_expiration as expiry
 
 from flask import jsonify, request, Response
 
@@ -74,39 +78,33 @@ def register(app, C):
 
     @app.get("/api/staff/flight-ops")
     def staff_flight_ops_list():
-        with C["db"]() as con:
-            bookings = con.execute("""SELECT b.pilot_id, b.data, p.name, c.data AS checkpoint FROM bookings b
-                LEFT JOIN pilots p ON p.id=b.pilot_id
-                LEFT JOIN acars_checkpoints c ON c.pilot_id=b.pilot_id AND c.booking_at=b.requested_at
-                ORDER BY b.requested_at DESC""").fetchall()
+        with closing(C["db"]()) as con, con:
+            con.execute("BEGIN")
+            now = time.time()
+            flights, counts = expiry.workspace(con, C, now)
+            config, _ = expiry.policy(con)
+            health = expiry.health(con)
+            pilot = auth.session_pilot(con)
+            can_configure = auth.scheduling_administrator(con, pilot)
+            can_intervene = bool(pilot and pilot["staff"])
+            can_extend = can_intervene and config["extensions"]
             incidents = con.execute("""SELECT i.id,i.created_at,i.created_by,i.pilot_id,p.name AS pilot,
                 i.flight,i.kind,i.summary,i.evidence_note,i.evidence_mime,i.status,
                 i.goodwill_amount,i.goodwill_at,i.goodwill_by,i.goodwill_note,
                 i.closed_at,i.closed_by,i.resolution FROM flight_incidents i
                 LEFT JOIN pilots p ON p.id=i.pilot_id ORDER BY (i.status='Open') DESC,i.created_at DESC LIMIT 100""").fetchall()
-            actions = con.execute("""SELECT * FROM flight_interventions ORDER BY at DESC LIMIT 30""").fetchall()
-        flights = []
-        for row in bookings:
-            b = json.loads(row["data"])
-            pid = row["pilot_id"]
-            s = C["session"](pid)
-            rec = s.get("recorder")
-            remote = s.get("remote") or {}
-            status = s.get("remote_status") or {}
-            checkpoint = json.loads(row["checkpoint"]) if row["checkpoint"] is not None else None
-            m = b.get("mission") or {}
-            flights.append({"pilot_id": pid, "pilot": row["name"] or pid,
-                "booking_key": b.get("requested_at"), "flight": b.get("flight_number"),
-                "dep": (m.get("origin") or {}).get("icao"), "arr": (m.get("destination") or {}).get("icao"),
-                "airframe": b.get("airframe"), "aircraft": b.get("aircraft"),
-                "booked_at": b.get("requested_at"), "phase": status.get("phase") or getattr(rec, "phase", None),
-                "remote": bool(remote), "remote_seen": s.get("remote_seen"),
-                "draft": bool(rec and getattr(rec, "complete", False)),
-                "saved_state": C["flight_state_path"](pid).exists(),
-                "checkpoint": {k: checkpoint.get(k) for k in ("phase", "saved_at", "source")}
-                    if checkpoint else None})
-        return jsonify({"flights": flights, "incidents": [dict(r) for r in incidents],
-                        "actions": [dict(r) for r in actions]})
+            actions = con.execute("""SELECT * FROM flight_interventions ORDER BY at DESC,id DESC LIMIT 30""").fetchall()
+            deferrals = con.execute("""SELECT e.pilot_id,e.deferred_at AS at,e.deferral AS reason,
+                CASE WHEN json_valid(b.data) THEN json_extract(b.data,'$.flight_number') END AS flight
+                FROM booking_expiry e JOIN bookings b ON b.pilot_id=e.pilot_id
+                WHERE e.deferral IS NOT NULL ORDER BY e.deferred_at DESC LIMIT 30""").fetchall()
+            history = con.execute("""SELECT * FROM flight_interventions WHERE action='automatically_expired'
+                                      ORDER BY at DESC,id DESC LIMIT 100""").fetchall()
+        return jsonify(flights=flights, incidents=[dict(r) for r in incidents], actions=[dict(r) for r in actions],
+                       expired_history=[dict(r) for r in history], deferrals=[dict(r) for r in deferrals],
+                       counts=counts, policy=health,
+                       can_configure=can_configure, can_intervene=can_intervene, can_extend=can_extend,
+                       confirmation=auth.ensure_website_csrf_scope() if can_extend else None, server_time=now)
 
     @app.post("/api/staff/flight-ops/<pid>/intervene")
     @C["releases"].serialized
@@ -115,25 +113,44 @@ def register(app, C):
         body = request.get_json(silent=True) or {}
         action = body.get("action")
         reason = clean(body.get("reason"), 500)
-        booking = C["load_booking"](pid)
         if action not in ("clear_draft", "release_booking") or len(reason) < 10:
             return jsonify(error="Choose an action and give a reason of at least 10 characters."), 400
-        if not booking or body.get("booking_key") != booking.get("requested_at"):
-            return jsonify(error="This booking changed. Refresh the desk before intervening."), 409
+        with closing(C["db"]()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            row = con.execute(expiry.SELECT + " WHERE b.pilot_id=? AND b.requested_at=?",
+                              (pid, body.get("booking_key"))).fetchone()
+            if not row:
+                return jsonify(error="This booking changed. Refresh the desk before intervening."), 409
+            booking = C["BookingSnapshot"](row)
+            now = time.time()
+            config, _ = expiry.policy(con)
+            f = expiry.evaluate(con, row, config, C, now)
+            evidence = expiry.flight_evidence(con, pid, booking, C, now)
+            sess = C["SESSIONS"].get(pid) or {}
+            if evidence["live"] or (sess.get("remote") and now - (sess.get("remote_seen") or 0) < 60):
+                return jsonify(error="This pilot's ACARS is still live. Have them stop the desktop app first."), 409
+            actor = C["va"].current_pilot_id()
+            if action == "release_booking":
+                if not expiry.manual_release_allowed(booking, evidence):
+                    return jsonify(error="Resolve or clear the flight record before releasing this booking."), 409
+                C["remove_booking"](con, pid, booking, canceled=True, actor=actor)
+                expiry.notice(con, config, f, "manual", now, reason=reason)
+            else:
+                clearing_flight = bool(booking.get("release_start") or booking.get("ops01_recovery")
+                                       or evidence["state"] in ("active", "recovery", "pirep", "deferred"))
+                if clearing_flight and body.get("confirm_recovery") is not True:
+                    return jsonify(error="Confirm the pilot cannot resume or submit this flight before clearing its record."), 409
+                for key in ("release_start", "ops01_recovery"):
+                    booking.pop(key, None)
+                C["persist_booking"](con, booking, pid)
+                C["acars_checkpoints"].close(con, pid, booking["requested_at"])
+            expiry.audit(con, action, actor, f, reason, now,
+                         recovery_intervention=action == "clear_draft" and clearing_flight)
         s = C["session"](pid)
-        if s.get("remote") and time.time() - (s.get("remote_seen") or 0) < 60:
-            return jsonify(error="This pilot's ACARS is still live. Have them stop the desktop app first."), 409
-        if action == "clear_draft" and booking.pop("release_start", None):
-            C["update_booking"](booking, pid, notify=False)
-        if action == "release_booking" and not C["cancel_saved_booking"](pid, expected=booking["requested_at"]):
-            return jsonify(error="This booking changed. Refresh the desk before intervening."), 409
         s.update(recorder=None, remote=None, remote_status=None, remote_seen=0)
         C["clear_flight_state"](pid)
-        if action == "clear_draft":
-            C["clear_booking_checkpoint"](booking, pid=pid)
-        with C["db"]() as con:
-            con.execute("INSERT INTO flight_interventions (at,actor,pilot_id,flight,action,reason) VALUES (?,?,?,?,?,?)",
-                (time.time(), C["va"].current_pilot_id(), pid, booking.get("flight_number"), action, reason))
+        if action == "release_booking":
+            C["notify_booking_cleared"](pid)
         return jsonify(ok=True, action=action)
 
     @app.post("/api/staff/flight-incidents")
