@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from datetime import datetime, timezone
 import json
 import os
@@ -28,7 +28,7 @@ AIRCRAFT = "B77F"
 ROUTE = "PAC7001"
 
 
-def seed(con, origin, final):
+def seed(con, origin, final, *, offset=0):
     from tools.uld_packing_comparison import awb_item
 
     rng = random.Random(231)
@@ -37,8 +37,8 @@ def seed(con, origin, final):
         weights = [rng.randrange(600, 1_800) for _ in range(1 + index % 3)]
         cube = round(sum(weights) * 0.45359237 / rng.randrange(185, 525), 3)
         shc = ("PIL",) if index % 13 == 0 else ("ECC", "RMD") if index % 17 == 0 else ("GEN",)
-        item = awb_item(index, weights, cube, origin=origin, destination=final, shc=shc)
-        sid = f"{index + 1:032x}"
+        item = awb_item(index + offset, weights, cube, origin=origin, destination=final, shc=shc)
+        sid = f"{index + offset + 1:032x}"
         ids.append(sid)
         data = dict(item["data"], shipment_id=sid, deadline=EPOCH + 86400 * (2 + index % 3), order=True)
         if "RMD" in shc:
@@ -56,10 +56,11 @@ def seed(con, origin, final):
 
 def measured(samples, name, call):
     started = time.perf_counter()
-    with actor(name):
-        result = call()
-    samples[name].append((time.perf_counter() - started) * 1_000)
-    return result
+    try:
+        with actor(name):
+            return call()
+    finally:
+        samples[name].append((time.perf_counter() - started) * 1_000)
 
 
 def resident_kib():
@@ -104,10 +105,64 @@ def airborne_checkpoints(app, booking):
     for sample in fly(dep, runways[dep][0][0], arr, runways[arr][0][0], cruise_ft=20_000):
         recorder.update(sample)
         if not sample.on_ground and sample.alt_ft > (len(checkpoints) + 1) * 2_000:
-            checkpoints.append(json.loads(json.dumps(recorder.export())))
+            checkpoints.append(json.loads(json.dumps([recorder.status(), recorder.export()])))
             if len(checkpoints) == 4:
                 return checkpoints
     raise ValueError("The ACARS checkpoint fixture did not take off.")
+
+
+@contextmanager
+def release_worker(checkout, clock_file, report_file):
+    child = """
+from contextlib import redirect_stdout
+import json
+import os
+from pathlib import Path
+import resource
+import sqlite3
+import sys
+from threading import Event, Thread
+import time
+from unittest.mock import patch
+
+clock_file, report_file, tools_dir = map(Path, sys.argv[1:])
+sys.path.append(str(tools_dir))
+from pac_sqlite_trace import Recorder
+import app
+import otto_worker
+
+def clock():
+    at, started = map(float, clock_file.read_text().split())
+    return at + time.monotonic() - started
+
+def stop_on_eof():
+    sys.stdin.buffer.read(1)
+    stop.set()
+
+if hasattr(os, 'nice'):
+    os.nice(7)
+trace = Recorder(event_limit=0)
+stop = Event()
+Thread(target=stop_on_eof, daemon=True).start()
+with redirect_stdout(sys.stderr), patch.object(sqlite3, 'connect', trace.connect), patch.object(time, 'time', clock):
+    otto_worker.serve(app, stop, clock=clock)
+report_file.write_text(json.dumps(dict(sqlite=trace.result()['operations'], cpu_s=time.process_time(),
+                                      peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)))
+"""
+    process = subprocess.Popen([sys.executable, "-c", child, str(clock_file), str(report_file),
+                                str(Path(__file__).resolve().parent)], cwd=checkout, stdin=subprocess.PIPE)
+    try:
+        yield process
+    finally:
+        process.stdin.close()
+        try:
+            code = process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        if code:
+            raise RuntimeError(f"Otto benchmark worker exited with status {code}.")
 
 
 def run(args, data):
@@ -127,14 +182,20 @@ def run(args, data):
     enable_unified_cargo(staff)
     route = app.ROUTES[ROUTE]
     origin, final = (route[key]["icao"] for key in ("origin", "destination"))
+    queue_automatic = getattr(args, "queue_automatic", False)
+    otto_route = "PAC7002" if queue_automatic else ROUTE
+    otto_origin = app.ROUTES[otto_route]["origin"]["icao"]
     active = getattr(args, "active", 0)
-    if active > max(SIZES):
+    terminal = getattr(args, "terminal_awbs", 0)
+    if active > max(SIZES) or terminal:
         import pac_opt_fixture
 
         with patch.object(pac_opt_fixture, "EPOCH", EPOCH):
-            pac_opt_fixture.seed(app, 0, active - max(SIZES))
+            pac_opt_fixture.seed(app, terminal, max(0, active - max(SIZES)))
     with closing(app.db()) as con, con:
         ids = seed(con, origin, final)
+        if queue_automatic:
+            seed(con, otto_origin, final, offset=10_000)
         inventory = con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')").fetchone()[0]
     humans = [pilot]
     for index in range(1, getattr(args, "humans", 1)):
@@ -146,6 +207,10 @@ def run(args, data):
         json_ok(client.post("/api/auth/login", json=dict(pilot_id=pid, password=PASSWORD)))
         humans.append(client)
     frame = stock(app, 1, now=EPOCH, origin=origin, destination=final, aircraft=AIRCRAFT)[0]
+    queue_frame = stock(app, 1, now=EPOCH, origin=otto_origin, destination=final, aircraft=AIRCRAFT)[0] if queue_automatic else frame
+    booking_route = "PAC7003" if queue_automatic else "PAC7002"
+    booking_origin = app.ROUTES[booking_route]["origin"]["icao"]
+    booking_frame = stock(app, 1, now=EPOCH, origin=booking_origin, destination=final, aircraft=AIRCRAFT)[0]
     window_count = getattr(args, "windows", 2)
     nonce = policy(staff, True, max(2, window_count))
     requested = lambda items: {"mission_id": ROUTE, "aircraft": AIRCRAFT, "cargo_transfer_ids": items}
@@ -155,28 +220,41 @@ def run(args, data):
     at = acars_book["requested_at"]
     json_ok(acars.post("/api/acars/app/start", json={"requested_at": at, "source": "X-Plane"}))
     checkpoints = airborne_checkpoints(app, acars_book)
+    with closing(app.db()) as con:
+        journal = getattr(args, "journal", None)
+        journal_mode = con.execute("PRAGMA journal_mode=" + journal if journal else "PRAGMA journal_mode").fetchone()[0]
+        if journal and journal_mode != journal:
+            raise ValueError(f"The disposable database did not switch to {journal}.")
 
     results = []
     cpu, elapsed = time.process_time(), time.perf_counter()
     request_cpu = defaultdict(list)
+    packing_calls = defaultdict(list)
+    builds = None
 
     def measure(samples, name, action):
         starting_cpu = time.thread_time()
+        starting_builds = builds.call_count if builds is not None else 0
         result = measured(samples, name, action)
         request_cpu[name].append((time.thread_time() - starting_cpu) * 1000)
+        if builds is not None:
+            packing_calls[name].append(builds.call_count - starting_builds)
         return result
 
     http_matrix = getattr(args, "http_matrix", False)
-    single_trace = Recorder(event_limit=0)
     for count in (() if args.mixed_only else SIZES):
         with closing(app.db()) as con, con:
             con.execute("""UPDATE cargo_shipments SET current_station=CASE WHEN id<=? THEN origin ELSE 'ZZZZ' END
                 WHERE id>=? AND id<=? AND reserved_booking_key IS NULL""", (ids[count-1], ids[0], ids[-1]))
         samples = defaultdict(list)
         request_cpu.clear()
+        packing_calls.clear()
+        single_trace = Recorder(event_limit=0)
         trace_context = patch.object(sqlite3, "connect", single_trace.connect) if http_matrix else nullcontext()
-        with trace_context:
-            for _ in range(args.repeats):
+        build_context = patch.object(app, "build_dispatch_with_transfers", wraps=app.build_dispatch_with_transfers) if http_matrix else nullcontext()
+        repeats = getattr(args, "stress_repeats", args.repeats) if count >= 1000 else args.repeats
+        with trace_context, build_context as builds:
+            for _ in range(repeats):
                 if http_matrix:
                     measure(samples, "initial", lambda: preview(pilot, []))
                 for selected in (ids[:4], ids[:5], ids[:6]):
@@ -192,26 +270,44 @@ def run(args, data):
                     json_ok(pilot.delete("/api/booking"))
                 automatic = measure(samples, "automatic", lambda: preview(pilot))
         results.append(dict(inventory=count, timing={name: distribution(values) for name, values in samples.items()},
-                            raw_ms=dict(samples), cpu_ms=dict(request_cpu), allocation=load_metrics(automatic)))
+                            raw_ms=dict(samples), cpu_ms=dict(request_cpu), packing_calls=dict(packing_calls),
+                            sqlite=single_trace.result()["operations"], rss_kib=resident_kib(), allocation=load_metrics(automatic)))
 
+    builds = None
     mixed = defaultdict(list)
     request_cpu.clear()
     trace = Recorder()
     state = {"now": EPOCH}
     errors = Counter()
+    request_errors = []
     windows = []
     window_results = []
     scenario = getattr(args, "scenario", "stock")
     pace = getattr(args, "pace_seconds", 0)
+    positions_seen = set()
+    use_process = getattr(args, "otto_worker_process", False)
+    clock_file, worker_report = data / "benchmark-clock", data / "benchmark-otto.json"
+
+    def set_clock(at):
+        temporary = clock_file.with_suffix(".new")
+        temporary.write_text(f"{at} {time.monotonic()}")
+        temporary.replace(clock_file)
 
     def work(barrier, operation):
         barrier.wait(15)
         operation()
 
-    with patch.object(sqlite3, "connect", trace.connect), patch.object(time, "time", lambda: state["now"]):
-        for index in range(window_count):
+    with ExitStack() as stack:
+        worker = None
+        if use_process:
+            set_clock(state["now"])
+            worker = stack.enter_context(release_worker(args.checkout, clock_file, worker_report))
+        stack.enter_context(patch.object(sqlite3, "connect", trace.connect))
+        stack.enter_context(patch.object(time, "time", lambda: state["now"]))
+        for index in range(0 if getattr(args, "single_only", False) else window_count):
             state["now"] += cargo_orders.TICK_S
-            frame_id = frame[1]
+            if worker is not None:
+                set_clock(state["now"])
             release = {}
             hold_until = time.monotonic() + getattr(args, "seconds_per_window", 0)
 
@@ -228,11 +324,19 @@ def run(args, data):
             def live():
                 n = 0
                 while n < args.repeats * 2 or time.monotonic() < hold_until:
+                    telemetry, checkpoint = checkpoints[min(index * args.repeats * 2 + n, len(checkpoints) - 1)]
                     measure(mixed, "acars_live", lambda: json_ok(acars.post(
-                        "/api/acars/app/live", json={"requested_at": at, "status": {"phase": "PREFLIGHT"}})))
-                    measure(mixed, "live_position", lambda: json_ok(acars.get("/api/live")))
+                        "/api/acars/app/live", json={"requested_at": at, "status": telemetry, "communications": []})))
+                    visible = measure(mixed, "live_position", lambda: json_ok(acars.get("/api/live")))
+                    expected = telemetry["live"]
+                    if any(flight["flight"] == acars_book["flight_number"] and
+                           abs(flight["lat"] - expected["lat"]) < .0001 and
+                           abs(flight["lon"] - expected["lon"]) < .0001 for flight in visible["flights"]):
+                        positions_seen.add((expected["lat"], expected["lon"]))
+                    else:
+                        errors["missing_live_position"] += 1
                     measure(mixed, "acars_checkpoint", lambda: json_ok(acars.post("/api/acars/app/checkpoint", json={
-                        "requested_at": at, "source": "X-Plane", "record": checkpoints[n % len(checkpoints)],
+                        "requested_at": at, "source": "X-Plane", "record": checkpoint,
                     })))
                     n += 1
                     if pace:
@@ -245,8 +349,10 @@ def run(args, data):
 
             def releases():
                 departure = datetime.fromtimestamp(state["now"] + 1_200, timezone.utc).isoformat()
-                review, *_ = measure(mixed, "otto_plan", lambda: submit(
-                    staff, nonce, dict(dispatch_body(ROUTE, frame, departure=departure), cargo_ids=[frame_id]), commit=False))
+                body = dispatch_body(otto_route, queue_frame, departure=departure)
+                if queue_automatic:
+                    body["cargo_ids"] = None
+                review, reviewed = measure(mixed, "otto_plan", lambda: submit(staff, nonce, body, commit=False))
                 response = measure(mixed, "otto_queue", lambda: staff.post("/api/staff/otto/dispatch", json=review,
                                                                             headers={"X-Otto-Confirmation": nonce}))
                 if response.status_code != 202:
@@ -254,9 +360,26 @@ def run(args, data):
                     release.update(response.json or {})
                     return
                 queued = time.monotonic()
-                measure(mixed, "otto_commit", lambda: run_one(app, state["now"]))
-                job = find(app, response.json["queue_id"])
+                queue_id = response.json["queue_id"]
+                while True:
+                    job = find(app, queue_id)
+                    if job["state"] in ("released", "failed", "cancelled"):
+                        break
+                    if worker is not None:
+                        if worker.poll() is not None or time.monotonic() - queued > 240:
+                            raise AssertionError("The benchmark did not observe an Otto worker completion within four minutes.")
+                        time.sleep(.2)
+                        continue
+                    worker_now = state["now"] + (time.monotonic() - queued)
+                    if job["available_at"] > worker_now:
+                        time.sleep(job["available_at"] - worker_now)
+                    measure(mixed, "otto_commit", lambda: run_one(app, state["now"] + time.monotonic() - queued))
                 release.update({key: job[key] for key in ("state", "issue", "planning_ms", "commit_ms")})
+                release["expected_awbs"] = sorted(item["awb"] for item in reviewed["shipments"])
+                if queue_automatic and len(release["expected_awbs"]) < 2:
+                    errors["unexercised_otto_auto_fixture"] += 1
+                release["flight_id"] = job["result"]
+                release["retries"] = job["attempts"]
                 release["ack_to_completion_ms"] = (time.monotonic() - queued) * 1_000
                 if job["state"] != "released":
                     errors[f"otto_{job['state']}"] += 1
@@ -264,8 +387,10 @@ def run(args, data):
             def booking():
                 client = app.app.test_client()
                 json_ok(client.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
+                body = dict(mission_id=booking_route, aircraft=AIRCRAFT, airframe=booking_frame[0],
+                            cargo_transfer_ids=[booking_frame[1]])
                 for _ in range(2):
-                    measure(mixed, "human_booking", lambda: json_ok(client.post("/api/booking", json=requested([ids[7]]))))
+                    measure(mixed, "human_booking", lambda: json_ok(client.post("/api/booking", json=body)))
                     measure(mixed, "human_release", lambda: json_ok(client.delete("/api/booking")))
 
             def stock_window():
@@ -285,23 +410,44 @@ def run(args, data):
             with ThreadPoolExecutor(len(tasks)) as pool:
                 futures = [pool.submit(work, barrier, task) for task in tasks]
                 for future in futures:
-                    future.result()
+                    try:
+                        future.result()
+                    except AssertionError as error:
+                        errors["request_assertion"] += 1
+                        request_errors.append(str(error))
             # A queued departure owns its aircraft and freight. The next
             # window uses another tail and another AWB.
-            frame = stock(app, 1, now=state["now"], origin=origin, destination=final, aircraft=AIRCRAFT)[0]
+            queue_frame = stock(app, 1, now=state["now"], origin=otto_origin, destination=final, aircraft=AIRCRAFT)[0]
             with closing(app.db()) as con:
-                owner = con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (frame_id,)).fetchone()[0]
-                reserved = str(owner).startswith("OTTO:")
+                expected = release.pop("expected_awbs", [])
+                flight_id = release.pop("flight_id", None)
+                owned = [] if not flight_id else [row[0] for row in con.execute(
+                    "SELECT awb FROM cargo_shipments WHERE reserved_booking_key=? ORDER BY awb", (f"OTTO:{flight_id}",))]
+                reserved = release.get("state") == "released" and owned == expected
                 if scenario in ("queued", "acars", "stock") and not reserved:
                     errors["missing_otto_reservation"] += 1
                 window_results.append(dict(clock=state["now"], otto_reserved=reserved, release=release, rss_kib=resident_kib(),
+                                           reviewed_awbs=len(expected), reserved_awbs=len(owned),
                                            attempts={name: len(values) for name, values in mixed.items()}))
     wall = time.perf_counter() - elapsed
+    with closing(app.db()) as con:
+        remaining = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
+        duplicates = con.execute("SELECT COUNT(*)-COUNT(DISTINCT awb) FROM cargo_shipments").fetchone()[0]
+        original_route_awbs = con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE id>=? AND id<=?",
+                                          (ids[0], ids[-1])).fetchone()[0]
+        pending = con.execute("SELECT COUNT(*) FROM otto_dispatch_queue WHERE state NOT IN ('released','failed','cancelled')").fetchone()[0]
+        if duplicates or original_route_awbs != len(ids) or pending:
+            errors.update({key: count for key, count in {"duplicate_awbs": duplicates,
+                          "missing_fixture_awbs": len(ids) - original_route_awbs, "unresolved_queue": pending}.items() if count})
+        integrity = dict(inventory_final=remaining, original_route_awbs=original_route_awbs,
+                         duplicate_awbs=duplicates, unresolved_queue=pending)
     return dict(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip(),
-                inventory=inventory, samples=results, mixed={name: distribution(values) for name, values in mixed.items()},
-                windows=windows, errors=errors, sqlite=trace.result()["operations"],
-                raw_ms=dict(mixed), mixed_cpu_ms=dict(request_cpu), single_sqlite=single_trace.result()["operations"],
-                window_results=window_results, wall_s=wall,
+                inventory=inventory, terminal_awbs=terminal, journal=journal_mode,
+                samples=results, mixed={name: distribution(values) for name, values in mixed.items()},
+                windows=windows, errors=errors, request_errors=request_errors, sqlite=trace.result()["operations"],
+                raw_ms=dict(mixed), mixed_cpu_ms=dict(request_cpu), acars_positions_seen=len(positions_seen),
+                window_results=window_results, integrity=integrity, wall_s=wall,
+                otto_worker=json.loads(worker_report.read_text()) if use_process else None,
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 cpu_percent=round(100 * (time.process_time() - cpu) / wall, 2))
 

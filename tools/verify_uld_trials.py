@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing, redirect_stdout
 from copy import deepcopy
 import cProfile
+import gzip
 import json
 import os
 from pathlib import Path
@@ -25,15 +26,21 @@ def manifest_record(app, con, booking, sheet):
     import cargo_manifest
     import cargo_revenue
     import dispatch
+    import economics
     import uld_load
     import volume
 
     room = booking["cargo_room_lbs"]
     carrier_booking = dict(booking, dispatch=sheet)
     quote = cargo_revenue.prepare(con, carrier_booking, app._airport_nm)
-    price = cargo_revenue.project(quote) if quote else None
     types = app.FLEET
     paper = dispatch.paperwork(sheet, types, booking=carrier_booking)
+    mission, aircraft = booking["mission"], booking["aircraft"]
+    rules = app.economic_rules(app.settings(), con=con)
+    distance = app._airport_nm(sheet["origin"]["icao"], sheet["destination"]["icao"])
+    carrier_booking.update(economics.freight_terms(mission, aircraft, types, rules, distance), cargo_commercial=quote)
+    estimate = economics.estimate(mission, aircraft, types, rules, distance, payload_lbs=sheet["totals"]["weight_lbs"],
+                                  block_min=sheet["block_min"], booking=carrier_booking)
     return dict(positions=sheet["positions"], shipments=[
         dict(awb=s["awb"], pieces=s["pieces"], pounds=s["weight_lbs"], destination=s["destination"]["icao"],
              volume=s["awb_doc"]["vol_m3"], chargeable_kg=s["awb_doc"]["chg_kg"], shc=s["shc"],
@@ -42,7 +49,8 @@ def manifest_record(app, con, booking, sheet):
         loads=uld_load.consolidation_space(sheet, room, volume.effective_capacity_m3(types[booking["aircraft"]])),
         weights_for_billing=cargo_manifest.load_weights(sheet, quote), validation=dispatch.loadsheet_checks(paper["loadsheet"], paper["limits"]),
         notoc={"declarations": sheet["dg"], "revision": paper["form"]["notoc"]},
-        projected_financials=price)
+        projected_financials=cargo_revenue.project(quote) if quote else None,
+        operating_estimate={key: estimate[key] for key in ("revenue", "costs", "total_cost", "profit")})
 
 
 def frozen(app, con):
@@ -103,11 +111,13 @@ def frozen(app, con):
     return reports
 
 
-def profile(app, con, kind, count, *, aircraft="B748F"):
+def profile(app, con, kind, count, *, aircraft="B748F", stored=None):
     from tools.rjaa_uld_comparison import store_fixture
 
     booking = electronics.flight(app, "PAC7001")
-    store_fixture(con, list(electronics.fixture("VHHH", count, mixed=kind == "mixed")))
+    items = stored[kind][:count] if stored is not None else electronics.fixture("VHHH", count, mixed=kind == "mixed")
+    with con:
+        store_fixture(con, list(items))
     calls = []
     con.set_trace_callback(lambda sql: calls.append(sql.split(maxsplit=1)[0].upper()))
     diagnostics = {}
@@ -130,6 +140,8 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--checkout", type=Path, default=ROOT)
     cli.add_argument("--profile", choices=("electronics", "mixed"))
+    cli.add_argument("--warehouse-fixture", type=Path, help="Read the same stored AWBs in each checkout.")
+    cli.add_argument("--freeze-warehouse", action="store_true", help="Capture both corrected workloads for matched probes.")
     cli.add_argument("--count", type=int, default=640)
     args = cli.parse_args()
     sys.path.remove(str(ROOT))
@@ -139,7 +151,17 @@ def main():
         shutil.copyfile(args.checkout / "data/runways.json", Path(directory, "runways.json"))
         import app
         with closing(app.db()) as con, con:
-            result = profile(app, con, args.profile, args.count) if args.profile else frozen(app, con)
+            if args.freeze_warehouse:
+                result = {kind: list(electronics.fixture("VHHH", 1000, mixed=kind == "mixed"))
+                          for kind in ("electronics", "mixed")}
+            elif args.profile:
+                stored = None
+                if args.warehouse_fixture:
+                    with gzip.open(args.warehouse_fixture, "rt") as stream:
+                        stored = json.load(stream)
+                result = profile(app, con, args.profile, args.count, stored=stored)
+            else:
+                result = frozen(app, con)
     print(json.dumps(result, indent=2, sort_keys=True))
 
 

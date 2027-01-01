@@ -91,6 +91,6 @@ The electronic 640-AWB arms each tried 640 full builds. A separate profiled cand
 
 The isolated packaged-server check started upstream, upgraded to the candidate, and rolled back to upstream on a disposable shared data directory. Each version returned HTTP 200 at `/up`. The old shipment's handling and every declaration were byte-for-byte identical after upgrade and rollback. The new ordinary shipment, reservation, tracking, upload and sentinel fixtures were also intact after rollback.
 
-### Technical recommendation
+### Packing performance addendum
 
-Hold for the performance gate. Accept the fixture classification and consolidation results as technical evidence, then profile the large-station auto-allocation path and repeat the existing Human and ACARS tail-latency checks before approving a merge. Live station acceptance remains an owner-controlled follow-up with authorized diagnostics.
+The addendum preserves the corrected loadsheets and profiles the repeated layout work behind the original automatic allocation regression. The updated measurements, remaining performance gates, and deployment recommendations are in the [packing performance report](packing-performance.md).
