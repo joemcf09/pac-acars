@@ -1,7 +1,7 @@
 """Bounded lifetime and resource ownership for immutable Planning API snapshots."""
 
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -134,32 +134,61 @@ def _file_stamp(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
+class CaptureBudget:
+    def __init__(self):
+        self.deadline = time.monotonic() + CAPTURE_SECONDS
+        self.step_limit = CAPTURE_SQL_STEPS
+        self.steps = 0
+
+    def _exhausted(self):
+        if self.steps >= self.step_limit:
+            return "SQLite step budget"
+        if time.monotonic() >= self.deadline:
+            return "wall-clock budget"
+        return None
+
+    def __call__(self):
+        if reason := self._exhausted():
+            raise CaptureLimit(reason)
+
+    def progress(self):
+        self.steps += 1000
+        return int(self._exhausted() is not None)
+
+    @contextmanager
+    def history(self):
+        # History is optional. Leave headroom for another dataset and for closing the capture.
+        deadline, step_limit = self.deadline, self.step_limit
+        now = time.monotonic()
+        self.deadline = now + (deadline - now) * .75
+        self.step_limit = self.steps + (step_limit - self.steps) * 3 // 4
+        try:
+            self()
+            yield
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
+                self()
+            raise
+        finally:
+            self.deadline, self.step_limit = deadline, step_limit
+
+
 def read_transaction(database, monitored_files, collect):
     """Read from one SQLite view and reject a concurrent config-file replacement."""
     stamps = tuple(_file_stamp(path) for path in monitored_files)
-    started = time.monotonic()
-    steps = 0
-
-    def check_budget():
-        if time.monotonic() - started > CAPTURE_SECONDS:
-            raise CaptureLimit("wall-clock budget")
-
-    def progress():
-        nonlocal steps
-        steps += 1000
-        return int(steps >= CAPTURE_SQL_STEPS or time.monotonic() - started > CAPTURE_SECONDS)
+    budget = CaptureBudget()
 
     with closing(connect(database, readonly=True, timeout=.15)) as con:
         con.execute("PRAGMA query_only=ON")
-        con.set_progress_handler(progress, 1000)
+        con.set_progress_handler(budget.progress, 1000)
         con.execute("BEGIN")
         try:
-            result = collect(con, check_budget)
+            result = collect(con, budget)
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
-                raise CaptureLimit("SQLite step budget" if steps >= CAPTURE_SQL_STEPS else "wall-clock budget") from None
+                budget()
             raise
-    check_budget()
+    budget()
     if stamps != tuple(_file_stamp(path) for path in monitored_files):
         raise ChangedSource
     return result
@@ -171,28 +200,40 @@ class FrozenDataset:
     days: tuple
 
 
-def materialize(dataset_rows, check_budget, revision_data):
+def freeze(rows, budget, available_bytes):
+    records, ids, size = [], set(), 0
+    for row in rows:
+        budget()
+        identity = row["source_id"]
+        if identity in ids:
+            raise ValueError("Duplicate planning source identity.")
+        ids.add(identity)
+        item = encoded(row)
+        size += len(item) + 128
+        if len(item) > MAX_RECORD_BYTES or size > available_bytes or len(records) >= MAX_RECORDS:
+            raise CaptureLimit("projected record or snapshot size budget")
+        day = row.get("as_of") or row.get("period_start")
+        records.append((identity, item, day[:10] if day else None))
+    records.sort()
+    budget()
+    return FrozenDataset(tuple(item for _, item, _ in records), tuple(day for _, _, day in records)), size
+
+
+def materialize(dataset_rows, budget, revision_data, *, optional_history=()):
     """Serialize projected records in canonical source ID order."""
     revision = sha256(encoded(revision_data))
     size, datasets = 0, {}
     for name, rows in dataset_rows:
-        records = []
+        optional = name in optional_history
+        try:
+            with budget.history() if optional else nullcontext():
+                frozen, used = freeze(rows, budget, MAX_SNAPSHOT_BYTES - size)
+        except CaptureLimit:
+            if not optional:
+                raise
+            continue
+        size += used
         revision.update(encoded(name))
-        ids = set()
-        for row in rows:
-            check_budget()
-            identity = row["source_id"]
-            if identity in ids:
-                raise ValueError("Duplicate planning source identity.")
-            ids.add(identity)
-            item = encoded(row)
-            size += len(item) + 128
-            if len(item) > MAX_RECORD_BYTES or size > MAX_SNAPSHOT_BYTES or len(records) >= MAX_RECORDS:
-                raise CaptureLimit("projected record or snapshot size budget")
-            day = row.get("as_of") or row.get("period_start")
-            records.append((identity, item, day[:10] if day else None))
-        records.sort()
-        frozen = FrozenDataset(tuple(item for _, item, _ in records), tuple(day for _, _, day in records))
         for item in frozen.records:
             revision.update(item)
         datasets[name] = frozen

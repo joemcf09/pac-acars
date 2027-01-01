@@ -32,6 +32,7 @@ CONTRACT_SHA256 = "8480f77b4690b08e73c6fc700084b9c5736b3d0dc4245efdd1aa8b5e05ba4
 CONTRACT_VERSION = "1.0.0"
 SNAPSHOT_TTL = 900
 HISTORY_DAYS = 180
+HISTORY_DATASETS = {"cargo-aggregates", "operations-aggregates"}
 MAX_QUERY_BYTES = 2048
 MAX_PAGE_BYTES = 640 * 1024
 DEFAULT_LIMIT = 200
@@ -169,22 +170,25 @@ class API:
                     raise ChangedSource
                 source = Source(con, context, now, (oldest, now), state["installation_id"])
                 warnings, capabilities = {}, []
+                for url, spec in self.catalogue.items():
+                    if url == "/manifest":
+                        continue
+                    dataset, scope = spec["dataset"], spec["scope"]
+                    capability = {"dataset": dataset, "path": url, "schema_version": 1,
+                                  "scope": scope, "status": "available", "record_count": None, "reason": None,
+                                  "supports_date_filter": spec["supports_date_filter"]}
+                    capabilities.append(capability)
+                    if scope not in scopes:
+                        capability.update(status="unauthorized", reason="The credential lacks the dataset scope.")
+                    elif dataset == "airspace" and not source.settings["conflict_zones_enabled"]:
+                        capability.update(status="unavailable", reason="PAC airspace policy is disabled.")
 
                 def project():
-                    for url, spec in self.catalogue.items():
-                        if url == "/manifest":
+                    # Finish the network before spending its remaining capture budget on history.
+                    for capability in sorted(capabilities, key=lambda item: item["dataset"] in HISTORY_DATASETS):
+                        if capability["status"] != "available":
                             continue
-                        dataset, scope = spec["dataset"], spec["scope"]
-                        capability = {"dataset": dataset, "path": url, "schema_version": 1,
-                                      "scope": scope, "status": "available", "record_count": None, "reason": None,
-                                      "supports_date_filter": spec["supports_date_filter"]}
-                        capabilities.append(capability)
-                        if scope not in scopes:
-                            capability.update(status="unauthorized", reason="The credential lacks the dataset scope.")
-                            continue
-                        if dataset == "airspace" and not source.settings["conflict_zones_enabled"]:
-                            capability.update(status="unavailable", reason="PAC airspace policy is disabled.")
-                            continue
+                        dataset = capability["dataset"]
                         projection = Projection(source)
                         if dataset == "cargo-aggregates":
                             records = projection.cargo(planning_history.cargo(con, oldest, now, daily=True))
@@ -196,9 +200,14 @@ class API:
                         yield dataset, records
                         warnings[dataset] = tuple(projection.warnings.values())
 
-                rows, revision, size = materialize(project(), check, [CONTRACT_VERSION, state["installation_id"], sorted(scopes)])
+                rows, revision, size = materialize(project(), check, [CONTRACT_VERSION, state["installation_id"], sorted(scopes)],
+                                                   optional_history=HISTORY_DATASETS)
                 for item in capabilities:
-                    if item["status"] == "available" and not item["supports_date_filter"]:
+                    if item["status"] != "available":
+                        continue
+                    if item["dataset"] not in rows:
+                        item.update(status="unavailable", reason="Historical data exceeded the planning snapshot limit.")
+                    elif not item["supports_date_filter"]:
                         item["record_count"] = len(rows[item["dataset"]].records)
                 meta = {"platform": source.application_version, "capabilities": capabilities, "warnings": warnings,
                         "history_start": history_start.isoformat(), "history_end": history_end.isoformat()}
@@ -211,6 +220,9 @@ class API:
                 if not current or not state or self.owner(current, state) != snap.owner:
                     raise ChangedSource
             self.store.add(snap, time.time())
+            if any(item["dataset"] in HISTORY_DATASETS and item["status"] == "unavailable"
+                   for item in snap.metadata["capabilities"]):
+                self.limits.count("history_limited")
             return snap
         finally:
             self.store.slots.release()
@@ -293,7 +305,14 @@ class API:
             return fail("service_unavailable", retry_after=1)
         try:
             return self.read(path, now, address)
-        except (CacheFull, CaptureLimit, sqlite3.OperationalError, OSError):
+        except CacheFull:
+            self.limits.count("snapshot_capacity")
+            return fail("service_unavailable", retry_after=2)
+        except CaptureLimit:
+            self.limits.count("snapshot_limited")
+            return fail("service_unavailable", retry_after=2)
+        except (sqlite3.OperationalError, OSError):
+            self.limits.count("snapshot_read_failed")
             return fail("service_unavailable", retry_after=2)
         except ChangedSource:
             return fail("snapshot_mismatch")

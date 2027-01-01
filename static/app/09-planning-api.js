@@ -81,6 +81,12 @@ async function staffPlanningApi() {
     <section class="panel staff-feature-group"><h3>Request summary</h3>
       <p>${report.request_summary.authorized || 0} authorized · ${report.request_summary.denied || 0} denied ·
         ${report.request_summary.rate_limited || 0} rate limited since service start</p>
+      ${report.request_summary.history_limited || report.request_summary.snapshot_capacity ||
+        report.request_summary.snapshot_limited || report.request_summary.snapshot_read_failed ?
+        `<p>${report.request_summary.history_limited || 0} snapshots with history unavailable ·
+          ${report.request_summary.snapshot_capacity || 0} capture slot or cache limits ·
+          ${report.request_summary.snapshot_limited || 0} network capture limits ·
+          ${report.request_summary.snapshot_read_failed || 0} source read failures</p>` : ""}
       <details><summary>Credential audit history</summary>
         ${report.audit.length ? `<div class="staff-table-scroll"><table class="staff-table" aria-label="Credential audit history">
           <thead><tr><th scope="col">Time</th><th scope="col">Administrator</th><th scope="col">Action</th><th scope="col">Credential</th></tr></thead>
