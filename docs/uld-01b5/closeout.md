@@ -76,7 +76,7 @@ The five-Human dedicated/planned WAL pair completed both stock windows and held 
 
 [20-user main](evidence/concurrent-screen20-wal-main.json.gz) · [20-user candidate](evidence/concurrent-screen20-wal-candidate.json.gz) · [Dedicated/planned main](evidence/concurrent-screen5-dedicated-planned-main.json.gz) · [Dedicated/planned candidate](evidence/concurrent-screen5-dedicated-planned-candidate.json.gz) · [Stock-only main](evidence/concurrent-stock-only-planned-main.json.gz) · [Stock-only candidate](evidence/concurrent-stock-only-planned-candidate.json.gz) · [Queue control main](evidence/queue-lock-main.json) · [Queue control candidate](evidence/queue-lock-candidate.json)
 
-The PR remains in draft. The existing hosted run on `70694d9` passed 291 backend and 73 Chromium test files and both ACARS packaging jobs. The incremental concurrency and absolute production performance gates remain open. [Hosted check results](https://github.com/joemcf09/pac-acars/actions/runs/53185384923)
+The hosted run on `70694d9` passed 291 backend and 73 Chromium test files and both ACARS packaging jobs. The incremental concurrency and absolute production performance gates failed in the measured workloads. [Hosted check results](https://github.com/joemcf09/pac-acars/actions/runs/53185384923)
 
 ## Matched packing performance
 
@@ -131,22 +131,26 @@ Both arms completed the stock window, admitted 27 new AWBs and retained the 640 
 
 ## Decision matrix
 
+The owner explicitly accepted PR #281 with the documented SQLite operational performance exception. The exception covers the recorded concurrency and writer-hold risks and permits review and owner merge once all four hosted checks are green on the final head and GitHub reports it mergeable against current upstream `main`. The benchmark results and failed gates stand. The owner retains the merge, staging, and production deployment decisions.
+
 | Decision | Disposition | Evidence or remaining owner |
 | --- | --- | --- |
 | ULD functional acceptance | GO | Whole-piece, frozen-reference, custody, catalogue and settlement cases pass. The documented laptop lot difference reflects protected packing. |
 | Packing performance acceptance | GO | All eight cases meet the matched main margin. Both 640-AWB mixes meet the margin against optimized ULD-01B.2. Smaller-case variability is recorded. |
 | Staff UI acceptance | GO | Flight Support and shared layout regressions are corrected and covered in Chromium. |
 | DB-01 compatibility | GO | The shared provider, unchanged connection defaults, archive import, upgrade and rollback passed their tests. |
-| Incremental concurrency regression acceptance | NO-GO | The matched WAL traces show user-visible checkpoint, booking and Otto queue misses on the candidate. |
-| Absolute production performance acceptance | NO-GO | The shared legacy writer exceeds the 8.56 s ceiling on both revisions at stress. Representative-host evidence is pending. |
-| Technical merge readiness | NO-GO | The incremental concurrency gate is open. Any exception to a mandatory gate requires explicit owner approval. |
-| Owner staging acceptance | PENDING | The owner reviews the performance disposition and the authorized staging reconciliation. |
-| Production deployment | NO-GO | Technical and owner operational gates are open. |
-| ULD-01B workstream closeout | REMAINING ACTIONS | PAC-PERF or the DB workstream owns the shared writer scalability follow-up. Owner review is required before closing or overriding the gate. |
+| Incremental concurrency regression acceptance | FAILED · owner exception for #281 | The matched WAL traces show user-visible checkpoint, booking and Otto queue misses on the candidate. |
+| Absolute production performance acceptance | FAILED · owner exception for #281 | The shared legacy writer exceeds the 8.56 s ceiling on both revisions at stress. Representative-host evidence is pending. |
+| Technical merge readiness | GO under owner exception, subject to hosted checks and mergeability | See #281 for current-head checks and mergeability against upstream `main`. |
+| Owner staging acceptance | PENDING | Staging reconciliation and approval are owner decisions. |
+| Production deployment | OWNER DECISION PENDING | The measured performance gates remain failed. The owner controls deployment. |
+| ULD-01B workstream closeout | COMPLETE | ULD-01B.2, ULD-01B.3, ULD-01B.4 and ULD-01B.5 are complete. #279 remains closed and superseded. |
+
+PAC-PERF owns the matched representative-host concurrency and recovery validation against the existing 10% paired p95 margin and the 8.56 s writer-hold ceiling. The database modernization workstream owns the shared SQLite writer-contention and scalability work. The handoff includes Human booking and cancellation, ACARS checkpoints, Otto queue admission and drainage, scheduled stocking, and checkpoint and reservation integrity. [Follow-up issue #288](https://github.com/joemcf09/pac-acars/issues/288)
 
 ### PAC Roadmap entry
 
-**ULD-01B.5 closeout — #281 remains in draft.** Consolidated cargo policy, custody, Staff navigation, incremental packing and DB-01 compatibility passed the functional and isolated package checks. Both 640-AWB packing mixes met the reference margin. WAL tests still show booking, checkpoint and Otto queue contention. Both revisions exceed the legacy stock writer ceiling under stress. Transfer shared writer scalability and representative-host validation to PAC-PERF or the DB workstream. Record the owner decision on the mandatory incremental concurrency gate before technical merge approval.
+**ULD-01B.2 through ULD-01B.5 complete.** The owner accepted #281 with the documented SQLite operational performance exception, subject to green hosted checks and mergeability against current `main`. Both 640-AWB packing mixes met the reference margin. The WAL concurrency and legacy stock writer-hold gates remain failed. PAC-PERF and database modernization own the follow-up in [#288](https://github.com/joemcf09/pac-acars/issues/288). #279 remains closed and superseded. The owner retains merge and production deployment.
 
 The authenticated GitHub project listing did not expose the private PAC Roadmap. This entry is available for the owner to paste.
 
