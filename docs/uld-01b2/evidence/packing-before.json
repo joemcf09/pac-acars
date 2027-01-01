@@ -1,0 +1,125 @@
+{
+  "evidence": "Controlled synthetic inventory",
+  "results": [
+    {
+      "accepted_awb_ids": [
+        "901-10000001",
+        "901-10000012",
+        "901-10000023",
+        "901-10000034",
+        "901-10000045",
+        "901-10000056",
+        "901-10000060",
+        "901-10000071",
+        "901-10000082",
+        "901-10000093",
+        "901-10000104",
+        "901-10000115",
+        "901-10000126",
+        "901-10000130",
+        "901-10000141",
+        "901-10000152",
+        "901-10000163",
+        "901-10000174",
+        "901-10000185",
+        "901-10000196"
+      ],
+      "accepted_awbs": 20,
+      "aircraft": "B748F",
+      "available_cube": 769.4472839922184,
+      "candidate_awbs": 82,
+      "candidate_lb": 714601.0,
+      "compatible_cube": 0.325,
+      "compatible_lb": 2583,
+      "cpu_ms": 546.77,
+      "dedicated": 46,
+      "dg_entries": {
+        "UN2794": 2,
+        "UN3481": 42
+      },
+      "elapsed_ms": 1390.99,
+      "gross_lb": 122662,
+      "lower": 14,
+      "lower_max": 14,
+      "main": 34,
+      "main_max": 34,
+      "multi_awb": 0,
+      "net_freight_lb": 110070,
+      "packing_attempts": 82,
+      "payload_pct": 43.96,
+      "preliminary_matches_final": true,
+      "rejected": {
+        "positions": 62
+      },
+      "restrictions": {
+        "dangerous_goods": 44,
+        "special_handling": 2
+      },
+      "route": "PAC7001",
+      "tare_lb": 12592,
+      "unused_payload_lb": 156338,
+      "used_cube": 265.23,
+      "volume_pct": 34.47
+    },
+    {
+      "accepted_awb_ids": [
+        "901-10000001",
+        "901-10000012",
+        "901-10000023",
+        "901-10000034",
+        "901-10000045",
+        "901-10000056",
+        "901-10000060",
+        "901-10000071",
+        "901-10000082",
+        "901-10000093",
+        "901-10000104",
+        "901-10000115",
+        "901-10000126",
+        "901-10000130",
+        "901-10000141",
+        "901-10000152",
+        "901-10000163",
+        "901-10000174",
+        "901-10000185",
+        "901-10000196"
+      ],
+      "accepted_awbs": 20,
+      "aircraft": "B748F",
+      "available_cube": 769.4472839922184,
+      "candidate_awbs": 82,
+      "candidate_lb": 714601.0,
+      "compatible_cube": 12.284,
+      "compatible_lb": 7960,
+      "cpu_ms": 487.36,
+      "dedicated": 42,
+      "dg_entries": {
+        "UN2794": 2,
+        "UN3481": 36
+      },
+      "elapsed_ms": 1238.21,
+      "gross_lb": 121995,
+      "lower": 11,
+      "lower_max": 14,
+      "main": 34,
+      "main_max": 34,
+      "multi_awb": 2,
+      "net_freight_lb": 110070,
+      "packing_attempts": 82,
+      "payload_pct": 45.69,
+      "preliminary_matches_final": true,
+      "rejected": {
+        "position_envelope": 62
+      },
+      "restrictions": {
+        "dangerous_goods": 38,
+        "special_handling": 4
+      },
+      "route": "PAC7005",
+      "tare_lb": 11925,
+      "unused_payload_lb": 145005,
+      "used_cube": 265.23,
+      "volume_pct": 34.47
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-const CARGO_HANDLING_NAMES = {...CF_SHC, COU:"Courier / express", ECC:"E-commerce"};
+const CARGO_HANDLING_NAMES = {...CF_SHC, COU:"Courier / express", ECC:"E-commerce", DGR:"Dangerous-goods classification requires review"};
 const DANGEROUS_HANDLING_CODES = new Set(["RMD", "RLI", "RNG", "RCM", "RXG", "RFL", "RRY", "ICE", "CAO"]);
 
 function cargoHandlingDetails(item) {
@@ -7,7 +7,7 @@ function cargoHandlingDetails(item) {
     (Object.hasOwn(CARGO_HANDLING_NAMES, value) || /^[A-Z]{3}$/.test(value) ? codes : extra).push(value);
   }
   const doc = item.handling_document || {};
-  const notes = [...new Set([...extra, doc.temp, doc.handling_info].filter(Boolean))];
+  const notes = [...new Set([...extra, doc.electronics, doc.temp, doc.handling_info].filter(Boolean))];
   const indicators = codes.map(code => `<abbr title="${esc(CARGO_HANDLING_NAMES[code] || code)}"
     ${DANGEROUS_HANDLING_CODES.has(code) ? 'class="cargo-handling-danger"' : ""}>${esc(code)}</abbr>`).join("");
   return {indicators, notes};
@@ -30,6 +30,7 @@ function cargoConsolidationDetails(status) {
   if (!status) return "";
   const label = status.eligible ? (status.partial ? "Some groups eligible" : "Eligible for compatible space")
     : !status.restriction_kinds?.length || status.restriction_kinds.includes("dedicated") ? "Separate position required"
+    : status.classification_review ? "Classification review required"
     : status.restriction_kinds.includes("review") ? "Evidence review required" : "Compatible handling required";
   const details = [...(status.reasons || []), status.compatible_with].filter(Boolean);
   return details.length

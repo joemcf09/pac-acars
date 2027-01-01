@@ -1,5 +1,6 @@
 """Offline ULD reference and shared warehouse-to-aircraft buildup."""
 from contextvars import ContextVar
+from copy import copy, deepcopy
 from decimal import Decimal
 from functools import lru_cache
 import json
@@ -11,7 +12,7 @@ import uld_transfer
 
 REFERENCE = json.loads(Path(__file__).with_name("data").joinpath("uld_configurations.json").read_text())
 VERSION = REFERENCE["catalogue_version"]
-HANDLING_POLICY_VERSION = "2027.01.1"
+HANDLING_POLICY_VERSION = "2027.01.2"
 # The replay can hold calibration and consolidation independent. Dispatch has one policy.
 MODES = ("baseline", "calibrated", "intra", "consolidated", "combined")
 mode = ContextVar("warehouse_packing", default="combined")
@@ -144,7 +145,7 @@ RESTRICTIONS = {
     "oversized": "Outsize cargo requires an individual envelope and restraint assessment.",
     "fragile": "Fragile handling requires a dedicated assessment.",
     "controlled_handling": "Specialized cargo requires its own handling assessment.",
-    "external_custody": "External custody or partner handoff requires a separate position.",
+    "external_custody": "External or unverified custody requires a separate position.",
     "pilot_hold": "Freight held for a pilot requires a separate position.",
     "dimensions": "Verified piece dimensions require a dedicated fit check.",
     "indivisible": "Indivisible cargo requires its own position.",
@@ -213,6 +214,28 @@ def packaged_food(data):
             and evidence.get("packaged_food") is True and data.get("packaging_state") == "repackable")
 
 
+def partner_handoff_repackable(item, packages):
+    """A future partner routing is not evidence of current external custody.
+
+    Only documented, available native PAC stock may be repacked for the
+    common commercial unloading point. Partner acceptance is still checked
+    by the existing routing and handoff workflows, never by this predicate.
+    """
+    routing = item.get("routing") or {}
+    # Human transfer options convey an onward_partner; Otto records an
+    # explicitly route-compatible partner classification. Neither grants
+    # authority over a partner-owned, sealed, or already committed ULD.
+    planned = bool(item.get("onward_partner")) or (
+        routing.get("classification") == "partner" and bool(routing.get("partner"))
+        and routing.get("route_compatible") is True)
+    return (planned and routing.get("route_compatible") is not False
+            and native_warehouse_order(item)
+            and item.get("status") in ("AT_STATION", "HELD_AT_STATION")
+            and item.get("security_status") in ("SPX", "SCO", "SHR")
+            and not item.get("reserved_booking_key")
+            and "repackable" in packages and not packages & LOCKED_PACKAGING)
+
+
 def restriction(item, source, codes=None):
     return next(restriction_reasons(item, source, codes), None)
 
@@ -229,12 +252,16 @@ def restriction_reasons(item, source, codes=None, *, detailed=False):
     if packages & SEALED_PACKAGING:
         yield "sealed"
     if (booking_key.startswith(("INTERLINE:", "ACMI:")) or data.get("interline") or data.get("acmi")
-            or item.get("onward_partner") or routing.get("partner") or routing.get("classification") == "partner"):
+            or ((item.get("onward_partner") or routing.get("partner") or routing.get("classification") == "partner")
+                and not partner_handoff_repackable(item, packages))):
         yield "external_custody"
     if (source.get("dg_entry") or source.get("dg") or data.get("dg") or data.get("dg_entry")
             or codes & DG_CODES):
         yield "dangerous_goods"
-    if (codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
+    electronics = (source.get("electronics_classification"), data.get("electronics_classification"))
+    if (any(entry is not None and (not isinstance(entry, dict) or entry.get("battery") != "none")
+            for entry in electronics)
+            or codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
             or codes & {"ICE", "CAO"} and not (source.get("dg_entry") or data.get("dg_entry"))):
         yield "unverified_handling"
     special = codes & SPECIAL_HANDLING_CODES
@@ -282,6 +309,7 @@ def selection_handling(item, *, assess=True):
                               "conditional" if reason in CONDITIONAL_REASONS else "dedicated" for reason in reasons))
     return dict(shc=codes, consolidation=dict(eligible=eligible, partial=bool(reasons) and eligible,
                                                compatible_with=compatible_with, restriction_kinds=kinds,
+                                               **({"classification_review": True} if "unverified_handling" in reasons else {}),
                                                reason_codes=reasons, reasons=[RESTRICTIONS[reason] for reason in reasons]))
 
 
@@ -492,22 +520,124 @@ def consolidation_space(manifest, room_lbs, cube_limit):
                 compatible_m3=cargo_manifest.pounds(min(cube_left, shareable_cube)))
 
 
-def build_up(dispatch, booking, items, unit_id, packing_state):
+class AllocationTrials:
+    """Keep deterministic packing prefixes for one automatic allocation request.
+
+    Alternatives have independent prefixes. The caller advances them only when
+    the candidate passes both packing and the subsequent release checks.
+    """
+
+    def __init__(self):
+        self.prefixes = {}
+        self.sources = {}
+        self.empty_sheet = None
+        self.layout = None
+        self.pending = {}
+        self.candidate = None
+        self.validated = set()
+        self.checked_item = None
+        self.checked_problem = None
+
+    def problem(self, item):
+        # The allocator owns these detached source records. Packed allocations
+        # and the later reservation and release still validate independently.
+        if id(item) in self.validated:
+            return None
+        if self.checked_item is not item:
+            self.checked_item = item
+            self.checked_problem = cargo_manifest.problem(item)
+        return self.checked_problem
+
+    def begin(self):
+        self.pending.clear()
+        self.candidate = None
+
+    def accept(self, item):
+        self.validated.add(id(item))
+        self.prefixes.update(self.pending)
+        if self.candidate is not None:
+            self.sources[id(item)] = self.candidate
+
+    def prepare(self, aircraft, items):
+        if self.layout is None:
+            positions = snapshot(aircraft)
+            self.layout = positions, compartment_limits(aircraft, positions)
+        prepared = []
+        for item in items:
+            identity = id(item)
+            sources = self.sources.get(identity)
+            if sources is None:
+                sources = prepare_sources(item, True)
+                if item is not items[-1]:
+                    self.sources[identity] = sources
+            prepared.append((item, sources))
+        self.candidate = prepared[-1][1]
+        limits, compartments = self.layout
+        return limits, compartments, prepared
+
+    def pack(self, key, create, dispatch, prepared):
+        from dispatch import PackingError
+
+        # The last AWB is tentative. Any prefix work done to catch a strategy
+        # up can be kept even if that last AWB is rejected.
+        accepted = len(prepared) - 1
+        if key in self.prefixes:
+            size, prefix, failure = self.prefixes[key]
+            if failure is not None:
+                return prefix, PackingError(*failure)
+        else:
+            size, prefix = 0, create()
+        if size < accepted:
+            prefix = prefix.fork(dispatch)
+            try:
+                for item, sources in prepared[size:accepted]:
+                    prefix.add(item, sources)
+            except PackingError as error:
+                self.prefixes[key] = accepted, prefix, (str(error), error.awb, error.reason)
+                return prefix, error
+        self.prefixes[key] = accepted, prefix, None
+        trial = prefix.fork(dispatch)
+        try:
+            trial.add(*prepared[-1])
+        except PackingError as error:
+            self.pending[key] = len(prepared), trial, (str(error), error.awb, error.reason)
+            return trial, error
+        self.pending[key] = len(prepared), trial, None
+        return trial, None
+
+
+def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
     """Compare a bounded number of complete, uncommitted layouts."""
     from dispatch import PackingError
 
     completed = []
     selected_mode = mode.get()
-    limits = snapshot(dispatch["aircraft"]) if selected_mode in ("calibrated", "combined") else None
-    compartments = compartment_limits(dispatch["aircraft"], limits) if limits is not None else None
-    prepared = [(item, prepare_sources(item, limits is not None)) for item in items]
+    # A newly available AWB can complete an arriving ULD and change the
+    # initial placement. Re-run the original paths for any such inventory.
+    if selected_mode != "combined" or any(item.get("commercial_uld") for item in items):
+        allocation = None
+    if allocation is not None:
+        limits, compartments, prepared = allocation.prepare(dispatch["aircraft"], items)
+    else:
+        limits = snapshot(dispatch["aircraft"]) if selected_mode in ("calibrated", "combined") else None
+        compartments = compartment_limits(dispatch["aircraft"], limits) if limits is not None else None
+        prepared = [(item, prepare_sources(item, limits is not None)) for item in items]
     by_awb = {item["awb"]: (item, sources) for item, sources in prepared}
     unload = commercial_unload(dispatch, booking)
     intact = list(uld_transfer.arriving_groups(prepared, unload)) if selected_mode == "combined" else []
 
     def attempt(prefer_destinations, strategy, narrow_positions=False, preserve=True):
-        trial = Buildup(dict(dispatch, positions=[], dg=list(dispatch["dg"])), booking, unit_id,
-                        prefer_destinations, strategy, selected_mode, limits, compartments, narrow_positions)
+        def create():
+            return Buildup(dict(dispatch, positions=[], dg=list(dispatch["dg"])), booking, unit_id,
+                           prefer_destinations, strategy, selected_mode, limits, compartments, narrow_positions)
+
+        if allocation is not None:
+            trial, error = allocation.pack((prefer_destinations, strategy, narrow_positions), create, dispatch, prepared)
+            if error is None:
+                completed.append(trial)
+            return trial, error
+
+        trial = create()
         carried = set()
         if preserve:
             for units, awbs in intact:
@@ -558,6 +688,13 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
     if error is not None:
         raise error
     dispatch.update(preferred.d)
+    if allocation is not None:
+        # Final balance, offload, and callers may mutate a published sheet.
+        # Prefix snapshots always stay in their original unbalanced positions.
+        dispatch["positions"] = deepcopy(dispatch["positions"])
+        dispatch["dg"] = deepcopy(dispatch["dg"])
+        dispatch["uld_position_limits"] = deepcopy(limits)
+        dispatch["uld_compartment_limits"] = deepcopy(compartments)
     dispatch["uld_handling_policy_version"] = HANDLING_POLICY_VERSION
     if packing_state is not None:
         packing_state.update(preferred.room(), can_repack=strategy != "first_fit" or preferred.reordered_at is not None)
@@ -646,6 +783,27 @@ class Buildup:
             self.free.pop(p["pos"], None)
             if self.main_left is not None and p["pos"] in self.main:
                 self.main_left -= loaded_weight(p)
+
+    def fork(self, dispatch):
+        """Copy mutable trial fields while sharing frozen equipment limits."""
+        trial = copy(self)
+        positions = [dict(p, allocations=[dict(line) for line in p["allocations"]]) for p in self.d["positions"]]
+        trial.d = dict(dispatch, positions=positions, dg=list(self.d["dg"]),
+                       uld_catalogue_version=VERSION, uld_position_limits=self.limits,
+                       uld_compartment_limits=self.d["uld_compartment_limits"])
+        by_position = {p["pos"]: p for p in positions}
+        trial.groups = {key: [by_position[p["pos"]] for p in group] for key, group in self.groups.items()}
+        trial.by_awb = {}
+        for pos, position in by_position.items():
+            for line in position["allocations"]:
+                trial.by_awb.setdefault(line["awb"], {})[pos] = line
+        trial.destinations = {pos: set(values) for pos, values in self.destinations.items()}
+        trial.onward_targets = {pos: set(values) for pos, values in self.onward_targets.items()}
+        trial.holds = dict(self.holds)
+        trial.free = dict(self.free)
+        trial.space = dict(self.space)
+        trial.ids = set(self.ids)
+        return trial
 
     def _hold_room(self, pos):
         return self.holds.get(self.limits[pos].get("compartment"), math.inf)

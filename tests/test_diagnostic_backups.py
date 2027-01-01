@@ -473,3 +473,43 @@ def test_finance_diagnostics_reproduce_reports_without_recorder_or_personal_data
     result = replay(recorded, tmp_path, ("overview", "ledger"), "quarter=2025-Q1&compare=none")
     assert result["reports"]["overview"]["treasury"]["current_legacy_treasury"] == 5556
     assert result["reports"]["ledger"]["totals"]["treasury_total"] == 556
+
+
+def test_electronics_evidence_is_retained_and_historical_flags_are_read_only(tmp_path, monkeypatch):
+    import app as A
+    from tools.audit_station_uld import audit
+
+    owner, admin, *_ = clients(A, tmp_path, monkeypatch)
+    with closing(A.db()) as con, con:
+        old = warehouse(con, "electronics-old", "901-29148260", UNITS)
+        new = warehouse(con, "electronics-new", "901-29148261", UNITS)
+        dg = {"un": "UN3481", "imp": "RLI", "cls": "9", "pieces": 1, "net": "8 kg"}
+        evidence = {"version": "2027.1.1", "variant": "mains_displays", "battery": "none",
+                    "source": "generated_catalogue", "security": "standard", "product": SECRET}
+        for row, shc, unit_extra in ((old, ["ELI", "RLI", "VAL"], {"dg": "RLI", "dg_entry": dg}),
+                                     (new, ["GEN"], {"electronics_classification": evidence})):
+            data = row["data"]
+            data.update(contents="Consumer electronics", commodity_id="electronics", commodity_version="dc04-1",
+                        shc=shc, packaging_state="repackable",
+                        unit_details=[dict(unit, shc=shc, **unit_extra) for unit in data["unit_details"]])
+            data.update(unit_extra)
+            con.execute("UPDATE cargo_shipments SET commodity=?,handling=?,data=? WHERE id=?",
+                        ("Consumer electronics", json.dumps(shc), json.dumps(data), row["id"]))
+        before = list(map(tuple, con.execute("SELECT awb,handling,data FROM cargo_shipments ORDER BY awb")))
+    response = download(admin, token(admin), buffered=True)
+    assert response.status_code == 200
+    filename = tmp_path / "electronics.zip"
+    filename.write_bytes(response.data)
+    with ZipFile(filename) as zipfile:
+        assert SECRET.encode() not in zipfile.read("diagnostic.sqlite")
+    report = audit(filename, "KDFW", "PANC")
+    historical, current = report["records"]
+    assert historical["electronics_review"]["finding"] == "legacy_broad_template_signature"
+    assert historical["electronics_review"]["candidate"] is None
+    assert historical["electronics_review"]["owner_review_required"]
+    assert all(group["consolidation_restriction"] == "dangerous_goods" for group in historical["source_groups"])
+    assert current["electronics_review"]["provenance"] == {key: value for key, value in evidence.items() if key != "product"}
+    assert not current["electronics_review"]["owner_review_required"]
+    assert current["consolidation"] == "eligible"
+    with closing(A.db()) as con:
+        assert list(map(tuple, con.execute("SELECT awb,handling,data FROM cargo_shipments ORDER BY awb"))) == before

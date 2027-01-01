@@ -43,22 +43,22 @@ JOB = {
         ("Race cars in fitted transport cradles", ["BIG", "VAL"], None, 2, "8703.80", "RACING CARS FOR COMPETITION, TEMPORARY EXPORT", "FITTED CRADLES, CAR COVERED", 110),
         ("Pit wall, garage and paddock equipment", ["GEN"], None, None, "9406.90", "GARAGE PANELS, PIT EQUIPMENT", "FLIGHT CASES ON PALLETS", 200),
         ("Tyres, drained fuel cells and car spares", ["GEN"], None, 2, "4011.10", "RACING TYRES AND CAR SPARES", "TYRE RACKS AND CASES", 300),
-        ("Team IT and timing systems", ["ELI"], None, 1, "8471.50", "COMPUTERS AND TIMING SYSTEMS", "FLIGHT CASES", 220)]},
+        ("Team IT and timing systems", ["DGR"], None, 1, "8471.50", "COMPUTERS AND TIMING SYSTEMS", "FLIGHT CASES", 220)]},
     "Teamkit": {"sector": "tour", "items": [
         ("Team equipment trunks: uniforms and playing kit", ["GEN"], None, None, "6211.33", "SPORTS UNIFORMS AND EQUIPMENT", "EQUIPMENT TRUNKS ON PALLETS", 150),
         ("Team medical and training-room kit", ["GEN"], None, 1, "9019.10", "PHYSIOTHERAPY AND MEDICAL EQUIPMENT", "FLIGHT CASES", 220),
-        ("Video and analytics gear", ["ELI"], None, 1, "8525.89", "VIDEO CAMERAS AND COMPUTERS", "FLIGHT CASES", 200)]},
+        ("Video and analytics gear", ["DGR"], None, 1, "8525.89", "VIDEO CAMERAS AND COMPUTERS", "FLIGHT CASES", 200)]},
     "Concert": {"sector": "tour", "items": [
         ("Stage lighting rig in road cases", ["GEN"], None, None, "9405.42", "STAGE LIGHTING AND TOURING EQUIPMENT", "ROAD CASES ON WHEELS", 220),
         ("PA system: line arrays and amplifiers", ["GEN"], None, None, "8518.22", "LOUDSPEAKERS AND AMPLIFIERS", "ROAD CASES ON WHEELS", 260),
-        ("Stage set, video wall panels and backline", ["ELI"], None, None, "8528.59", "LED VIDEO PANELS AND MUSICAL INSTRUMENTS", "ROAD CASES ON WHEELS", 240)]},
+        ("Stage set, video wall panels and backline", ["DGR"], None, None, "8528.59", "LED VIDEO PANELS AND MUSICAL INSTRUMENTS", "ROAD CASES ON WHEELS", 240)]},
     "Film": {"sector": "tour", "items": [
-        ("Camera packages and lenses in flight cases", ["VAL", "ELI"], None, 2, "8525.89", "DIGITAL CINEMA CAMERAS AND LENSES", "FLIGHT CASES", 200),
+        ("Camera packages and lenses in flight cases", ["DGR"], None, 2, "8525.89", "DIGITAL CINEMA CAMERAS AND LENSES", "FLIGHT CASES", 200),
         ("Film lighting and grip equipment", ["GEN"], None, None, "9405.42", "FILM LIGHTING AND GRIP EQUIPMENT", "ROAD CASES AND CARTS", 240),
         ("Wardrobe, props and set dressing", ["GEN"], None, None, "9505.90", "COSTUMES, PROPS AND SET DRESSING", "WARDROBE BOXES AND CRATES", 110)]},
     "Olympics": {"sector": "tour", "items": [
-        ("Broadcast cameras and lenses in flight cases", ["VAL", "ELI"], None, None, "8525.89", "TELEVISION CAMERAS AND LENSES", "FLIGHT CASES", 200),
-        ("Outside-broadcast racks and vision mixers", ["ELI"], None, None, "8543.70", "BROADCAST SWITCHING EQUIPMENT", "SHOCK-MOUNTED RACK CASES", 260),
+        ("Broadcast cameras and lenses in flight cases", ["DGR"], None, None, "8525.89", "TELEVISION CAMERAS AND LENSES", "FLIGHT CASES", 200),
+        ("Outside-broadcast racks and vision mixers", ["GEN"], None, None, "8543.70", "BROADCAST SWITCHING EQUIPMENT", "SHOCK-MOUNTED RACK CASES", 260),
         ("Cable drums and camera mounts", ["GEN"], None, None, "8544.42", "BROADCAST CABLE ON DRUMS, CAMERA MOUNTS", "DRUMS AND CASES ON PALLETS", 450)]},
     "Golf": {"sector": "tour", "items": [
         ("Tournament scoreboards and leaderboards", ["BIG"], None, 2, "8531.20", "ELECTRONIC SCOREBOARDS", "CRATES", 180),
@@ -73,8 +73,8 @@ JOB = {
         ("Wheels, spare frames and mechanics' tools", ["GEN"], None, None, "8714.92", "BICYCLE WHEELS, FRAMES AND TOOLS", "CRATES AND CASES", 180),
         ("Team clothing and nutrition", ["GEN"], None, 1, "6112.20", "CYCLING CLOTHING AND SPORTS NUTRITION", "CARTONS ON PALLETS", 200)]},
     "Esports": {"sector": "tour", "items": [
-        ("Gaming rigs and monitors", ["ELI", "VAL"], None, None, "8471.50", "GAMING COMPUTERS AND MONITORS", "FLIGHT CASES", 180),
-        ("LED screens and stage set", ["ELI"], None, None, "8528.59", "LED VIDEO PANELS AND STAGING", "ROAD CASES ON WHEELS", 240),
+        ("Gaming rigs and monitors", ["GEN"], None, None, "8471.50", "GAMING COMPUTERS AND MONITORS", "FLIGHT CASES", 180),
+        ("LED screens and stage set", ["GEN"], None, None, "8528.59", "LED VIDEO PANELS AND STAGING", "ROAD CASES ON WHEELS", 240),
         ("Stage lighting and audio", ["GEN"], None, None, "9405.42", "STAGE LIGHTING AND AUDIO EQUIPMENT", "ROAD CASES ON WHEELS", 230)]},
     "Circus": {"sector": "tour", "items": [
         ("Big-top canvas and side walls", ["BIG"], None, None, "6306.29", "CIRCUS TENT CANVAS (BIG TOP)", "ROLLED BALES, STRAPPED", 300),
@@ -84,7 +84,7 @@ JOB = {
     "Expo": {"sector": "tour", "items": [
         ("Exhibition stand modules", ["BIG"], None, None, "9403.20", "EXHIBITION STAND PANELS AND FURNITURE", "CRATES", 180),
         ("Product samples and displays", ["GEN"], None, None, "9999.00", "TRADE SAMPLES UNDER ATA CARNET", "CARTONS AND CASES ON PALLETS", 200),
-        ("Screens, lighting and AV kit", ["ELI"], None, None, "8528.59", "DISPLAY SCREENS AND AV EQUIPMENT", "FLIGHT CASES", 220)]},
+        ("Screens, lighting and AV kit", ["DGR"], None, None, "8528.59", "DISPLAY SCREENS AND AV EQUIPMENT", "FLIGHT CASES", 220)]},
     "Fashion": {"sector": "fashion", "items": [
         ("Runway collection on hangers", ["VAL"], None, None, "6204.43", "GARMENTS, WOMEN'S DRESSES (COLLECTION SAMPLES)", "GARMENTS ON HANGERS IN WARDROBE BOXES", 80),
         ("Runway set and catwalk sections", ["BIG"], None, None, "9403.60", "STAGE SETS AND CATWALK SECTIONS", "CRATES", 180),
@@ -114,7 +114,7 @@ JOB = {
         ("Diplomatic cargo under seal, courier aboard", ["VAL"], None, None, "9999.00", "DIPLOMATIC CARGO (VIENNA CONVENTION, NOT OPENED)", "SEALED CRATES", 200)]},
     "Supercar": {"sector": "showcars", "items": [
         ("Hypercars in enclosed car crates", ["VAL", "BIG"], None, None, "8703.80", "MOTOR CARS, NEW, FOR CLIENT DELIVERY", "ENCLOSED CAR CRATES, BATTERY ISOLATED", 120),
-        ("Charging equipment and owners' luggage sets", ["ELI"], None, 1, "8504.40", "VEHICLE CHARGERS AND ACCESSORIES", "CARTONS", 250)]},
+        ("Charging equipment and owners' luggage sets", ["DGR"], None, 1, "8504.40", "VEHICLE CHARGERS AND ACCESSORIES", "CARTONS", 250)]},
     "Classic": {"sector": "showcars", "items": [
         ("Classic cars in enclosed car crates, fuel drained", ["VAL", "BIG"], None, None, "8703.23", "MOTOR CARS, COLLECTORS' PIECES OVER 30 YEARS OLD", "ENCLOSED CAR CRATES, FUEL DRAINED, BATTERY DISCONNECTED", 120),
         ("Concours display stands and detailing kit", ["GEN"], None, 1, "9403.20", "DISPLAY STANDS AND CAR CARE KIT", "CRATES", 200)]},
@@ -157,13 +157,13 @@ JOB = {
         ("Telescope mirror in a shock-logged crate", ["VAL", "BIG"], None, 1, "9002.90", "TELESCOPE PRIMARY MIRROR", "SHOCK-ISOLATED CRATE WITH LOGGERS", 400),
         ("Mirror cell and handling fixtures", ["GEN"], None, None, "9005.90", "TELESCOPE MOUNTING FIXTURES", "CRATES", 400)]},
     "Semicon": {"sector": "semis", "items": [
-        ("Lithography tool modules in shock-isolated crates", ["VAL", "BIG", "CRT"], None, None, "8486.20", "MACHINES FOR MANUFACTURING SEMICONDUCTOR DEVICES", "SHOCK-ISOLATED, CLIMATE-CONTROLLED CRATES", 250),
-        ("Fab tool spares and vacuum pumps", ["VAL"], None, None, "8486.90", "PARTS OF SEMICONDUCTOR MANUFACTURING MACHINES", "CRATES", 300)]},
+        ("Lithography tool modules in shock-isolated crates", ["BIG", "CRT"], None, None, "8486.20", "MACHINES FOR MANUFACTURING SEMICONDUCTOR DEVICES", "SHOCK-ISOLATED, CLIMATE-CONTROLLED CRATES", 250),
+        ("Fab tool spares and vacuum pumps", ["GEN"], None, None, "8486.90", "PARTS OF SEMICONDUCTOR MANUFACTURING MACHINES", "CRATES", 300)]},
     "Aerospace": {"sector": "aog", "items": [
         ("Fuselage sections in transport jigs", ["BIG"], None, None, "8803.30", "PARTS OF AIRPLANES: FUSELAGE SECTIONS", "TRANSPORT JIGS", 60),
         ("Assembly fixtures and fasteners", ["GEN"], None, None, "8803.30", "AIRCRAFT ASSEMBLY FIXTURES AND FASTENERS", "CRATES", 400)]},
     "Robots": {"sector": "electronics", "items": [
-        ("Warehouse robots in crates", ["ELI"], "rli", None, "8428.70", "INDUSTRIAL ROBOTS FOR WAREHOUSE AUTOMATION", "CRATES", 250),
+        ("Warehouse robots in crates", ["DGR"], None, None, "8428.70", "INDUSTRIAL ROBOTS FOR WAREHOUSE AUTOMATION", "CRATES", 250),
         ("Charging racks and controllers", ["GEN"], None, None, "8504.40", "CHARGING STATIONS AND CONTROLLERS", "CRATES", 300)]},
     "Recall": {"sector": "automotive", "items": [
         ("Replacement airbag inflators (recall)", ["GEN"], None, None, "8708.95", "SAFETY AIRBAGS WITH INFLATER SYSTEM", "RETURNABLE STILLAGES", 300),
@@ -184,8 +184,8 @@ JOB = {
         ("Machinery spares off the rail network", ["GEN"], None, None, "8487.90", "MACHINERY SPARE PARTS", "CRATES", 350),
         ("Packaged food off the rail network", ["EAT"], None, None, "2106.90", "PACKAGED FOODSTUFFS", "CARTONS ON PALLETS", 350)]},
     "Launch": {"sector": "electronics", "items": [
-        ("Game consoles in retail cartons", ["ELI", "VAL"], "rli", None, "9504.50", "VIDEO GAME CONSOLES", "RETAIL CARTONS ON SHRINK-WRAPPED PALLETS", 170),
-        ("Controllers and launch titles", ["ELI", "VAL"], None, None, "9504.50", "GAME CONTROLLERS AND SOFTWARE", "RETAIL CARTONS ON PALLETS", 180)]},
+        ("Game consoles in retail cartons", ["DGR"], None, None, "9504.50", "VIDEO GAME CONSOLES", "RETAIL CARTONS ON SHRINK-WRAPPED PALLETS", 170),
+        ("Controllers and launch titles", ["DGR"], None, None, "9504.50", "GAME CONTROLLERS AND SOFTWARE", "RETAIL CARTONS ON PALLETS", 180)]},
     "Books": {"sector": "general", "items": [
         ("Books, first print run, under embargo", ["VAL"], None, None, "4901.99", "PRINTED BOOKS", "SHRINK-WRAPPED CARTONS ON PALLETS, SEALED", 450)]},
     "Newspapers": {"sector": "general", "items": [
@@ -294,7 +294,7 @@ JOB = {
     "Search": {"sector": "humanitarian", "items": [
         ("Search and rescue dogs in kennels, handlers aboard", ["AVI"], None, 2, "0106.19", "LIVE DOGS (SEARCH AND RESCUE)", "IATA LAR-COMPLIANT KENNELS", 120),
         ("Rescue tools: cutters, spreaders and shoring", ["HEA"], None, None, "8467.29", "HYDRAULIC RESCUE TOOLS AND SHORING", "CASES ON PALLETS", 500),
-        ("Search cameras and acoustic detectors", ["ELI"], None, None, "9015.80", "SEARCH CAMERAS AND LISTENING DEVICES", "PELI CASES", 250),
+        ("Search cameras and acoustic detectors", ["DGR"], None, None, "9015.80", "SEARCH CAMERAS AND LISTENING DEVICES", "PELI CASES", 250),
         ("Team camp and medical stock", ["GEN"], None, None, "6306.22", "TENTS AND MEDICAL CONSUMABLES", "BALES AND CARTONS", 220)]},
     "Election": {"sector": "general", "items": [
         ("Ballot boxes under observer seal", ["VAL"], None, None, "3923.10", "BALLOT BOXES", "SEALED CARTONS UNDER ESCORT", 120),
@@ -337,8 +337,8 @@ URGENT = {
         ("Rescue tools: cutters, spreaders and shoring", ["HEA"], None, None, "8467.29", "HYDRAULIC RESCUE TOOLS AND SHORING", "CASES ON PALLETS", 500),
         ("Team medical stock", ["GEN"], None, None, "3006.50", "FIRST-AID AND MEDICAL KITS", "CARTONS", 200)]},
     "Data": {"sector": "electronics", "items": [
-        ("Replacement servers in racks", ["ELI", "VAL"], None, None, "8471.50", "SERVERS, RACK-MOUNTED", "SHOCK-PALLETIZED RACKS", 350),
-        ("Storage arrays", ["ELI", "VAL"], None, None, "8471.70", "STORAGE UNITS FOR DATA PROCESSING", "CRATES", 300),
+        ("Replacement servers in racks", ["GEN"], None, None, "8471.50", "SERVERS, RACK-MOUNTED", "SHOCK-PALLETIZED RACKS", 350),
+        ("Storage arrays", ["GEN"], None, None, "8471.70", "STORAGE UNITS FOR DATA PROCESSING", "CRATES", 300),
         ("Network switches and cabling", ["GEN"], None, None, "8517.62", "NETWORK SWITCHES AND CABLE", "CARTONS", 200)]},
     "Sports": {"sector": "tour", "items": [
         ("Team equipment trunks: uniforms and playing kit", ["GEN"], None, None, "6211.33", "SPORTS UNIFORMS AND EQUIPMENT", "EQUIPMENT TRUNKS ON PALLETS", 150),
@@ -421,7 +421,7 @@ SHORT = {
         ("Christmas market stalls, flat-packed", ["BIG"], None, None, "9406.10", "PREFABRICATED WOODEN MARKET STALLS", "FLAT-PACKED ON PALLETS", 250),
         ("Crafts and glass decorations", ["GEN"], None, None, "9505.10", "CHRISTMAS DECORATIONS AND CRAFTS", "CARTONS ON PALLETS", 120)]},
     "black_friday": {"sector": "electronics", "items": [
-        ("Consumer electronics restock", ["ELI", "VAL"], "rli", None, "8528.72", "TELEVISIONS AND CONSUMER ELECTRONICS", "RETAIL CARTONS ON PALLETS", 170),
+        ("Consumer electronics restock", ["GEN"], None, None, "8528.72", "TELEVISIONS AND CONSUMER ELECTRONICS", "RETAIL CARTONS ON PALLETS", 170),
         ("Toys and games restock", ["GEN"], None, None, "9503.00", "TOYS AND GAMES", "CARTONS ON PALLETS", 140)]},
     "toy_drive": {"sector": "humanitarian", "items": [
         ("Donated toys and gifts", ["GEN"], None, None, "9503.00", "DONATED TOYS (NO COMMERCIAL VALUE)", "GAYLORD BOXES ON PALLETS", 120)]},
@@ -452,9 +452,9 @@ SHORT = {
     "concert_rig": {"sector": "tour", "items": [
         ("Stage lighting rig in road cases", ["GEN"], None, None, "9405.42", "STAGE LIGHTING AND TOURING EQUIPMENT", "ROAD CASES ON WHEELS", 220),
         ("PA system: line arrays and amplifiers", ["GEN"], None, None, "8518.22", "LOUDSPEAKERS AND AMPLIFIERS", "ROAD CASES ON WHEELS", 260),
-        ("Stage set, video wall panels and backline", ["ELI"], None, None, "8528.59", "LED VIDEO PANELS AND MUSICAL INSTRUMENTS", "ROAD CASES ON WHEELS", 240)]},
+        ("Stage set, video wall panels and backline", ["DGR"], None, None, "8528.59", "LED VIDEO PANELS AND MUSICAL INSTRUMENTS", "ROAD CASES ON WHEELS", 240)]},
     "film_kit": {"sector": "tour", "items": [
-        ("Camera packages and lenses in flight cases", ["VAL", "ELI"], None, 2, "8525.89", "DIGITAL CINEMA CAMERAS AND LENSES", "FLIGHT CASES", 200),
+        ("Camera packages and lenses in flight cases", ["DGR"], None, 2, "8525.89", "DIGITAL CINEMA CAMERAS AND LENSES", "FLIGHT CASES", 200),
         ("Film lighting and grip equipment", ["GEN"], None, None, "9405.42", "FILM LIGHTING AND GRIP EQUIPMENT", "ROAD CASES AND CARTS", 240)]},
     "wind_gearbox": {"sector": "energy", "items": [
         ("Wind turbine gearbox", ["HEA", "BIG"], None, 1, "8483.40", "GEARBOX FOR WIND TURBINE", "STEEL SKID, SEA-FASTENED", 1500),
@@ -464,7 +464,7 @@ SHORT = {
         ("Tyres, drained fuel cells and car spares", ["GEN"], None, None, "4011.10", "RACING TYRES AND CAR SPARES", "TYRE RACKS AND CASES", 300)]},
     "telecom": {"sector": "electronics", "items": [
         ("Cell tower sections", ["BIG", "HEA"], None, None, "7308.20", "STEEL TOWER SECTIONS", "BUNDLES ON SPREADERS", 500),
-        ("Antennas and radio units", ["GEN"], None, None, "8517.71", "ANTENNAS AND RADIO EQUIPMENT", "CRATES", 200),
+        ("Antennas and radio units", ["DGR"], None, None, "8517.71", "ANTENNAS AND RADIO EQUIPMENT", "CRATES", 200),
         ("Tower backup batteries (wet, acid)", ["GEN"], "acid", None, "8507.20", "LEAD-ACID ACCUMULATORS", "UN-SPECIFICATION CRATES", 900)]},
 }
 

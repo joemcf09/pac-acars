@@ -290,6 +290,13 @@ async function addWeather(d) {
     const res = await fetch(pid ? `/api/dispatch/pirep/${pid}` : "/api/dispatch");
     const d = await res.json().catch(() => ({ error: `The ACARS server answered with an error (HTTP ${res.status}). Close the ACARS window, start it again, and check its console for details.` }));
     if (!res.ok) throw new Error(d.error || "Could not load the dispatch release.");
+    if (d.human_booking_validity_hours) {
+      const policy = document.createElement("a");
+      policy.href = "/#bids";
+      policy.title = "Active and recoverable flights are protected. Review your effective deadline in My bids.";
+      policy.textContent = `My bids · ${d.human_booking_validity_hours}h booking policy`;
+      document.querySelector(".toolbar").append(policy);
+    }
     render(d);
     const briefingLink=document.createElement('a');
     briefingLink.href='/dispatch?layout=new'+(pid?'&pirep='+encodeURIComponent(pid):'');

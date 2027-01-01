@@ -306,6 +306,8 @@ def add(d, *, warehouse=False):
             "units": [u["pos"] for u in units], "pieces": sum(u["pieces"] for u in units),
             "weight_lbs": sum(u["weight_lbs"] for u in units), "shc": shc, "handling": handling, "story": story,
             "deliver_h": DELIVER_H.get(service, 6),
+            **({"electronics_classification": units[0]["electronics_classification"]}
+               if units[0].get("electronics_classification") else {}),
             **({"commodity_id": key, "commodity_group": profile["group"],
                 "commodity_version": d["commodity_catalogue_version"],
                 "valuation_method": profile["valuation"]} if profile else {}),

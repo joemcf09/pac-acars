@@ -37,7 +37,8 @@ PUBLIC_GET = ("/api/academy/", "/api/group/", "/api/conflict-zones", "/api/boots
               "/api/partner-photos", "/api/partner-photo/", "/api/public/roster", "/api/public/group-flight", "/api/public/track/", "/api/public/network", "/healthz",
               "/api/group-flight.ics")   # credited Commons photos on landing cards
 PUBLIC_POST = ("/api/applications", "/api/usage", "/api/auth/setup", "/api/auth/login", "/api/auth/accept", "/api/auth/token", "/api/auth/logout", "/api/auth/badge/tap", "/api/auth/badge/forget",
-               "/api/bot/link", "/api/bot/unlink", "/api/bot/weekly/posted", "/api/bot/activity/reminded", "/api/bot/claim")   # the bot API checks its own secret (botlink.py)
+               "/api/bot/link", "/api/bot/unlink", "/api/bot/weekly/posted", "/api/bot/activity/reminded", "/api/bot/claim",
+               "/api/bot/booking-expiry-dm")   # the bot API checks its own secret (botlink.py)
 STAFF_PREFIXES = ("/api/staff/",)
 STAFF_EXACT_POST = ("/api/fleet",)  # editing aircraft types and photos on the Fleet page
 
@@ -252,7 +253,7 @@ def may_staff_path(con, pilot, path, method):
 
         if report_access(con, pilot, "ledger"):
             return True
-    if website_session and rule == "/api/staff/site-updates":
+    if website_session and rule in ("/api/staff/site-updates", "/api/staff/booking-expiration"):
         return scheduling_administrator(con, pilot)
     if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
         if scheduling_administrator(con, pilot):
@@ -318,7 +319,7 @@ def gatekeeper():
                     with closing(C["db"]()) as con, con:
                         if may_staff_path(con, p, path, method):
                             rule = request.url_rule.rule if request.url_rule else path
-                            scheduling = rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules", "/api/staff/programmes") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
+                            scheduling = rule in ("/api/staff/booking-expiration", "/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules", "/api/staff/programmes") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
                             g.observer_access = company.is_observer(con, p["id"]) and not (
                                 scheduling and scheduling_administrator(con, p))
                             return None

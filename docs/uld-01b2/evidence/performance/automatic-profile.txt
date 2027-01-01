@@ -1,0 +1,33 @@
+  speedup: on (start-up data cached briefly, browser caching for fonts and images)
+accepted 31
+         76713041 function calls (76608989 primitive calls) in 33.287 seconds
+
+   Ordered by: cumulative time
+   List reduced from 479 to 25 due to restriction <25>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.019    0.019   33.288   33.288 app.py:6427(automatic_cargo)
+      640    0.024    0.000   33.142    0.052 app.py:6575(build_dispatch_with_transfers)
+      640    0.035    0.000   32.103    0.050 dispatch.py:695(attach_transfers)
+      640    0.022    0.000   31.325    0.049 uld_load.py:445(build_up)
+     2520    0.106    0.000   30.115    0.012 uld_load.py:458(attempt)
+    75895    5.154    0.000   29.858    0.000 uld_load.py:795(add)
+   186604    2.081    0.000   10.090    0.000 uld_load.py:660(_existing)
+  5639583    5.518    0.000    6.738    0.000 uld_load.py:653(_piece_limit)
+  3453087    1.694    0.000    3.825    0.000 uld_load.py:616(_open_space)
+  7904589    2.906    0.000    3.735    0.000 uld_load.py:601(_hold_room)
+   184195    1.455    0.000    3.729    0.000 uld_load.py:732(_place)
+  2264880    1.648    0.000    3.053    0.000 uld_load.py:611(_fits)
+   114054    1.008    0.000    2.851    0.000 uld_load.py:692(_open)
+ 19207223    2.294    0.000    2.294    0.000 {built-in method builtins.min}
+ 21322731    1.351    0.000    1.351    0.000 {method 'get' of 'dict' objects}
+    40856    0.027    0.000    1.142    0.000 cargo_manifest.py:138(problem)
+   115336    0.056    0.000    1.138    0.000 random.py:119(__init__)
+   186138    0.223    0.000    1.136    0.000 cargo_manifest.py:19(total)
+    40856    0.605    0.000    1.115    0.000 cargo_manifest.py:57(inspect)
+   115336    0.319    0.000    1.082    0.000 random.py:128(seed)
+   373041    0.309    0.000    0.872    0.000 {built-in method builtins.sum}
+      640    0.008    0.000    0.793    0.001 uld_load.py:453(<listcomp>)
+    19381    0.071    0.000    0.785    0.000 uld_load.py:534(prepare_sources)
+  1002640    0.713    0.000    0.738    0.000 cargo_manifest.py:8(weight)
+   963774    0.522    0.000    0.667    0.000 cargo_manifest.py:15(pounds)

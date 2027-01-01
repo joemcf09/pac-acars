@@ -70,7 +70,8 @@ s.update(remote={"flight": "PAC4321"}, remote_seen=time.time())
 assert founder.post(path, json=payload).status_code == 409
 s.update(remote=None, remote_seen=0)
 assert founder.post(path, json={**payload, "booking_key": key - 1}).status_code == 409
-assert founder.post(path, json=payload).status_code == 200
+assert founder.post(path, json=payload).status_code == 409
+assert founder.post(path, json={**payload, "confirm_recovery": True}).status_code == 200
 assert s["recorder"] is None and not saved.exists()
 assert pilot.get("/api/acars/app/checkpoint").status_code == 404
 assert A.load_booking("PAC0014") is not None

@@ -508,6 +508,15 @@ def run(cfg):
             bt = butter_text(d, cfg.get("butter_fpm", 100))
             if bt and channel("butter"):
                 await post("butter", bt)
+        elif kind == "booking_expiry_dm":
+            code, message = await apac("POST", "/api/bot/booking-expiry-dm", {"id": ev["id"]})
+            if code == 200 and message.get("send"):
+                try:
+                    member = await client.fetch_user(int(message["discord_id"]))
+                    await member.send(f"**{message['subject']}**\n{message['text']}\n{site}/#bids",
+                                      allowed_mentions=discord.AllowedMentions.none())
+                except (discord.HTTPException, ValueError):
+                    print("Booking expiration DM unavailable.")
         elif kind == "departed":
             await post("flights", card=departed_card(d, site))
         elif kind == "promotion":

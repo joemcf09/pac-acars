@@ -51,7 +51,8 @@ def register(app, g):
                 "recipient": r["recipient"], "recipient_name": r["recipient_name"] or r["recipient"],
                 "subject": r["subject"] or "(no subject)", "time": r["time"],
                 "read": r["read_at"] is not None, "incoming": r["recipient"] == me, "replyable": not automated,
-                "body": r["body"] if full else _snippet(r["body"])}
+                "body": r["body"] if full else _snippet(r["body"]),
+                "my_bids": automated and (r["body"] or "").endswith("Open My bids for your current booking.")}
 
     LIST_SQL = """SELECT m.*, ps.name AS sender_name, pr.name AS recipient_name FROM messages m
         LEFT JOIN pilots ps ON ps.id=m.sender LEFT JOIN pilots pr ON pr.id=m.recipient """
