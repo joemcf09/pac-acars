@@ -39,6 +39,14 @@ The mixed-only repeat used 24 rounds in the reverse order, after the small final
 
 Run the comparison with `python tools/benchmark_uld01b.py --checkout <revision-worktree> --output <new-json-file>`. Pass `--mixed-only --repeats 24` for the focused repeat. [Full baseline](evidence/full-before.json) · [Full candidate](evidence/full-after.json) · [Mixed baseline](evidence/mixed-before.json) · [Mixed candidate](evidence/mixed-after.json)
 
+### Final application revision
+
+On application revision `4ae3271`, a 72-sample quiet repeat of incremental previews at 1,000 AWBs measured p50 / p95 / p99 of 79.2 / 120.5 / 137.9 ms upstream and 90.5 / 130.0 / 151.1 ms on the draft. In eight separately profiled previews, source handling eligibility for all displayed transfer options accounted for the added work. The time spent building the provisional ULD load decreased slightly. [Manual baseline profile](evidence/manual-profile-before.json) · [Manual candidate profile](evidence/manual-profile-after.json)
+
+The final two-window repeat measured Human preview p95 at 239.7 → 205.4 ms, ACARS live update at 27.9 → 31.7 ms, checkpoint at 95.0 → 89.2 ms, and live-position read at 34.5 → 32.7 ms. The ACARS live update issued 576 SELECTs in each arm and logged no database-busy response. Its slowest individual read grew while query counts held steady. A paced staging run should correlate those outliers with stock and release activity before accepting the remaining tail-latency difference. [Final mixed baseline](evidence/final-mixed-before.json) · [Final mixed candidate](evidence/final-mixed-after.json)
+
+The local full backend run passed all 281 test files. The server archive compiled and imported successfully, and the disposable versioned deployment harness passed all 19 rollout and rollback checks. The host and its shared data were outside those dry runs.
+
 ## Browser evidence
 
 | Workflow | Current main | PR #264 |

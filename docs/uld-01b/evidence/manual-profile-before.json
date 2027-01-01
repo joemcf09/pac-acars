@@ -1,0 +1,88 @@
+{
+  "timings": {
+    "samples": 72,
+    "median_ms": 79.217,
+    "p95_ms": 120.477,
+    "p99_ms": 137.886,
+    "max_ms": 137.886
+  },
+  "profile": [
+    [
+      "__init__.py",
+      "dumps",
+      24,
+      0.08,
+      0.43
+    ],
+    [
+      "__init__.py",
+      "dumps",
+      56,
+      0.16,
+      31.53
+    ],
+    [
+      "cargo_manifest.py",
+      "handling_document",
+      8000,
+      3.89,
+      13.33
+    ],
+    [
+      "cargo_manifest.py",
+      "problem",
+      8156,
+      5.23,
+      279.26
+    ],
+    [
+      "cargo_network.py",
+      "transfer_options",
+      16,
+      55.95,
+      575.26
+    ],
+    [
+      "provider.py",
+      "dumps",
+      40,
+      0.12,
+      31.27
+    ],
+    [
+      "serializer.py",
+      "dumps",
+      8,
+      0.04,
+      1.71
+    ],
+    [
+      "tag.py",
+      "dumps",
+      24,
+      0.04,
+      0.82
+    ],
+    [
+      "uld_load.py",
+      "build_up",
+      8,
+      0.14,
+      7.21
+    ],
+    [
+      "uld_load.py",
+      "handling_codes",
+      8000,
+      10.46,
+      73.6
+    ],
+    [
+      "uld_load.py",
+      "restriction",
+      72,
+      0.33,
+      1.12
+    ]
+  ]
+}
