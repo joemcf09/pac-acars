@@ -54,6 +54,7 @@ async function staffCargoStock() {
       const worker = workerActivityLabel(data.worker.activity || data.worker.state);
       const attempt = data.last_attempt;
       const cycle = data.last_cycle;
+      const failure = attempt?.result === "error" ? attempt.failure : null;
       const strategicRows = Object.entries(cycle?.strategic_allowances || {}).flatMap(([origin, source]) =>
         Object.entries(source.distribution).filter(([, region]) => region.configured_pct > 0).map(([code, region]) => [
           esc(origin), esc(snapshot.regions?.[code] || code), cargoLb(Math.round(region.allocated_lbs_day)),
@@ -73,18 +74,35 @@ async function staffCargoStock() {
           : data.interline.error ? `Interline reported an error · attempted ${stamp(data.interline.last_attempt)}`
             : data.interline.last_sync ? `Interline synchronized ${stamp(data.interline.last_sync)}` : ""
       ].filter(Boolean);
+      const stage = {eligibility:"Eligibility", market_discovery:"Published markets", market_calculation:"Daily targets",
+        ordinary_planning:"Ordinary planning", strategic_planning:"Strategic planning", revalidation:"Admission revalidation",
+        admission:"Admission", checkpoint:"Final checkpoint"};
+      const categories = {database_busy:"SQLite contention", database_schema:"Database schema", database_storage:"Database storage",
+        database_error:"Database error", writer_budget:"Writer time limit", inputs_changed:"Stocking inputs changed",
+        invalid_input:"Invalid input", missing_dependency:"Missing dependency", system_error:"System error", unexpected:"Unexpected error"};
+      const failureDetails = failure ? [
+        categories[failure.category] || "Stocking error", stage[failure.stage] || "Stocking",
+        failure.mode === "dedicated" ? "Dedicated worker" : "Integrated worker",
+        failure.origin, failure.failed_at && `Failed ${cargoClock(failure.failed_at)}`,
+        failure.cycle != null && `Cycle ${new Date(failure.cycle * 1000).toISOString()}`,
+        failure.completed_batches != null && `${fmt(failure.completed_batches)} batches and ${fmt(failure.committed_awbs)} AWBs committed`,
+        failure.remaining_batches != null && `${fmt(failure.remaining_batches)} planned batches remaining`
+      ].filter(Boolean).map(esc).join(" · ") : "";
       stockHealth.innerHTML = `<div class="cargo-summary">
         <div><span>Cargo stocking</span><strong class="${["error","overdue"].includes(data.state) ? "cgo-late" : ""}">${esc(states[data.state] || "Unavailable")}</strong></div>
         <div><span>Maintenance worker</span><strong>${esc(worker)}</strong>
           <small>${data.worker.current_task ? esc(data.worker.current_task) + " · " : ""}Last heartbeat ${stamp(data.worker.heartbeat_at)}
             ${heartbeatAge == null ? "" : " · " + fmt(Math.floor(heartbeatAge)) + " s ago"}</small></div>
         <div><span>Last successful stock</span><strong>${stamp(data.last_stocked)}</strong>
-          ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}
+          ${cycle ? `<small>${cycle.created ? fmt(cycle.created) + " admitted" : "Completed with zero admissions"} · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}
           ${cycle?.daily_markets_budget_deferred ? `<small>${fmt(cycle.daily_markets_budget_deferred)} markets deferred</small>` : ''}</div>
         <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong>
           ${checkAt && !["disabled","legacy"].includes(data.state) ? `<small>Next worker check ${stamp(checkAt)}</small>` : ""}
           ${stockCheck.state === "retry" && stockCheck.last_error ? `<small>${esc(stockCheck.last_error)}</small>` : ""}</div>
-        </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
+        </div>${failureDetails ? `<p class="notice warn">
+          <strong>${failure.completed_batches ? "Partial stocking saved · awaiting retry" : "Stocking failed · retry pending"}</strong>
+          <small>${failureDetails}</small></p>` : ""}
+        ${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
         ${strategicRows.length ? `<details><summary>Strategic allowances at last stock</summary>${cargoTable([
           "Source", "Final region", "Allocated per day", "Credited stock", "Admitted today", "Supplement remaining",
           "Queue and transfer pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;

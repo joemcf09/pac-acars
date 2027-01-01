@@ -72,6 +72,7 @@ import cargo_management
 import cargo_daily
 import cargo_admission
 import cargo_worker
+import stock_diagnostics
 import otto_worker
 import cargo_retention
 import cargo_departures
@@ -8925,8 +8926,8 @@ def daily_stock_payload(con, *, fleet_snapshot=None, observe_weight=None):
     return payload
 
 
-def stock_attempt():
-    if cargo_worker.dedicated():
+def stock_attempt(*, local=False):
+    if not local and cargo_worker.dedicated():
         return cargo_worker.health(sys.modules[__name__])
     with _stock_attempt_lock:
         try:
@@ -8938,17 +8939,18 @@ def stock_attempt():
         return {key: value for key, value in _last_stock_attempt.items() if key != "database"}
 
 
-def _report_stock_attempt(identity, attempt, result):
+def _report_stock_attempt(identity, attempt, result, **details):
     global _last_stock_attempt
     with _stock_attempt_lock:
         if identity != _last_stock_attempt.get("database") or attempt >= _last_stock_attempt.get("at", 0):
-            _last_stock_attempt = dict(database=identity, at=attempt, result=result)
+            _last_stock_attempt = dict(database=identity, at=attempt, result=result, **details)
 
 
 def stock_cargo_orders(*, background=False, force=False, release_reservations=True, dedicated_owner=False,
                        progress=lambda *_: None):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
     attempt, identity = time.time(), None
+    tracking = stock_diagnostics.StockAttempt(dedicated_owner)
     try:
         rules = settings()
         unified = cargo_orders.enabled(rules)
@@ -8961,7 +8963,18 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
         if not unified and not cargo_orders.policy(rules)["enabled"]:
             return {"created": 0, "withdrawn": 0}
         if background and cargo_admission.enabled(rules):
-            return cargo_admission.stock(sys.modules[__name__], progress)
+            tracking.admission_mode = "planned"
+            identity = database_identity(Path(DB_PATH))
+
+            def report(stage, cycle):
+                if stage == "planning":
+                    _report_stock_attempt(identity, attempt, "running")
+                progress(stage, cycle)
+
+            result = cargo_admission.stock(sys.modules[__name__], report, tracking=tracking)
+            if "stations_visited" in result:
+                _report_stock_attempt(identity, attempt, "success", mode=tracking.mode)
+            return result
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")
@@ -8970,6 +8983,8 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             con.execute("BEGIN")
             if not cargo_orders.due(con, planning_time, unified=unified, force=force):
                 return {"created": 0, "withdrawn": 0}
+            cycle = int(planning_time // cargo_orders.TICK_S) * cargo_orders.TICK_S
+            tracking.reach("market_discovery", cycle)
             planned_config = cargo_management.runtime(con, rules, cargo_orders.policy(rules))[0]
             designed = cargo_daily.enabled(rules)
             daily_ordinary = rules.get(cargo_daily.ORDINARY, True)
@@ -8983,7 +8998,9 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 publication = cargo_daily.publication_revision(con)
                 daily_routes = daily_stock_routes(con, planning_time, rules, identity)
                 planned_payload = daily_stock_payload(con)
+                tracking.reach("market_calculation", cycle)
                 markets = cargo_daily.build(con, daily_routes, FLEET, planned_config, planning_time, planned_payload)
+                tracking.reach("strategic_planning", cycle)
                 export_graph = daily_export_graph(daily_routes, rules, planned_config)
                 daily_withdrawals = [row["id"] for row, _, _, disposition in cargo_orders.rollover_candidates(con, planning_time)
                     if disposition == "origin" or disposition == "intermediate" and rules.get("cargo_intermediate_rollover_enabled", True)]
@@ -8998,6 +9015,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                     except (sqlite3.Error, ValueError, TypeError):
                         app.logger.exception("Could not refresh shipper accounts for strategic generation")
                 if daily_ordinary:
+                    tracking.reach("ordinary_planning", cycle)
                     pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
                     daily_work = cargo_daily.plan_batch(con, markets, daily_routes, FLEET, pilot, rules, planned_config, planning_time)
             reputation = None
@@ -9010,6 +9028,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                     pass
             planned_mode = unified
             con.rollback()
+            tracking.reach("revalidation", cycle)
             con.execute("BEGIN IMMEDIATE")
             rules = settings()
             unified = cargo_orders.enabled(rules)
@@ -9034,7 +9053,8 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                     or int(now // cargo_daily.DAY) != int(planning_time // cargo_daily.DAY)
                     or publication != cargo_daily.publication_revision(con))):
                 return {"created": 0, "withdrawn": 0}
-            _report_stock_attempt(identity, attempt, "running")
+            _report_stock_attempt(identity, attempt, "running", mode=tracking.mode)
+            tracking.reach("admission", cycle)
             if unified:
                 routes = daily_routes if designed else commercial_connectivity(con, now)
                 published = None
@@ -9049,20 +9069,22 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
                                        payload_limit=payload_limit, published=published, config=config, reputation=reputation,
                                        daily_markets=markets, daily_work=daily_work, daily_network=export_graph,
-                                       daily_withdrawals=daily_withdrawals)
+                                       daily_withdrawals=daily_withdrawals,
+                                       before_checkpoint=lambda: tracking.reach("checkpoint", cycle))
             if unified and rules.get(cargo_retention.SETTING) is True:
                 result["retention"] = cargo_retention.advance(con, now)
-        _report_stock_attempt(identity, attempt, "success")
+        _report_stock_attempt(identity, attempt, "success", mode=tracking.mode)
         return result
-    except Exception:
+    except Exception as error:
         if identity is None:
             try:
                 identity = database_identity(Path(DB_PATH))
             except OSError:
                 pass
+        failure = tracking.failure(error)
         if identity is not None:
-            _report_stock_attempt(identity, attempt, "error")
-        app.logger.exception("Cargo stocking failed and will be retried at the next eligible pass")
+            _report_stock_attempt(identity, attempt, "error", failure=failure, mode=tracking.mode)
+        app.logger.exception("Cargo stocking failed and will be retried at the next eligible pass: %s", failure)
         return None
 
 

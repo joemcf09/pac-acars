@@ -82,8 +82,11 @@ def serve(runtime, stop, *, clocked=False):
                         result = runtime.stock_cargo_orders(background=True, dedicated_owner=True,
                                                              release_reservations=False, progress=progress)
                     if result is None:
-                        state.update(stage="retry", result="error", last_failure_at=time.time())
+                        last = runtime.stock_attempt(local=True)
+                        state.update(stage="retry", result="error", last_failure_at=time.time(),
+                                     failure=last.get("failure"))
                     elif "stations_visited" in result:
+                        state.pop("failure", None)
                         state.update(stage="waiting", result="success", last_success_at=time.time(),
                                      ordinary_admitted=result.get("ordinary_admitted"),
                                      strategic_admitted=result.get("strategic_admitted"))

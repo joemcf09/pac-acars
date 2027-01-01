@@ -286,8 +286,10 @@ def origin_config(config, selected):
     return {code: config["overrides"].get(code) for code in stations}
 
 
-def prepare_window(runtime, con, settings, now, progress, previous):
+def prepare_window(runtime, con, settings, now, progress, previous, tracking=None):
     cycle = int(now // cargo_orders.TICK_S) * cargo_orders.TICK_S
+    if tracking:
+        tracking.reach("eligibility", cycle)
     identity = runtime.database_identity(runtime.DB_PATH)
     fleet_stamp = runtime._fleet_file_stamp()
     # Read before opening the snapshot. A commit at snapshot acquisition only
@@ -303,6 +305,9 @@ def prepare_window(runtime, con, settings, now, progress, previous):
         if pending is not None:
             cycle = pending
         saved = checkpoints(con, cycle)
+        if tracking:
+            tracking.reach("market_discovery", cycle)
+            tracking.batches(saved)
         completed = {origin for row in saved for origin in json.loads(row["origins"])}
         strategic_done = any(row["strategic"] is not None for row in saved)
         config, revision, _ = cargo_management.runtime(con, settings, cargo_orders.policy(settings))
@@ -323,7 +328,11 @@ def prepare_window(runtime, con, settings, now, progress, previous):
             cargo_orders.learn(routes)
             fleet = runtime.programme_fleet()
             payload = runtime.daily_stock_payload(shared, fleet_snapshot=fleet, observe_weight=shared.observe)
+            if tracking:
+                tracking.reach("market_calculation", cycle)
             markets = cargo_daily.build(shared, routes, fleet, config, cycle, payload)
+        if tracking:
+            tracking.reach("ordinary_planning", cycle)
         graph = runtime.daily_export_graph(routes, settings, config)
         if graph is not None and not strategic_done:
             cargo_orders.accounts.refresh(con, cycle, prepared=True)
@@ -338,6 +347,8 @@ def prepare_window(runtime, con, settings, now, progress, previous):
         reusable = (previous and previous.settings == settings and previous.cycle == cycle
                     and common_config(previous.config) == common_config(config))
         for origin, selected_rows in by_origin.items():
+            if tracking:
+                tracking.origin = origin
             pounds = occupancy.get(origin, (0, 0))[1]
             cached = previous.ordinary.get(origin) if reusable else None
             if (cached and cached.selected == selected_rows and cached.pounds == pounds
@@ -356,6 +367,8 @@ def prepare_window(runtime, con, settings, now, progress, previous):
                                                {row[0].destination: row for row in rows}, requirement)
             requirements.update(ordinary[origin].requirement)
         rows = [ordinary[m.origin].rows[m.destination] for m, _ in selected]
+        if tracking:
+            tracking.reach("strategic_planning", cycle)
         if strategic_done:
             work, allocation, strategy = (rows, len(rows)), Allocation(dict(occupancy), {}), {"stations_visited": 0}
         else:
@@ -512,6 +525,7 @@ def apply_group(con, plan, origins, strategic, batch, check):
         (plan.cycle, batch, json.dumps(sorted(origins)), expected,
          sum(data["weight_lbs"] for row in rows for data, _ in row[4]), daily["markets_visited"],
          json.dumps(plan.strategy) if strategic else None, len(exports), sum(data["weight_lbs"] for data, _ in exports)))
+    return expected + len(exports)
 
 
 def finish_window(con, plan, check, stats):
@@ -537,14 +551,14 @@ def finish_window(con, plan, check, stats):
     return result
 
 
-def execute_window(runtime, con, settings, now, progress):
+def execute_window(runtime, con, settings, now, progress, tracking=None):
     started, cpu = time.perf_counter(), time.thread_time()
     stats = Counter()
-    plan = None
+    plan, last_stale = None, None
     for attempt in range(RETRIES):
         if not enabled(settings):
             return {"created": 0, "withdrawn": 0}
-        plan = prepare_window(runtime, con, settings, now, progress, plan)
+        plan = prepare_window(runtime, con, settings, now, progress, plan, tracking)
         if plan is None:
             return {"created": 0, "withdrawn": 0}
         stats["reused_origins"] += plan.reuses
@@ -552,8 +566,14 @@ def execute_window(runtime, con, settings, now, progress):
         progress("admission", plan.cycle)
         cache = {}
         needs_replan = False
+        work = list(groups(plan))
+        if tracking:
+            tracking.batches(plan.checkpoints, len(work))
         try:
-            for origins, strategic in groups(plan):
+            for origins, strategic in work:
+                origin = next(iter(origins)) if len(origins) == 1 else None
+                if tracking:
+                    tracking.reach("revalidation", plan.cycle, origin)
                 # Replay the scoped inputs on a short read snapshot before
                 # asking for SQLite's writer. A commit between the check and
                 # writer acquisition requires a second, authoritative check.
@@ -573,10 +593,16 @@ def execute_window(runtime, con, settings, now, progress):
                         needs_replan = True
                     if clean is None or not (clean or strategic):
                         continue
-                    apply_group(con, plan, clean, strategic, batch, check)
+                    if tracking:
+                        tracking.reach("admission", plan.cycle, origin)
+                    admitted = apply_group(con, plan, clean, strategic, batch, check)
                 batch += 1
+                if tracking:
+                    tracking.commit(admitted)
                 progress("batch_committed", plan.cycle)
             if not needs_replan:
+                if tracking:
+                    tracking.reach("checkpoint", plan.cycle)
                 progress("checkpoint", plan.cycle)
                 with writer(con, stats) as check:
                     check_window(runtime, con, plan, batch)
@@ -585,14 +611,16 @@ def execute_window(runtime, con, settings, now, progress):
                               writer_wait_ms=stats["writer_wait_ms"], commit_ms=stats["commit_ms"],
                               worker_ms=(time.perf_counter()-started)*1000, worker_cpu_ms=(time.thread_time()-cpu)*1000)
                 return result
-        except StalePlan:
+        except StalePlan as error:
+            last_stale = error
             stats["discarded_plans"] += 1
         progress("retry", plan.cycle)
         settings, now = runtime.settings(), time.time()
-    raise StalePlan("Relevant stocking inputs kept changing; completed batches were saved")
+    raise StalePlan("Relevant stocking inputs kept changing; completed batches were saved") from last_stale
 
 
-def stock(runtime, progress=lambda *_: None):
+def stock(runtime, progress=lambda *_: None, *, tracking=None):
+    last_busy = None
     for retry in range(RETRIES):
         rules = runtime.settings()
         if not enabled(rules):
@@ -600,11 +628,12 @@ def stock(runtime, progress=lambda *_: None):
         try:
             with closing(runtime.db()) as con:
                 con.execute("PRAGMA busy_timeout=150")
-                return execute_window(runtime, con, rules, time.time(), progress)
+                return execute_window(runtime, con, rules, time.time(), progress, tracking)
         except sqlite3.OperationalError as exc:
             if getattr(exc, "sqlite_errorcode", 0) & 255 not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise
+            last_busy = exc
         progress("retry", None)
         if retry + 1 < RETRIES:
             time.sleep(.15 * (retry+1))
-    raise StalePlan("Stocking writer contention; completed batches were saved")
+    raise StalePlan("Stocking writer contention; completed batches were saved") from last_busy

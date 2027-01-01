@@ -73,9 +73,10 @@ def stock_status(con, config, legacy, now, unified, attempt):
         heartbeat = attempt.get("heartbeat")
         heartbeat_age = max(0, now-heartbeat) if heartbeat is not None else None
         worker_ready = heartbeat_age is not None and heartbeat_age <= cargo_worker.STALE_SECONDS
-        activity = "running" if worker_ready else "delayed" if heartbeat else "unavailable"
+        activity = ("retry" if attempt.get("result") == "error" else "running") if worker_ready else (
+            "delayed" if heartbeat else "unavailable")
         current_task = attempt.get("stage")
-        stock_check = {"state": activity, "next_check": attempt.get("next_poll_at")}
+        stock_check = {"state": activity, "next_at": attempt.get("next_poll_at")}
     next_eligible = clock["next_eligible"]
     last_success = clock["last_stocked"]
     due = next_eligible is None or next_eligible <= now
