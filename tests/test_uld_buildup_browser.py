@@ -65,6 +65,10 @@ def human(context, catalogue, folder, full=False):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.close()
         return
+    if folder and catalogue == "calibrated":
+        dossier.locator(".ls-transfer-list").screenshot(path=folder / "human-selection.png", animations="disabled")
+        dossier.locator("button.ls-cell:not(.empty)").first.click()
+        dossier.locator("#lsUnit").screenshot(path=folder / "human-inspector.png", animations="disabled")
     dossier.get_by_role("tab", name="Cargo manifest", exact=False).click()
     manifest = dossier.locator(".ls-man")
     expect(manifest.locator("tbody > tr")).to_have_count(2 if catalogue == "calibrated" else 4)
@@ -200,6 +204,7 @@ if __name__ == "__main__":
                 choices = page.locator(".otto-cargo-table")
                 protected = choices.get_by_role("row").filter(has_text=freight[-1][2])
                 expect(protected.locator(".otto-handling-codes abbr")).to_have_text(["ECC", "RMD"])
+                protected.get_by_text("Separate position required", exact=True).click()
                 expect(protected.get_by_text("Separate position required")).to_be_visible()
                 expect(protected.get_by_text("Dangerous goods require separate handling", exact=False)).to_be_visible()
                 choices.get_by_label(f"Select AWB {freight[0][2]}").check()

@@ -107,9 +107,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
       </td><td role="cell" class="otto-shipment-weight" data-cargo-label="Weight">${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td>
       <td role="cell" data-cargo-label="Destination"><b>${esc(item.destination)}</b><div class="muted">${ottoCargoRouting(item.routing)}</div></td>
       <td role="cell" data-cargo-label="Handling">${cargoSelectionHandling(item)}</td>
-      <td role="cell" data-cargo-label="Consolidation">${item.consolidation?.partial ? "Some groups eligible" :
-        item.consolidation?.eligible ? "" : "Separate position required"}${item.consolidation?.reasons.map(reason =>
-          `<small>${esc(reason)}</small>`).join("") || ""}</td>
+      <td role="cell" data-cargo-label="Consolidation">${cargoConsolidationDetails(item.consolidation)}</td>
       <td role="cell" data-cargo-label="Deadline">${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
       || '<tr role="row"><td role="cell" colspan="7">No eligible freight matches this view.</td></tr>';
     previous.disabled = page === 1;
@@ -250,12 +248,12 @@ function ottoLoadInspector(sheet, pos, editable, committed = false) {
       ...(!unit && profile ? [["Position weight limit", ottoPounds(profile.cap_lbs)]] : []),
       ...(unit ? [...(unit.allocations ? [] : [["AWB", unit.awb], ["Final destination", ottoLoadDestination(item)]]),
         ["Cargo", unit.contents], ["Pieces", String(unit.pieces)],
-        ["Commercial unloading point", unload.join(", ") || "Unavailable"],
+        ["Commercial unloading point", unit.commercial_unload || unload.join(", ") || "Unavailable"],
         ...(unit.indivisible ? [["Piece handling", "Indivisible"]] : [])] : [])])}
     ${unit ? `<h5>Special handling</h5>${ottoCargoHandling(unit)}${cargo.filter(Boolean).filter(awb => awb.handling_document &&
       Object.keys(awb.handling_document).length).map(awb => `<div><b>${esc(awb.awb)}</b>${ottoCargoHandling(awb)}</div>`).join("")}` : ""}
     ${unit ? uldPositionCapacity(unit, estimatedVolume) : ""}
-    ${unit ? uldConsolidationDetails(unit, consolidation, committed) : ""}
+    ${unit ? uldConsolidationDetails(unit, consolidation, committed, sheet.retained_buildup) : ""}
     ${unit ? uldAllocationDetails(unit, esc, cargo) : ""}
     ${editable ? cargo.map(ottoLoadRemove).join(" ") : ""}`;
 }

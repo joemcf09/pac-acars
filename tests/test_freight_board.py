@@ -15,6 +15,7 @@ import botlink as B  # noqa: E402
 import cargo_orders as O  # noqa: E402
 from flightgen import fly  # noqa: E402
 from tracker import FlightRecorder  # noqa: E402
+from warehouse_fixtures import loadable_order  # noqa: E402
 failures = []
 def check(name, cond, detail=""):
     print(("  ok  " if cond else "  FAIL ") + name + ("" if cond else f" · {detail}"))
@@ -29,8 +30,9 @@ with A.db() as con:
     con.execute("INSERT OR IGNORE INTO pilots (id, name, status) VALUES ('PAC0002','Alex B.','Active')")
     # an order PAC flies straight to (truck freight is addressed to a nearby town no PAC route serves)
     flown = {rt["destination"]["icao"] for rt in A.ROUTES.values() if rt["origin"]["icao"] == "KCVG" and rt.get("category") == "Scheduled"}
-    order = next(r for r in con.execute("SELECT * FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND status='AT_STATION' AND current_station='KCVG'")
-                 if r["destination"] in flown)
+    direct = [r for r in con.execute("""SELECT * FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%'
+        AND status='AT_STATION' AND current_station='KCVG'""") if r["destination"] in flown]
+order, route, ac, _ = loadable_order(A, c, direct, weight_margin=2)
 print("Claiming")
 r = c.post(f"/api/cargo/shipments/{order['id']}/claim")
 check("a pilot can hold waiting freight for 24 hours", r.status_code == 200 and r.json["until"] > time.time() + 23 * 3600, r.json)
@@ -40,8 +42,6 @@ with A.db() as con:
     except ValueError:
         took = False
 check("another pilot can't take held freight", not took)
-route = next(rt for rt in A.ROUTES.values() if rt["origin"]["icao"] == "KCVG" and rt["destination"]["icao"] == order["destination"] and rt.get("category") == "Scheduled")
-ac = next(a for a in route["aircraft"] if A.FLEET.get(a, {}).get("max_payload_lbs", 0) >= order["gross_weight_lbs"] * 2)
 ls = c.post("/api/plan/loadsheet", json={"mission_id": route["id"], "aircraft": ac}).json
 mine = next((t for t in ls["transfer_options"] if t["id"] == order["id"]), None)
 check("it shows first on the holder's load sheet, marked held for them", mine and mine["claimed_by_me"] and ls["transfer_options"][0]["id"] == order["id"], ls["transfer_options"][:1])

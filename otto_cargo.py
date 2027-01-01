@@ -129,16 +129,18 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         return list(available.values())
     if any(sid not in available for sid in shipment_ids):
         raise ValueError("A selected shipment is no longer available for this route. Refresh the load sheet.")
-    return [available[sid] for sid in shipment_ids]
+    selected = [available[sid] for sid in shipment_ids]
+    cargo_network.attach_commercial_ulds(con, selected, origin)
+    return selected
 
 
 def cargo_rows(con, items, dep, arr):
     commercial = cargo_revenue.interline_estimates(con, items, dep, arr, cargo_network.station_distance)
     return [{**{key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
                                           "truck", "pieces", "customer_deadline", "routing")},
-             "volume_m3": shipment_volume(item["data"]), "shc": uld_load.handling_codes(item),
+             "volume_m3": shipment_volume(item["data"]), **uld_load.selection_handling(item),
              "handling_document": cargo_manifest.handling_document(item["data"]),
-             "consolidation": uld_load.consolidation_status(item), "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
+             "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
                                                                if isinstance(item["data"].get("interline"), dict) else None),
              "commercial": commercial.get(item["id"])} for item in items]
 

@@ -432,13 +432,20 @@ function uldPositionCapacity(unit, occupiedVolume) {
   ]) + (weightLimit != null || volumeLimit != null
     ? '<p class="muted">These margins are estimates for this position. Special handling, dimensions, compatibility, balance and aircraft limits may prevent additional loading.</p>' : "");
 }
-function uldConsolidationDetails(unit, consolidation, committed = false) {
+function uldConsolidationDetails(unit, consolidation, committed = false, retained = false) {
   const openingReason = {
     separate: "This freight required a separate position.",
     insufficient_compatible_space: "The compatible occupied positions could not take all remaining pieces.",
+    different_unloading_point: "This freight needs a different commercial unloading point.",
     no_compatible_uld: "No compatible occupied position was available for this cargo."
   }[unit.opening_reason];
+  const action = retained ? "Retained aboard through the technical stop" : {
+    built: "Built at departure",
+    rebuilt: "Rebuilt at the transfer station",
+    intact_transfer: "Transferred intact from the previous flight"
+  }[unit.warehouse_action];
   return ottoDefinition([
+    ...(action ? [["Warehouse handling", action]] : []),
     ["Consolidation", committed ? "Restricted · committed release" : consolidation?.eligible ?
       "Permitted for compatible cargo" : consolidation ? "Restricted" : "No assessment saved"],
     ...(consolidation?.restriction ? [["Restriction", consolidation.restriction]] : []),
@@ -492,9 +499,9 @@ function wireLsTabs(el, ls) {
     cells.forEach(cell => cell.setAttribute("aria-pressed", String(cell.dataset.pos === pos)));
     const unit = (ls.positions || []).find(p => p.pos === pos);
     box.innerHTML = unit ? `<h5>${esc(pos)} · ${esc(unit.unit)} · ${esc(unit.contents)}</h5>
-      ${ottoDefinition([["ULD type", unit.uld || "Unavailable"], ["Commercial unloading point", ls.commercial_unload || "Unavailable"]])}
+      ${ottoDefinition([["ULD type", unit.uld || "Unavailable"], ["Commercial unloading point", unit.commercial_unload || ls.commercial_unload || "Unavailable"]])}
       ${uldPositionCapacity(unit)}
-      ${uldConsolidationDetails(unit, ls.consolidation?.positions[unit.pos])}
+      ${uldConsolidationDetails(unit, ls.consolidation?.positions[unit.pos], false, ls.retained_buildup)}
       ${unit.allocations ? uldAllocationDetails(unit, trackAwb, ls.shipments) : `<p>AWB ${trackAwb(unit.awb)}</p>`}`
       : `<p>Position ${esc(pos)} is empty.</p>`;
   }
@@ -558,7 +565,7 @@ function humanCargoSelectionHTML(ls) {
       ${x.claimed_by_me ? '<span class="tag lane-pref">Held for you</span>' : ""}
       ${x.truck_nm ? `<span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span>
       <small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small></label>
-      <div class="ls-transfer-handling">${cargoSelectionHandling(x)}</div></div>`).join("")}</div></section>`;
+      <div class="ls-transfer-handling">${cargoSelectionHandling(x)}${cargoConsolidationDetails(x.consolidation)}</div></div>`).join("")}</div></section>`;
 }
 
 function loadsheetHTML(ls, m) {
@@ -732,7 +739,7 @@ const CF_SHC = { GEN: "General cargo", HUM: "Human remains", PER: "Perishable", 
   ICE: "Dry ice", AVI: "Live animals", VAL: "Valuable cargo", AOG: "Aircraft on ground (parts)", HEA: "Heavy cargo (150 kg or more per piece)", BIG: "Outsize cargo",
   RLI: "Lithium-ion batteries", RCM: "Corrosive", RNG: "Non-flammable gas", RFL: "Flammable liquid", RMD: "Miscellaneous dangerous goods", CAO: "Cargo aircraft only",
   EAT: "Foodstuffs", CRT: "Controlled room temperature", LHO: "Living human organs", HEG: "Hatching eggs", RXG: "Explosives 1.4G", RRY: "Radioactive material", MAL: "Mail", XPS: "Express", ELI: "Lithium-ion batteries in equipment", ELM: "Lithium metal batteries in equipment",
-  SPX: "Special handling", FRO: "Frozen goods", PEM: "Meat", HUM_: "" };
+  SPX: "Special handling", FRO: "Frozen goods", PEM: "Meat", ECC: "E-commerce", COU: "Courier / express", HUM_: "" };
 const cfDims = a => (a.dims || []).map(g => `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`).join("\n");
 function cfAwb(ls, s) {
   const a = s.awb_doc, o = ls.origin, de = ls.destination, sh = s.shc || [], dg = (ls.dg || []).filter(g => g.awb === s.awb);

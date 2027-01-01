@@ -85,6 +85,8 @@ def test_full_backup_download_owns_and_closes_its_archive(tmp_path, monkeypatch)
 def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path, monkeypatch):
     import app as A
 
+    from tools.audit_uld_classification import prevalence
+
     combined, admin, ceo, fleet, pilot, observer = clients(A, tmp_path, monkeypatch)
     monkeypatch.setattr(A, "settings", lambda: {"unified_persistent_cargo": True, "bridge_url": SECRET, **SCRIPT})
     with closing(A.db()) as con, con:
@@ -95,6 +97,26 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
                     "dispatch": {"shipments":[item],"secret":SCRIPT}, **SCRIPT}
         con.execute("INSERT INTO bookings(pilot_id,requested_at,data) VALUES ('PAC0002',100,?)", (json.dumps(document),))
         con.execute("INSERT INTO acars_checkpoints VALUES ('PAC0002',100,?)", (json.dumps({"requested_at":100,**SCRIPT}),))
+        dg = dict(un="ID8000", cls="9", sub="", imp="RMD", pieces=4, net="12 kg", cao=False, name=SECRET)
+        units = [
+            dict(pos="M01", unit="PMC22222PC", uld="PMC", pieces=181, weight_lbs=20000, shc=["ECC", "RMD"],
+                 dg="RMD", dg_entry=dg, verified_piece_dimensions_cm=[[115, 140, 92]], contents=SECRET),
+            dict(pos="M02", unit="PMC33333PC", uld="PMC", pieces=200, weight_lbs=21299, shc=["ECC", "RMD", SECRET]),
+        ]
+        packing_evidence = dict(contents="E-commerce parcels", shc=["ECC", "RMD"], unit_details=units,
+                                units=["M01", "M02"], packaging_state="repackable", commodity_version="dc04-1")
+        position = dict(pos="M01", uld="PMC", unit="PMC22222PC", weight_lbs=20000, tare_lbs=265,
+                        loaded_weight_lbs=20265, volume_limit_m3=18.7, consolidation_restriction="dangerous_goods",
+                        allocations=[dict(awb=item["awb"], pieces=181, weight_lbs=20000, shc=["ECC", "RMD"])])
+        document["dispatch"].update(positions=[position], dg=[dict(dg, pos="M01", awb=item["awb"])],
+                                    uld_catalogue_version="2026.12.1",
+                                    uld_position_limits={"M01": {"compartment": "main_deck", "height_in": 96,
+                                                                "equipment": {"PMC": {"gross_lbs": 15000, "tare_lbs": 265, "cube_m3": 18.7}}}})
+        con.execute("UPDATE bookings SET data=? WHERE pilot_id='PAC0002'", (json.dumps(document),))
+        con.execute("UPDATE cargo_shipments SET commodity='E-commerce parcels',handling=?,"
+                    "data=json_patch(data, ?) WHERE id='fixture-awb'",
+                    (json.dumps(["ECC", "RMD"]), json.dumps(packing_evidence)))
+
         con.execute("""UPDATE cargo_shipments SET reserved_booking_key='PAC0002:100',reserved_previous_status='AT_STATION',
             consignee=?,data=json_patch(data,?) WHERE id='fixture-awb'""", (SECRET,json.dumps(SCRIPT)))
         route_reason = ("The commercial unloading point cannot serve this destination under "
@@ -130,6 +152,7 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
         assert set(archive.namelist()) == {"diagnostic.sqlite", "diagnostic-manifest.json", "settings.json", "network.json"}
         manifest = json.loads(archive.read("diagnostic-manifest.json"))
         assert manifest["profile"] == "cargo" and manifest["notice"] == D.TITLE
+        assert manifest["projection_version"] == 2
         datetime.fromisoformat(manifest["captured_at"])
         for member in archive.namelist():
             contents = archive.read(member)
@@ -150,6 +173,23 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
         reserved, awb = con.execute("SELECT reserved_booking_key,awb FROM cargo_shipments WHERE awb='901-29148254'").fetchone()
         assert reserved.split(":") == [owner, str(int(stamp))]
         assert awb == "901-29148254"
+        cargo = con.execute("SELECT commodity,handling,data FROM cargo_shipments WHERE awb=?", (awb,)).fetchone()
+        assert cargo["commodity"] == "E-commerce parcels"
+        assert json.loads(cargo["handling"]) == ["ECC", "RMD"]
+        evidence = json.loads(cargo["data"])
+        assert evidence["units"] == ["M01", "M02"]
+        assert evidence["commodity_version"] == "dc04-1"
+        assert evidence["packaging_state"] == "repackable"
+        assert evidence["unit_details"][0]["verified_piece_dimensions_cm"] == [[115, 140, 92]]
+        assert evidence["unit_details"][0]["dg_entry"] == {k: v for k, v in dg.items() if k != "name"}
+        assert evidence["unit_details"][1]["shc"] == ["ECC", "RMD", "Other"]
+        assert "contents" not in evidence["unit_details"][0]
+        packed = json.loads(con.execute("SELECT data FROM bookings").fetchone()[0])["dispatch"]
+        assert packed["uld_catalogue_version"] == "2026.12.1"
+        assert packed["uld_position_limits"]["M01"]["equipment"]["PMC"]["tare_lbs"] == 265
+        assert packed["positions"][0]["allocations"][0]["awb"] == awb
+        assert packed["positions"][0]["consolidation_restriction"] == "dangerous_goods"
+        assert packed["dg"][0]["un"] == "ID8000"
         assert owner != "PAC0002" and con.execute("SELECT pilot_id FROM acars_checkpoints").fetchone()[0] == owner
         exclusions = json.loads(con.execute("SELECT detail FROM pireps").fetchone()[0])["cargo_manifest_exclusions"]
         assert exclusions == [route_exclusion, route_exclusion | {"reason": "Review original eligibility evidence"}]
@@ -162,6 +202,10 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
             JOIN bridge_pieces p ON p.id='PAC-AWB-' || s.awb AND p.ref=h.ref
             JOIN cargo_commercial_effects e ON s.id=e.shipment_id AND e.operation='PIREP:' || m.pirep_id""").fetchone()
         assert tuple(partner) == ("901-29148257", "2026-12-28T10:00:00Z", 900)
+    recorded_parcels = prevalence(db)["commodity"]["E-commerce parcels"]
+    assert recorded_parcels["id8000"] == recorded_parcels["rmd"] == 1
+    assert recorded_parcels["legacy_template_candidate"] == 0
+    assert "E-commerce parcels" not in prevalence(db, waiting_only=True)["commodity"]
     assert list((tmp_path / ".diagnostic-exports").iterdir()) == []
     for client in (ceo, admin):
         assert client.get("/api/staff/backup/download").status_code == 403

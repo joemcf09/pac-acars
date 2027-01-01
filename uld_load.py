@@ -7,9 +7,11 @@ import math
 from pathlib import Path
 
 import cargo_manifest
+import uld_transfer
 
 REFERENCE = json.loads(Path(__file__).with_name("data").joinpath("uld_configurations.json").read_text())
 VERSION = REFERENCE["catalogue_version"]
+HANDLING_POLICY_VERSION = "2026.12.1"
 # The replay can hold calibration and consolidation independent. Dispatch has one policy.
 MODES = ("baseline", "calibrated", "intra", "consolidated", "combined")
 mode = ContextVar("warehouse_packing", default="combined")
@@ -17,8 +19,13 @@ destination_preference = ContextVar("warehouse_destination_preference", default=
 # Replay selectors. Releases all use the default bounded comparison.
 packing_strategy = ContextVar("warehouse_packing_strategy", default="best_fit")
 KG_TO_LB = 2.20462262185
-LOOSE_CODES = frozenset(("GEN", "ECC", "MAL", "COU"))
 DG_CODES = frozenset(("RMD", "RLI", "RNG", "RCM", "RXG", "RFL", "RRY"))
+LOOSE_CODES = frozenset(("GEN", "ECC", "MAL", "COU"))
+# A priority annotation is orthogonal to the cargo's equipment and handling.
+ORDINARY_CODES = LOOSE_CODES | {"AOG"}
+DG_REVIEW_CODES = DG_CODES | {"ELI", "ELM", "ICE", "CAO", "DGR"}
+SPECIAL_HANDLING_CODES = frozenset(("PER", "PIL", "COL", "CRT", "PEF", "PES", "EAT", "HEA", "BIG",
+                                    "AVI", "HEG", "VAL", "HUM", "LHO", "WET", "FRA"))
 SEALED_PACKAGING = frozenset(("prebuilt", "sealed"))
 LOCKED_PACKAGING = SEALED_PACKAGING | {"equipment", "dedicated"}
 COMPARTMENT_LABELS = {
@@ -113,6 +120,7 @@ RESTRICTIONS = {
     "dedicated": "Dedicated cargo or equipment requires its own position.",
     "dangerous_goods": "Dangerous goods require separate handling and NOTOC review.",
     "special_handling": "Special-handling cargo requires its own position.",
+    "unverified_handling": "The shipment’s handling classification needs verification.",
     "external_custody": "External custody or partner handoff requires a separate position.",
     "pilot_hold": "Freight held for a pilot requires a separate position.",
     "dimensions": "Verified piece dimensions require a dedicated fit check.",
@@ -120,6 +128,7 @@ RESTRICTIONS = {
     "unknown_packaging": "Repackable PAC warehouse packaging is unverified.",
     "unknown_volume": "A measured AWB cargo volume is required.",
     "retained": "Through cargo remains intact aboard during the technical stop.",
+    "intact_transfer": "The warehouse transferred this built ULD intact.",
     "packing_policy": "This loading policy assigns separate positions.",
     "legacy_load": "No consolidation assessment was saved with this load.",
     "volume_full": "The position has reached its usable volume limit.",
@@ -129,22 +138,36 @@ RESTRICTIONS = {
 }
 
 
-def source_codes(item, source):
+def handling_code_set(raw):
+    if raw is None:
+        return set()
+    if not isinstance(raw, (list, tuple)) or any(not isinstance(code, str) for code in raw):
+        return {"UNVERIFIED"}
+    return set(raw)
+
+
+def shipment_codes(item):
     data = item["data"]
-    entry = source.get("dg_entry") or {}
     handling = item.get("handling")
     if isinstance(handling, str):
         try:
             handling = json.loads(handling)
         except ValueError:
             handling = ["UNVERIFIED"]
-    return (set(source.get("shc") or ()) | set(data.get("shc") or ()) | set(data.get("handling") or ()) |
-            set(handling or ()) | {code for code in (source.get("dg"), entry.get("imp")) if isinstance(code, str)})
+    return handling_code_set(data.get("shc")) | handling_code_set(data.get("handling")) | handling_code_set(handling)
+
+
+def source_codes(item, source, shipment=None):
+    entry = source.get("dg_entry")
+    if not isinstance(entry, dict):
+        entry = {}
+    return ((shipment if shipment is not None else shipment_codes(item)) | handling_code_set(source.get("shc")) |
+            {code for code in (source.get("dg"), entry.get("imp")) if isinstance(code, str)})
 
 
 def handling_codes(item):
-    data = item["data"]
-    return sorted(set().union(*(source_codes(item, source) for source in data["unit_details"])))
+    shipment = shipment_codes(item)
+    return sorted(set().union(*(source_codes(item, source, shipment) for source in item["data"]["unit_details"])))
 
 
 def native_warehouse_order(item):
@@ -160,12 +183,13 @@ def buildup_evidence(item):
             or any(source.get("packaging_state") for source in data["unit_details"]))
 
 
-def restriction(item, source):
+def restriction(item, source, codes=None):
     data = item["data"]
     packages = {source.get("packaging_state"), data.get("packaging_state")}
     booking_key = item.get("booking_key") or ""
     routing = item.get("routing") or {}
-    codes = source_codes(item, source)
+    if codes is None:
+        codes = source_codes(item, source)
     if packages & SEALED_PACKAGING:
         return "sealed"
     if (booking_key.startswith(("INTERLINE:", "ACMI:")) or data.get("interline") or data.get("acmi")
@@ -174,7 +198,9 @@ def restriction(item, source):
     if (source.get("dg_entry") or source.get("dg") or data.get("dg") or data.get("dg_entry")
             or codes & DG_CODES):
         return "dangerous_goods"
-    if codes - LOOSE_CODES:
+    if codes & DG_REVIEW_CODES or codes - (ORDINARY_CODES | SPECIAL_HANDLING_CODES):
+        return "unverified_handling"
+    if codes & SPECIAL_HANDLING_CODES:
         return "special_handling"
     if packages & LOCKED_PACKAGING or data.get("contract") or data.get("contract_id") or data.get("non_commercial"):
         return "dedicated"
@@ -193,24 +219,37 @@ def restriction(item, source):
 
 
 def consolidation_status(item):
-    reasons = [restriction(item, source) for source in item["data"]["unit_details"]]
+    return dict(selection_handling(item)["consolidation"], policy_version=HANDLING_POLICY_VERSION)
+
+
+def selection_handling(item, *, assess=True):
+    shipment = shipment_codes(item)
+    entries = [(source, source_codes(item, source, shipment)) for source in item["data"]["unit_details"]]
+    codes = sorted(set().union(*(codes for _, codes in entries)))
+    if not assess:
+        return dict(shc=codes, consolidation=None)
+    reasons = [restriction(item, source, codes) for source, codes in entries]
     restricted = sorted({RESTRICTIONS[reason] for reason in reasons if reason})
-    return dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons), reasons=restricted)
+    return dict(shc=codes, consolidation=dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons),
+                                               reasons=restricted))
 
 
-def shared_key(item, source, across_awbs):
-    return None if restriction(item, source) else _sharing_group(item, across_awbs)
+def shared_key(item, source, across_awbs, unload=None):
+    return None if restriction(item, source) else _sharing_group(item, across_awbs, unload)
 
 
-def _sharing_group(item, across_awbs):
+def _sharing_group(item, across_awbs, commercial_unload=None):
     # A mixed ULD must have one commercial breakdown point and custody mode.
     routing = item.get("routing") or {}
-    unload = routing.get("unload_station")
+    unload = routing.get("unload_station") or commercial_unload
     return (bool(item.get("truck")), unload, None if across_awbs else item["awb"])
 
 
 def open_space_allows(item, packing):
     """Rule out an AWB only when every deterministic trial would fail."""
+    if item.get("commercial_uld"):
+        # Adding the missing member can make a complete intact unit available.
+        return True
     alternatives = packing.get("space_alternatives", [packing.get("open_uld_space")])
     if any(groups is None for groups in alternatives):
         return True
@@ -221,7 +260,7 @@ def open_space_allows(item, packing):
     sources = data["unit_details"]
     weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
     groups_needed = [
-        (shared_key(item, source, packing["across_awbs"]), weight, unit_cube, source["pieces"])
+        (shared_key(item, source, packing["across_awbs"], packing.get("unload")), weight, unit_cube, source["pieces"])
         for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True)
     ]
 
@@ -405,13 +444,23 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
     selected_mode = mode.get()
     limits = snapshot(dispatch["aircraft"]) if selected_mode in ("calibrated", "combined") else None
     compartments = compartment_limits(dispatch["aircraft"], limits) if limits is not None else None
+    prepared = [(item, prepare_sources(item, limits is not None)) for item in items]
+    by_awb = {item["awb"]: (item, sources) for item, sources in prepared}
+    unload = commercial_unload(dispatch, booking)
+    intact = list(uld_transfer.arriving_groups(prepared, unload)) if selected_mode == "combined" else []
 
-    def attempt(prefer_destinations, strategy):
+    def attempt(prefer_destinations, strategy, narrow_positions=False, preserve=True):
         trial = Buildup(dict(dispatch, positions=[], dg=list(dispatch["dg"])), booking, unit_id,
-                        prefer_destinations, strategy, selected_mode, limits, compartments)
+                        prefer_destinations, strategy, selected_mode, limits, compartments, narrow_positions)
+        carried = set()
+        if preserve:
+            for units, awbs in intact:
+                if trial.adopt(units, by_awb):
+                    carried.update(awbs)
         try:
-            for item in items:
-                trial.add(item)
+            for item, sources in prepared:
+                if item["awb"] not in carried:
+                    trial.add(item, sources)
         except PackingError as error:
             return trial, error
         completed.append(trial)
@@ -441,9 +490,20 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
         ordinary, ordinary_error = attempt(False, "first_fit")
         if ordinary_error is None and (error or ordinary.better_than(preferred, room)):
             preferred, error = ordinary, None
+    if strategy == "best_fit" and limits and (error or full_prefix):
+        if any(layout["compartment"] != "main_deck" for layout in limits.values()):
+            narrow, narrow_error = attempt(True, "partial", narrow_positions=True)
+            if narrow_error is None and (error or narrow.better_than(preferred, room)):
+                preferred, error = narrow, None
+    if intact and (error or not preferred.within_payload(room) or not preferred.within_balance()):
+        # Try one rebuild if preservation blocks a valid release.
+        rebuilt, rebuild_error = attempt(destination_first, "partial", preserve=False)
+        if rebuild_error is None and rebuilt.within_payload(room) and rebuilt.within_balance():
+            preferred, error = rebuilt, None
     if error is not None:
         raise error
     dispatch.update(preferred.d)
+    dispatch["uld_handling_policy_version"] = HANDLING_POLICY_VERSION
     if packing_state is not None:
         packing_state.update(preferred.room(), can_repack=strategy != "first_fit" or preferred.reordered_at is not None)
         if strategy == "best_fit":
@@ -460,15 +520,46 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
     return units
 
 
+def commercial_unload(dispatch, booking):
+    rotation = (booking.get("mission") or {}).get("soc_rotation") or {}
+    return rotation.get("unload") or dispatch["destination"]["icao"]
+
+
+def prepare_sources(item, calibrated):
+    data = item["data"]
+    sources = data["unit_details"]
+    cube = (data.get("awb_doc") or {}).get("vol_m3") or 0
+    if calibrated and not cube:
+        import shipments
+        # Legacy shipments without measured cube keep separate loading.
+        cube = round(data["weight_lbs"] / KG_TO_LB / shipments._goods(data.get("contents"))[3], 6)
+    weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
+    shipment = shipment_codes(item)
+    result = []
+    for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True):
+        codes = source_codes(item, source, shipment)
+        result.append((source, weight, unit_cube, codes or {"GEN"}, restriction(item, source, codes)))
+    return result
+
+
+def narrow_position_order(limits):
+    return tuple(sorted(limits, key=lambda pos: (
+        limits[pos]["compartment"] == "main_deck",
+        max(option["cube_m3"] for option in limits[pos]["equipment"].values()),
+        max(option["gross_lbs"] for option in limits[pos]["equipment"].values()))))
+
+
 class Buildup:
     """Fill the existing dispatch positions using a deterministic, bounded first fit."""
 
-    def __init__(self, dispatch, booking, unit_id, prefer_destinations, strategy, selected_mode, limits, compartments):
+    def __init__(self, dispatch, booking, unit_id, prefer_destinations, strategy, selected_mode, limits, compartments,
+                 narrow_positions):
         from dispatch import main_deck_budget, position_profiles
 
         self.d = dispatch
         self.unit_id = unit_id
         self.seed = booking.get("manifest_seed")
+        self.unload = commercial_unload(dispatch, booking)
         self.combine = selected_mode in ("intra", "consolidated", "combined")
         self.across = selected_mode in ("consolidated", "combined")
         self.calibrated = selected_mode in ("calibrated", "combined")
@@ -477,8 +568,10 @@ class Buildup:
         self.reordered_at = None
         self.used_partial_space = False
         self.destinations = {}
+        self.onward_targets = {}
         self.groups = {}
         self.by_awb = {}
+        self.space = {}
         self.main = set(dispatch["deck"]["main"])
         self.main_left = main_deck_budget(dispatch["aircraft"])
         self.holds = {}
@@ -492,6 +585,7 @@ class Buildup:
             self.limits = {pos: dict(equipment={uld: dict(gross_lbs=weight, tare_lbs=0, cube_m3=None)})
                            for pos, uld, weight in position_profiles(dispatch)}
         self.free = dict(self.limits)
+        self.narrow_positions = narrow_position_order(self.limits) if narrow_positions else ()
         self.ids = {p["unit"] for p in dispatch["positions"] if p.get("unit") and p["unit"] != "BULK"}
         for p in dispatch["positions"]:
             self.free.pop(p["pos"], None)
@@ -515,19 +609,17 @@ class Buildup:
 
     def _open_space(self, position):
         pos = position["pos"]
-        weight = min(position["gross_limit_lbs"] - cargo_manifest.weight(position["loaded_weight_lbs"]),
-                     self._hold_room(pos))
+        net, cube = self.space[pos]
+        weight = min(net, self._hold_room(pos))
         if self.main_left is not None and pos in self.main:
             weight = min(weight, self.main_left)
-        cap = position["volume_limit_m3"]
-        cube = None if cap is None else Decimal(str(cap)) - Decimal(str(position["volume_m3"]))
         return weight, cube
 
     def better_than(self, other, room):
         def metrics(build):
             positions = build.d["positions"]
             tare = sum(p["tare_lbs"] for p in positions)
-            over = room is not None and cargo_manifest.total(loaded_weight(p) for p in positions) > room
+            over = not build.within_payload(room)
             return over, len(positions), tare
 
         over, positions, tare = metrics(self)
@@ -536,6 +628,9 @@ class Buildup:
                                   or (positions, tare) == (other_positions, other_tare)):
             return False
         return not over and (self.within_balance() or not other.within_balance())
+
+    def within_payload(self, room):
+        return room is None or cargo_manifest.total(loaded_weight(p) for p in self.d["positions"]) <= room
 
     def within_balance(self):
         import dispatch
@@ -556,7 +651,7 @@ class Buildup:
             count = min(count, int(spare_cube * pieces / cube))
         return count
 
-    def _existing(self, key, weight, cube, pieces, final):
+    def _existing(self, key, weight, cube, pieces, final, onward):
         first = best = None
         for position in self.groups.get(key, ()):
             spare_lbs, spare_cube = self._open_space(position)
@@ -571,7 +666,8 @@ class Buildup:
             destinations = self.destinations[position["pos"]]
             priority = 0
             if self.prefer_destinations and final:
-                priority = 0 if destinations == {final} else 1 if final in destinations or len(destinations) > 1 else 2
+                common = final in destinations or onward in self.onward_targets[position["pos"]]
+                priority = 0 if destinations == {final} else 1 if common else 2
             tightness = 0
             if self.strategy == "best_fit":
                 # Use the larger fraction of either remaining resource first.
@@ -592,7 +688,7 @@ class Buildup:
 
         rng = random.Random(f"{self.seed}|{item['awb']}|{pos}")
         unit = "BULK" if equipment == "BULK" else self.unit_id(equipment, rng)
-        preserve = reason == "sealed"
+        preserve = reason in ("sealed", "intact_transfer")
         if preserve:
             unit = source.get("unit")
             if not unit or unit in self.ids:
@@ -605,23 +701,30 @@ class Buildup:
                  loaded_weight_lbs=0, tare_lbs=limits["tare_lbs"], gross_limit_lbs=limits["gross_lbs"],
                  volume_limit_m3=limits["cube_m3"], shc=[], dg=source.get("dg"), allocations=[],
                  protected_equipment=preserve, indivisible=bool(source.get("indivisible")),
+                 commercial_unload=(item.get("routing") or {}).get("unload_station") or self.unload,
+                 warehouse_action=("intact_transfer" if reason == "intact_transfer" else
+                                   "rebuilt" if item.get("commercial_uld") else "built"),
                  consolidation_restriction=reason or (None if self.combine else "packing_policy"),
                  opening_reason="separate" if reason or not self.combine else
-                 "insufficient_compatible_space" if self.groups.get(key) else "no_compatible_uld")
+                 "insufficient_compatible_space" if self.groups.get(key) else
+                 "different_unloading_point" if key and any(group[0] == key[0] and group[1] != key[1] for group in self.groups)
+                 else "no_compatible_uld")
         self.d["positions"].append(p)
         del self.free[pos]
         if key is not None:
             self.groups.setdefault(key, []).append(p)
             self.destinations[pos] = set()
+            self.onward_targets[pos] = set()
+        cube = limits["cube_m3"]
+        self.space[pos] = (limits["gross_lbs"] - limits["tare_lbs"], None if cube is None else Decimal(str(cube)))
         self._consume(pos, p["tare_lbs"])
         if verified_dims:
             p["dimensioned"] = True
             p["max_piece_height_in"] = max(float(dim[2]) / 2.54 for dim in verified_dims)
         return p
 
-    def _place(self, p, item, source, weight, cube, pieces):
+    def _place(self, p, item, source, weight, cube, pieces, codes):
         awb = item["awb"]
-        codes = source_codes(item, source) or {"GEN"}
         existing = self.by_awb.setdefault(awb, {}).get(p["pos"])
         if existing is None:
             contents = source.get("contents") or item["data"].get("contents") or "Warehouse freight"
@@ -639,42 +742,80 @@ class Buildup:
             row["shc"] = sorted(set(row["shc"]) | codes)
         if len(p["allocations"]) > 1:
             p["contents"] = "Consolidated warehouse freight"
+        if p["warehouse_action"] == "built" and item.get("commercial_uld"):
+            p["warehouse_action"] = "rebuilt"
         p["loaded_weight_lbs"] = cargo_manifest.total((p["weight_lbs"], p["tare_lbs"]))
+        net, volume = self.space[p["pos"]]
+        self.space[p["pos"]] = (net - weight, None if volume is None else volume - cube)
         self._consume(p["pos"], weight)
 
-    def add(self, item):
+    def adopt(self, units, by_awb):
+        """Fit an entire inbound group before assigning any of its positions."""
+        free, holds, deck = dict(self.free), dict(self.holds), self.main_left
+        placements = []
+        for unit in sorted(units, key=lambda record: (-record["height_in"], record["unit"])):
+            if unit["unit"] in self.ids:
+                return False
+            equipment = unit["uld"]
+            weight, cube = uld_transfer.quantities(unit)
+            loaded = weight + unit["tare_lbs"]
+            for pos, layout in free.items():
+                limits = layout["equipment"].get(equipment)
+                hold = layout["compartment"]
+                if (limits and limits["tare_lbs"] == unit["tare_lbs"] and limits["gross_lbs"] >= loaded
+                        and holds[hold] >= loaded and (layout.get("height_in") or 0) >= unit["height_in"]
+                        and layout.get("contour") == unit["contour"] and limits["cube_m3"] >= cube
+                        and (deck is None or pos not in self.main or deck >= loaded)):
+                    break
+            else:
+                return False
+            placements.append((pos, limits, unit))
+            del free[pos]
+            holds[hold] -= loaded
+            if deck is not None and pos in self.main:
+                deck -= loaded
+        for pos, limits, unit in placements:
+            lead, _ = by_awb[unit["allocations"][0]["awb"]]
+            p = self._open(pos, unit["uld"], limits, None, unit, lead, "intact_transfer")
+            p["max_piece_height_in"] = unit["height_in"]
+            p["dimensioned"] = True
+            for line in unit["allocations"]:
+                item, sources = by_awb[line["awb"]]
+                codes = set().union(*(source[3] for source in sources))
+                self._place(p, item, {}, cargo_manifest.weight(line["weight_lbs"]),
+                            cargo_manifest.weight(line["volume_m3"]), line["pieces"], codes)
+        return True
+
+    def add(self, item, sources):
         from dispatch import PackingError
 
-        data = item["data"]
-        sources = data["unit_details"]
-        cube = (data.get("awb_doc") or {}).get("vol_m3") or 0
-        profile_cube = cube
-        if self.calibrated and not profile_cube:
-            # Legacy documents without measured cube remain dedicated and use the
-            # existing commodity-density estimate for physical space.
-            import shipments
-            profile_cube = round(data["weight_lbs"] / KG_TO_LB / shipments._goods(data.get("contents"))[3], 6)
-        weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
         final = item.get("destination")
-        for source, weight, unit_cube in zip(sources, weights, shares(profile_cube, weights), strict=True):
+        unload = (item.get("routing") or {}).get("unload_station") or self.unload
+        onward = uld_transfer.recorded_onward(item, unload)
+        for source, weight, unit_cube, codes, reason in sources:
             pieces = source["pieces"]
-            reason = restriction(item, source)
-            key = _sharing_group(item, self.across) if self.combine and reason is None else None
+            key = _sharing_group(item, self.across, self.unload) if self.combine and reason is None else None
             dg_entry = source.get("dg_entry")
+            if dg_entry and not isinstance(dg_entry, dict):
+                raise PackingError(f"AWB {item['awb']} has invalid dangerous-goods documentation.",
+                                   item["awb"], "dg_document")
             equipment_required = source.get("uld") if reason == "sealed" else None
             if reason == "sealed" and not equipment_required:
                 raise PackingError(f"AWB {item['awb']} has no equipment designation for its sealed ULD.",
                                    item["awb"], "sealed_uld")
             verified_dims = source.get("verified_piece_dimensions_cm")
             while pieces:
-                existing = self._existing(key, weight, unit_cube, pieces, final)
+                existing = self._existing(key, weight, unit_cube, pieces, final, onward)
                 if existing:
                     p, count = existing
                     self.used_partial_space |= count < pieces
                 else:
                     choice = None
                     partial = None
-                    for pos, layout in self.free.items():
+                    slots = self.free.items()
+                    if self.narrow_positions and reason is None:
+                        slots = ((pos, self.free[pos]) for pos in self.narrow_positions if pos in self.free)
+                    for pos, layout in slots:
                         options = layout["equipment"]
                         equipment_choices = [equipment_required] if equipment_required else options
                         for equipment in equipment_choices:
@@ -709,11 +850,13 @@ class Buildup:
                     p = self._open(pos, equipment, limits, key, source, item, reason, verified_dims)
                 if final and key is not None:
                     self.destinations[p["pos"]].add(final)
+                    if onward:
+                        self.onward_targets[p["pos"]].add(onward)
                 chunk = weight if count == pieces else (weight * count / pieces).quantize(Decimal("0.000001"), rounding="ROUND_DOWN")
                 cube_part = unit_cube if count == pieces else shares(unit_cube, [Decimal(count), Decimal(pieces - count)])[0]
-                self._place(p, item, source, chunk, cube_part, count)
+                self._place(p, item, source, chunk, cube_part, count, codes)
                 if dg_entry:
-                    self.d["dg"].append(dict(dg_entry, pos=pos, awb=item["awb"]))
+                    self.d["dg"].append(dict(dg_entry, pos=p["pos"], awb=item["awb"]))
                     dg_entry = None
                 weight -= chunk
                 unit_cube -= cube_part
@@ -724,7 +867,7 @@ class Buildup:
         if not self.free:
             open_uld_space = {key: [self._open_space(p) for p in positions] for key, positions in self.groups.items()}
         return dict(positions=len(self.free), max_unit_lbs=None, physically_available_lbs=None,
-                    open_uld_space=open_uld_space, across_awbs=self.across)
+                    open_uld_space=open_uld_space, across_awbs=self.across, unload=self.unload)
 
 
 def dimension_fits(dims, equipment, layout):

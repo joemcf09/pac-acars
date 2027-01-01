@@ -100,7 +100,12 @@ def test_unified_persistent_cargo():
     selected = json_ok(pilot.post("/api/plan/loadsheet", json={**base, "cargo_transfer_ids": [connect["id"]]}))
     assert 0 < selected["totals"]["weight_lbs"] == connect["gross_weight_lbs"] < selected["cargo_room_lbs"]
     assert selected["shipments"][0]["awb"] == connect["awb"]
+    # The stocking tick may generate other eligible AWBs that fill this flight first.
+    # Hold the connecting shipment so the automatic plan must consider it first.
+    claim = f"/api/cargo/shipments/{connect['id']}/claim"
+    json_ok(pilot.post(claim))
     assert connect["id"] in json_ok(pilot.post("/api/plan/loadsheet", json=base))["cargo_transfer_ids"]
+    json_ok(pilot.delete(claim))
     assert pilot.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]],
                                            "ofp": {"payload_lbs": 0}}).status_code == 409
     tail = stock(A, 1, now=now, origin="PANC", destination="KCVG")[0][0]

@@ -26,6 +26,15 @@ function cargoSelectionHandling(item) {
     </details>`;
 }
 
+function cargoConsolidationDetails(status) {
+  if (!status) return "";
+  const label = status.eligible ? (status.partial ? "Some groups eligible" : "Eligible for compatible space")
+    : "Separate position required";
+  return status.reasons?.length
+    ? `<details><summary>${esc(label)}</summary>${status.reasons.map(reason => `<small>${esc(reason)}</small>`).join("")}</details>`
+    : `<small>${esc(label)}</small>`;
+}
+
 const DISPATCH_LOAD_STATES = {
   awaiting:"Awaiting inputs", calculating:"Calculating", valid:"Valid", stale:"Stale", invalid:"Invalid"
 };
@@ -57,6 +66,8 @@ function renderDispatchLoadSummary(host, {aircraft, route, state, selected, tota
       ${figure("Payload remaining", lbs(margin), "remaining")}
       ${figure("ULD positions", occupied != null ? `${occupied} occupied · ${available} available` : "—", "positions")}
     </dl>
+    ${state === "valid" && consolidation && occupied ? `<p class="dispatch-load-share">
+      Compatible occupied space · ${lbs(consolidation.compatible_lbs)} · ${preciseCube.format(consolidation.compatible_m3)} m³</p>` : ""}
     ${available === 0 && compatibleSpace ? '<p class="dispatch-load-share">Occupied ULDs may still have room for compatible cargo.</p>' : ""}`;
 }
 
