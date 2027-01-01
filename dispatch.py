@@ -692,12 +692,13 @@ def copy_empty_transfer_sheet(template):
     return result
 
 
-def attach_transfers(d, shipments, booking, *, packing_state=None):
+def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=None):
     """Put previously manifested warehouse shipments into free positions on this flight."""
     if not shipments:
         return d
+    source_problem = allocation.problem if allocation is not None else cargo_manifest.problem
     for item in shipments:
-        if problem := cargo_manifest.problem(item):
+        if problem := source_problem(item):
             raise ValueError(problem)
     rotation = (booking.get("mission") or {}).get("soc_rotation") or {}
     technical = rotation.get("stop") == "technical"
@@ -712,7 +713,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             d["deck"] = dict(d["deck"], main=main, lower=lower, main_count=len(main))
             if d.get("load_control"):
                 d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
-        buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state)
+        buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state, allocation)
     if (buildup or retained) and technical:
         d["technical_stop"] = True
     deck = d["deck"]

@@ -1,0 +1,4024 @@
+{
+  "accepted": [
+    "901-10000001",
+    "901-10000034",
+    "901-10000060",
+    "901-10000093",
+    "901-10000126",
+    "901-10000152",
+    "901-10000185",
+    "901-10000211",
+    "901-10000303",
+    "901-10000362",
+    "901-10000421",
+    "901-10000480",
+    "901-10000513",
+    "901-10000572",
+    "901-10000631",
+    "901-10000723",
+    "901-10000782",
+    "901-10000841",
+    "901-10000900",
+    "901-10000933",
+    "901-10000992",
+    "901-10001051",
+    "901-10001110",
+    "901-10001143",
+    "901-10001202",
+    "901-10001261",
+    "901-10001320",
+    "901-10001353",
+    "901-10001412",
+    "901-10000012",
+    "901-10000104"
+  ],
+  "cpu_s": 1.7491626519999999,
+  "function_calls": 3027322,
+  "functions": [
+    {
+      "calls": 1,
+      "cumulative": 1.925488,
+      "file": "app.py",
+      "function": "automatic_cargo",
+      "line": 6427,
+      "time": 0.008755
+    },
+    {
+      "calls": 640,
+      "cumulative": 1.808528,
+      "file": "app.py",
+      "function": "build_dispatch_with_transfers",
+      "line": 6581,
+      "time": 0.01103
+    },
+    {
+      "calls": 640,
+      "cumulative": 1.737043,
+      "file": "dispatch.py",
+      "function": "attach_transfers",
+      "line": 695,
+      "time": 0.031948
+    },
+    {
+      "calls": 640,
+      "cumulative": 1.338363,
+      "file": "uld_load.py",
+      "function": "build_up",
+      "line": 532,
+      "time": 0.023627
+    },
+    {
+      "calls": 2520,
+      "cumulative": 1.014979,
+      "file": "uld_load.py",
+      "function": "attempt",
+      "line": 552,
+      "time": 0.002761
+    },
+    {
+      "calls": 2520,
+      "cumulative": 1.012209,
+      "file": "uld_load.py",
+      "function": "pack",
+      "line": 501,
+      "time": 0.015434
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.662831,
+      "file": "uld_load.py",
+      "function": "fork",
+      "line": 711,
+      "time": 0.16232
+    },
+    {
+      "calls": 230476,
+      "cumulative": 0.421552,
+      "file": "copy.py",
+      "function": "deepcopy",
+      "line": 128,
+      "time": 0.264602
+    },
+    {
+      "calls": 20088,
+      "cumulative": 0.416189,
+      "file": "copy.py",
+      "function": "_deepcopy_dict",
+      "line": 227,
+      "time": 0.066395
+    },
+    {
+      "calls": 2126,
+      "cumulative": 0.332707,
+      "file": "uld_load.py",
+      "function": "add",
+      "line": 926,
+      "time": 0.040219
+    },
+    {
+      "calls": 8640,
+      "cumulative": 0.250067,
+      "file": "copy.py",
+      "function": "_deepcopy_list",
+      "line": 201,
+      "time": 0.010011
+    },
+    {
+      "calls": 2480,
+      "cumulative": 0.222265,
+      "file": "uld_load.py",
+      "function": "_existing",
+      "line": 791,
+      "time": 0.042054
+    },
+    {
+      "calls": 94099,
+      "cumulative": 0.127076,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 714,
+      "time": 0.127076
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.103984,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 725,
+      "time": 0.103984
+    },
+    {
+      "calls": 60279,
+      "cumulative": 0.101196,
+      "file": "uld_load.py",
+      "function": "_piece_limit",
+      "line": 784,
+      "time": 0.083263
+    },
+    {
+      "calls": 2439,
+      "cumulative": 0.088956,
+      "file": "cargo_manifest.py",
+      "function": "total",
+      "line": 19,
+      "time": 0.002987
+    },
+    {
+      "calls": 8610,
+      "cumulative": 0.087127,
+      "file": "~",
+      "function": "<built-in method builtins.sum>",
+      "line": 0,
+      "time": 0.026649
+    },
+    {
+      "calls": 55465,
+      "cumulative": 0.085592,
+      "file": "uld_load.py",
+      "function": "_open_space",
+      "line": 747,
+      "time": 0.037395
+    },
+    {
+      "calls": 2094,
+      "cumulative": 0.082949,
+      "file": "cargo_manifest.py",
+      "function": "problem",
+      "line": 138,
+      "time": 0.0024
+    },
+    {
+      "calls": 2094,
+      "cumulative": 0.080548,
+      "file": "cargo_manifest.py",
+      "function": "inspect",
+      "line": 57,
+      "time": 0.045123
+    },
+    {
+      "calls": 849146,
+      "cumulative": 0.067037,
+      "file": "~",
+      "function": "<method 'get' of 'dict' objects>",
+      "line": 0,
+      "time": 0.067037
+    },
+    {
+      "calls": 34717,
+      "cumulative": 0.059389,
+      "file": "cargo_manifest.py",
+      "function": "<genexpr>",
+      "line": 20,
+      "time": 0.014335
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.05423,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 724,
+      "time": 0.05423
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.054091,
+      "file": "uld_load.py",
+      "function": "prepare",
+      "line": 484,
+      "time": 0.012653
+    },
+    {
+      "calls": 71553,
+      "cumulative": 0.046475,
+      "file": "uld_load.py",
+      "function": "_hold_room",
+      "line": 732,
+      "time": 0.035686
+    },
+    {
+      "calls": 44038,
+      "cumulative": 0.045139,
+      "file": "cargo_manifest.py",
+      "function": "weight",
+      "line": 8,
+      "time": 0.042367
+    },
+    {
+      "calls": 39402,
+      "cumulative": 0.044758,
+      "file": "uld_load.py",
+      "function": "problem",
+      "line": 464,
+      "time": 0.012435
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0439,
+      "file": "cargo_network.py",
+      "function": "transfer_options",
+      "line": 359,
+      "time": 0.006104
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.035549,
+      "file": "uld_load.py",
+      "function": "prepare_sources",
+      "line": 644,
+      "time": 0.004304
+    },
+    {
+      "calls": 192540,
+      "cumulative": 0.03173,
+      "file": "~",
+      "function": "<built-in method builtins.min>",
+      "line": 0,
+      "time": 0.03173
+    },
+    {
+      "calls": 7528,
+      "cumulative": 0.026326,
+      "file": "~",
+      "function": "<built-in method builtins.any>",
+      "line": 0,
+      "time": 0.008575
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.026164,
+      "file": "~",
+      "function": "<built-in method strptime>",
+      "line": 0,
+      "time": 0.001025
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.023965,
+      "file": "_strptime.py",
+      "function": "_strptime_datetime",
+      "line": 564,
+      "time": 0.002028
+    },
+    {
+      "calls": 347755,
+      "cumulative": 0.023921,
+      "file": "~",
+      "function": "<built-in method builtins.id>",
+      "line": 0,
+      "time": 0.023921
+    },
+    {
+      "calls": 1281,
+      "cumulative": 0.022783,
+      "file": "__init__.py",
+      "function": "loads",
+      "line": 299,
+      "time": 0.00156
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.022277,
+      "file": "copy.py",
+      "function": "copy",
+      "line": 66,
+      "time": 0.008169
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.021937,
+      "file": "_strptime.py",
+      "function": "_strptime",
+      "line": 309,
+      "time": 0.010013
+    },
+    {
+      "calls": 1281,
+      "cumulative": 0.020893,
+      "file": "decoder.py",
+      "function": "decode",
+      "line": 332,
+      "time": 0.002893
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.020242,
+      "file": "dispatch.py",
+      "function": "generate",
+      "line": 259,
+      "time": 0.000158
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.019903,
+      "file": "shipments.py",
+      "function": "add",
+      "line": 142,
+      "time": 5.8e-05
+    },
+    {
+      "calls": 11148,
+      "cumulative": 0.017841,
+      "file": "uld_load.py",
+      "function": "_fits",
+      "line": 742,
+      "time": 0.009021
+    },
+    {
+      "calls": 28728,
+      "cumulative": 0.017157,
+      "file": "copy.py",
+      "function": "_keep_alive",
+      "line": 243,
+      "time": 0.012987
+    },
+    {
+      "calls": 1281,
+      "cumulative": 0.015822,
+      "file": "decoder.py",
+      "function": "raw_decode",
+      "line": 343,
+      "time": 0.015822
+    },
+    {
+      "calls": 4,
+      "cumulative": 0.014603,
+      "file": "shipments.py",
+      "function": "region",
+      "line": 46,
+      "time": 0.000182
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.014535,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 719,
+      "time": 0.006715
+    },
+    {
+      "calls": 12,
+      "cumulative": 0.01442,
+      "file": "shipments.py",
+      "function": "airports",
+      "line": 34,
+      "time": 1.8e-05
+    },
+    {
+      "calls": 4070,
+      "cumulative": 0.013836,
+      "file": "dispatch.py",
+      "function": "<lambda>",
+      "line": 826,
+      "time": 0.002233
+    },
+    {
+      "calls": 7943,
+      "cumulative": 0.013396,
+      "file": "cargo_manifest.py",
+      "function": "positive",
+      "line": 48,
+      "time": 0.004332
+    },
+    {
+      "calls": 201748,
+      "cumulative": 0.013389,
+      "file": "copy.py",
+      "function": "_deepcopy_atomic",
+      "line": 182,
+      "time": 0.013389
+    },
+    {
+      "calls": 140139,
+      "cumulative": 0.013215,
+      "file": "~",
+      "function": "<method 'setdefault' of 'dict' objects>",
+      "line": 0,
+      "time": 0.013215
+    },
+    {
+      "calls": 2126,
+      "cumulative": 0.013116,
+      "file": "uld_transfer.py",
+      "function": "recorded_onward",
+      "line": 8,
+      "time": 0.012098
+    },
+    {
+      "calls": 496,
+      "cumulative": 0.012862,
+      "file": "uld_load.py",
+      "function": "_place",
+      "line": 863,
+      "time": 0.005277
+    },
+    {
+      "calls": 4929,
+      "cumulative": 0.012835,
+      "file": "~",
+      "function": "<method 'strftime' of 'datetime.date' objects>",
+      "line": 0,
+      "time": 0.012835
+    },
+    {
+      "calls": 70,
+      "cumulative": 0.012731,
+      "file": "uld_load.py",
+      "function": "better_than",
+      "line": 755,
+      "time": 0.000111
+    },
+    {
+      "calls": 140,
+      "cumulative": 0.01262,
+      "file": "uld_load.py",
+      "function": "metrics",
+      "line": 756,
+      "time": 0.000264
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.011975,
+      "file": "uld_load.py",
+      "function": "shipment_codes",
+      "line": 152,
+      "time": 0.002631
+    },
+    {
+      "calls": 140,
+      "cumulative": 0.011558,
+      "file": "uld_load.py",
+      "function": "within_payload",
+      "line": 769,
+      "time": 0.00011
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.010553,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 718,
+      "time": 0.010553
+    },
+    {
+      "calls": 43,
+      "cumulative": 0.009576,
+      "file": "shipments.py",
+      "function": "timeline",
+      "line": 309,
+      "time": 0.001483
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.009207,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 712,
+      "time": 0.009207
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.008876,
+      "file": "cargo_network.py",
+      "function": "shipment_data",
+      "line": 617,
+      "time": 0.000487
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.008874,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 711,
+      "time": 0.005564
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.008785,
+      "file": "copy.py",
+      "function": "_reconstruct",
+      "line": 259,
+      "time": 0.004075
+    },
+    {
+      "calls": 2110,
+      "cumulative": 0.007821,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 719,
+      "time": 0.007821
+    },
+    {
+      "calls": 915,
+      "cumulative": 0.007222,
+      "file": "uld_load.py",
+      "function": "shares",
+      "line": 104,
+      "time": 0.003868
+    },
+    {
+      "calls": 6517,
+      "cumulative": 0.007132,
+      "file": "cargo_manifest.py",
+      "function": "pounds",
+      "line": 15,
+      "time": 0.005462
+    },
+    {
+      "calls": 668,
+      "cumulative": 0.007055,
+      "file": "uld_load.py",
+      "function": "restriction",
+      "line": 189,
+      "time": 0.004763
+    },
+    {
+      "calls": 859,
+      "cumulative": 0.006971,
+      "file": "_strptime.py",
+      "function": "_getlang",
+      "line": 26,
+      "time": 0.000711
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.006747,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 548,
+      "time": 0.006747
+    },
+    {
+      "calls": 859,
+      "cumulative": 0.006261,
+      "file": "locale.py",
+      "function": "getlocale",
+      "line": 594,
+      "time": 0.002453
+    },
+    {
+      "calls": 20021,
+      "cumulative": 0.006243,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 540,
+      "time": 0.004908
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.006064,
+      "file": "uld_transfer.py",
+      "function": "arriving_groups",
+      "line": 45,
+      "time": 0.004811
+    },
+    {
+      "calls": 3584,
+      "cumulative": 0.006055,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 770,
+      "time": 0.004933
+    },
+    {
+      "calls": 74363,
+      "cumulative": 0.006025,
+      "file": "~",
+      "function": "<method 'append' of 'list' objects>",
+      "line": 0,
+      "time": 0.006025
+    },
+    {
+      "calls": 192,
+      "cumulative": 0.0052,
+      "file": "uld_load.py",
+      "function": "_open",
+      "line": 823,
+      "time": 0.002165
+    },
+    {
+      "calls": 2588,
+      "cumulative": 0.005197,
+      "file": "uld_load.py",
+      "function": "handling_code_set",
+      "line": 144,
+      "time": 0.002718
+    },
+    {
+      "calls": 56478,
+      "cumulative": 0.004778,
+      "file": "~",
+      "function": "<built-in method builtins.isinstance>",
+      "line": 0,
+      "time": 0.004778
+    },
+    {
+      "calls": 668,
+      "cumulative": 0.004536,
+      "file": "uld_load.py",
+      "function": "source_codes",
+      "line": 163,
+      "time": 0.001704
+    },
+    {
+      "calls": 39505,
+      "cumulative": 0.004534,
+      "file": "~",
+      "function": "<method 'startswith' of 'str' objects>",
+      "line": 0,
+      "time": 0.004534
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.004288,
+      "file": "shipments.py",
+      "function": "<dictcomp>",
+      "line": 40,
+      "time": 0.004288
+    },
+    {
+      "calls": 26,
+      "cumulative": 0.003803,
+      "file": "__init__.py",
+      "function": "compile",
+      "line": 225,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 26,
+      "cumulative": 0.00379,
+      "file": "__init__.py",
+      "function": "_compile",
+      "line": 272,
+      "time": 0.000115
+    },
+    {
+      "calls": 21600,
+      "cumulative": 0.003719,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 603,
+      "time": 0.003719
+    },
+    {
+      "calls": 19,
+      "cumulative": 0.003502,
+      "file": "_compiler.py",
+      "function": "compile",
+      "line": 740,
+      "time": 6.4e-05
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.00348,
+      "file": "uld_load.py",
+      "function": "begin",
+      "line": 474,
+      "time": 0.000423
+    },
+    {
+      "calls": 2268,
+      "cumulative": 0.003456,
+      "file": "~",
+      "function": "<method 'update' of 'dict' objects>",
+      "line": 0,
+      "time": 0.003456
+    },
+    {
+      "calls": 20021,
+      "cumulative": 0.003318,
+      "file": "app.py",
+      "function": "<genexpr>",
+      "line": 6588,
+      "time": 0.003318
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.003308,
+      "file": "shipments.py",
+      "function": "sector_for",
+      "line": 119,
+      "time": 3.2e-05
+    },
+    {
+      "calls": 859,
+      "cumulative": 0.003288,
+      "file": "locale.py",
+      "function": "_parse_localename",
+      "line": 479,
+      "time": 0.001044
+    },
+    {
+      "calls": 30752,
+      "cumulative": 0.00328,
+      "file": "~",
+      "function": "<method 'items' of 'dict' objects>",
+      "line": 0,
+      "time": 0.00328
+    },
+    {
+      "calls": 74,
+      "cumulative": 0.00326,
+      "file": "shipments.py",
+      "function": "<genexpr>",
+      "line": 127,
+      "time": 3.5e-05
+    },
+    {
+      "calls": 56,
+      "cumulative": 0.003225,
+      "file": "dispatch.py",
+      "function": "keyword_hit",
+      "line": 131,
+      "time": 4.8e-05
+    },
+    {
+      "calls": 813,
+      "cumulative": 0.003207,
+      "file": "shipments.py",
+      "function": "_t",
+      "line": 305,
+      "time": 0.001446
+    },
+    {
+      "calls": 3419,
+      "cumulative": 0.003197,
+      "file": "~",
+      "function": "<method 'match' of 're.Pattern' objects>",
+      "line": 0,
+      "time": 0.003197
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.003182,
+      "file": "cargo_network.py",
+      "function": "waiting_transfers",
+      "line": 319,
+      "time": 1e-05
+    },
+    {
+      "calls": 17,
+      "cumulative": 0.003132,
+      "file": "dispatch.py",
+      "function": "_keyword_pattern",
+      "line": 124,
+      "time": 2.5e-05
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.003057,
+      "file": "~",
+      "function": "<method 'clear' of 'dict' objects>",
+      "line": 0,
+      "time": 0.003057
+    },
+    {
+      "calls": 32400,
+      "cumulative": 0.002772,
+      "file": "~",
+      "function": "<built-in method math.isfinite>",
+      "line": 0,
+      "time": 0.002772
+    },
+    {
+      "calls": 24156,
+      "cumulative": 0.002762,
+      "file": "~",
+      "function": "<built-in method builtins.len>",
+      "line": 0,
+      "time": 0.002734
+    },
+    {
+      "calls": 2409,
+      "cumulative": 0.002762,
+      "file": "dispatch.py",
+      "function": "__init__",
+      "line": 652,
+      "time": 0.002762
+    },
+    {
+      "calls": 62,
+      "cumulative": 0.002722,
+      "file": "volume.py",
+      "function": "consignment",
+      "line": 20,
+      "time": 0.000411
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.002709,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 652,
+      "time": 0.001849
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.002636,
+      "file": "cargo_network.py",
+      "function": "automatic_progress",
+      "line": 294,
+      "time": 0.001712
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.002589,
+      "file": "~",
+      "function": "<method '__reduce_ex__' of 'object' objects>",
+      "line": 0,
+      "time": 0.002583
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.002414,
+      "file": "cargo_network.py",
+      "function": "sector_connections",
+      "line": 107,
+      "time": 0.001466
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.002283,
+      "file": "uld_load.py",
+      "function": "open_space_allows",
+      "line": 255,
+      "time": 0.001551
+    },
+    {
+      "calls": 859,
+      "cumulative": 0.002244,
+      "file": "locale.py",
+      "function": "normalize",
+      "line": 396,
+      "time": 0.001459
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.002225,
+      "file": "~",
+      "function": "<method 'fetchall' of 'sqlite3.Cursor' objects>",
+      "line": 0,
+      "time": 0.002225
+    },
+    {
+      "calls": 915,
+      "cumulative": 0.002208,
+      "file": "~",
+      "function": "<method 'as_tuple' of 'decimal.Decimal' objects>",
+      "line": 0,
+      "time": 0.001284
+    },
+    {
+      "calls": 19,
+      "cumulative": 0.002175,
+      "file": "_parser.py",
+      "function": "parse",
+      "line": 979,
+      "time": 4.7e-05
+    },
+    {
+      "calls": 641,
+      "cumulative": 0.002149,
+      "file": "dispatch.py",
+      "function": "uses_buildup",
+      "line": 676,
+      "time": 0.001622
+    },
+    {
+      "calls": 10418,
+      "cumulative": 0.002116,
+      "file": "cargo_manifest.py",
+      "function": "piece_count",
+      "line": 53,
+      "time": 0.002116
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.002084,
+      "file": "copyreg.py",
+      "function": "__newobj__",
+      "line": 104,
+      "time": 0.001289
+    },
+    {
+      "calls": 74,
+      "cumulative": 0.002081,
+      "file": "_parser.py",
+      "function": "_parse_sub",
+      "line": 456,
+      "time": 0.000196
+    },
+    {
+      "calls": 106,
+      "cumulative": 0.002015,
+      "file": "_parser.py",
+      "function": "_parse",
+      "line": 516,
+      "time": 0.000785
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.002008,
+      "file": "app.py",
+      "function": "<listcomp>",
+      "line": 6583,
+      "time": 0.002008
+    },
+    {
+      "calls": 1673,
+      "cumulative": 0.002001,
+      "file": "~",
+      "function": "<method 'replace' of 'datetime.datetime' objects>",
+      "line": 0,
+      "time": 0.002001
+    },
+    {
+      "calls": 5720,
+      "cumulative": 0.001959,
+      "file": "uld_load.py",
+      "function": "loaded_weight",
+      "line": 287,
+      "time": 0.001543
+    },
+    {
+      "calls": 1898,
+      "cumulative": 0.001925,
+      "file": "~",
+      "function": "<built-in method builtins.sorted>",
+      "line": 0,
+      "time": 0.001347
+    },
+    {
+      "calls": 196,
+      "cumulative": 0.00188,
+      "file": "random.py",
+      "function": "__init__",
+      "line": 119,
+      "time": 0.000132
+    },
+    {
+      "calls": 196,
+      "cumulative": 0.001748,
+      "file": "random.py",
+      "function": "seed",
+      "line": 128,
+      "time": 0.000688
+    },
+    {
+      "calls": 4843,
+      "cumulative": 0.00172,
+      "file": "~",
+      "function": "<built-in method builtins.getattr>",
+      "line": 0,
+      "time": 0.00172
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.00172,
+      "file": "cargo_network.py",
+      "function": "allocation_problem",
+      "line": 174,
+      "time": 0.000668
+    },
+    {
+      "calls": 6517,
+      "cumulative": 0.00167,
+      "file": "~",
+      "function": "<method 'to_integral_value' of 'decimal.Decimal' objects>",
+      "line": 0,
+      "time": 0.00167
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.001659,
+      "file": "dispatch.py",
+      "function": "copy_empty_transfer_sheet",
+      "line": 685,
+      "time": 0.001526
+    },
+    {
+      "calls": 1176,
+      "cumulative": 0.001636,
+      "file": "uld_load.py",
+      "function": "_sharing_group",
+      "line": 248,
+      "time": 0.001329
+    },
+    {
+      "calls": 41,
+      "cumulative": 0.001622,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 632,
+      "time": 0.001622
+    },
+    {
+      "calls": 5209,
+      "cumulative": 0.001591,
+      "file": "cargo_manifest.py",
+      "function": "<genexpr>",
+      "line": 126,
+      "time": 0.001386
+    },
+    {
+      "calls": 31,
+      "cumulative": 0.001409,
+      "file": "uld_load.py",
+      "function": "accept",
+      "line": 478,
+      "time": 8.8e-05
+    },
+    {
+      "calls": 674,
+      "cumulative": 0.001296,
+      "file": "~",
+      "function": "<built-in method builtins.all>",
+      "line": 0,
+      "time": 0.000374
+    },
+    {
+      "calls": 3,
+      "cumulative": 0.001277,
+      "file": "pathlib.py",
+      "function": "read_text",
+      "line": 1053,
+      "time": 1.7e-05
+    },
+    {
+      "calls": 19,
+      "cumulative": 0.001229,
+      "file": "_compiler.py",
+      "function": "_code",
+      "line": 573,
+      "time": 5.8e-05
+    },
+    {
+      "calls": 3030,
+      "cumulative": 0.001215,
+      "file": "~",
+      "function": "<built-in method __new__ of type object at 0x55e1ad2a0c90>",
+      "line": 0,
+      "time": 0.001215
+    },
+    {
+      "calls": 3896,
+      "cumulative": 0.001189,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 147,
+      "time": 0.001028
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.001174,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_find_and_load",
+      "line": 1165,
+      "time": 1.2e-05
+    },
+    {
+      "calls": 11148,
+      "cumulative": 0.001169,
+      "file": "uld_load.py",
+      "function": "dimension_fits",
+      "line": 1010,
+      "time": 0.001169
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.001152,
+      "file": "~",
+      "function": "<method 'read' of '_io.TextIOWrapper' objects>",
+      "line": 0,
+      "time": 0.000648
+    },
+    {
+      "calls": 3,
+      "cumulative": 0.001128,
+      "file": "~",
+      "function": "<method 'execute' of 'sqlite3.Connection' objects>",
+      "line": 0,
+      "time": 0.001114
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.001127,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_find_and_load_unlocked",
+      "line": 1120,
+      "time": 2.4e-05
+    },
+    {
+      "calls": 8138,
+      "cumulative": 0.001004,
+      "file": "~",
+      "function": "<method 'add' of 'set' objects>",
+      "line": 0,
+      "time": 0.001004
+    },
+    {
+      "calls": 568,
+      "cumulative": 0.001001,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 954,
+      "time": 0.001001
+    },
+    {
+      "calls": 1280,
+      "cumulative": 0.000999,
+      "file": "cargo_network.py",
+      "function": "external_custody",
+      "line": 139,
+      "time": 0.000737
+    },
+    {
+      "calls": 1179,
+      "cumulative": 0.000995,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 856,
+      "time": 0.000488
+    },
+    {
+      "calls": 6750,
+      "cumulative": 0.000948,
+      "file": "~",
+      "function": "<method 'upper' of 'str' objects>",
+      "line": 0,
+      "time": 0.000948
+    },
+    {
+      "calls": 1009,
+      "cumulative": 0.000938,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 867,
+      "time": 0.000531
+    },
+    {
+      "calls": 144,
+      "cumulative": 0.000927,
+      "file": "_compiler.py",
+      "function": "_compile",
+      "line": 37,
+      "time": 0.000464
+    },
+    {
+      "calls": 915,
+      "cumulative": 0.000924,
+      "file": "<string>",
+      "function": "<lambda>",
+      "line": 1,
+      "time": 0.000503
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000918,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_load_unlocked",
+      "line": 666,
+      "time": 6e-06
+    },
+    {
+      "calls": 1280,
+      "cumulative": 0.000909,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 708,
+      "time": 0.000487
+    },
+    {
+      "calls": 41,
+      "cumulative": 0.000908,
+      "file": "dispatch.py",
+      "function": "offload",
+      "line": 583,
+      "time": 0.00015
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.00087,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "exec_module",
+      "line": 934,
+      "time": 8e-06
+    },
+    {
+      "calls": 2557,
+      "cumulative": 0.000853,
+      "file": "~",
+      "function": "<method 'index' of 'list' objects>",
+      "line": 0,
+      "time": 0.000853
+    },
+    {
+      "calls": 192,
+      "cumulative": 0.000842,
+      "file": "dispatch.py",
+      "function": "_unit_id",
+      "line": 47,
+      "time": 0.000163
+    },
+    {
+      "calls": 2665,
+      "cumulative": 0.000826,
+      "file": "~",
+      "function": "<built-in method builtins.max>",
+      "line": 0,
+      "time": 0.00077
+    },
+    {
+      "calls": 814,
+      "cumulative": 0.000811,
+      "file": "dispatch.py",
+      "function": "<setcomp>",
+      "line": 803,
+      "time": 0.000811
+    },
+    {
+      "calls": 196,
+      "cumulative": 0.000785,
+      "file": "~",
+      "function": "<function Random.seed at 0x7fd3946e4ae0>",
+      "line": 0,
+      "time": 0.000785
+    },
+    {
+      "calls": 41,
+      "cumulative": 0.000732,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 591,
+      "time": 0.000251
+    },
+    {
+      "calls": 644,
+      "cumulative": 0.000727,
+      "file": "uld_load.py",
+      "function": "commercial_unload",
+      "line": 639,
+      "time": 0.000574
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.000696,
+      "file": "~",
+      "function": "<method 'groupdict' of 're.Match' objects>",
+      "line": 0,
+      "time": 0.000696
+    },
+    {
+      "calls": 194,
+      "cumulative": 0.000694,
+      "file": "random.py",
+      "function": "randrange",
+      "line": 284,
+      "time": 0.000261
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.000648,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_call_with_frames_removed",
+      "line": 233,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000644,
+      "file": "~",
+      "function": "<built-in method builtins.exec>",
+      "line": 0,
+      "time": 4e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.00064,
+      "file": "_strptime.py",
+      "function": "<module>",
+      "line": 1,
+      "time": 2.3e-05
+    },
+    {
+      "calls": 668,
+      "cumulative": 0.000639,
+      "file": "uld_load.py",
+      "function": "<setcomp>",
+      "line": 168,
+      "time": 0.000498
+    },
+    {
+      "calls": 6234,
+      "cumulative": 0.000628,
+      "file": "~",
+      "function": "<method 'strip' of 'str' objects>",
+      "line": 0,
+      "time": 0.000628
+    },
+    {
+      "calls": 1765,
+      "cumulative": 0.00062,
+      "file": "~",
+      "function": "<method 'lower' of 'str' objects>",
+      "line": 0,
+      "time": 0.00062
+    },
+    {
+      "calls": 41,
+      "cumulative": 0.000611,
+      "file": "dispatch.py",
+      "function": "<setcomp>",
+      "line": 869,
+      "time": 0.000453
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000582,
+      "file": "_strptime.py",
+      "function": "__init__",
+      "line": 173,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 1009,
+      "cumulative": 0.000578,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 861,
+      "time": 0.000377
+    },
+    {
+      "calls": 3202,
+      "cumulative": 0.000566,
+      "file": "~",
+      "function": "<method 'get' of '_contextvars.ContextVar' objects>",
+      "line": 0,
+      "time": 0.000566
+    },
+    {
+      "calls": 31,
+      "cumulative": 0.00056,
+      "file": "shipments.py",
+      "function": "enrich",
+      "line": 490,
+      "time": 7.5e-05
+    },
+    {
+      "calls": 688,
+      "cumulative": 0.00056,
+      "file": "uld_load.py",
+      "function": "_consume",
+      "line": 735,
+      "time": 0.000504
+    },
+    {
+      "calls": 814,
+      "cumulative": 0.000553,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 804,
+      "time": 0.000553
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000548,
+      "file": "_strptime.py",
+      "function": "compile",
+      "line": 261,
+      "time": 1e-06
+    },
+    {
+      "calls": 359,
+      "cumulative": 0.000544,
+      "file": "uld_load.py",
+      "function": "native_warehouse_order",
+      "line": 176,
+      "time": 0.000415
+    },
+    {
+      "calls": 859,
+      "cumulative": 0.00052,
+      "file": "~",
+      "function": "<built-in method _locale.setlocale>",
+      "line": 0,
+      "time": 0.00052
+    },
+    {
+      "calls": 2593,
+      "cumulative": 0.000518,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 807,
+      "time": 0.000518
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000503,
+      "file": "<frozen codecs>",
+      "function": "decode",
+      "line": 319,
+      "time": 4e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0005,
+      "file": "~",
+      "function": "<built-in method _codecs.utf_8_decode>",
+      "line": 0,
+      "time": 0.0005
+    },
+    {
+      "calls": 1706,
+      "cumulative": 0.000494,
+      "file": "cargo_network.py",
+      "function": "<genexpr>",
+      "line": 411,
+      "time": 0.000395
+    },
+    {
+      "calls": 1138,
+      "cumulative": 0.000481,
+      "file": "dispatch.py",
+      "function": "unit_key",
+      "line": 640,
+      "time": 0.00041
+    },
+    {
+      "calls": 62,
+      "cumulative": 0.00047,
+      "file": "volume.py",
+      "function": "<listcomp>",
+      "line": 26,
+      "time": 0.000306
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.00046,
+      "file": "cargo_network.py",
+      "function": "service_customer",
+      "line": 169,
+      "time": 0.000328
+    },
+    {
+      "calls": 3419,
+      "cumulative": 0.000439,
+      "file": "~",
+      "function": "<method 'end' of 're.Match' objects>",
+      "line": 0,
+      "time": 0.000439
+    },
+    {
+      "calls": 527,
+      "cumulative": 0.000424,
+      "file": "shipments.py",
+      "function": "<genexpr>",
+      "line": 494,
+      "time": 0.000141
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.000422,
+      "file": "uld_load.py",
+      "function": "buildup_evidence",
+      "line": 183,
+      "time": 0.000288
+    },
+    {
+      "calls": 41,
+      "cumulative": 0.000419,
+      "file": "app.py",
+      "function": "<dictcomp>",
+      "line": 6636,
+      "time": 0.000297
+    },
+    {
+      "calls": 211,
+      "cumulative": 0.000408,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 862,
+      "time": 0.000305
+    },
+    {
+      "calls": 2593,
+      "cumulative": 0.000407,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 806,
+      "time": 0.000407
+    },
+    {
+      "calls": 578,
+      "cumulative": 0.000405,
+      "file": "~",
+      "function": "<method 'quantize' of 'decimal.Decimal' objects>",
+      "line": 0,
+      "time": 0.000405
+    },
+    {
+      "calls": 3584,
+      "cumulative": 0.000399,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 758,
+      "time": 0.000399
+    },
+    {
+      "calls": 211,
+      "cumulative": 0.000394,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 868,
+      "time": 0.000236
+    },
+    {
+      "calls": 41,
+      "cumulative": 0.000394,
+      "file": "dispatch.py",
+      "function": "<setcomp>",
+      "line": 728,
+      "time": 0.000327
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.000383,
+      "file": "cargo_network.py",
+      "function": "retained_deadline",
+      "line": 698,
+      "time": 0.000208
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.000378,
+      "file": "shipments.py",
+      "function": "<genexpr>",
+      "line": 319,
+      "time": 0.000378
+    },
+    {
+      "calls": 194,
+      "cumulative": 0.000378,
+      "file": "random.py",
+      "function": "_randbelow_with_getrandbits",
+      "line": 235,
+      "time": 0.00022
+    },
+    {
+      "calls": 1179,
+      "cumulative": 0.000375,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 866,
+      "time": 0.000288
+    },
+    {
+      "calls": 2125,
+      "cumulative": 0.000365,
+      "file": "~",
+      "function": "<built-in method builtins.hasattr>",
+      "line": 0,
+      "time": 0.000365
+    },
+    {
+      "calls": 43,
+      "cumulative": 0.000353,
+      "file": "uld_load.py",
+      "function": "room",
+      "line": 1002,
+      "time": 0.0001
+    },
+    {
+      "calls": 2114,
+      "cumulative": 0.000306,
+      "file": "~",
+      "function": "<built-in method builtins.issubclass>",
+      "line": 0,
+      "time": 0.000306
+    },
+    {
+      "calls": 1714,
+      "cumulative": 0.0003,
+      "file": "~",
+      "function": "<method 'toordinal' of 'datetime.date' objects>",
+      "line": 0,
+      "time": 0.0003
+    },
+    {
+      "calls": 496,
+      "cumulative": 0.000283,
+      "file": "shipments.py",
+      "function": "<lambda>",
+      "line": 493,
+      "time": 0.000168
+    },
+    {
+      "calls": 1280,
+      "cumulative": 0.000268,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 261,
+      "time": 0.000268
+    },
+    {
+      "calls": 4,
+      "cumulative": 0.000265,
+      "file": "_strptime.py",
+      "function": "pattern",
+      "line": 238,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 148,
+      "cumulative": 0.00026,
+      "file": "_parser.py",
+      "function": "getwidth",
+      "line": 178,
+      "time": 0.000214
+    },
+    {
+      "calls": 830,
+      "cumulative": 0.000259,
+      "file": "_parser.py",
+      "function": "__getitem__",
+      "line": 168,
+      "time": 0.000203
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.000248,
+      "file": "app.py",
+      "function": "<lambda>",
+      "line": 6445,
+      "time": 0.000121
+    },
+    {
+      "calls": 575,
+      "cumulative": 0.000245,
+      "file": "_parser.py",
+      "function": "get",
+      "line": 261,
+      "time": 0.000128
+    },
+    {
+      "calls": 3,
+      "cumulative": 0.000242,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 1005,
+      "time": 6e-06
+    },
+    {
+      "calls": 19,
+      "cumulative": 0.000241,
+      "file": "_compiler.py",
+      "function": "_compile_info",
+      "line": 511,
+      "time": 5.4e-05
+    },
+    {
+      "calls": 859,
+      "cumulative": 0.000239,
+      "file": "~",
+      "function": "<method '__exit__' of '_thread.lock' objects>",
+      "line": 0,
+      "time": 0.000239
+    },
+    {
+      "calls": 3,
+      "cumulative": 0.000236,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 1005,
+      "time": 3.3e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000235,
+      "file": "uld_load.py",
+      "function": "compartment_limits",
+      "line": 335,
+      "time": 8.5e-05
+    },
+    {
+      "calls": 62,
+      "cumulative": 0.000229,
+      "file": "volume.py",
+      "function": "<setcomp>",
+      "line": 27,
+      "time": 0.000173
+    },
+    {
+      "calls": 855,
+      "cumulative": 0.000228,
+      "file": "shipments.py",
+      "function": "<genexpr>",
+      "line": 328,
+      "time": 0.000228
+    },
+    {
+      "calls": 1433,
+      "cumulative": 0.00022,
+      "file": "~",
+      "function": "<method 'values' of 'dict' objects>",
+      "line": 0,
+      "time": 0.00022
+    },
+    {
+      "calls": 2010,
+      "cumulative": 0.000218,
+      "file": "~",
+      "function": "<method 'pop' of 'dict' objects>",
+      "line": 0,
+      "time": 0.000218
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000217,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "get_code",
+      "line": 1007,
+      "time": 1.5e-05
+    },
+    {
+      "calls": 814,
+      "cumulative": 0.000208,
+      "file": "shipments.py",
+      "function": "<lambda>",
+      "line": 353,
+      "time": 0.00016
+    },
+    {
+      "calls": 4,
+      "cumulative": 0.000206,
+      "file": "uld_load.py",
+      "function": "create",
+      "line": 553,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000205,
+      "file": "_strptime.py",
+      "function": "__init__",
+      "line": 49,
+      "time": 1e-05
+    },
+    {
+      "calls": 322,
+      "cumulative": 0.000201,
+      "file": "~",
+      "function": "<built-in method builtins.round>",
+      "line": 0,
+      "time": 0.000201
+    },
+    {
+      "calls": 48,
+      "cumulative": 0.000197,
+      "file": "_compiler.py",
+      "function": "_optimize_charset",
+      "line": 243,
+      "time": 0.000151
+    },
+    {
+      "calls": 4,
+      "cumulative": 0.000194,
+      "file": "uld_load.py",
+      "function": "__init__",
+      "line": 671,
+      "time": 4.8e-05
+    },
+    {
+      "calls": 303,
+      "cumulative": 0.000193,
+      "file": "~",
+      "function": "<method 'scaleb' of 'decimal.Decimal' objects>",
+      "line": 0,
+      "time": 0.000193
+    },
+    {
+      "calls": 62,
+      "cumulative": 0.000191,
+      "file": "volume.py",
+      "function": "<listcomp>",
+      "line": 28,
+      "time": 0.000136
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000188,
+      "file": "uld_load.py",
+      "function": "snapshot",
+      "line": 326,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000185,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_find_spec",
+      "line": 1054,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000185,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 327,
+      "time": 2.6e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000171,
+      "file": "cargo_network.py",
+      "function": "<listcomp>",
+      "line": 447,
+      "time": 0.000128
+    },
+    {
+      "calls": 768,
+      "cumulative": 0.000168,
+      "file": "_parser.py",
+      "function": "__next",
+      "line": 240,
+      "time": 0.000168
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000159,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "find_spec",
+      "line": 1499,
+      "time": 3e-06
+    },
+    {
+      "calls": 48,
+      "cumulative": 0.000159,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 328,
+      "time": 5.8e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000156,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_get_spec",
+      "line": 1467,
+      "time": 1.6e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000154,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 629,
+      "time": 2e-06
+    },
+    {
+      "calls": 1179,
+      "cumulative": 0.000148,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 860,
+      "time": 0.000148
+    },
+    {
+      "calls": 38,
+      "cumulative": 0.000146,
+      "file": "enum.py",
+      "function": "__and__",
+      "line": 1525,
+      "time": 5.1e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000144,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_compile_bytecode",
+      "line": 727,
+      "time": 5e-06
+    },
+    {
+      "calls": 814,
+      "cumulative": 0.000144,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 819,
+      "time": 0.000144
+    },
+    {
+      "calls": 1179,
+      "cumulative": 0.00014,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 859,
+      "time": 0.00014
+    },
+    {
+      "calls": 21,
+      "cumulative": 0.00014,
+      "file": "_parser.py",
+      "function": "closegroup",
+      "line": 98,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 282,
+      "cumulative": 0.000138,
+      "file": "~",
+      "function": "<method 'getrandbits' of '_random.Random' objects>",
+      "line": 0,
+      "time": 0.000138
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000137,
+      "file": "~",
+      "function": "<built-in method marshal.loads>",
+      "line": 0,
+      "time": 0.000137
+    },
+    {
+      "calls": 855,
+      "cumulative": 0.000136,
+      "file": "shipments.py",
+      "function": "<genexpr>",
+      "line": 338,
+      "time": 0.000136
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000135,
+      "file": "uld_load.py",
+      "function": "narrow_position_order",
+      "line": 661,
+      "time": 2e-06
+    },
+    {
+      "calls": 1054,
+      "cumulative": 0.000135,
+      "file": "volume.py",
+      "function": "<genexpr>",
+      "line": 29,
+      "time": 0.000135
+    },
+    {
+      "calls": 43,
+      "cumulative": 0.000134,
+      "file": "~",
+      "function": "<method 'sort' of 'list' objects>",
+      "line": 0,
+      "time": 8.7e-05
+    },
+    {
+      "calls": 5,
+      "cumulative": 0.000134,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "find_spec",
+      "line": 1607,
+      "time": 4.2e-05
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.000128,
+      "file": "cargo_network.py",
+      "function": "release_priority",
+      "line": 284,
+      "time": 0.000128
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.000123,
+      "file": "~",
+      "function": "<method 'keys' of 'dict' objects>",
+      "line": 0,
+      "time": 0.000123
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000121,
+      "file": "uld_load.py",
+      "function": "profile",
+      "line": 51,
+      "time": 6.1e-05
+    },
+    {
+      "calls": 48,
+      "cumulative": 0.00012,
+      "file": "uld_load.py",
+      "function": "<lambda>",
+      "line": 662,
+      "time": 4.2e-05
+    },
+    {
+      "calls": 43,
+      "cumulative": 0.000118,
+      "file": "shipments.py",
+      "function": "<listcomp>",
+      "line": 360,
+      "time": 0.000118
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.000117,
+      "file": "cargo_network.py",
+      "function": "revised_dispatch",
+      "line": 134,
+      "time": 8e-06
+    },
+    {
+      "calls": 32,
+      "cumulative": 0.000111,
+      "file": "volume.py",
+      "function": "effective_capacity_m3",
+      "line": 137,
+      "time": 4.1e-05
+    },
+    {
+      "calls": 350,
+      "cumulative": 0.000111,
+      "file": "_parser.py",
+      "function": "match",
+      "line": 256,
+      "time": 7e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.00011,
+      "file": "app.py",
+      "function": "<lambda>",
+      "line": 8790,
+      "time": 1.1e-05
+    },
+    {
+      "calls": 640,
+      "cumulative": 0.000109,
+      "file": "cargo_network.py",
+      "function": "valid_deadline",
+      "line": 658,
+      "time": 0.000109
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.000103,
+      "file": "app.py",
+      "function": "scheduled_connectivity",
+      "line": 1619,
+      "time": 5.2e-05
+    },
+    {
+      "calls": 382,
+      "cumulative": 0.000103,
+      "file": "_parser.py",
+      "function": "append",
+      "line": 176,
+      "time": 7.6e-05
+    },
+    {
+      "calls": 196,
+      "cumulative": 0.000102,
+      "file": "~",
+      "function": "<method 'digest' of '_sha512.sha512' objects>",
+      "line": 0,
+      "time": 0.000102
+    },
+    {
+      "calls": 6,
+      "cumulative": 0.000102,
+      "file": "_strptime.py",
+      "function": "__seqToRE",
+      "line": 219,
+      "time": 8e-06
+    },
+    {
+      "calls": 118,
+      "cumulative": 0.000101,
+      "file": "uld_load.py",
+      "function": "group_limits",
+      "line": 83,
+      "time": 4.2e-05
+    },
+    {
+      "calls": 857,
+      "cumulative": 0.0001,
+      "file": "~",
+      "function": "<method 'weekday' of 'datetime.date' objects>",
+      "line": 0,
+      "time": 0.0001
+    },
+    {
+      "calls": 3,
+      "cumulative": 0.0001,
+      "file": "pathlib.py",
+      "function": "open",
+      "line": 1036,
+      "time": 5e-06
+    },
+    {
+      "calls": 820,
+      "cumulative": 9.7e-05,
+      "file": "~",
+      "function": "<method 'extend' of 'list' objects>",
+      "line": 0,
+      "time": 9.7e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 9.7e-05,
+      "file": "app.py",
+      "function": "settings",
+      "line": 396,
+      "time": 1.6e-05
+    },
+    {
+      "calls": 3,
+      "cumulative": 9.5e-05,
+      "file": "~",
+      "function": "<built-in method io.open>",
+      "line": 0,
+      "time": 7.4e-05
+    },
+    {
+      "calls": 38,
+      "cumulative": 9.4e-05,
+      "file": "~",
+      "function": "<method 'join' of 'str' objects>",
+      "line": 0,
+      "time": 1.6e-05
+    },
+    {
+      "calls": 41,
+      "cumulative": 8.9e-05,
+      "file": "dispatch.py",
+      "function": "_rebalance",
+      "line": 560,
+      "time": 5.8e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 8.9e-05,
+      "file": "__init__.py",
+      "function": "dumps",
+      "line": 183,
+      "time": 3e-06
+    },
+    {
+      "calls": 61,
+      "cumulative": 8.9e-05,
+      "file": "__init__.py",
+      "function": "escape",
+      "line": 253,
+      "time": 2.4e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 8.6e-05,
+      "file": "encoder.py",
+      "function": "encode",
+      "line": 183,
+      "time": 8e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 8e-05,
+      "file": "app.py",
+      "function": "load_json",
+      "line": 370,
+      "time": 1.1e-05
+    },
+    {
+      "calls": 50,
+      "cumulative": 7.8e-05,
+      "file": "_strptime.py",
+      "function": "<genexpr>",
+      "line": 234,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 46,
+      "cumulative": 7.8e-05,
+      "file": "dispatch.py",
+      "function": "main_deck_budget",
+      "line": 223,
+      "time": 6.5e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 7.7e-05,
+      "file": "encoder.py",
+      "function": "iterencode",
+      "line": 205,
+      "time": 7.7e-05
+    },
+    {
+      "calls": 41,
+      "cumulative": 7.5e-05,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 870,
+      "time": 4.9e-05
+    },
+    {
+      "calls": 32,
+      "cumulative": 7e-05,
+      "file": "volume.py",
+      "function": "capacity_m3",
+      "line": 12,
+      "time": 5.4e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 6.2e-05,
+      "file": "dispatch.py",
+      "function": "transfer_slots",
+      "line": 670,
+      "time": 6e-06
+    },
+    {
+      "calls": 61,
+      "cumulative": 6.1e-05,
+      "file": "~",
+      "function": "<method 'translate' of 'str' objects>",
+      "line": 0,
+      "time": 6.1e-05
+    },
+    {
+      "calls": 144,
+      "cumulative": 6e-05,
+      "file": "_parser.py",
+      "function": "__init__",
+      "line": 113,
+      "time": 6e-05
+    },
+    {
+      "calls": 13,
+      "cumulative": 5.9e-05,
+      "file": "uld_load.py",
+      "function": "_group_limits",
+      "line": 87,
+      "time": 3.5e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 5.9e-05,
+      "file": "_strptime.py",
+      "function": "__calc_month",
+      "line": 88,
+      "time": 2e-06
+    },
+    {
+      "calls": 8,
+      "cumulative": 5.8e-05,
+      "file": "~",
+      "function": "<method 'sub' of 're.Pattern' objects>",
+      "line": 0,
+      "time": 1.6e-05
+    },
+    {
+      "calls": 188,
+      "cumulative": 5.8e-05,
+      "file": "_parser.py",
+      "function": "tell",
+      "line": 293,
+      "time": 4.5e-05
+    },
+    {
+      "calls": 114,
+      "cumulative": 5.8e-05,
+      "file": "enum.py",
+      "function": "_get_value",
+      "line": 1507,
+      "time": 4.1e-05
+    },
+    {
+      "calls": 239,
+      "cumulative": 5.6e-05,
+      "file": "_parser.py",
+      "function": "__len__",
+      "line": 164,
+      "time": 4.2e-05
+    },
+    {
+      "calls": 582,
+      "cumulative": 5.5e-05,
+      "file": "~",
+      "function": "<built-in method _operator.index>",
+      "line": 0,
+      "time": 5.5e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 5.5e-05,
+      "file": "_strptime.py",
+      "function": "__calc_weekday",
+      "line": 80,
+      "time": 3e-06
+    },
+    {
+      "calls": 196,
+      "cumulative": 5.4e-05,
+      "file": "~",
+      "function": "<built-in method _sha512.sha512>",
+      "line": 0,
+      "time": 5.4e-05
+    },
+    {
+      "calls": 29,
+      "cumulative": 5.3e-05,
+      "file": "uld_load.py",
+      "function": "within_balance",
+      "line": 772,
+      "time": 5.1e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 5.2e-05,
+      "file": "dispatch.py",
+      "function": "position_profiles",
+      "line": 658,
+      "time": 8e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5.1e-05,
+      "file": "schedule_operations.py",
+      "function": "mode",
+      "line": 185,
+      "time": 1e-05
+    },
+    {
+      "calls": 48,
+      "cumulative": 4.8e-05,
+      "file": "_compiler.py",
+      "function": "_compile_charset",
+      "line": 216,
+      "time": 3.8e-05
+    },
+    {
+      "calls": 3,
+      "cumulative": 4.8e-05,
+      "file": "dispatch.py",
+      "function": "deck_layout",
+      "line": 251,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 199,
+      "cumulative": 4.7e-05,
+      "file": "~",
+      "function": "<built-in method from_bytes>",
+      "line": 0,
+      "time": 4.7e-05
+    },
+    {
+      "calls": 438,
+      "cumulative": 4.7e-05,
+      "file": "shipments.py",
+      "function": "<lambda>",
+      "line": 359,
+      "time": 4.7e-05
+    },
+    {
+      "calls": 56,
+      "cumulative": 4.6e-05,
+      "file": "~",
+      "function": "<method 'search' of 're.Pattern' objects>",
+      "line": 0,
+      "time": 4.6e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 4.4e-05,
+      "file": "cargo_network.py",
+      "function": "attach_commercial_ulds",
+      "line": 342,
+      "time": 3e-06
+    },
+    {
+      "calls": 26,
+      "cumulative": 4.3e-05,
+      "file": "calendar.py",
+      "function": "__getitem__",
+      "line": 60,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 8,
+      "cumulative": 4.2e-05,
+      "file": "__init__.py",
+      "function": "_subx",
+      "line": 315,
+      "time": 7e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 4.1e-05,
+      "file": "cargo_network.py",
+      "function": "<dictcomp>",
+      "line": 344,
+      "time": 4.1e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 4e-05,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "module_from_spec",
+      "line": 566,
+      "time": 5e-06
+    },
+    {
+      "calls": 14,
+      "cumulative": 4e-05,
+      "file": "calendar.py",
+      "function": "__getitem__",
+      "line": 79,
+      "time": 1e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.9e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "get_data",
+      "line": 1127,
+      "time": 7e-06
+    },
+    {
+      "calls": 40,
+      "cumulative": 3.8e-05,
+      "file": "_parser.py",
+      "function": "_uniq",
+      "line": 453,
+      "time": 2.5e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.7e-05,
+      "file": "pathlib.py",
+      "function": "__truediv__",
+      "line": 765,
+      "time": 2e-06
+    },
+    {
+      "calls": 38,
+      "cumulative": 3.7e-05,
+      "file": "enum.py",
+      "function": "__call__",
+      "line": 688,
+      "time": 2.3e-05
+    },
+    {
+      "calls": 26,
+      "cumulative": 3.6e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_join",
+      "line": 126,
+      "time": 1.4e-05
+    },
+    {
+      "calls": 7,
+      "cumulative": 3.6e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_stat",
+      "line": 140,
+      "time": 4e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.5e-05,
+      "file": "_strptime.py",
+      "function": "<listcomp>",
+      "line": 83,
+      "time": 7e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 3.5e-05,
+      "file": "dispatch.py",
+      "function": "main_positions",
+      "line": 227,
+      "time": 4e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.5e-05,
+      "file": "pathlib.py",
+      "function": "_make_child",
+      "line": 530,
+      "time": 9e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.4e-05,
+      "file": "_strptime.py",
+      "function": "__calc_date_time",
+      "line": 107,
+      "time": 2.1e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 3.4e-05,
+      "file": "__init__.py",
+      "function": "_compile_repl",
+      "line": 305,
+      "time": 9e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.3e-05,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_init_module_attrs",
+      "line": 493,
+      "time": 6e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 3.3e-05,
+      "file": "cargo_network.py",
+      "function": "eligible_sector",
+      "line": 192,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 3.2e-05,
+      "file": "~",
+      "function": "<built-in method builtins.__build_class__>",
+      "line": 0,
+      "time": 3e-05
+    },
+    {
+      "calls": 7,
+      "cumulative": 3.2e-05,
+      "file": "~",
+      "function": "<built-in method posix.stat>",
+      "line": 0,
+      "time": 3.2e-05
+    },
+    {
+      "calls": 196,
+      "cumulative": 3.1e-05,
+      "file": "~",
+      "function": "<method 'encode' of 'str' objects>",
+      "line": 0,
+      "time": 3.1e-05
+    },
+    {
+      "calls": 41,
+      "cumulative": 3.1e-05,
+      "file": "dispatch.py",
+      "function": "buildup_balance_plan",
+      "line": 542,
+      "time": 2.8e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 3.1e-05,
+      "file": "_strptime.py",
+      "function": "<listcomp>",
+      "line": 90,
+      "time": 7e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 3.1e-05,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 230,
+      "time": 3.1e-05
+    },
+    {
+      "calls": 21,
+      "cumulative": 3.1e-05,
+      "file": "_parser.py",
+      "function": "opengroup",
+      "line": 86,
+      "time": 1.8e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-05,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 664,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 21,
+      "cumulative": 3e-05,
+      "file": "_parser.py",
+      "function": "__init__",
+      "line": 231,
+      "time": 2e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 2.7e-05,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__enter__",
+      "line": 169,
+      "time": 5e-06
+    },
+    {
+      "calls": 19,
+      "cumulative": 2.7e-05,
+      "file": "_compiler.py",
+      "function": "_simple",
+      "line": 398,
+      "time": 1.2e-05
+    },
+    {
+      "calls": 97,
+      "cumulative": 2.6e-05,
+      "file": "_parser.py",
+      "function": "groups",
+      "line": 83,
+      "time": 2e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 2.5e-05,
+      "file": "_parser.py",
+      "function": "parse_template",
+      "line": 1006,
+      "time": 1.4e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 2.5e-05,
+      "file": "_strptime.py",
+      "function": "<listcomp>",
+      "line": 91,
+      "time": 5e-06
+    },
+    {
+      "calls": 352,
+      "cumulative": 2.4e-05,
+      "file": "~",
+      "function": "<built-in method builtins.ord>",
+      "line": 0,
+      "time": 2.4e-05
+    },
+    {
+      "calls": 21,
+      "cumulative": 2.3e-05,
+      "file": "_compiler.py",
+      "function": "_get_literal_prefix",
+      "line": 436,
+      "time": 1.8e-05
+    },
+    {
+      "calls": 58,
+      "cumulative": 2.3e-05,
+      "file": "dispatch.py",
+      "function": "sim_cap",
+      "line": 217,
+      "time": 1.8e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 2.1e-05,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "cached",
+      "line": 392,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2.1e-05,
+      "file": "pathlib.py",
+      "function": "_parse_args",
+      "line": 484,
+      "time": 1e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 2.1e-05,
+      "file": "_strptime.py",
+      "function": "__calc_timezone",
+      "line": 152,
+      "time": 4e-06
+    },
+    {
+      "calls": 194,
+      "cumulative": 2e-05,
+      "file": "~",
+      "function": "<method 'bit_length' of 'int' objects>",
+      "line": 0,
+      "time": 2e-05
+    },
+    {
+      "calls": 19,
+      "cumulative": 2e-05,
+      "file": "_compiler.py",
+      "function": "_get_charset_prefix",
+      "line": 467,
+      "time": 1.6e-05
+    },
+    {
+      "calls": 134,
+      "cumulative": 1.9e-05,
+      "file": "~",
+      "function": "<method 'find' of 'bytearray' objects>",
+      "line": 0,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.9e-05,
+      "file": "~",
+      "function": "<built-in method io.open_code>",
+      "line": 0,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.9e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_get_cached",
+      "line": 567,
+      "time": 5e-06
+    },
+    {
+      "calls": 166,
+      "cumulative": 1.9e-05,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 346,
+      "time": 1.9e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 1.8e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "cache_from_source",
+      "line": 437,
+      "time": 8e-06
+    },
+    {
+      "calls": 14,
+      "cumulative": 1.8e-05,
+      "file": "_parser.py",
+      "function": "_escape",
+      "line": 376,
+      "time": 1.4e-05
+    },
+    {
+      "calls": 19,
+      "cumulative": 1.7e-05,
+      "file": "~",
+      "function": "<built-in method _sre.compile>",
+      "line": 0,
+      "time": 1.7e-05
+    },
+    {
+      "calls": 26,
+      "cumulative": 1.7e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "<listcomp>",
+      "line": 128,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.7e-05,
+      "file": "_strptime.py",
+      "function": "<listcomp>",
+      "line": 84,
+      "time": 4e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 1.7e-05,
+      "file": "pathlib.py",
+      "function": "__fspath__",
+      "line": 546,
+      "time": 6e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.6e-05,
+      "file": "~",
+      "function": "<built-in method time.tzset>",
+      "line": 0,
+      "time": 1.6e-05
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.6e-05,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_get_module_lock",
+      "line": 179,
+      "time": 9e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.6e-05,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_get_spec",
+      "line": 1602,
+      "time": 5e-06
+    },
+    {
+      "calls": 166,
+      "cumulative": 1.5e-05,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 664,
+      "time": 1.5e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 1.4e-05,
+      "file": "~",
+      "function": "<method '__exit__' of '_io._IOBase' objects>",
+      "line": 0,
+      "time": 1.4e-05
+    },
+    {
+      "calls": 4,
+      "cumulative": 1.4e-05,
+      "file": "shipments.py",
+      "function": "place",
+      "line": 61,
+      "time": 1e-05
+    },
+    {
+      "calls": 166,
+      "cumulative": 1.4e-05,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 665,
+      "time": 1.4e-05
+    },
+    {
+      "calls": 38,
+      "cumulative": 1.4e-05,
+      "file": "_compiler.py",
+      "function": "isstring",
+      "line": 570,
+      "time": 1.1e-05
+    },
+    {
+      "calls": 3,
+      "cumulative": 1.4e-05,
+      "file": "verify_uld_trials.py",
+      "function": "<lambda>",
+      "line": 112,
+      "time": 9e-06
+    },
+    {
+      "calls": 38,
+      "cumulative": 1.3e-05,
+      "file": "enum.py",
+      "function": "__new__",
+      "line": 1095,
+      "time": 1.3e-05
+    },
+    {
+      "calls": 4,
+      "cumulative": 1.3e-05,
+      "file": "shipments.py",
+      "function": "handler",
+      "line": 138,
+      "time": 7e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1.3e-05,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 665,
+      "time": 6e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1.3e-05,
+      "file": "_compiler.py",
+      "function": "_mk_bitmap",
+      "line": 386,
+      "time": 6e-06
+    },
+    {
+      "calls": 40,
+      "cumulative": 1.2e-05,
+      "file": "~",
+      "function": "<built-in method fromkeys>",
+      "line": 0,
+      "time": 1.2e-05
+    },
+    {
+      "calls": 2,
+      "cumulative": 1.1e-05,
+      "file": "cargo_network.py",
+      "function": "connected",
+      "line": 227,
+      "time": 4e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 1.1e-05,
+      "file": "pathlib.py",
+      "function": "__str__",
+      "line": 536,
+      "time": 9e-06
+    },
+    {
+      "calls": 19,
+      "cumulative": 1.1e-05,
+      "file": "_parser.py",
+      "function": "fix_flags",
+      "line": 963,
+      "time": 9e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-05,
+      "file": "pathlib.py",
+      "function": "parse_parts",
+      "line": 56,
+      "time": 8e-06
+    },
+    {
+      "calls": 67,
+      "cumulative": 9e-06,
+      "file": "~",
+      "function": "<built-in method builtins.next>",
+      "line": 0,
+      "time": 9e-06
+    },
+    {
+      "calls": 5,
+      "cumulative": 9e-06,
+      "file": "_parser.py",
+      "function": "_class_escape",
+      "line": 316,
+      "time": 7e-06
+    },
+    {
+      "calls": 41,
+      "cumulative": 9e-06,
+      "file": "dispatch.py",
+      "function": "<setcomp>",
+      "line": 589,
+      "time": 9e-06
+    },
+    {
+      "calls": 19,
+      "cumulative": 9e-06,
+      "file": "_parser.py",
+      "function": "__init__",
+      "line": 77,
+      "time": 9e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 8e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "spec_from_file_location",
+      "line": 778,
+      "time": 5e-06
+    },
+    {
+      "calls": 67,
+      "cumulative": 7e-06,
+      "file": "~",
+      "function": "<method 'replace' of 'str' objects>",
+      "line": 0,
+      "time": 7e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 7e-06,
+      "file": "~",
+      "function": "<method 'read' of '_io.BufferedReader' objects>",
+      "line": 0,
+      "time": 7e-06
+    },
+    {
+      "calls": 8,
+      "cumulative": 7e-06,
+      "file": "~",
+      "function": "<built-in method time.strftime>",
+      "line": 0,
+      "time": 7e-06
+    },
+    {
+      "calls": 27,
+      "cumulative": 7e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_verbose_message",
+      "line": 244,
+      "time": 7e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 7e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_split",
+      "line": 132,
+      "time": 2e-06
+    },
+    {
+      "calls": 19,
+      "cumulative": 6e-06,
+      "file": "~",
+      "function": "<method 'split' of 'str' objects>",
+      "line": 0,
+      "time": 6e-06
+    },
+    {
+      "calls": 67,
+      "cumulative": 6e-06,
+      "file": "~",
+      "function": "<built-in method builtins.iter>",
+      "line": 0,
+      "time": 6e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 6e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "acquire",
+      "line": 100,
+      "time": 6e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 6e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_isfile",
+      "line": 159,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 6e-06,
+      "file": "copyreg.py",
+      "function": "_slotnames",
+      "line": 113,
+      "time": 5e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 6e-06,
+      "file": "_strptime.py",
+      "function": "__calc_am_pm",
+      "line": 95,
+      "time": 4e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 6e-06,
+      "file": "cargo_themes.py",
+      "function": "theme_key",
+      "line": 354,
+      "time": 6e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 6e-06,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 255,
+      "time": 6e-06
+    },
+    {
+      "calls": 40,
+      "cumulative": 6e-06,
+      "file": "_compiler.py",
+      "function": "_get_iscased",
+      "line": 428,
+      "time": 6e-06
+    },
+    {
+      "calls": 25,
+      "cumulative": 6e-06,
+      "file": "_compiler.py",
+      "function": "_combine_flags",
+      "line": 31,
+      "time": 6e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 5e-06,
+      "file": "~",
+      "function": "<built-in method fromtimestamp>",
+      "line": 0,
+      "time": 5e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__init__",
+      "line": 71,
+      "time": 4e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__exit__",
+      "line": 173,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "find_spec",
+      "line": 748,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "find_spec",
+      "line": 920,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_is_mode_type",
+      "line": 150,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 5e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_classify_pyc",
+      "line": 642,
+      "time": 3e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 5e-06,
+      "file": "wb.py",
+      "function": "compartment_limits_lbs",
+      "line": 49,
+      "time": 3e-06
+    },
+    {
+      "calls": 34,
+      "cumulative": 5e-06,
+      "file": "dispatch.py",
+      "function": "_unit_for_position",
+      "line": 41,
+      "time": 5e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 5e-06,
+      "file": "_compiler.py",
+      "function": "<listcomp>",
+      "line": 388,
+      "time": 5e-06
+    },
+    {
+      "calls": 54,
+      "cumulative": 4e-06,
+      "file": "~",
+      "function": "<method 'rstrip' of 'str' objects>",
+      "line": 0,
+      "time": 4e-06
+    },
+    {
+      "calls": 18,
+      "cumulative": 4e-06,
+      "file": "~",
+      "function": "<method 'endswith' of 'str' objects>",
+      "line": 0,
+      "time": 4e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 4e-06,
+      "file": "~",
+      "function": "<built-in method math.ceil>",
+      "line": 0,
+      "time": 4e-06
+    },
+    {
+      "calls": 26,
+      "cumulative": 4e-06,
+      "file": "~",
+      "function": "<built-in method math.prod>",
+      "line": 0,
+      "time": 4e-06
+    },
+    {
+      "calls": 40,
+      "cumulative": 4e-06,
+      "file": "~",
+      "function": "<built-in method _sre.unicode_iscased>",
+      "line": 0,
+      "time": 4e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 4e-06,
+      "file": "cargo_orders.py",
+      "function": "empty_offer",
+      "line": 64,
+      "time": 4e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 4e-06,
+      "file": "companies.py",
+      "function": "handler",
+      "line": 389,
+      "time": 3e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 4e-06,
+      "file": "cargo_network.py",
+      "function": "<genexpr>",
+      "line": 228,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 4e-06,
+      "file": "uld_load.py",
+      "function": "__init__",
+      "line": 453,
+      "time": 4e-06
+    },
+    {
+      "calls": 45,
+      "cumulative": 4e-06,
+      "file": "app.py",
+      "function": "<genexpr>",
+      "line": 6451,
+      "time": 4e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 4e-06,
+      "file": "_parser.py",
+      "function": "getuntil",
+      "line": 274,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 4e-06,
+      "file": "pathlib.py",
+      "function": "_from_parsed_parts",
+      "line": 515,
+      "time": 3e-06
+    },
+    {
+      "calls": 16,
+      "cumulative": 3e-06,
+      "file": "~",
+      "function": "<method 'index' of 'str' objects>",
+      "line": 0,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "~",
+      "function": "<built-in method _imp.is_builtin>",
+      "line": 0,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "~",
+      "function": "<method 'fetchone' of 'sqlite3.Cursor' objects>",
+      "line": 0,
+      "time": 3e-06
+    },
+    {
+      "calls": 36,
+      "cumulative": 3e-06,
+      "file": "~",
+      "function": "<built-in method _sre.unicode_tolower>",
+      "line": 0,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "release",
+      "line": 125,
+      "time": 2e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_handle_fromlist",
+      "line": 1207,
+      "time": 2e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_unpack_uint32",
+      "line": 84,
+      "time": 2e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "<genexpr>",
+      "line": 134,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_validate_timestamp_pyc",
+      "line": 675,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "path_stats",
+      "line": 1146,
+      "time": 1e-06
+    },
+    {
+      "calls": 6,
+      "cumulative": 3e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_importer_cache",
+      "line": 1424,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "<frozen codecs>",
+      "function": "__init__",
+      "line": 309,
+      "time": 2e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 3e-06,
+      "file": "_parser.py",
+      "function": "checkgroupname",
+      "line": 304,
+      "time": 3e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 3e-06,
+      "file": "group.py",
+      "function": "add_onward",
+      "line": 248,
+      "time": 2e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 3e-06,
+      "file": "cargo_themes.py",
+      "function": "goods",
+      "line": 708,
+      "time": 2e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 3e-06,
+      "file": "dispatch.py",
+      "function": "<dictcomp>",
+      "line": 441,
+      "time": 3e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 3e-06,
+      "file": "uld_load.py",
+      "function": "<dictcomp>",
+      "line": 699,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 74,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 673,
+      "time": 3e-06
+    },
+    {
+      "calls": 45,
+      "cumulative": 3e-06,
+      "file": "app.py",
+      "function": "<genexpr>",
+      "line": 6452,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "pathlib.py",
+      "function": "_format_parsed_parts",
+      "line": 523,
+      "time": 2e-06
+    },
+    {
+      "calls": 19,
+      "cumulative": 3e-06,
+      "file": "_parser.py",
+      "function": "__setitem__",
+      "line": 172,
+      "time": 3e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "enum.py",
+      "function": "__get__",
+      "line": 193,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 3e-06,
+      "file": "_parser.py",
+      "function": "addgroup",
+      "line": 1015,
+      "time": 2e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 2e-06,
+      "file": "~",
+      "function": "<built-in method builtins.__import__>",
+      "line": 0,
+      "time": 2e-06
+    },
+    {
+      "calls": 5,
+      "cumulative": 2e-06,
+      "file": "~",
+      "function": "<built-in method _imp.acquire_lock>",
+      "line": 0,
+      "time": 2e-06
+    },
+    {
+      "calls": 13,
+      "cumulative": 2e-06,
+      "file": "~",
+      "function": "<built-in method math.floor>",
+      "line": 0,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "cb",
+      "line": 198,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__init__",
+      "line": 357,
+      "time": 2e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 2e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__enter__",
+      "line": 1026,
+      "time": 1e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 2e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__exit__",
+      "line": 1030,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_check_name_wrapper",
+      "line": 599,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "__init__",
+      "line": 1097,
+      "time": 2e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 2e-06,
+      "file": "wb.py",
+      "function": "data",
+      "line": 27,
+      "time": 1e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 2e-06,
+      "file": "wb.py",
+      "function": "position_limits_lbs",
+      "line": 41,
+      "time": 1e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 2e-06,
+      "file": "wb.py",
+      "function": "supported",
+      "line": 37,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2e-06,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 71,
+      "time": 2e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 2e-06,
+      "file": "uld_load.py",
+      "function": "<listcomp>",
+      "line": 68,
+      "time": 2e-06
+    },
+    {
+      "calls": 5,
+      "cumulative": 2e-06,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 65,
+      "time": 2e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<method 'translate' of 'bytearray' objects>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<method 'rfind' of 'str' objects>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 9,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<method 'rpartition' of 'str' objects>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<method 'isidentifier' of 'str' objects>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method builtins.chr>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 5,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method _imp.release_lock>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method _imp.find_frozen>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method _imp._fix_co_filename>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method sys.intern>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method posix.fspath>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 6,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method io.text_encoding>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 1e-06,
+      "file": "~",
+      "function": "<built-in method _thread.allocate_lock>",
+      "line": 0,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "_new_module",
+      "line": 48,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "__init__",
+      "line": 165,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "parent",
+      "line": 405,
+      "time": 1e-06
+    },
+    {
+      "calls": 5,
+      "cumulative": 1e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_relax_case",
+      "line": 71,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "_path_isabs",
+      "line": 180,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "<frozen codecs>",
+      "function": "__init__",
+      "line": 260,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "_strptime.py",
+      "function": "LocaleTime",
+      "line": 30,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "_strptime.py",
+      "function": "TimeRE",
+      "line": 170,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "_strptime.py",
+      "function": "<listcomp>",
+      "line": 128,
+      "time": 1e-06
+    },
+    {
+      "calls": 5,
+      "cumulative": 1e-06,
+      "file": "_strptime.py",
+      "function": "<genexpr>",
+      "line": 210,
+      "time": 1e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1e-06,
+      "file": "cargo_themes.py",
+      "function": "by_key",
+      "line": 366,
+      "time": 1e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1e-06,
+      "file": "cargo_network.py",
+      "function": "published",
+      "line": 219,
+      "time": 1e-06
+    },
+    {
+      "calls": 2,
+      "cumulative": 1e-06,
+      "file": "cargo_network.py",
+      "function": "dispatch_enabled",
+      "line": 130,
+      "time": 1e-06
+    },
+    {
+      "calls": 3,
+      "cumulative": 1e-06,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 67,
+      "time": 1e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 1e-06,
+      "file": "uld_load.py",
+      "function": "<setcomp>",
+      "line": 705,
+      "time": 1e-06
+    },
+    {
+      "calls": 4,
+      "cumulative": 1e-06,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 847,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "pathlib.py",
+      "function": "join_parsed_parts",
+      "line": 94,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 1e-06,
+      "file": "pathlib.py",
+      "function": "splitroot",
+      "line": 239,
+      "time": 1e-06
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "~",
+      "function": "<method 'get' of 'mappingproxy' objects>",
+      "line": 0,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "~",
+      "function": "<method 'reverse' of 'list' objects>",
+      "line": 0,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "~",
+      "function": "<method '__getitem__' of 'dict' objects>",
+      "line": 0,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "~",
+      "function": "<method 'disable' of '_lsprof.Profiler' objects>",
+      "line": 0,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "~",
+      "function": "<built-in method _thread.get_ident>",
+      "line": 0,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "<frozen importlib._bootstrap>",
+      "function": "has_location",
+      "line": 413,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "create_module",
+      "line": 931,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "<frozen importlib._bootstrap_external>",
+      "function": "get_filename",
+      "line": 1122,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "dispatch.py",
+      "function": "<listcomp>",
+      "line": 455,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "uld_load.py",
+      "function": "<genexpr>",
+      "line": 68,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 457,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 458,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "dispatch.py",
+      "function": "<setcomp>",
+      "line": 439,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "dispatch.py",
+      "function": "<genexpr>",
+      "line": 456,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "dispatch.py",
+      "function": "<setcomp>",
+      "line": 672,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "app.py",
+      "function": "<setcomp>",
+      "line": 6465,
+      "time": 0.0
+    },
+    {
+      "calls": 2,
+      "cumulative": 0.0,
+      "file": "calendar.py",
+      "function": "<lambda>",
+      "line": 55,
+      "time": 0.0
+    },
+    {
+      "calls": 1,
+      "cumulative": 0.0,
+      "file": "enum.py",
+      "function": "value",
+      "line": 1257,
+      "time": 0.0
+    }
+  ],
+  "peak_rss_kib": 119584,
+  "rejected_trials": {
+    "Aircraft weight, ULD positions or cargo volume": 10,
+    "position_envelope": 599
+  },
+  "sql": {
+    "SELECT": 3
+  },
+  "wall_s": 1.925523030997283
+}

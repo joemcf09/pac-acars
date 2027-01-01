@@ -23,7 +23,7 @@ SIZES = (50, 100, 250, 640)
 def seed(con, origin, final, mixed):
     from tools.rjaa_uld_comparison import store_fixture
 
-    items = list(fixture(origin, max(SIZES), mixed=mixed, stamp=uld.EPOCH))
+    items = list(fixture(origin, max(uld.SIZES), mixed=mixed, stamp=uld.EPOCH))
     for item in items:
         item.update(destination=final)
         item["data"].update(destination={"icao": final}, organic_export_path=[final])
@@ -76,15 +76,22 @@ def generation_probes(repeats):
     return dict(timing=options, cpu=cpu, sqlite_statement_counts=queries, batch_items=len(PRODUCTS)-1)
 
 
-def release_probes(repeats, mixed):
+def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
     import app
     import cargo_network
-    from verify_electronics_uld import AIRCRAFT, NOW, ROUTES, flight, load
+    from verify_electronics_uld import NOW, ROUTES, flight
 
     results = []
     booking = flight(app, "PAC7001")
+    booking["aircraft"] = aircraft
     mission = booking["mission"]
-    for size in SIZES:
+    room = min(ROUTES["PAC7001"], app.FLEET[aircraft]["max_payload_lbs"])
+
+    def build(selected, *, preliminary):
+        return app.build_dispatch_with_transfers(dict(booking), selected, preliminary=preliminary, room_lbs=room,
+                                                 captain=CAPTAIN)
+
+    for size in sizes:
         samples = {}
         with closing(app.db()) as con:
             con.execute("SAVEPOINT release_probe")
@@ -98,27 +105,29 @@ def release_probes(repeats, mixed):
                 statements = []
                 con.set_trace_callback(statements.append)
                 with patch.object(app, "build_dispatch_with_transfers", wraps=app.build_dispatch_with_transfers) as builds:
-                    for _ in range(repeats):
+                    for _ in range(stress_repeats if size >= 1000 else repeats):
                         builds.reset_mock()
                         statements.clear()
                         start, start_cpu = time.perf_counter(), time.process_time()
                         if phase == "automatic":
-                            app.automatic_cargo(con, mission, AIRCRAFT, room=ROUTES["PAC7001"], now=NOW)
+                            app.automatic_cargo(con, mission, aircraft, room=room, now=NOW)
                         elif phase == "incremental":
                             for count in (2, 3, 4):
-                                load(app, booking, selected[:count], preliminary=True)
+                                build(selected[:count], preliminary=True)
                         else:
-                            load(app, booking, selected, preliminary=phase == "preliminary")
+                            build(selected, preliminary=phase == "preliminary")
                         wall.append(1000 * (time.perf_counter() - start))
                         cpu.append(1000 * (time.process_time() - start_cpu))
                         query_counts.append(len(statements))
                         attempts.append(builds.call_count)
                 samples[phase] = dict(wall=distribution(wall), cpu=distribution(cpu),
-                                      sqlite_statement_count=max(query_counts), packing_attempts=max(attempts))
+                                      sqlite_statement_count=max(query_counts), packing_attempts=max(attempts),
+                                      raw=dict(wall_ms=wall, cpu_ms=cpu, statements=query_counts, builds=attempts))
             con.execute("ROLLBACK TO release_probe")
             con.execute("RELEASE release_probe")
         results.append(dict(inventory=size, phases=samples))
-    return dict(samples=results, peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return dict(samples=results, aircraft=aircraft, room_lb=room,
+                peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
 def main():
@@ -128,10 +137,22 @@ def main():
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--release-probes-only", action="store_true")
+    parser.add_argument("--sizes", type=int, nargs="+", default=SIZES)
+    parser.add_argument("--aircraft", default="B748F")
+    parser.add_argument("--stress-repeats", type=int, default=6)
     parser.add_argument("--mixed-only", action="store_true", help="Repeat concurrent dispatch and ACARS only.")
+    parser.add_argument("--http-matrix", action="store_true", help="Include manual, auto, fill and booking HTTP probes.")
+    parser.add_argument("--humans", type=int, default=1)
+    parser.add_argument("--active", type=int, default=0, help="Add distributed on-hand PAC-PERF AWBs up to this size.")
+    parser.add_argument("--windows", type=int, default=2)
+    parser.add_argument("--seconds-per-window", type=float, default=0, help="Minimum wall time of each workload window.")
+    parser.add_argument("--pace-seconds", type=float, default=0, help="Pause between recurring Human and ACARS requests.")
+    parser.add_argument("--scenario", choices=("human", "manual-auto", "otto-auto", "queued", "acars", "stock"),
+                        default="stock")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()
-    if args.repeats < 1 or args.output.exists():
+    if (min(args.repeats, args.stress_repeats, args.humans, args.windows, *args.sizes) < 1
+            or min(args.seconds_per_window, args.pace_seconds) < 0 or args.output.exists()):
         parser.error("Use a positive sample count and a fresh output file.")
     # Do not fall back to the candidate's import roots in the upstream arm.
     sys.path[:] = [p for p in sys.path if p != str(Path(__file__).resolve().parents[1])]
@@ -140,13 +161,16 @@ def main():
             sys.path.insert(0, str(args.checkout))
             os.environ.update(PAC_DATA_DIR=folder, PAC_STAGING="1")
             shutil.copyfile(args.checkout / "data/runways.json", Path(folder) / "runways.json")
-            result = release_probes(args.repeats, args.mix == "mixed")
+            result = release_probes(args.repeats, args.mix == "mixed", args.sizes, args.aircraft, args.stress_repeats)
             args.output.write_text(json.dumps(result | {"case": args.mix}, indent=2, sort_keys=True) + "\n")
             return
-        with patch.object(time, "time", return_value=uld.EPOCH), patch.object(uld, "SIZES", SIZES), patch.object(
-                uld, "seed", side_effect=lambda con, origin, final: seed(con, origin, final, args.mix == "mixed")):
+        with patch.object(time, "time", return_value=uld.EPOCH), patch.object(uld, "SIZES", tuple(sorted(args.sizes))), \
+                patch.object(uld, "AIRCRAFT", args.aircraft), patch.object(
+                    uld, "seed", side_effect=lambda con, origin, final: seed(con, origin, final, args.mix == "mixed")):
             args.output.write_text(json.dumps(uld.run(args, Path(folder)) | {
-                "case": args.mix, "generation": generation_probes(args.repeats)}, indent=2, sort_keys=True) + "\n")
+                "case": args.mix, "active_target": args.active, "scenario": args.scenario,
+                "humans": args.humans, "minimum_window_s": args.seconds_per_window, "pace_s": args.pace_seconds,
+                "generation": generation_probes(args.repeats)}, indent=2, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":

@@ -6451,6 +6451,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     packing = dict(positions=len(slots), max_unit_lbs=max((slot[2] for slot in slots), default=0),
                    physically_available_lbs=sum(slot[2] for slot in slots))
     buildup = dispatch.uses_buildup(booking)
+    allocation = uld_load.AllocationTrials() if buildup and uld_load.mode.get() == "combined" else None
+    source_problem = allocation.problem if allocation is not None else cargo_manifest.problem
     occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
     selected, remaining = list(initial), cargo_manifest.weight(room)
     if selected:
@@ -6472,7 +6474,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             continue
         if not cargo_network.automatic_progress(item, origin, unload):
             continue
-        if cargo_manifest.problem(item) or not uld_load.open_space_allows(item, packing):
+        if source_problem(item) or not uld_load.open_space_allows(item, packing):
             continue
         units = item["data"]["unit_details"]
         if not buildup and (len(units) > packing["positions"] or any(
@@ -6483,8 +6485,10 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             continue
         try:
             trial = {}
+            if allocation is not None:
+                allocation.begin()
             manifest = build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
-                                                     captain=captain, packing_state=trial)
+                                                     captain=captain, packing_state=trial, allocation=allocation)
             if check_manifest:
                 check_manifest(manifest)
         except ValueError as exc:
@@ -6493,6 +6497,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                 diagnostics[reason] = diagnostics.get(reason, 0) + 1
             continue
         selected.append(item)
+        if allocation is not None:
+            allocation.accept(item)
         # A later trial may recover equipment tare by reusing or repacking positions.
         used = manifest["totals"]["weight_lbs"] if trial.get("can_repack") else manifest["weights"]["payload_lbs"]
         remaining = cargo_manifest.weight(room) - cargo_manifest.weight(used)
@@ -6572,14 +6578,17 @@ def check_planning_load_revision(expected, booking, manifest):
         raise ValueError("The reviewed load sheet changed. Reopen the load sheet, review the cargo, and generate or import a matching OFP.")
 
 
-def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None):
+def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None,
+                                  allocation=None):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
+    source_problem = allocation.problem if allocation is not None else cargo_manifest.problem
     for item in selected:
-        if problem := cargo_manifest.problem(item):
+        if problem := source_problem(item):
             raise ValueError(problem)
     booking["cargo_transfer_weight_lbs"] = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
-    booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
     unified = booking["mission"].get(cargo_orders.SETTING) is True
+    if allocation is None:
+        booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
     if room_lbs is None:
         room_lbs = booking.get("cargo_room_lbs") if booking.get("performance_plan") else None
     if unified or selected:
@@ -6596,7 +6605,15 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         preview = planning_cargo_preview(booking)
         previous = build_dispatch_with_transfers(preview, selected, preliminary=True, captain=captain)
         check_planning_load_revision(reviewed, preview, previous)
-    manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
+    pilot = dispatch_pilot() if captain is None else captain
+    if allocation is None:
+        manifest = dispatch.generate(booking, FLEET, pilot)
+    else:
+        # Unified trials generate no flight-owned cargo. Their flight fields
+        # are invariant once the technical rotation seed has been resolved.
+        if allocation.empty_sheet is None:
+            allocation.empty_sheet = dispatch.generate(booking, FLEET, pilot)
+        manifest = dispatch.copy_empty_transfer_sheet(allocation.empty_sheet)
     if previous:
         # Fuel and route amendments preserve the reviewed cargo and its recorded equipment and DG evidence.
         gross = previous["weights"]["payload_lbs"]
@@ -6612,7 +6629,7 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     else:
         if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
             shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
-        dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
+        dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state, allocation=allocation)
         dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
     if unified:
