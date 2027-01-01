@@ -155,3 +155,11 @@ python app.py  &  python tools/smoke_test.py   # every API endpoint through a ru
 A blueprint for the Pagani Aviation Group hub: the key-protected roster/handoff feed and METAR relay (CORS-enabled,
 off by default, key in `group_feed_key`, kept out of the browser), the `pilots.pra` column, and `add_onward()`, which
 dispatch.py calls to add PRA village freight to flights into PANC.
+
+## Operational database connections
+
+Use `app.db()` or the caller's injected database connection for ordinary
+logbook access. The SQLite provider supplies native operational and read-only
+connections. The application retains logbook preparation and replacement
+handling, and maintenance tools own their separate SQLite policies.
+[DB-01 provider contract and direct-open guidance](docs/db-01/architecture.md)

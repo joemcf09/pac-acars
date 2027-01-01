@@ -2,12 +2,12 @@
 from collections import defaultdict
 from contextlib import closing
 import json
-import sqlite3
 
 from flask import jsonify
 
 import acmi_fleet
 import aircraft_performance
+import database_provider
 
 
 def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, offer=None):
@@ -65,8 +65,7 @@ def register(app, context):
         if not who:
             return jsonify({"error": "Please sign in."}), 401
         pid = who["id"]  # Identity always comes from the authenticated session.
-        with closing(sqlite3.connect(context["DB_PATH"].resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
-            con.row_factory = sqlite3.Row
+        with closing(database_provider.connect_readonly(context["DB_PATH"], timeout=2)) as con:
             ratings = va.type_ratings(pid, con)
             car = va.career(pid, con, ratings=ratings)
             pilot = car["pilot"]
