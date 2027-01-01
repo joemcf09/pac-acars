@@ -83,6 +83,29 @@ For a three-window sustained run, add `--windows 3 --seconds-per-window 1800 --p
 
 The HTTP fixture uses distinct booking and queued-release contexts. It exercises the real queued admission and existing bounded release worker. The queue measurements retain time from acknowledgment to completion, retry count, planning time and commit time. The SQLite trace captures writer acquisition and transaction time independently. ACARS checkpoint data comes from a local synthetic climb segment, and the live endpoint and position reader are verified against those coordinates. The Human booking test includes final validation. The subsequent deletion measures the ordinary unbooking path.
 
+## Matched automatic allocation
+
+These isolated request probes compare the same corrected stored AWBs in each arm. The upstream arm imports the frozen warehouse file. The native oracle and optimized fixture generators produce that same file byte-for-byte. The table shows wall p95 / CPU p95 in seconds, using 20 rounds for the first three sizes, 12 at 640 and six at 1,000. Host contention inflated some wall times, especially during the upstream and oracle runs. The CPU measurements and the separate fresh-process probes provide a comparison independent of the wait for CPU.
+
+| Electronics-heavy candidates | Upstream | Corrected | Optimized |
+| --- | ---: | ---: | ---: |
+| 50 | 2.03 / 0.69 | 0.72 / 0.58 | 0.41 / 0.28 |
+| 100 | 7.09 / 2.50 | 4.86 / 1.99 | 0.68 / 0.52 |
+| 250 | 17.93 / 6.50 | 18.93 / 7.66 | 1.19 / 0.64 |
+| 640 | 56.51 / 20.87 | 65.33 / 21.93 | 1.39 / 0.89 |
+| 1,000 stress | 74.17 / 27.31 | 80.87 / 34.07 | 3.14 / 1.39 |
+
+The historical 3.14 s upstream figure used the upstream generation policy. The same-input comparison above exercises what happens to upstream when it packs the corrected, more widely shareable stock. Separate native-classification samples retain the historical comparison, including conditions where small upstream populations are inexpensive to pack and host variance affects the p95. [Raw request and profile samples](evidence/packing-addendum/measurements.json.gz)
+
+## Cold and warm allocation
+
+Each arm started a fresh process and disposable database for one 640-candidate fixture. The first allocation measures the prepared application's first request. The second repeats it in the same process. Both runs used identical stored AWBs. The table reports CPU seconds for first → repeated request. Raw measurements also preserve wall times. These short probes isolate warm-up effects. The repeated matrix supplies p95.
+
+| 640 candidates | Upstream CPU, s | Corrected CPU, s | Optimized CPU, s |
+| --- | ---: | ---: | ---: |
+| Electronics-heavy | 17.29 → 16.46 | 16.91 → 17.43 | 1.14 → 0.93 |
+| Mixed | 17.13 → 16.60 | 17.31 → 17.87 | 1.31 → 1.09 |
+
 ## HTTP profile
 
 The isolated HTTP profile uses the same 250 stored electronics candidates in all arms. The table shows total request-thread CPU over the two profiled iterations. The incremental selection phase contains three requests per iteration. These runs identify where work is spent. The repeated raw request samples supply latency distributions.
@@ -118,6 +141,8 @@ These first passes include heartbeat traffic and checkpoint data. The later work
 The production service uses an Otto worker subprocess. In the subprocess probe, the benchmark starts the existing `otto_worker.serve` loop with its configured semaphores and maintenance lock, points it at the disposable database and shares an isolated clock. The supported withdrawal, stale-plan, retry and reservation paths use normal services. SQLite timings from the subprocess are included separately from the web process. `--journal wal` selects the published staging fixture mode. `--journal delete` tests rollback-journal behavior. These switches apply to the disposable database only. The 100,000-active test also accepts 50,000 terminal synthetic records with `--terminal-awbs` to match the existing PAC-PERF fixture shape. [Published PAC-PERF acceptance plan](../dc-07a/validation-plan.md)
 
 The first matched subprocess runs used 100 corrected candidates per station, three windows and ten recurring iterations per window. In WAL, both arms completed every queued reservation with four live positions observed and zero service-impacting SQLite lock failures. Human automatic p95 fell from 8.75 s to 4.16 s. Queue completion p95 fell from 19.18 s to 6.11 s. Human preview rose from 488 to 621 ms and ACARS checkpoint rose from 229 to 326 ms. In rollback-journal mode, the measured upstream run logged four lock events and one HTTP failure, and the optimized repeat completed without a lock. At five concurrent Human users with stock intake and WAL, both arms returned a retryable 503 for the first queued admission in each window. The measured maximum writer holdings were 3.11 s upstream and 3.58 s optimized. The retry uses the same reviewed release and idempotency key, and the probe records each 503 separately from eventual acknowledgment. The earlier optimized smoke run recorded two lock-related HTTP failures in that same journal mode. These results leave a tail-latency and contention gate open despite the compute improvement.
+
+The 20-Human stress run used WAL, 100,000 active and 50,000 terminal synthetic AWBs, and a separate Otto worker. In the optimized arm, stock completed all three windows and created 27, 16 and 46 AWBs. The maximum stock writer hold was 78.18 s, above the 8.56 s fixture limit. Three Human booking attempts returned database-busy and three ACARS checkpoint requests failed with locked-database responses. Two queue requests were still pending at the observation cutoff and the third reserved its reviewed AWB. The inventory retained all 640 original lane AWBs and contained zero duplicate AWBs. The CPU profile isolates the improvement in packing. The long writer interval and worker admission retries show a separate operational bottleneck under this fixture.
 
 ## Deployment and Roadmap
 
