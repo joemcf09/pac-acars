@@ -3,6 +3,7 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
+from math import ceil
 import time
 from unittest.mock import patch
 
@@ -172,7 +173,8 @@ def test_unified_persistent_cargo():
     with closing(A.db()) as con, con:
         con.execute("UPDATE airframes SET location='PANC' WHERE reg=?", (tail,))
         ready_at = con.execute("SELECT ready_at FROM aircraft_turnarounds WHERE flight_id=?", (operation,)).fetchone()[0]
-    departure = datetime.fromtimestamp(ready_at, timezone.utc).isoformat()
+    # Round up so ISO 8601 serialization never puts the departure before readiness.
+    departure = datetime.fromtimestamp(ceil(ready_at), timezone.utc).isoformat()
     empty_id, _, review = submit(staff, confirmation, dict(network="legacy", source_id=onward,
                                                           registration=tail, cargo_ids=[], departure=departure))
     assert review["planned_out"] >= ready_at
