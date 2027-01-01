@@ -302,8 +302,8 @@ def gatekeeper():
         return None
     if (path == "/api/staff/diagnostic-backups" or path.startswith("/api/staff/diagnostic-backups/")) and not session.get("pid"):
         return jsonify(error="Sign in on the PAC website."), 401, {"Cache-Control": "private, no-store"}
-    # These readers check the active web session and current grants inside their own
-    # read-only snapshot. Do not resolve bearer keys or prepare the database here.
+    # These workspaces check the active web session and current grants themselves.
+    # Do not resolve bearer keys or open a database connection on their behalf.
     if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
                              "database_maintenance", "planning_admin", "fleet_profile_admin"):
         return None
