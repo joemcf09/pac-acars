@@ -30,6 +30,11 @@ def wait_for(client, kind, state):
     while time.monotonic() < deadline:
         report = client.get(BASE).json
         current = report["jobs"][kind]
+        if current and current["state"] == "interrupted":
+            # The overview can read the active row just before its worker
+            # commits and releases the maintenance lock.
+            report = client.get(BASE).json
+            current = report["jobs"][kind]
         if current and current["state"] == state:
             return report
         if current and current["state"] in ("failed", "interrupted"):

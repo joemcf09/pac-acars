@@ -19,6 +19,7 @@ import app as A  # noqa: E402
 import cargo_orders as O  # noqa: E402
 from flightgen import fly  # noqa: E402
 from tracker import FlightRecorder  # noqa: E402
+from warehouse_fixtures import loadable_order  # noqa: E402
 
 failures = []
 def check(name, cond, detail=""):
@@ -46,10 +47,7 @@ check("stocking runs at most every 30 minutes", again["created"] == 0, again)
 print("A pilot flies one")
 # an order PAC flies straight to (truck freight is addressed to a nearby town no PAC route serves)
 flown = {r["destination"]["icao"] for r in A.ROUTES.values() if r["origin"]["icao"] == "KCVG" and r.get("category") == "Scheduled"}
-row = next(r for r in rows if r["origin"] == "KCVG" and r["destination"] in flown)
-route, ac = next((r, a) for r in A.ROUTES.values() if r["origin"]["icao"] == "KCVG" and r["destination"]["icao"] == row["destination"]
-                 and r.get("category") == "Scheduled" for a in r["aircraft"] if A.FLEET.get(a, {}).get("max_payload_lbs", 0) >= row["gross_weight_lbs"])
-ls = c.post("/api/plan/loadsheet", json={"mission_id": route["id"], "aircraft": ac, "cargo_transfer_ids": [row["id"]]}).json
+row, route, ac, ls = loadable_order(A, c, (r for r in rows if r["origin"] == "KCVG" and r["destination"] in flown))
 check("the order loads onto the load sheet", any(s["awb"] == row["awb"] for s in ls.get("shipments", [])), ls.get("error"))
 b = c.post("/api/booking", json={"mission_id": route["id"], "aircraft": ac, "manifest_seed": ls["seed"], "cargo_transfer_ids": [row["id"]], "zone_ack": True})
 check("and books", b.status_code == 200, b.json.get("error"))
@@ -84,18 +82,10 @@ with A.db() as con:
 check("reopening the load sheet doesn't keep adding freight", n2 == n1, (n1, n2))
 
 print("Freight on a booking nobody flies")
-row2 = next(r for r in A.cargo_network.transfer_options if False) if False else None
 with A.db() as con:
     cand = con.execute("""SELECT * FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND status='AT_STATION' AND reserved_booking_key IS NULL
         AND current_station='KCVG'""").fetchall()
-pick = None
-for r2 in cand:
-    rt = next(((r, a) for r in A.ROUTES.values() if r["origin"]["icao"] == "KCVG" and r["destination"]["icao"] == r2["destination"]
-               and r.get("category") == "Scheduled" for a in r["aircraft"] if A.FLEET.get(a, {}).get("max_payload_lbs", 0) >= r2["gross_weight_lbs"] * 2), None)
-    if rt:
-        pick = (r2, rt); break
-r2, (route2, ac2) = pick
-ls2 = c.post("/api/plan/loadsheet", json={"mission_id": route2["id"], "aircraft": ac2, "cargo_transfer_ids": [r2["id"]]}).json
+r2, route2, ac2, ls2 = loadable_order(A, c, cand, weight_margin=2)
 b2 = c.post("/api/booking", json={"mission_id": route2["id"], "aircraft": ac2, "manifest_seed": ls2["seed"], "cargo_transfer_ids": [r2["id"]], "zone_ack": True}).json
 with A.db() as con:
     held = con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (r2["id"],)).fetchone()[0]
@@ -133,15 +123,7 @@ with A.db() as con:
           if '"truck_from"' in r["data"]]
 O.TRUCK_SHARE = 0.3
 check("some orders are booked to a town near a PAC destination", len(tr) > 0, len(tr))
-import json as _j
-tk = None
-for r3 in tr:
-    via = _j.loads(r3["data"])["truck_from"]
-    rt3 = next(((r, a) for r in A.ROUTES.values() if r["origin"]["icao"] == r3["current_station"] and r["destination"]["icao"] == via
-                and r.get("category") == "Scheduled" for a in r["aircraft"] if A.FLEET.get(a, {}).get("max_payload_lbs", 0) >= r3["gross_weight_lbs"] * 2), None)
-    if rt3:
-        tk = (r3, rt3); break
-r3, (route3, ac3) = tk
+r3, route3, ac3, _ = loadable_order(A, c, tr, truck=True, weight_margin=2)
 nm = A._airport_nm(route3["destination"]["icao"], r3["destination"])
 check("the truck leg is 300 nm or less and PAC doesn't fly it", nm <= 300 and not A.cargo_network.has_route(A.ROUTES.values(), route3["destination"]["icao"], r3["destination"]), nm)
 ls3 = c.post("/api/plan/loadsheet", json={"mission_id": route3["id"], "aircraft": ac3}).json
