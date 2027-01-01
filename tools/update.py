@@ -10,6 +10,7 @@
 4. Installs any new Python packages.
 """
 import filecmp
+import os
 import shutil
 import socket
 import sqlite3
@@ -21,14 +22,14 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+DATA = Path(os.environ.get("PAC_DATA_DIR", ROOT / "data")).resolve()
 
 # never replaced or removed by an update
 PROTECTED_FILES = {"data/logbook.db", "data/settings.json", "data/profile.json", "data/site.json", "data/fleet_custom.json",
                    "data/booking.json", "data/secret_key", "data/stand_positions.json", "data/flight_checkpoint.json", "data/flight_state.pkl",
                    "acars_client/config.json", "acars_client/flight_state.pkl", "acars_client/acars.log", "acars_client/chime.wav",
                    "acars_client/pac-acars.pid"}
-PROTECTED_DIRS = ("data/backups/", "data/gallery/", "data/fleet_photos/", "data/downloads/", "data/flights/", "data/acars-builds/", ".venv/", "acars_client/build/dist/",
+PROTECTED_DIRS = ("data/backups/", "data/gallery/", "data/fleet_photos/", "data/fleet_artwork/", "data/downloads/", "data/flights/", "data/acars-builds/", ".venv/", "acars_client/build/dist/",
                   "acars_client/build/work/", "acars_client/build/Output/", "acars_client/window-profile/")
 PROTECTED_PATTERNS = ("data/pilot_photo.", "static/downloads/PAC-ACARS-")
 
@@ -57,8 +58,9 @@ def backup():
             shutil.copy2(DATA / f, dest / f)
     for f in DATA.glob("pilot_photo.*"):
         shutil.copy2(f, dest / f.name)
-    if (DATA / "fleet_photos").exists():
-        shutil.copytree(DATA / "fleet_photos", dest / "fleet_photos", dirs_exist_ok=True)
+    for directory in ("fleet_photos", "fleet_artwork"):
+        if (DATA / directory).exists():
+            shutil.copytree(DATA / directory, dest / directory, dirs_exist_ok=True)
     return dest
 
 
@@ -75,7 +77,7 @@ def main():
         return 1
     print(f"Updating PAC from {package.name}")
     dest = backup()
-    print(f"  1. Your data is backed up in {dest.relative_to(ROOT)}")
+    print(f"  1. Your data is backed up in {dest}")
     tmp = Path(tempfile.mkdtemp())
     try:
         with zipfile.ZipFile(package) as z:

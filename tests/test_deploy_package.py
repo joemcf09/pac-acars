@@ -44,6 +44,8 @@ def test_documentation_evidence_is_excluded_but_fleet_artwork_ships():
     assert not _wanted("docs/ux-04/screenshots/catalogue-desktop.jpg")
     assert _wanted("static/fleet/profiles/manifest.json")
     assert _wanted("static/fleet/profiles/A306F.png")
+    assert _wanted("fleet_profile_art.py")
+    assert not _wanted("data/fleet_artwork/" + "a" * 64 + "-master.png")
 
 
 def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):

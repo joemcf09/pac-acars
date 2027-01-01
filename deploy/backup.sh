@@ -65,6 +65,38 @@ for rel in settings.json profile.json site.json fleet_custom.json secret_key \
            stand_positions.json gallery fleet_photos downloads shop_assets; do
   [ -e "$DATA/$rel" ] && FILES+=("-C" "$DATA" "$rel")
 done
+# Fleet profile revisions are immutable. Take only the verified files that
+# the online logbook snapshot references, not unpublished/superseded files.
+if [ -f "$SNAP" ]; then
+  python3 - "$SNAP" "$DATA/fleet_artwork" "$WORK/fleet_artwork" <<'PYTHON_FLEET_ART'
+from contextlib import closing
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+db, root, destination = map(Path, sys.argv[1:])
+variants = {"master.png", "480.webp", "960.webp"}
+with closing(sqlite3.connect(db)) as con:
+    rows = con.execute("SELECT revision,hashes FROM fleet_profile_artwork").fetchall() if con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fleet_profile_artwork'").fetchone() else []
+for revision, raw in rows:
+    hashes = json.loads(raw)
+    if (not re.fullmatch(r"[0-9a-f]{64}", revision) or set(hashes) != variants or
+            sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest() != revision):
+        raise ValueError("Invalid fleet profile artwork reference.")
+    for variant, digest in hashes.items():
+        name = f"{revision}-{variant}"
+        payload = (root / name).read_bytes()
+        if sha256(payload).hexdigest() != digest:
+            raise ValueError("Fleet profile artwork failed its backup integrity check.")
+        destination.mkdir(exist_ok=True)
+        (destination / name).write_bytes(payload)
+PYTHON_FLEET_ART
+  [ ! -d "$WORK/fleet_artwork" ] || FILES+=("-C" "$WORK" "fleet_artwork")
+fi
 # The navigation catalogue points at immutable SQLite databases. Copy only
 # the versions its online snapshot references and omit unpublished uploads.
 NAV="$DATA/navigation"

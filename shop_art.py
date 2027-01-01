@@ -42,12 +42,11 @@ def valid_id(value):
     return isinstance(value, str) and re.fullmatch(ID, value) is not None
 
 
-def normalize(stream, slot):
-    if slot not in SLOTS:
-        raise ValueError("Choose an artwork slot.")
-    raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise ValueError("Images must be 10 MB or smaller.")
+def decode_image(stream, max_bytes=MAX_BYTES):
+    """Shared bounded decoder for untrusted, still website artwork."""
+    raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"Images must be {max_bytes / (1024 * 1024):g} MB or smaller.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -66,6 +65,13 @@ def normalize(stream, slot):
         raise ValueError("Image exceeds the decoded size limit.") from None
     except (UnidentifiedImageError, OSError, SyntaxError):
         raise ValueError("Upload a readable PNG, WebP or JPEG image.") from None
+    return image
+
+
+def normalize(stream, slot):
+    if slot not in SLOTS:
+        raise ValueError("Choose an artwork slot.")
+    image = decode_image(stream)
     validate_overlay(image, slot)
     encoded = {}
     for variant, axis in VARIANTS.items():

@@ -165,10 +165,10 @@ async function staffTypes(host = $("#staffBody")) {
   host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><div class="staff-help-caption"><h2>Fleet Types</h2>
       ${staffHelp("Fleet types", "A type defines equipment and performance for a model. An airframe is an individual registration with its own location, hours and maintenance records.")}</div>
       <div class="staff-actions"><span class="muted">${types.length} aircraft types</span>
-      ${canEdit ? '<button class="btn small" type="button" id="typeNew">Add aircraft type</button>' : ""}</div></div>
+      ${canEdit ? '<button class="btn ghost small" type="button" id="typeBulkArtwork">Bulk Upload Profile Artwork</button><button class="btn small" type="button" id="typeNew">Add aircraft type</button>' : ""}</div></div>
     <div class="table-wrap fleet-table-wrap" role="region" aria-label="Fleet Types" tabindex="0">
     <table class="staff-table fleet-table"><thead><tr>
-      <th scope="col">Type</th><th scope="col">Aircraft</th><th scope="col">Simulator</th><th scope="col" class="fleet-number">Payload</th>
+      <th scope="col">Type</th><th scope="col">Aircraft</th><th scope="col">Profile Artwork</th><th scope="col">Simulator</th><th scope="col" class="fleet-number">Payload</th>
       <th scope="col" class="fleet-number">Nominal range</th><th scope="col">Unlock rank</th><th scope="col" class="fleet-number">Airframes</th>
       <th scope="col" class="fleet-number">Flights</th><th scope="col">Status</th>${canEdit ? '<th scope="col">Actions</th>' : ""}
     </tr></thead><tbody>${types.map(type => {
@@ -176,11 +176,11 @@ async function staffTypes(host = $("#staffBody")) {
       const status = type.retired ? replacements.length ? fleetTag("Heritage", "blue") : fleetTag("Retired", "grey") : fleetTag("Active", "green");
       return `<tr data-type="${esc(type.code)}"><th scope="row"><b>${esc(type.code)}</b>
         <small class="fleet-meta">ICAO ${esc(type.icao)} · SB ${esc(type.simbrief_type)}${type.simbrief_airframe ? " · Custom" : ""}</small></th>
-        <td>${esc(type.name)}${type.custom_type ? '<small class="fleet-meta">Staff-created</small>' : ""}</td><td>${esc(type.sim || "MSFS")}</td>
+        <td>${esc(type.name)}${type.custom_type ? '<small class="fleet-meta">Staff-created</small>' : ""}</td><td>${fleetProfileThumb(type.profile_artwork)}</td><td>${esc(type.sim || "MSFS")}</td>
         <td class="fleet-number">${fmt(type.max_payload_lbs)} lb</td><td class="fleet-number">${fmt(type.range_nm)} nm</td>
         <td>${esc(type.unlock_rank_effective)}</td><td class="fleet-number">${type.airframes}</td><td class="fleet-number">${type.pireps}</td>
         <td>${status}${type.retired && replacements.length ? `<small class="fleet-meta">For ${esc(replacements.join(", "))}</small>` : ""}</td>
-        ${canEdit ? `<td>${fleetActions(type.code, fleetCommand("edit", "Edit aircraft type") +
+        ${canEdit ? `<td>${fleetActions(type.code, fleetCommand("edit", "Edit aircraft type") + fleetCommand("profileArtwork", "Manage Profile Artwork") +
           (type.retired ? fleetCommand("heritage", "Configure Heritage") : "") +
           fleetCommand(type.retired ? "restore" : "retire", type.retired ? "Restore aircraft type" : "Retire aircraft type") +
           (!type.airframes && !type.pireps ? fleetCommand("delete", "Delete aircraft type") : ""))}</td>` : ""}</tr>`;
@@ -196,10 +196,12 @@ async function staffTypes(host = $("#staffBody")) {
     });
   }
   host.querySelector("#typeNew")?.addEventListener("click", () => edit(null));
+  host.querySelector("#typeBulkArtwork")?.addEventListener("click", () => fleetProfileBulk(host, types, render));
   if (!canEdit) return;
   bindFleetActions(host, async (action, row, button) => {
     const code = row.dataset.type;
     if (action === "edit") { edit(types.find(type => type.code === code)); return; }
+    if (action === "profileArtwork") { await fleetProfileEditor(host, code, render); return; }
     if (action === "heritage") { await heritage(code, button); return; }
     const retire = action === "retire";
     const deleting = action === "delete";
@@ -214,6 +216,204 @@ async function staffTypes(host = $("#staffBody")) {
       await render(code);
     } catch (error) { toast(error.message); }
   });
+}
+
+// Profile artwork is distinct from the legacy type photograph. All URLs and
+// revision tokens come from the server; files are retained locally until Apply.
+const fleetProfilePath = code => `/api/staff/fleet-types/${encodeURIComponent(code)}/profile-artwork`;
+function fleetProfileThumb(profile) {
+  const art = profile?.effective;
+  return `<div class="fleet-profile-thumb">${art ? `<img src="${esc(art.small || art.master)}" alt="" loading="lazy">` : '<span class="muted">—</span>'}
+    <small>${esc(profile?.source || "No Artwork")}</small></div>`;
+}
+
+function fleetProfileImage(art, alt) {
+  return art ? `<img src="${esc(art.medium || art.master)}" alt="${esc(alt)}">` : '<span class="muted">No artwork</span>';
+}
+
+function fleetProfileDownload(art, label, code) {
+  return art ? `<a class="btn ghost small" href="${esc(art.master)}" download="${esc(code)}.png">${label}</a>` : "";
+}
+
+async function fleetProfilePreview(file, limit) {
+  if (!file || file.size > limit) throw new Error("Image exceeds the upload size limit.");
+  if (!/\.(png|webp|jpe?g)$/i.test(file.name)) throw new Error("Choose a PNG, WebP or JPEG image.");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h || Math.max(w,h) > 4096 || w*h > 16000000) throw new Error("Images must fit within 4096 pixels per side and 16 megapixels.");
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d", {willReadFrequently: true});
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0,0,w,h).data;
+    let opaque = true;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] < 255) { opaque = false; break; }
+    return {url, w, h, opaque};
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw new Error(error.message || "Image could not be decoded.");
+  }
+}
+
+async function fleetProfileApply(code, meta, action, file, mode = "single", revision = meta.revision) {
+  const body = new FormData();
+  body.append("action", action);
+  body.append("revision", revision || "");
+  body.append("mode", mode);
+  if (file) body.append("image", file);
+  const response = await fetch(fleetProfilePath(code), {
+    method: "POST", headers: {"X-Artwork-Confirmation": meta.confirmation || ""}, body
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || `Upload failed (HTTP ${response.status}).`);
+  return result;
+}
+
+async function fleetProfileEditor(host, code, render) {
+  let meta;
+  try { meta = await api(fleetProfilePath(code)); }
+  catch (error) { toast(error.message); return; }
+  if (!host.isConnected) return;
+  const current = meta.effective;
+  const restored = meta.default ? "Restore Packaged Default" : "Remove Custom Artwork";
+  const dlg = fleetDialog(host, `Profile Artwork · ${code}`, `
+    <p>${esc(meta.title)} · <strong>${esc(meta.source)}</strong></p>
+    ${meta.modified ? `<p class="muted">Last modified ${esc(new Date(meta.modified * 1000).toLocaleString())} by ${esc(meta.actor)}</p>` : ""}
+    ${meta.unavailable ? '<p class="notice err">Custom artwork is unavailable. A fallback is displayed.</p>' : ""}
+    <div class="fleet-profile-previews">
+      <section><h4>Current artwork</h4><div class="fleet-profile-preview">${fleetProfileImage(current, "Current profile artwork")}</div>
+        ${current ? `<p class="muted">${current.width} × ${current.height} · ${esc(fileSize(current.bytes))}</p>` : ""}
+        ${fleetProfileDownload(current, "Download Current Artwork", code)}</section>
+      <section><h4>Packaged default</h4><div class="fleet-profile-preview">${fleetProfileImage(meta.default, "Packaged default profile artwork")}</div>
+        ${fleetProfileDownload(meta.default, "Download Packaged Default", code)}</section>
+    </div>
+    <label class="field"><span>New profile image</span><input type="file" data-profile-file accept=".png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg"></label>
+    <p class="muted">Recommended 1536 × 1024, transparent PNG · up to ${esc(fileSize(meta.max_bytes))}. Existing margins and proportions are preserved.</p>
+    <section data-proposed hidden><h4>Proposed replacement</h4><div class="fleet-profile-preview"><img alt="Proposed profile artwork"></div><p data-profile-dimensions></p></section>
+    <p class="fleet-form-error" role="alert"></p>
+    <div class="staff-actions"><button class="btn small" type="button" data-profile-apply disabled>Upload and Apply</button>
+      ${meta.revision ? `<button class="btn ghost small" type="button" data-profile-restore>${restored}</button>` : ""}
+      ${fleetClose("Cancel")}</div>`);
+  dlg.classList.add("fleet-type-dialog");
+  const input = dlg.querySelector("[data-profile-file]"), apply = dlg.querySelector("[data-profile-apply]");
+  const errorBox = dlg.querySelector(".fleet-form-error"), proposed = dlg.querySelector("[data-proposed]");
+  const restore = dlg.querySelector("[data-profile-restore]");
+  let preview, selecting = 0, busy = false;
+  const dispose = () => { if (preview) URL.revokeObjectURL(preview.url); preview = null; };
+  dlg.addEventListener("close", () => { selecting++; dispose(); });
+  dlg.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+  input.onchange = async () => {
+    const version = ++selecting;
+    dispose(); apply.disabled = true; proposed.hidden = true; errorBox.textContent = "";
+    if (!input.files[0]) return;
+    try {
+      const result = await fleetProfilePreview(input.files[0], meta.max_bytes);
+      if (!dlg.isConnected || version !== selecting) { URL.revokeObjectURL(result.url); return; }
+      preview = result; proposed.hidden = false;
+      proposed.querySelector("img").src = preview.url;
+      proposed.querySelector("[data-profile-dimensions]").textContent =
+        `${preview.w} × ${preview.h}${preview.opaque ? " · Opaque image: its background will be retained." : " · Transparency detected."}`;
+      apply.disabled = false;
+    } catch (error) { if (version === selecting) errorBox.textContent = error.message; }
+  };
+  const run = async action => {
+    if (busy) return;
+    busy = true; input.disabled = true; apply.disabled = true;
+    if (restore) restore.disabled = true;
+    dlg.querySelector("[data-fleet-close]").disabled = true; errorBox.textContent = "";
+    try {
+      await fleetProfileApply(code, meta, action, action === "upload" ? input.files[0] : null);
+      dlg.close(); toast(`${code} profile artwork updated.`); await render(code);
+    } catch (error) {
+      errorBox.textContent = error.message; input.disabled = false; apply.disabled = !preview;
+      if (restore) restore.disabled = false;
+      dlg.querySelector("[data-fleet-close]").disabled = false;
+    } finally { busy = false; }
+  };
+  apply.onclick = () => run("upload");
+  if (restore) restore.onclick = () => { if (confirm(`${restored} for ${code}?`)) run("restore"); };
+}
+
+async function fleetProfileBulk(host, types, render) {
+  if (!types.length) return;
+  let token;
+  try { token = await api(fleetProfilePath(types[0].code)); }
+  catch (error) { toast(error.message); return; }
+  if (!host.isConnected) return;
+  const byCode = new Map(types.map(type => [type.code, type]));
+  const dlg = fleetDialog(host, "Bulk Upload Profile Artwork", `
+    <label class="field"><span>Choose master images</span><input type="file" multiple data-bulk-files accept=".png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg"></label>
+    <p class="muted">Match by aircraft type code (e.g. B738F.png). Review each assignment, then explicitly apply the batch.</p>
+    <div class="table-wrap fleet-profile-review"><table class="staff-table"><thead><tr><th>Filename / assignment</th><th>Current artwork</th><th>Proposed artwork</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+    <p data-bulk-summary role="status"></p>
+    <div class="staff-actions"><button class="btn small" type="button" data-bulk-apply disabled>Apply reviewed uploads</button>${fleetClose("Cancel")}</div>`);
+  dlg.classList.add("fleet-profile-bulk-dialog");
+  const input = dlg.querySelector("[data-bulk-files]"), tbody = dlg.querySelector("tbody"), apply = dlg.querySelector("[data-bulk-apply]");
+  const summary = dlg.querySelector("[data-bulk-summary]"), close = dlg.querySelector("[data-fleet-close]");
+  let entries = [], selecting = 0, busy = false, applied = false;
+  const dispose = () => entries.forEach(e => { if (e.preview) URL.revokeObjectURL(e.preview.url); });
+  dlg.addEventListener("close", () => { selecting++; dispose(); if (applied && host.isConnected) render(); });
+  dlg.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+  function renderRows() {
+    const counts = new Map();
+    entries.forEach(e => { if (e.code) counts.set(e.code, (counts.get(e.code) || 0) + 1); });
+    let ready = 0;
+    tbody.innerHTML = entries.map((e, i) => {
+      const type = byCode.get(e.code), duplicate = counts.get(e.code) > 1;
+      const profile = type?.profile_artwork;
+      const status = e.result || e.error || (!e.preview ? "Validating…" : !type ? "Assign aircraft type" :
+        duplicate ? "Duplicate assignment" : `Ready · ${profile?.revision ? "replaces custom artwork" : "new override"}${e.preview.opaque ? " · opaque background" : ""}`);
+      e.ready = !e.error && !!e.preview && !!type && !duplicate && !e.result;
+      if (e.ready) ready++;
+      return `<tr><td><strong>${esc(e.file.name)}</strong><select data-bulk-assignment="${i}" aria-label="Aircraft type for ${esc(e.file.name)}" ${busy || applied ? "disabled" : ""}>
+        <option value="">Select aircraft type</option>${types.map(t => `<option value="${esc(t.code)}" ${t.code === e.code ? "selected" : ""}>${esc(t.code)} · ${esc(t.name)}</option>`).join("")}</select></td>
+        <td>${fleetProfileThumb(profile)}</td><td>${e.preview ? `<img class="fleet-profile-bulk-image" src="${esc(e.preview.url)}" alt="Proposed replacement"><small>${e.preview.w} × ${e.preview.h}</small>` : "—"}</td>
+        <td>${esc(status)}</td></tr>`;
+    }).join("");
+    apply.disabled = busy || applied || !entries.length || ready !== entries.length;
+    tbody.querySelectorAll("[data-bulk-assignment]").forEach(select => select.onchange = () => {
+      entries[Number(select.dataset.bulkAssignment)].code = select.value;
+      renderRows();
+      tbody.querySelector(`[data-bulk-assignment="${select.dataset.bulkAssignment}"]`)?.focus();
+    });
+    if (!applied) summary.textContent = `${ready} of ${entries.length} ready for upload`;
+  }
+  input.onchange = async () => {
+    const version = ++selecting; dispose();
+    applied = false;
+    entries = [...input.files].map(file => {
+      const code = file.name.replace(/\.[^.]+$/, "").toUpperCase();
+      return {file, code: byCode.has(code) ? code : ""};
+    });
+    renderRows();
+    for (const e of entries) {
+      try {
+        const result = await fleetProfilePreview(e.file, token.max_bytes);
+        if (!dlg.isConnected || version !== selecting) { URL.revokeObjectURL(result.url); return; }
+        e.preview = result;
+      } catch (error) { e.error = error.message; }
+      if (!dlg.isConnected || version !== selecting) return;
+      renderRows();
+    }
+  };
+  apply.onclick = async () => {
+    if (!entries.length || !entries.every(e => e.ready) || !confirm(`Apply ${entries.length} reviewed profile artwork uploads?`)) return;
+    busy = true; applied = true; apply.disabled = true; input.disabled = true; close.disabled = true;
+    let successes = 0; renderRows();
+    for (const e of entries) {
+      try {
+        await fleetProfileApply(e.code, token, "upload", e.file, "bulk", byCode.get(e.code).profile_artwork?.revision);
+        e.result = "Applied"; successes++;
+      } catch (error) { e.result = "Failed: " + error.message; }
+      renderRows();
+    }
+    busy = false; close.disabled = false; close.textContent = "Close";
+    summary.textContent = `${successes} applied · ${entries.length - successes} failed. Failed uploads retained the previous artwork.`;
+  };
 }
 
 const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Damaged", "Stored"];

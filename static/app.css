@@ -3428,7 +3428,7 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
   border-radius: 7px 0 0 0; color: #fff; overflow: hidden;
 }
 .fleet-artwork picture { position: absolute; inset: 0; }
-.fleet-artwork img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fleet-artwork img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .fleet-artwork [data-art-fallback] { padding: 1.5rem; text-align: center; }
 .fleet-artwork [data-art-fallback] span { display: block; font: 700 clamp(1.8rem, 5vw, 3.3rem)/1 var(--font); }
 .fleet-artwork [data-art-fallback] small { display: block; margin-top: .6rem; color: #e9cad2; }
@@ -3618,3 +3618,20 @@ html[data-theme="dark"] .fleet-route-link { color: #ff8f8f; }
   .otto-cargo-selection .otto-cargo-table tbody td:empty { display: none; }
   .otto-cargo-selection td[data-cargo-label]::before { content: attr(data-cargo-label); display: block; color: var(--steel); font-size: .7rem; }
 }
+
+/* Fleet profile artwork management */
+.fleet-profile-thumb { display: grid; gap: .2rem; min-width: 110px; justify-items: center; }
+.fleet-profile-thumb img, .fleet-profile-bulk-image { display: block; width: 110px; height: 70px; object-fit: contain; background: #282e37; border-radius: 4px; }
+.fleet-profile-thumb small { font-size: .75rem; color: var(--steel); white-space: nowrap; }
+.fleet-profile-previews { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 12px 0; }
+.fleet-profile-previews h4, [data-proposed] h4 { margin: 0 0 5px; }
+.fleet-profile-preview { aspect-ratio: 3/2; display: grid; place-items: center; background: #282e37; border-radius: 5px; overflow: hidden; }
+.fleet-profile-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+[data-proposed] { margin: 10px 0; }
+[data-proposed] .fleet-profile-preview { max-width: 360px; }
+.fleet-profile-bulk-dialog { width: min(1040px, calc(100% - 24px)); }
+.fleet-profile-review { max-height: 52dvh; overflow: auto; }
+.fleet-profile-review select { display: block; width: min(240px, 100%); margin-top: 4px; }
+.fleet-profile-review td { vertical-align: middle; }
+.fleet-profile-review td:first-child { max-width: 270px; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .fleet-profile-previews { grid-template-columns: 1fr; } .fleet-profile-review { max-height: 46dvh; } }

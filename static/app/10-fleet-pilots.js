@@ -111,6 +111,10 @@ function renderFleet() {
       source.remove();
       return;
     }
+    if (img.dataset.defaultArtwork && img.getAttribute("src") !== img.dataset.defaultArtwork) {
+      img.src = img.dataset.defaultArtwork;
+      return;
+    }
     picture.hidden = true;
     picture.closest(".fleet-artwork").querySelector("[data-art-fallback]").hidden = false;
   }));
@@ -135,7 +139,12 @@ function showFleetRoutes(code, origin = "") {
 
 function fleetSheet(k, open) {
   const a = S.fleet[k], st = S.fleetStats?.[k] || {}, editing = S.editingAc === k;
-  const art = S.fleetCatalogue.artwork[k], folder = "/static/fleet/profiles/";
+  const profile = S.fleetCatalogue.profile_artwork?.[k];
+  const packaged = S.fleetCatalogue.artwork?.[k], folder = "/static/fleet/profiles/";
+  const art = profile ? profile.effective : packaged ? {
+    master: folder + packaged, small: folder + k + "-480.webp", medium: folder + k + "-960.webp"
+  } : null;
+  const variants = art ? [art.small && art.small + " 480w", art.medium && art.medium + " 960w"].filter(Boolean).join(", ") : "";
   const count = S.fleetCatalogue.active_counts[k] || 0;
   const classification = a.retired ? (a.heritage_for?.length ? "Retired · Heritage" : "Retired") :
     (fleetIsHeritage(a) ? "Heritage" : "");
@@ -149,9 +158,9 @@ function fleetSheet(k, open) {
   return `<article class="fleet-type" id="ac-${esc(k)}" data-fleet-code="${esc(k)}">
     <div class="fleet-type-top">
       <div class="fleet-artwork">
-        ${art ? `<picture><source type="image/webp" srcset="${folder}${esc(k)}-480.webp 480w, ${folder}${esc(k)}-960.webp 960w"
-          sizes="(max-width: 690px) 100vw, (max-width: 1100px) 52vw, 640px">
-          <img data-fleet-artwork src="${folder}${esc(art)}" alt="Illustration of the ${esc(a.name)} in PAC livery"
+        ${art ? `<picture>${variants ? `<source type="image/webp" srcset="${esc(variants)}"
+          sizes="(max-width: 690px) 100vw, (max-width: 1100px) 52vw, 640px">` : ""}
+          <img data-fleet-artwork data-default-artwork="${esc(profile?.default?.master || "")}" src="${esc(art.master)}" alt="Illustration of the ${esc(a.name)} ${profile?.source === "Custom Upload" ? "in airline livery" : "in PAC livery"}"
             width="1536" height="1024" loading="lazy" decoding="async"></picture>` : ""}
         <div data-art-fallback ${art ? "hidden" : ""}><span>${esc(k)}</span><small>Profile artwork unavailable</small></div>
       </div>

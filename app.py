@@ -576,6 +576,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         shop.init_db(con)
         import shop_admin
         shop_admin.migrate(con)
+        import fleet_profile_art
+        fleet_profile_art.migrate(con)
         import programme_catalogue
         programme_catalogue.migrate(con)
         system_flights.migrate(con)
@@ -2416,7 +2418,12 @@ def _type_counts():
 def staff_fleet_types():
     af, pr = _type_counts()
     fleet = programme_fleet()
+    with closing(db()) as con:
+        stored = fleet_profile_art.rows(con)
+        profiles = {code: fleet_profile_art.describe(DATA / fleet_profile_art.DIRECTORY,
+                    Path(app.static_folder), code, stored.get(code)) for code in fleet}
     return jsonify({"types": [{"code": k, **serialize_aircraft(v), "airframes": af.get(k, 0), "pireps": pr.get(k, 0), "base": k in FLEET_BASE_CODES,
+                               "profile_artwork": profiles[k],
                                "division": fleet_division(k, fleet),
                                "unlock_rank_effective": va.type_unlock_rank(k, fleet)} for k, v in fleet.items()],
                     "ranks": [r["name"] for r in va.RANKS], "text_fields": FLEET_TEXT, "num_fields": FLEET_NUM})
@@ -2670,9 +2677,10 @@ def get_fleet():
     fleet = serialize_fleet()
     with closing(db()) as con:
         counts = fleet_locations.active_counts(con)
+        profiles = fleet_profile_art.public_profiles(con, DATA / fleet_profile_art.DIRECTORY, Path(app.static_folder), fleet)
     artwork = {code: name for code, name in FLEET_ARTWORK.items() if code in fleet}
     cargo = {code: cargo_catalogue(code) for code in fleet}
-    return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, cargo=cargo, stats=fleet_stats(),
+    return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, profile_artwork=profiles, cargo=cargo, stats=fleet_stats(),
                    liveries=liveries.listing(bool(auth.current())),
                    discord_invite=(va.site().get("discord_invite") or "").strip(),
                    livery_max_mb=liveries.max_file_bytes() // (1024 * 1024)), 200, {"Cache-Control": "private, no-store"}
@@ -5670,6 +5678,9 @@ def _backup_data(reason):
         for directory in ("fleet_photos", shop_art.DIRECTORY):
             if (DATA / directory).exists():
                 shutil.copytree(DATA / directory, prepared / directory)
+        with closing(database_provider.connect_readonly(prepared / "logbook.db", timeout=5)) as con:
+            for name, payload in fleet_profile_art.snapshot_members(con, DATA / fleet_profile_art.DIRECTORY):
+                shop_art.install(prepared / fleet_profile_art.DIRECTORY, name, payload)
         verified = time.time()
         (prepared / "backup-complete.json").write_text(
             json.dumps({"completed_at": verified, "integrity_verified_at": verified}), encoding="utf-8")
@@ -5729,6 +5740,10 @@ def full_backup_zip(path):
                 portable_logbook_snapshot(tmp)
                 z.write(tmp, "logbook.db")
                 files.append("logbook.db")
+                with closing(database_provider.connect_readonly(tmp, timeout=5)) as con:
+                    for name, payload in fleet_profile_art.snapshot_members(con, DATA / fleet_profile_art.DIRECTORY):
+                        z.writestr(f"{fleet_profile_art.DIRECTORY}/{name}", payload)
+                        files.append(f"{fleet_profile_art.DIRECTORY}/…")
         for f in USER_FILES[1:]:
             if (DATA / f).exists():
                 z.write(DATA / f, f)
@@ -5885,7 +5900,9 @@ def _backup_restore(actor):
                                           {"active": acars_downloads()}, release_changes)
                 try:
                     with closing(_sq.connect(staged)) as con:
+                        con.row_factory = sqlite3.Row
                         restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
+                        restored_art += fleet_profile_art.restore_members(z, con, DATA / fleet_profile_art.DIRECTORY)
                 except ValueError as exc:
                     return jsonify({"error": str(exc)}), 400
                 before = _backup_data("before-restore")  # the current state, in case you want it back
@@ -10004,6 +10021,8 @@ schedule_admin.register(app, db, {
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)
 import achievement_art
 achievement_art.register(app, db, DATA / shop_art.DIRECTORY)
+import fleet_profile_art
+fleet_profile_art.register(app, db, DATA / fleet_profile_art.DIRECTORY, programme_fleet)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)

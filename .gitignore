@@ -74,3 +74,6 @@ acars_client/edition_build.py
 
 # Private database maintenance job data and recovery images
 .maintenance-*/
+
+# Administrator-uploaded fleet artwork
+data/fleet_artwork/
