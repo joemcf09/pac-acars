@@ -47,7 +47,13 @@ function aogBoard() {
     </div>`; }).join("")}
   </section>`;
 }
-const fleetStatus = {available:"Available", reserved:"Reserved / committed", maintenance:"Maintenance restricted",
+function fleetTurnaroundTime(row) {
+  if (!row.ready_at) return "";
+  const local = row.time_zone && aviation.zoned(row.ready_at, row.time_zone);
+  return aviation.stamp(row.ready_at) + (local ? ` · ${local.day} ${local.clock} ${row.time_zone}` : "");
+}
+
+const fleetStatus = {available:"Available", turnaround:"Ground Turnaround", reserved:"Reserved / committed", maintenance:"Maintenance restricted",
   unavailable:"Unavailable", airborne:"In flight"};
 const fleetStatusChoices = () => '<option value="">Any status</option>' + Object.entries(fleetStatus)
   .map(([key, label]) => `<option value="${key}">${label}</option>`).join("");
@@ -262,7 +268,7 @@ function openFleetLocations(dialog, trigger) {
                     aria-label="Flight history for ${esc(row.reg)}">History</button>` : ""}</th>
                 <td>${row.location ? `${esc(fleetAirportName(airports[row.location], row.location))}
                   <button type="button" class="fleet-route-link" data-fleet-route="${esc(row.location)}">View routes</button>` : "—"}</td>
-                <td>${esc(fleetStatus[row.availability])}</td></tr>`).join("")}</tbody></table>
+                <td>${esc(fleetStatus[row.availability])}${row.ready_at ? `<small>Ready ${esc(fleetTurnaroundTime(row))}</small>` : ""}</td></tr>`).join("")}</tbody></table>
           </div></section>`).join("") || '<p>No aircraft match these filters.</p>';
     roster.querySelectorAll("[data-fleet-history]").forEach(button => button.onclick = () => {
       dialog.close();

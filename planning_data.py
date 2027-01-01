@@ -7,6 +7,7 @@ import os
 from shapely.geometry import shape as geographic_shape
 
 import acmi_fleet
+import aircraft_turnaround
 import airspace_reference
 import cargo_management
 import cargo_orders
@@ -135,9 +136,10 @@ class Source:
                  AND m.state IN ('in_maintenance','awaiting_approval')) AS in_maintenance,
              EXISTS(SELECT 1 FROM soc_rotation_instance i WHERE i.asset=a.asset_id
                  AND i.status IN ('active','review')) AS rotation_held,
-             NOT ({acmi_fleet.ordinary_sql("a.asset_id")}) AS acmi_held
+             NOT ({acmi_fleet.ordinary_sql("a.asset_id")}) AS acmi_held,
+             {aircraft_turnaround.ready_sql('a.asset_id', '?')} AS turnaround_ready
              FROM airframes a LEFT JOIN otto_flights f ON f.asset_id=a.asset_id
-             AND f.status IN ('Committed','Enroute','Settling') ORDER BY a.asset_id LIMIT ?""", (MAX_RECORDS + 1,)))
+             AND f.status IN ('Committed','Enroute','Settling') ORDER BY a.asset_id LIMIT ?""", (self.now, MAX_RECORDS + 1)))
         if len(frames) > MAX_RECORDS:
             raise CaptureLimit("airframe source size budget")
         self._frames = frames
@@ -172,6 +174,8 @@ class Source:
                 availability = mx
             elif status == "Booked" or frame["otto_state"] or frame["rotation_held"] or frame["acmi_held"]:
                 availability = "reserved"
+            elif not frame["turnaround_ready"]:
+                availability = "unavailable"
             elif status == "Available" and station:
                 availability = "available"
             else:

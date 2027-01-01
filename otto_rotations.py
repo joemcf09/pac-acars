@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from flask import jsonify, request
 
+import aircraft_turnaround
 import cargo_manifest
 import cargo_network
 import cargo_orders
@@ -53,7 +54,7 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
         if not rotations.instance(con, plan["id"]):
             raise ValueError("Operational Otto rotations require Unified Persistent Cargo.")
         mission = cargo_orders.empty_offer(mission)
-    frame = otto.aircraft(con, mission, registration, context, rules, now)
+    frame = otto.aircraft(con, mission, registration, context, rules, now, departure=sector["dep"])
     route_id = options["preferred_routes"].get(str(step))
     inputs = dict(planning_method="preferred" if route_id else options["planning_method"],
                   preferred_route=route_id, allow_estimated=options["allow_estimated"], rotation=True,
@@ -64,7 +65,7 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
     nav = (None if importing or inputs["planning_method"] == "simbrief"
            else otto.navigation(con, frame, mission, inputs, context, at=departure))
     network = "legacy" if plan.get("legacy_source") else "soc"
-    flight = otto.flight_plan(con, frame, mission, network, context, rules, now, nav=nav)
+    flight = otto.flight_plan(con, frame, mission, network, context, rules, now, nav=nav, departure=departure)
     room = flight[4]
     # Check downstream lift before accepting a through manifest. Each release still
     # replans with actual conditions and actual retained fuel at its departure.
@@ -126,7 +127,7 @@ def launch(con, plan, step, detail, actor, now):
     out = max(now, detail["schedule"]["out"] or now)
     otto.check_released_airspace(con, va.C, detail, out, otto.planned_arrival(detail, out), step)
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"],
-                             mission=booking["mission"]):
+                             mission=booking["mission"], now=now, departure=out):
         raise ValueError("A human booking or fleet restriction holds this aircraft.")
     flight_id = uuid4().hex
     rotations.reserve(con, plan, step, booking["asset_id"], booking["aircraft"], owner(actor), flight_id, now, whole=True)
@@ -170,12 +171,13 @@ def legacy_duty(con, context, plan, options, detail, actor, now):
     fleet = context["schedule_fleet"]()
     estimate = scheduled_aircraft.estimator(context, fleet)
     duty, cautions = [], {}
-    arrival = now
+    turn_config = aircraft_turnaround.policy(con, fleet)
+    ready = arrival = now
     residual = None
     span_payload = detail["report"]["payload_lbs"]
     for index, row in enumerate(plan["sectors"]):
         mission = legacy.sector_mission(context, plan, index, [frame["type"]], frame["asset_id"])
-        departure = arrival + row["turn"] * 60
+        departure = next_departure(row, arrival, ready)
         if not index:
             block = detail["report"]["block_min"]
             airborne = detail["report"]["flight_min"]
@@ -185,7 +187,7 @@ def legacy_duty(con, context, plan, options, detail, actor, now):
         else:
             try:
                 legacy.check_divisions(context, row, frame["type"], fleet)
-                problem = scheduled_aircraft.operating_problem(frame, mission, context, rules, estimate, fleet=fleet, con=con)
+                problem = scheduled_aircraft.operating_problem(frame, mission, context, rules, estimate, fleet=fleet, con=con, departure=departure, now=now)
                 if problem:
                     raise ValueError(problem)
                 route = options["preferred_routes"].get(str(index))
@@ -210,6 +212,8 @@ def legacy_duty(con, context, plan, options, detail, actor, now):
         if row["stop"] == "commercial":
             span_payload = 0   # Subsequent commercial stops select current freight at release.
         arrival = departure + round(block * 60)
+        profile = "technical" if row["stop"] == "technical" else "commercial"
+        ready = arrival + aircraft_turnaround.minutes(turn_config, frame["type"], profile) * 60
         if detail["inventory"] and frame["ownership"] == "owned":
             residual = fuel["block"] - round(fuel["trip"] + fuel["taxi"])
         frame = otto.positioning.project_airframe(con, frame, mission["destination"]["icao"], airborne, arrival, context)
@@ -225,6 +229,31 @@ def legacy_duty(con, context, plan, options, detail, actor, now):
             raise error
         options["caution"] = cautions
     return duty
+
+
+def turnaround_projection(con, context, plan, detail, now):
+    code = detail["booking"]["aircraft"]
+    config = aircraft_turnaround.policy(con, context["FLEET"])
+    result = []
+    out = max(now, detail["schedule"]["out"] or now)
+    duty = detail.get("duty_preview")
+    for index, sector in enumerate(plan["sectors"]):
+        block = duty[index]["block"] if duty else detail["report"]["block_min"] if not index else sector["block"]
+        arrival = out + block * 60
+        profile = "technical" if sector["stop"] == "technical" else "commercial"
+        minimum = aircraft_turnaround.minutes(config, code, profile)
+        after = plan["sectors"][index + 1] if index + 1 < len(plan["sectors"]) else None
+        ground = after["ground"] if after else None
+        earliest = None
+        delay = None
+        if after:
+            earliest = next_departure(after, arrival, arrival + minimum * 60)
+            scheduled = after["dep"] or arrival + (ground or 0) * 60
+            delay = max(0, earliest - scheduled)
+            out = earliest
+        result.append(dict(flight=sector["namespace"] + str(sector["number"]), arrival=arrival, ground=ground,
+                           minimum=minimum, next_departure=earliest, delay_minutes=round(delay / 60, 1) if delay is not None else None))
+    return result
 
 
 def review(con, context, body, actor, now):
@@ -265,7 +294,23 @@ def dispatch(con, context, body, actor, now, *, prepared=None, queued=None):
     return plan["id"]
 
 
-def completed(con, flight, arrival, booking):
+def next_departure(sector, arrival, turnaround_ready):
+    return max(arrival + sector["turn"] * 60, sector["dep"] or 0, turnaround_ready)
+
+
+def turnaround_completed_now(con, flight_id, now):
+    row = con.execute("""SELECT i.plan,j.sector,j.instance,f.arrived_at,t.ready_at FROM
+        soc_rotation_automated_execution e JOIN otto_rotation_dispatch j ON j.instance=e.instance
+        JOIN soc_rotation_instance i ON i.id=e.instance JOIN otto_flights f ON f.id=e.operation
+        JOIN aircraft_turnarounds t ON t.flight_id=f.id
+        WHERE e.operation=? AND j.status='ground' AND j.sector=e.sector+1""", (flight_id,)).fetchone()
+    if row:
+        sector = json.loads(row["plan"])["sectors"][row["sector"]]
+        con.execute("UPDATE otto_rotation_dispatch SET next_at=?,updated=? WHERE instance=?",
+                    (next_departure(sector, row["arrived_at"], row["ready_at"]), now, row["instance"]))
+
+
+def completed(con, flight, arrival, booking, turnaround_ready):
     rotation = booking["mission"]["soc_rotation"]
     identity, step = rotation["id"], rotation["index"]
     rotations.settle(con, identity, step, flight["id"], "completed", arrival,
@@ -276,7 +321,7 @@ def completed(con, flight, arrival, booking):
             WHERE instance=? AND flight=?""", (arrival, identity, flight["id"]))
     else:
         sector = plan["sectors"][step+1]
-        ready = max(arrival + sector["turn"] * 60, sector["dep"] or 0)
+        ready = next_departure(sector, arrival, turnaround_ready)
         con.execute("""UPDATE otto_rotation_dispatch SET status='ground',sector=?,flight=NULL,next_at=?,updated=?
             WHERE instance=? AND flight=?""", (step+1, ready, arrival, identity, flight["id"]))
 
@@ -293,6 +338,8 @@ def due(con, now, *, queued=False):
         condition = """AND NOT EXISTS(SELECT 1 FROM otto_dispatch_queue q
             WHERE q.kind='continuation' AND q.occurrence=json_array('continuation',j.instance,j.sector)
             AND q.state IN ('queued','planning','ready','committing','retry'))"""
+    if otto.commitment_count(con) >= otto.policy(con)["maximum"]:
+        return None
     return con.execute(f"""SELECT * FROM otto_rotation_dispatch j WHERE status='ground' AND next_at<=?
         {condition} ORDER BY next_at,instance LIMIT 1""", (now,)).fetchone()
 
@@ -409,12 +456,13 @@ def register(app, context, access, clock):
                         item["sector_flights"] = []
                         if money and item["status"] in ("completed", "interrupted"):
                             item["results"] = dict(sectors=0, revenue=0, cost=0)
-                    for sector in con.execute("""SELECT e.instance,e.sector,f.id,f.status,f.revenue,f.cost
+                    for sector in con.execute("""SELECT e.instance,e.sector,f.id,f.status,f.revenue,f.cost,f.arrived_at,t.minutes AS turnaround_minutes
                         FROM json_each(?) j JOIN soc_rotation_automated_execution e ON e.instance=j.value
-                        JOIN otto_flights f ON f.id=e.operation ORDER BY e.instance,e.sector""",
+                        JOIN otto_flights f ON f.id=e.operation
+                        LEFT JOIN aircraft_turnarounds t ON t.flight_id=f.id ORDER BY e.instance,e.sector""",
                         (otto.encode(list(jobs_by_id)),)):
                         job = jobs_by_id[sector["instance"]]
-                        job["sector_flights"].append({key: sector[key] for key in ("sector", "id", "status")})
+                        job["sector_flights"].append({key: sector[key] for key in ("sector", "id", "status", "arrived_at", "turnaround_minutes")})
                         if totals := job.get("results"):
                             totals["sectors"] += 1
                             totals["revenue"] += sector["revenue"] or 0
@@ -454,7 +502,8 @@ def register(app, context, access, clock):
                     return jsonify(error="Otto dispatch permission and confirmation are required."), 403
                 if body.get("action") == "review":
                     plan, _, detail, token = review(con, context, body, actor, now)
-                    return jsonify(plan=plan, review=token, release=otto.release_view(con, detail), duty=detail.get("duty_preview"))
+                    return jsonify(plan=plan, review=token, release=otto.release_view(con, detail), duty=detail.get("duty_preview"),
+                                   turnaround=turnaround_projection(con, context, plan, detail, now))
                 if body.get("action") == "dispatch":
                     if otto_queue.enabled():
                         return otto_queue.acknowledgment(otto_queue.enqueue(con, "rotation", body, actor, now))

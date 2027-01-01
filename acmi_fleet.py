@@ -1,5 +1,7 @@
 """Exclusive commercial commitments over PAC's existing fleet assets."""
 import json
+
+import aircraft_turnaround
 import time
 from uuid import uuid4
 
@@ -220,7 +222,7 @@ def _readiness(con, frame, now):
     reasons = mx.restrictions(con, frame, now, legacy_limits=("A", "C"))
     if reasons:
         return reasons[0]
-    return None
+    return aircraft_turnaround.problem(con, frame["asset_id"], frame["reg"], now)
 
 
 def _candidate(con, frame, contract, terms, fleet, dependencies, now):

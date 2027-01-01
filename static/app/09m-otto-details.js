@@ -201,14 +201,19 @@ function ottoDetailHistory(record) {
       <small>${item.actor ? staffPilotLink(item.actor, {at:item.occurred_at}) : "Otto system"}</small>
       ${reason || issue ? `<p>${esc([reason, issue].filter(Boolean).join(" · "))}</p>` : ""}
       ${details.length ? `<details><summary>Audit details</summary>${ottoDefinition(details.map(([key,value]) =>
-        [ottoDisplayKey(key), key === "planned_arrival" ? stamp(value) :
+        [ottoDisplayKey(key), ["planned_arrival","original_ready_at","revised_ready_at"].includes(key) ? stamp(value) :
           typeof value === "object" ? JSON.stringify(value) : value, true]))}</details>` : ""}</div></li>`;
   });
   return `<h4>Flight lifecycle</h4><ol class="otto-sector-timeline otto-lifecycle">${stages.map(([label, detail]) =>
     `<li><b>${esc(label)}</b><small>${esc(detail)}</small></li>`).join("")}</ol>
     ${ottoDefinition([["Planned departure", stamp(t.out_at)], ["Recorded departure", stamp(t.departed_at)],
-      ["Estimated arrival", stamp(t.in_at)], ["Recorded arrival", stamp(t.arrived_at)], ["Settlement completed", stamp(t.completed_at)],
-      ...(t.expedited_at ? [["Expedited arrival requested", stamp(t.expedited_at)]] : [])])}
+      ["Estimated arrival", stamp(t.in_at)], ["Recorded arrival", stamp(t.arrived_at)], ["Settlement completed", stamp(events.find(event => event.event === "completed")?.processed_at ?? t.completed_at)],
+      ...(t.expedited_at ? [["Expedited arrival requested", stamp(t.expedited_at)]] : []),
+      ...(record.turnaround ? [["Ground turnaround", record.turnaround.minutes + " min · " +
+          (record.turnaround.profile === "positioning" ? "empty positioning" : record.turnaround.profile)],
+        ["Scheduled aircraft ready", stamp(record.turnaround.scheduled_ready_at)],
+        ...(record.turnaround.ready_at !== record.turnaround.scheduled_ready_at ?
+          [["Turnaround completed early", stamp(record.turnaround.ready_at)]] : [])] : [])])}
     ${t.expedited_at && !events.some(item => item.event === "expedited_arrival_requested") ?
       `<p>Expedited arrival${t.expedited_by ? " · " + staffPilotLink(t.expedited_by, {at:t.expedited_at}) : ""}
         ${t.expedite_reason ? " · " + esc(t.expedite_reason) : ""}</p>` : ""}

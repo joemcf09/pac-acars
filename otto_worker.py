@@ -215,7 +215,8 @@ def check_aircraft(con, detail, context, rules, now):
     import otto
 
     booking = detail["booking"]
-    frame = otto.aircraft(con, booking["mission"], booking["airframe"], context, rules, now)
+    frame = otto.aircraft(con, booking["mission"], booking["airframe"], context, rules, now,
+                          departure=detail["schedule"]["out"])
     if frame["asset_id"] != booking["asset_id"]:
         raise ValueError("The aircraft identity changed. Review the release again.")
 

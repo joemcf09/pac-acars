@@ -40,6 +40,7 @@ AIRSPACE_PREPARE = "operations.airspace.prepare"
 AIRSPACE_APPROVE = "operations.airspace.approve"
 OTTO_VIEW = "operations.otto.view"
 OTTO_DISPATCH = "operations.otto.dispatch"
+OTTO_TURNAROUND = "operations.otto.turnaround"
 OTTO_EXPEDITE = "operations.otto.expedite"
 OTTO_POLICY_PATH = "/api/staff/otto-policy"
 
@@ -170,6 +171,9 @@ POST otto/<flight_id>/recovery
     capability(OTTO_EXPEDITE, "Expedite Otto arrivals", "Operations", "Manage",
                "Request early arrival of an eligible enroute flight. Requires Otto inspection.", "otto",
                "POST otto/<flight_id>/expedite", (OTTO_VIEW,)),
+    capability(OTTO_TURNAROUND, "Complete Otto ground turnaround", "Operations", "Manage",
+               "Release the postflight ground turnaround restriction with an audited reason.", "otto",
+               "POST otto/<flight_id>/turnaround", (OTTO_VIEW,)),
     capability(SCHEDULE_VIEW, "View the Scheduled Operations Center", "Operations", "View",
                "Inspect schedule drafts, released services, rotations and timetable history.", "operations", """
 GET schedules
@@ -382,7 +386,7 @@ OPERATIONS = {operation: key for key, cap in CATALOGUE.items() for operation in 
 def otto_operation(rule, method):
     """CEO's Otto authority is limited to the operational and policy routes."""
     method = "GET" if method == "HEAD" else method
-    return (OPERATIONS.get((method, rule)) in (OTTO_VIEW, OTTO_DISPATCH, OTTO_EXPEDITE)
+    return (OPERATIONS.get((method, rule)) in (OTTO_VIEW, OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_TURNAROUND)
             or (rule in (OTTO_POLICY_PATH, "/api/staff/otto/navigation") and method in ("GET", "POST")))
 
 

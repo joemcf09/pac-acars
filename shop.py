@@ -12,6 +12,7 @@ import sqlite3
 import time
 
 import acmi_fleet
+import aircraft_turnaround
 
 from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadData, URLSafeSerializer
@@ -530,6 +531,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         raise ValueError(f"{reg}: {restrictions[0]}")
     if tail["status"] != "Available":
         raise ValueError(f"{reg} is not available to move ({tail['status']}). Contact Staff if this status is unexpected.")
+    if problem := aircraft_turnaround.problem(con, tail["asset_id"], reg, now):
+        raise ValueError(problem)
     if tail["location"] == destination:
         raise ValueError(f"{reg} is already at {destination}.")
     origin = va.C["airport_obj"](tail["location"])
