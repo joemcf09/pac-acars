@@ -240,7 +240,9 @@ def claim_booking_expiry_dm():
             return jsonify(send=False)
         con.execute("DELETE FROM booking_expiry_discord WHERE at<?", (now-86400,))
         send = con.execute("INSERT OR IGNORE INTO booking_expiry_discord VALUES(?,?)", (event_id, now)).rowcount
-    return jsonify(send=bool(send), discord_id=pilot["discord_id"], subject=payload["subject"], text=payload["text"])
+    if not send:
+        return jsonify(send=False)
+    return jsonify(send=True, discord_id=pilot["discord_id"], subject=payload["subject"], text=payload["text"])
 
 
 # ---------------------------------------------------------------- the dispatch channel: new work as it appears

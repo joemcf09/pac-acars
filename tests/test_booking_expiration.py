@@ -396,3 +396,27 @@ def test_cargo_write_rolls_back_and_retries(site):
     work(site)
     assert site.load_booking("PAC0011") is None
     assert rows(site, "SELECT event_type FROM cargo_movements") == [("TRANSFER_CANCELLED",)]
+
+
+def test_private_discord_claim_uses_bot_auth_and_delivers_once(site):
+    import booking_expiration as expiry
+    import botlink
+
+    book(site)
+    settings(site, enabled=True, discord=True)
+    with closing(site.db()) as con, con:
+        con.execute("UPDATE pilots SET discord_id='123456789' WHERE id='PAC0011'")
+    with patch.object(expiry.site_mode, "staging", return_value=False):
+        work(site)
+    event, = rows(site, "SELECT id FROM bot_events WHERE kind='booking_expiry_dm'")
+    path = "/api/bot/booking-expiry-dm"
+    body = {"id": event[0]}
+    bot = site.app.test_client()
+    with patch.object(botlink, "secret", return_value="fixture-bot-secret"):
+        assert bot.post(path, json=body).status_code == 404
+        headers = {"X-PAC-Bot": "fixture-bot-secret"}
+        assert bot.post(path, headers={**headers, "X-Forwarded-For": "192.0.2.1"}, json=body).status_code == 404
+        first = bot.post(path, headers=headers, json=body)
+        assert first.status_code == 200 and first.json["send"] is True
+        assert first.json["discord_id"] == "123456789"
+        assert bot.post(path, headers=headers, json=body).json == {"send": False}
