@@ -247,7 +247,7 @@ def stock(con, origin, routes, now, *, destinations=None, accept=None, separate_
     ready, committed = defaultdict(float), defaultdict(float)
     destination_filter = "" if destinations is None else "AND destination IN (SELECT value FROM json_each(?))"
     args = (origin,) if destinations is None else (origin, json.dumps(sorted(destinations)))
-    rows = con.execute(f"""SELECT id,awb,booking_key,destination,status,gross_weight_lbs,pieces,data,
+    rows = con.execute(f"""SELECT id,awb,booking_key,origin,destination,status,gross_weight_lbs,pieces,data,
         claimed_by,claimed_until,reserved_booking_key,security_status FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION','BOOKED')
         {destination_filter}""", args)

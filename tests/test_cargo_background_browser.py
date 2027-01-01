@@ -21,6 +21,12 @@ def test_worker_status_refresh_preserves_cargo_workspace():
     def stock_status(*args, **kwargs):
         result = live(*args, **kwargs)
         result.update(state="error" if updates else "waiting")
+        if updates:
+            result["last_attempt"] = {"result": "error", "failure": {
+                "stage": "checkpoint", "category": "writer_budget", "mode": "dedicated",
+                "completed_batches": 2, "committed_awbs": 7, "remaining_batches": 0,
+                "cycle": 1798761600, "failed_at": 1798761620,
+            }}
         updates.append(result["state"])
         return result
 
@@ -53,6 +59,9 @@ def test_worker_status_refresh_preserves_cargo_workspace():
             expect(table).to_contain_text("PANC")
             page.clock.fast_forward(60_001)
             expect(health).to_contain_text("Last attempt failed")
+            expect(health).to_contain_text("Partial stocking saved")
+            expect(health).to_contain_text("Writer time limit · Final checkpoint")
+            expect(health).to_contain_text("2 batches and 7 AWBs committed")
             expect(query).to_have_value("PANC")
             page.get_by_role("button", name="General demand").click()
             field = page.get_by_label("Global demand", exact=False).first

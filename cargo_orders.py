@@ -970,7 +970,8 @@ def airspace_eligible_routes(con, routes, settings, now):
 
 
 def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,
-         reputation=None, daily_markets=None, daily_work=None, daily_network=None, daily_withdrawals=None):
+         reputation=None, daily_markets=None, daily_work=None, daily_network=None, daily_withdrawals=None,
+         before_checkpoint=lambda: None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
     pol = policy(st, config)
@@ -1015,6 +1016,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         if daily_withdrawals is not None:
             out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=intermediate,
                 shipment_ids=daily_withdrawals, writer_deadline=time.monotonic()+1)
+        before_checkpoint()
         _record_stock(con, now, unified, out)
         return out
     out["embargoed"] = []
@@ -1040,6 +1042,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
             need -= len(made)
             out["created"] += len(made)
     out["season"] = stock_seasons(con, routes, fleet, pilot, rng, now, pol, config=config)
+    before_checkpoint()
     _record_stock(con, now, unified, out)
     return out
 
