@@ -3,10 +3,17 @@ from playwright.sync_api import expect
 
 
 def show_staff_navigation(page):
-    menu = page.locator("#staffNav")
-    expect(page.locator(".staff-menu-toggle")).to_be_visible(timeout=30000)
-    if not menu.is_visible():
-        page.locator(".staff-menu-toggle").click()
+    workspace = page.locator("#staffRoot .staff-workspace")
+    toggle = workspace.locator(".staff-menu-toggle")
+    expect(toggle).to_be_visible(timeout=30000)
+    # Playwright can return from a resize before the workspace handles the media
+    # query change. Wait for that handler so a desktop auto-open isn't toggled shut.
+    mobile = page.evaluate('matchMedia("(max-width: 840px)").matches')
+    expect(workspace).to_have_attribute("data-mobile", str(mobile).lower())
+    menu = workspace.locator("#staffNav")
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(menu).to_be_visible()
     return menu
 
 
