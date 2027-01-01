@@ -46,11 +46,11 @@ The targeted Human, Otto and interline fixtures passed. The four Human/Otto hand
 
 ## DB-01, startup and rollback
 
-Both database provider tests passed, as did the Planning API snapshot, OPS-01, checkpoint, Otto queue and stock-equivalence regressions. The 18-file local targeted run reported one archive-startup timeout under shared load. The unchanged archive test passed in isolation. The hosted backend and package checks are recorded on the PR.
+Both database provider tests passed, as did the Planning API snapshot, OPS-01, checkpoint, Otto queue and stock-equivalence regressions. The 18-file local targeted run reported one archive-startup timeout under shared load. The unchanged archive test passed in isolation. The seven-file final recovery suite also passed. It exercised interrupted planned batches, restored stock and interline checkpoints, booking and release recovery, and actual Otto worker exits before and after durable commits. The hosted backend and package checks are recorded on the PR.
 
 The loopback versioned release harness passed all 19 checks. It started the main package, upgraded to the candidate, restarted after an additive test column, exercised automatic rollback after a deliberately broken release, and manually restored the main package. The linked booking, manifest, ACARS checkpoint, historical PIREP, reserved AWB, interline AWB and movement matched the logical digest at each boundary. The first fixture used a pre-repair-format synthetic PIREP. The inherited startup repair normalized it as designed. The retained evidence uses a current-format historical fixture so the test isolates upgrade and rollback preservation.
 
-[Targeted backend results](evidence/targeted.txt) · [Archive rerun](evidence/archive-rerun.txt) · [Package lifecycle and digest](evidence/package-restore.txt)
+[Targeted backend results](evidence/targeted.txt) · [Final worker recovery](evidence/worker-recovery.txt) · [Archive rerun](evidence/archive-rerun.txt) · [Package lifecycle and digest](evidence/package-restore.txt)
 
 ## SQLite attribution
 
@@ -104,8 +104,32 @@ The comparable normal DELETE pair gave a different result. On the candidate, all
 [Normal DELETE main](evidence/concurrent-normal100-delete-main.json.gz) · [Normal DELETE candidate](evidence/concurrent-normal100-delete-final.json.gz)
 
 
-The additional single-window 640-AWB overload screened 20 Human users with 100,000 ambient active AWBs and 150,000 terminal records. Main's stock writer held for 313.32 s, including 13.29 s of worker CPU. The workload reached its four-minute Otto observation cutoff with one review still pending. The benchmark recorded the unresolved queue and the test worker's bounded teardown. The paired arm and the separate comparison at the previous 50,000 terminal record count are underway. [Overflow main raw data](evidence/concurrent-overflow640-main.json.gz)
+The additional single-window 640-AWB overload used 20 Human users with 100,000 ambient active AWBs and 150,000 terminal records. Human automatic p95 fell from 1,214.43 to 122.46 s. The legacy stock writer held for 313.32 s on main and 120.45 s on the candidate. Main's longest hold included 13.29 s of worker CPU. Both kept all 640 original lane AWBs with zero duplicate records. Main admitted 87 new AWBs and the candidate admitted 86. Main reached its four-minute Otto observation cutoff with one review pending, and its isolated worker exceeded the teardown budget. The candidate returned six queue admission 503s during the stock hold and finished with no queue entry or partial reservation. Both outcomes fail operational acceptance in the overload. The separate comparison at the previous 50,000-terminal count follows.
 
+[Overflow main](evidence/concurrent-overflow640-main.json.gz) · [Overflow candidate](evidence/concurrent-overflow640-candidate.json.gz)
+
+### Matched 640-AWB stress at the prior inventory scale
+
+This pair repeats one synchronized stock window with 20 Human users, both 640-AWB lanes, 100,000 ambient active and 50,000 terminal records, WAL, a separate Otto worker, and the existing retry limits. Both arms used the same CPU mask. The earlier multi-window and sustained runs remain documented separately. Latency and holds are in seconds. The p95 figures include requests that returned errors and the raw files retain their sample counts.
+
+| Operation | Current main | Candidate |
+| --- | ---: | ---: |
+| Human preview p95 | 16.24 | 13.34 |
+| Human automatic p95 | 1040.20 | 91.50 |
+| Human booking p95 | 15.63 | 12.85 |
+| Human cancellation p95 | 0.84 | 2.05 |
+| ACARS position retrieval p95 | 1.71 | 0.95 |
+| ACARS checkpoint p95 | 8.23 | 6.44 |
+| Otto review latency | 760.08 | 5.85 |
+| Maximum stock writer hold | 118.93 | 18.01 |
+
+Main reported Otto **no completed release observed**, 0 reviewed AWBs reserved, 1 unresolved queue entries, 0 outstanding test bookings, and 0 duplicate AWBs. Recorded task errors were missing otto reservation 1, request assertion 2, unresolved queue 1.
+
+The candidate reported Otto **no completed release observed**, 0 reviewed AWBs reserved, 1 unresolved queue entries, 0 outstanding test bookings, and 0 duplicate AWBs. Recorded task errors were missing otto reservation 1, request assertion 3, unresolved queue 1.
+
+Both arms completed the stock window, admitted 27 new AWBs and retained the 640 original lane AWBs. Main returned one checkpoint HTTP 500. The candidate returned two retryable checkpoint 503s and recovered one queue admission 503. Both reviews were still pending at the four-minute observation cutoff. The shorter stock hold exceeds the absolute gate on both revisions. The increase in checkpoint failures keeps the incremental gate open despite the improvements in measured allocation, lookup and ingestion latency.
+
+[Prior-scale main](evidence/concurrent-prior-stress640-main.json.gz) · [Prior-scale candidate](evidence/concurrent-prior-stress640-candidate.json.gz)
 
 ## Decision matrix
 
