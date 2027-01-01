@@ -93,6 +93,7 @@ jobs:
         env:
           PAC_EXPORT_SCREENSHOTS: ${{ runner.temp }}/pac-dc04f-screenshots
           PAC_PLANNING_SCREENSHOTS: ${{ runner.temp }}/pac-planning-screenshots
+          FLEET_ART_SCREENSHOTS: ${{ runner.temp }}/pac-fleet-art-screenshots
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -105,3 +106,9 @@ jobs:
           name: PAC-planning-api-staff-workflow
           path: ${{ runner.temp }}/pac-planning-screenshots/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: PAC-fleet-profile-artwork-staff-workflow
+          path: ${{ runner.temp }}/pac-fleet-art-screenshots/
+          if-no-files-found: warn
