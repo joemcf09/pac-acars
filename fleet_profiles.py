@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sqlite3
 import stat
 from tempfile import TemporaryDirectory
 import time
@@ -17,6 +16,7 @@ import time
 from PIL import Image
 
 import database_maintenance
+import database_provider
 import shop_art
 
 DIRECTORY = "fleet_artwork"
@@ -194,7 +194,7 @@ def collect(con, root, candidates=()):
 
 def backup_members(database, root):
     """Enumerate complete referenced bundles in a portable logbook snapshot."""
-    with closing(sqlite3.connect(database)) as con:
+    with closing(database_provider.connect_readonly(database, timeout=2)) as con:
         if not con.execute("SELECT 1 FROM sqlite_schema WHERE name='fleet_profile_artwork'").fetchone():
             return
         assets = list(con.execute("SELECT DISTINCT asset,hashes FROM fleet_profile_artwork WHERE asset IS NOT NULL"))
