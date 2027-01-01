@@ -126,7 +126,6 @@ function syncStaffNavigation(layout, mobileOpen = false) {
   const open = mobile ? mobileOpen : layout.dataset.desktopCompact !== "true";
   if (!open && nav.contains(document.activeElement)) toggle.focus({preventScroll: true});
   layout.dataset.mobile = String(mobile);
-  layout.dataset.compact = String(mobile || !open);
   toggle.setAttribute("aria-expanded", String(open));
   nav.hidden = !open;
 }

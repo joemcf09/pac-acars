@@ -23,6 +23,8 @@ Supporting evidence includes the [commodity catalogue](../uld-01b4/commodity-aud
 
 Tap or press Enter on a Staff destination to close the mobile menu, including when the destination is already selected and the route stays the same. Current-destination focus moves to the page heading. Escape returns focus to the toggle. The targeted Chromium sweep exercised Flight Support, Otto, Cargo Demand Management, Fleet Management, Staff Observer, Network Dashboard, desktop resizing and the sticky loadsheet. It also retained the existing geometry and opportunity-board assertions.
 
+The hosted run on `acfb3c1` passed Flight Support and caught a different resize issue in Network Dashboard at 390 px. A focused Chromium probe held the prior desktop navigation state across the breakpoint and reproduced a 154 px pane with 158 px of content. After the resize callback the pane fit at 362 px. The shared layout and sticky loadsheet now follow CSS media queries. With the same delayed navigation state, the pane and content each measured 362 px. The existing overflow assertions remain in place. [Initial hosted browser failure](https://github.com/joemcf09/pac-acars/actions/runs/53193660246/job/164724554367)
+
 [Before](evidence/flight-support-before.png) · [After](evidence/flight-support-after.png) · [Targeted browser results](evidence/ui-targeted.txt)
 
 ## Functional acceptance and reconciliation
