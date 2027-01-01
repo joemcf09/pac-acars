@@ -129,7 +129,9 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         return list(available.values())
     if any(sid not in available for sid in shipment_ids):
         raise ValueError("A selected shipment is no longer available for this route. Refresh the load sheet.")
-    return [available[sid] for sid in shipment_ids]
+    selected = [available[sid] for sid in shipment_ids]
+    cargo_network.attach_commercial_ulds(con, selected, origin)
+    return selected
 
 
 def handling_document(data):

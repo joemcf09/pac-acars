@@ -389,13 +389,20 @@ function uldPositionCapacity(unit, occupiedVolume) {
   ]) + (weightLimit != null || volumeLimit != null
     ? '<p class="muted">These margins are estimates for this position. Special handling, dimensions, compatibility, balance and aircraft limits may prevent additional loading.</p>' : "");
 }
-function uldConsolidationDetails(unit, consolidation, committed = false) {
+function uldConsolidationDetails(unit, consolidation, committed = false, retained = false) {
   const openingReason = {
     separate: "This freight required a separate position.",
     insufficient_compatible_space: "The compatible occupied positions could not take all remaining pieces.",
+    different_unloading_point: "This freight needs a different commercial unloading point.",
     no_compatible_uld: "No compatible occupied position was available for this cargo."
   }[unit.opening_reason];
+  const action = retained ? "Retained aboard through the technical stop" : {
+    built: "Built at departure",
+    rebuilt: "Rebuilt at the transfer station",
+    intact_transfer: "Transferred intact from the previous flight"
+  }[unit.warehouse_action];
   return ottoDefinition([
+    ...(action ? [["Warehouse handling", action]] : []),
     ["Consolidation", committed ? "Restricted · committed release" : consolidation?.eligible ?
       "Permitted for compatible cargo" : consolidation ? "Restricted" : "No assessment saved"],
     ...(consolidation?.restriction ? [["Restriction", consolidation.restriction]] : []),
@@ -404,6 +411,18 @@ function uldConsolidationDetails(unit, consolidation, committed = false) {
       ["Usable volume for consolidation", preciseCube.format(consolidation.usable_m3) + " m³"]] : []),
     ...(openingReason ? [["Why this position opened", openingReason]] : [])
   ]);
+}
+function cargoHandlingIndicators(codes) {
+  const short = (codes || []).filter(code => /^[A-Z]{2,4}$/.test(code));
+  return short.map(code => `<abbr title="${esc(CF_SHC[code] || "See cargo handling details")}">${esc(code)}</abbr>`).join(" ");
+}
+function cargoConsolidationDetails(status) {
+  if (!status) return "";
+  const label = status.eligible ? (status.partial ? "Some groups eligible" : "Eligible for compatible space")
+    : "Separate position required";
+  return status.reasons?.length
+    ? `<details><summary>${esc(label)}</summary>${status.reasons.map(reason => `<small>${esc(reason)}</small>`).join("")}</details>`
+    : `<small>${esc(label)}</small>`;
 }
 function cargoLoadingBrief(brief) {
   if (!brief) return "";
@@ -449,9 +468,9 @@ function wireLsTabs(el, ls) {
     cells.forEach(cell => cell.setAttribute("aria-pressed", String(cell.dataset.pos === pos)));
     const unit = (ls.positions || []).find(p => p.pos === pos);
     box.innerHTML = unit ? `<h5>${esc(pos)} · ${esc(unit.unit)} · ${esc(unit.contents)}</h5>
-      ${ottoDefinition([["ULD type", unit.uld || "Unavailable"], ["Commercial unloading point", ls.commercial_unload || "Unavailable"]])}
+      ${ottoDefinition([["ULD type", unit.uld || "Unavailable"], ["Commercial unloading point", unit.commercial_unload || ls.commercial_unload || "Unavailable"]])}
       ${uldPositionCapacity(unit)}
-      ${uldConsolidationDetails(unit, ls.consolidation?.positions[unit.pos])}
+      ${uldConsolidationDetails(unit, ls.consolidation?.positions[unit.pos], false, ls.retained_buildup)}
       ${unit.allocations ? uldAllocationDetails(unit, trackAwb, ls.shipments) : `<p>AWB ${trackAwb(unit.awb)}</p>`}`
       : `<p>Position ${esc(pos)} is empty.</p>`;
   }
@@ -544,7 +563,7 @@ function loadsheetHTML(ls, m) {
     : `<p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight goes on top of the flight's own cargo, up to ${fmt(ls.cargo_room_lbs || 0)} lb in all (the most this aircraft lifts on this leg with the fuel planned); past that the own cargo is trimmed. ${S.ofp ? "<b>You already have an OFP: generate it again so SimBrief plans the extra weight.</b>" : ""}</p>`}
     ${ls.fill_result ? `<p class="muted" role="status">${fmt(ls.fill_result.added || 0)} AWBs added · ${fmt(ls.chargeable_kg || 0)} kg chargeable · ${fmt(Math.max(0, (ls.cargo_room_lbs || 0) - totalPayload))} lb physical margin.
        ${ls.fill_result.remaining_eligible ? "Remaining eligible freight could not be included within the route, weight, volume or ULD limits." : "No additional eligible freight remains for this load."}</p>` : ""}
-    <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
+    <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>${x.shc?.length ? `<small class="cargo-handling-codes">${cargoHandlingIndicators(x.shc)}</small>` : ""}${cargoConsolidationDetails(x.consolidation)}${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
   ${ls.weight_cap ? `<div class="notice">Loaded to its limit: the ${esc(ls.aircraft_name)} weighs about ${fmt(ls.weight_cap.dow_lbs)} lb empty (from ${ls.weight_cap.mine ? `your last ${fmt(ls.weight_cap.flights)} SimBrief plans on this type` : `${fmt(ls.weight_cap.flights)} PAC SimBrief plans`})${ls.weight_cap.riders_lbs ? ` plus ${fmt(ls.weight_cap.riders_lbs)} lb of people flying with the cargo` : ""}, so ${fmt(ls.weight_cap.lbs)} lb of cargo reaches its ${fmt(ls.weight_cap.mzfw_lbs)} lb max zero fuel weight. You'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.weight_cap.from_lbs)} lb consignment; the rest waits at the station for another flight.</div>`
     : partial && !ls.performance_problem ? `<div class="notice">With the planned fuel and available cargo space, this load sheet carries ${fmt(plannedLbs)} lb of the ${fmt(ls.payload_requested)} lb consignment.</div>` : ""}
   ${ls.performance_problem ? `<div class="notice err" role="status">${esc(ls.performance_problem)}</div>` : ls.checks.some(c => !c.ok) ? `<div class="notice err">${takeoffCheck ? `At the estimated fuel, take-off weight is ${fmt(-takeoffCheck.margin)} lb over the limit.` : "This load and fuel go over a structural limit."} Review the fuel plan, choose another aircraft, or mark units to leave on the <button type="button" class="linkish" data-lstab-go="manifest">Cargo manifest</button> tab.</div>` : ""}
@@ -672,7 +691,7 @@ const CF_SHC = { GEN: "General cargo", HUM: "Human remains", PER: "Perishable", 
   ICE: "Dry ice", AVI: "Live animals", VAL: "Valuable cargo", AOG: "Aircraft on ground (parts)", HEA: "Heavy cargo (150 kg or more per piece)", BIG: "Outsize cargo",
   RLI: "Lithium-ion batteries", RCM: "Corrosive", RNG: "Non-flammable gas", RFL: "Flammable liquid", RMD: "Miscellaneous dangerous goods", CAO: "Cargo aircraft only",
   EAT: "Foodstuffs", CRT: "Controlled room temperature", LHO: "Living human organs", HEG: "Hatching eggs", RXG: "Explosives 1.4G", RRY: "Radioactive material", MAL: "Mail", XPS: "Express", ELI: "Lithium-ion batteries in equipment", ELM: "Lithium metal batteries in equipment",
-  SPX: "Special handling", FRO: "Frozen goods", PEM: "Meat", HUM_: "" };
+  SPX: "Special handling", FRO: "Frozen goods", PEM: "Meat", ECC: "E-commerce", COU: "Courier / express", HUM_: "" };
 const cfDims = a => (a.dims || []).map(g => `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`).join("\n");
 function cfAwb(ls, s) {
   const a = s.awb_doc, o = ls.origin, de = ls.destination, sh = s.shc || [], dg = (ls.dg || []).filter(g => g.awb === s.awb);

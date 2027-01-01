@@ -12,6 +12,7 @@ import uuid
 
 import cargo_manifest
 import uld_load
+import uld_transfer
 
 
 LOG = logging.getLogger(__name__)
@@ -338,7 +339,25 @@ def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, rel
         ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", args).fetchall()
 
 
-def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None, blocked=None, selected_ids=None):
+def attach_commercial_ulds(con, items, station):
+    """Read only committed inbound units for the eligible, currently available AWBs."""
+    through = {item["id"]: item for item in items if item["origin"] != station
+               and item["booking_key"].startswith("ORDER:")}
+    if not through:
+        return
+    rows = con.execute("""SELECT m.shipment_id, m.details
+        FROM json_each(?) AS wanted
+        JOIN cargo_movements m ON m.id=(SELECT MAX(last.id) FROM cargo_movements last
+            WHERE last.shipment_id=wanted.value AND last.event_type='FLIGHT_ARRIVAL')
+        WHERE m.to_station=? AND m.status='AT_STATION'""", (json.dumps(list(through)), station))
+    for row in rows:
+        evidence = shipment_data(row["details"]).get("commercial_uld")
+        if evidence:
+            through[row["shipment_id"]]["commercial_uld"] = evidence
+
+
+def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False,
+                     mission=None, blocked=None, selected_ids=None, packing_details=False):
     """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
@@ -373,7 +392,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
             continue
         item = dict(row)
         item.pop("updated_at")
-        if not release_fields:
+        if not (release_fields or packing_details):
             item.pop("handling")
         by, until = item.pop("claimed_by", None), item.pop("claimed_until", None) or 0
         item["claimed_by_me"] = bool(pilot_id and by == pilot_id and until >= now)
@@ -420,7 +439,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
             item["onward_partner"] = partner
         if release_fields and not defer_receipts:
             item["customer_deadline"] = retained_deadline(item.pop("receipt"), data)
-        elif not release_fields:
+        elif not (release_fields or packing_details):
             item.pop("booking_key")
             item.pop("security_status")
         available.append(item)
@@ -432,6 +451,8 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
             FROM json_each(?)""", (json.dumps(ids),))) if ids else {}
         for item in available:
             item["customer_deadline"] = retained_deadline(receipts.get(item["id"]), item["data"])
+    if release_fields and (mission or {}).get("unified_persistent_cargo"):
+        attach_commercial_ulds(con, available, origin)
     return available
 
 
@@ -976,6 +997,11 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
     routes = None
     care_by_awb = {c.get("awb"): {"label": c.get("label"), "status": c.get("status"), "log": c.get("log")}
                    for c in pirep.get("cargo_care") or [] if c.get("awb")}
+    inbound = {}
+    if (actual_station == planned_station and flight_status in ("Delivered", "Delivered late")
+            and not (rotation and rotation["stop"] == "technical") and not pirep.get("demo")
+            and pirep.get("review_status") != "Rejected"):
+        inbound = uld_transfer.arrival_units(dispatch, shipments, actual_station)
 
     for shipment in shipments:
         shipment_id = shipment["shipment_id"]
@@ -1034,6 +1060,8 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                                  if routing else {}),
                               **({"soc_rotation": rotation["id"], "retained_aboard": retained} if rotation else {}),
                               **(uld_load.retained_units(dispatch, shipment["awb"]) if retained else {}),
+                              **({"commercial_uld": dict(inbound[shipment["awb"]], arrival=arrival_key)}
+                                 if new_native_arrival and shipment["awb"] in inbound else {}),
                               **({"continued_rotation_from": rotation["itinerary_origin"]}
                                  if rotation and shipment_id in (booking.get("rotation_aboard") or {})
                                  and actual_station == planned_station and flight_status in ("Delivered", "Delivered late") else {}),

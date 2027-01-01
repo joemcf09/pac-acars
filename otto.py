@@ -241,7 +241,8 @@ def allocate_cargo(con, context, mission, code, room, rules, now, *, arrival_at)
     routes = context["scheduled_connectivity"](con)
     available = {item["id"]: item for item in otto_cargo.shipments(
         con, origin, destination, routes, now, otto_cargo.ROUTE_COMPATIBLE, mission=mission)}
-    candidates = [dict(available[item["id"]], claimed_by_me=item["claimed_by_me"])
+    candidates = [dict(available[item["id"]], claimed_by_me=item["claimed_by_me"],
+                       commercial_uld=item.get("commercial_uld"))
                   for item in cargo_network.transfer_options(
                       con, origin, destination, routes, now=now, mission=mission, release_fields=True)
                   if item["id"] in available]

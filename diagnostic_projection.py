@@ -66,7 +66,8 @@ UNIT = obj("awb:awb weight_lbs pieces unit:key pos:uld_position indivisible volu
 MANUAL_STOCK = obj("operation:key strategic")
 ALLOCATION = obj("awb:awb weight_lbs pieces volume_m3 indivisible dg:shc", shc=["shc"])
 POSITION = UNIT | obj("tare_lbs loaded_weight_lbs gross_limit_lbs volume_limit_m3 protected_equipment "
-                      "dimensioned max_piece_height_in consolidation_restriction:uld_restriction",
+                      "dimensioned max_piece_height_in consolidation_restriction:uld_restriction "
+                      "commercial_unload:airport warehouse_action:uld_action",
                       allocations=[ALLOCATION])
 ROUTING = obj("technical_stop retained_aboard classification:enum unload_station:airport", destination=AIRPORT)
 MANIFEST_LINE = obj(
@@ -103,7 +104,9 @@ MOVEMENT = obj(
     "deadline weight_lbs pieces booking_key:owner remaining_lbs original_pieces action:enum bridge_id:key "
     "otto_id:key retained_aboard registration:key previous_status:enum actor:pilot operation:key batch:key "
     "strategic_native organic_export_lbs",
-    source_awbs=["awb"], otto_routing=ROUTING, soc_rotation=ROTATION, manual_stock=MANUAL_STOCK)
+    source_awbs=["awb"], otto_routing=ROUTING, soc_rotation=ROTATION, manual_stock=MANUAL_STOCK,
+    commercial_uld=obj("arrival:key", expected=["key"],
+                       units=[obj("unit:key uld:uld_type tare_lbs height_in", allocations=[ALLOCATION])]))
 PLAN = obj("id:key", sectors=[obj("number dep arr origin:airport destination:airport unload:airport technical_origin")])
 RECOGNITION = obj("revenue_cents weight_lbs",
                   items=[obj("shipment_id:key awb:awb start end amount_cents")])
@@ -254,6 +257,7 @@ SETTINGS = obj("unified_persistent_cargo cargo_orders_enabled cargo_orders_hub_t
 CARGO_LABELS = {
     "shc": frozenset(SHC_NAMES) | {"ELM", "CAO", "DGR"},
     "uld_type": frozenset(REFERENCE["equipment"]),
+    "uld_action": {"built", "rebuilt", "intact_transfer"},
     "uld_restriction": frozenset(RESTRICTIONS),
     "uld_compartment": frozenset(name for aircraft in REFERENCE["aircraft"].values()
                                  for name in aircraft["lower_compartments"]) | {"main_deck"},

@@ -6719,7 +6719,7 @@ def plan_loadsheet():
     blocked = []
     with db() as con:
         transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"], scheduled_connectivity(con), va.current_pilot_id(),
-            mission=m if m.get(cargo_orders.SETTING) else None, blocked=blocked)
+            mission=m if m.get(cargo_orders.SETTING) else None, blocked=blocked, packing_details=True)
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
     try:
         d = build_dispatch_with_transfers(fake, transfer_rows, preliminary=True)
@@ -6760,6 +6760,8 @@ def plan_loadsheet():
                                       "shipper": item["shipper"], "consignee": item["consignee"],
                                       "commodity": item["commodity"], "pieces": item["pieces"],
                                       "gross_weight_lbs": item["gross_weight_lbs"],
+                                      "shc": uld_load.handling_codes(item),
+                                      "consolidation": uld_load.consolidation_status(item) if m.get(cargo_orders.SETTING) else None,
                                       "recovery_for": (item.get("data") or {}).get("recovery_for"),
                                       "recovery_prepaid_lbs": (item.get("data") or {}).get("recovery_prepaid_lbs"),
                                       "truck_nm": round(_airport_nm(m["destination"]["icao"], item["destination"]) or 0) if item.get("truck") else None,
