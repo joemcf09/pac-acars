@@ -58,6 +58,7 @@ SECURITY_SERVICE = re.compile(
 
 ITEM_VARIANTS = {
     "Consumer electronics": "assorted_devices",
+    "Laptops": "portable_computers",
     "Consumer electronics restock": "mains_displays",
     "Laptops": "portable_computers",
     "Game consoles in retail cartons": "gaming_devices",
