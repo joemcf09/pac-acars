@@ -21,7 +21,7 @@
     </div>
 
     <section class="notice" aria-label="Planning scope"><strong>Simulation paperwork, not an aircraft's approved weight-and-balance.</strong>
-      <span>This modeled plan combines AEI 737-800SF Configuration M positions, limits, CG envelope and trim with the PMDG 737-800BCF basic aircraft and fuel data. M01–M10 are 96 × 125 in bays carrying modeled AAY units (88 × 125 in footprint); P12 is a 61.5 × 88 in compact bay, not a full-size AAY. Displayed unit weights are planned payload allocations; individual ULD tare is not itemized or verified against a gross ULD limit. Door fit, contour, restraint, floor loading and dangerous-goods separation are not checked here.</span>
+      <span>This modeled plan combines AEI 737-800SF Configuration M positions, limits, CG envelope and trim with the PMDG 737-800BCF basic aircraft and fuel data. M01–M10 are 96 × 125 in bays carrying modeled AAY units (88 × 125 in footprint); P12 is a 61.5 × 88 in compact bay, not a full-size AAY. Position weights include the ULD tare recorded on the dispatch release. Door fit, contour, restraint, floor loading and dangerous-goods separation are not checked here.</span>
     </section>
 
     <section class="aircraft-panel" aria-label="PAC 737 cargo diagram">
@@ -34,9 +34,9 @@
     </section>
 
     <section class="metrics" aria-label="Live manifest figures">
-      <div><span>Manifest cargo</span><strong id="cargoTotal">—</strong><small>unchanged by a move</small></div>
-      <div><span>Forward · M01–M05</span><strong id="forwardTotal">—</strong><small>main-deck cargo</small></div>
-      <div><span>Aft · M06–M10</span><strong id="aftTotal">—</strong><small>main-deck cargo</small></div>
+      <div><span>Loaded payload</span><strong id="cargoTotal">—</strong><small id="payloadBreakdown">Includes ULD tare where recorded</small></div>
+      <div><span>Forward · M01–M05</span><strong id="forwardTotal">—</strong><small>loaded weight</small></div>
+      <div><span>Aft · M06–M10</span><strong id="aftTotal">—</strong><small>loaded weight</small></div>
       <div><span>CG at takeoff</span><strong id="cgTowMetric">—</strong><small>live, from the load</small></div>
       <div><span>Compact + lower / fixed</span><strong id="fixedTotal">—</strong><small>not movable here</small></div>
     </section>
@@ -67,6 +67,7 @@
   </main>
   <script src="/static/load-balance.js?v=lm2-20261110"></script>
   <script src="/static/load-allocation.js"></script>
-  <script src="/static/load-visualizer.js?v=cg2-20261109"></script>
+  <script src="/static/load-planner-weights.js?v=1"></script>
+  <script src="/static/load-visualizer.js?v=loaded-weights-1"></script>
 </body>
 </html>

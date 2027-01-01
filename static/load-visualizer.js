@@ -1,4 +1,6 @@
 /* PAC cargo distribution view. A schematic, not certified weight and balance. */
+const plannerWeights = typeof module !== 'undefined' ? require('./load-planner-weights.js') : loadPlannerWeights;
+
 const MAIN = Array.from({length:10}, (_, i) => 'M' + String(i + 1).padStart(2, '0'));
 
 function identityAssignments(positions) {
@@ -24,7 +26,7 @@ function distribution(positions, assignments) {
   const sums = {total:0, forward:0, center:0, aft:0, fixed:0};
   const used = new Set();
   for (const p of positions) {
-    const weight = Number(p.weight_lbs);
+    const weight = Number(plannerWeights.loaded(p));
     if (!Number.isFinite(weight) || weight < 0) throw Error('Invalid manifest weight');
     const target = assignments[p.pos];
     if (!target || used.has(target)) throw Error('Invalid cargo allocation');
@@ -60,7 +62,7 @@ if (typeof document !== 'undefined') (function () {
         const mark = document.createElement('div');
         mark.className = `map-station ${view} occupied${compact ? ' compact' : ''}`;
         Object.assign(mark.style, {left:x+'%', top:y+'%', width:width+'%', height:height+'%'});
-        mark.title = `${pos}: ${p.uld || 'Cargo'} · ${pounds(p.weight_lbs)}`;
+        mark.title = `${pos}: ${p.uld || 'Cargo'} · ${pounds(plannerWeights.loaded(p))}`;
         group.appendChild(mark);
       };
       MAIN.forEach((pos, i) => {
@@ -75,6 +77,7 @@ if (typeof document !== 'undefined') (function () {
     if (!plan) return;
     const sums = distribution(plan.positions, assignments);
     $('cargoTotal').textContent = pounds(sums.total);
+    $('payloadBreakdown').textContent = plannerWeights.breakdown(plan.positions, pounds);
     $('forwardTotal').textContent = pounds(sums.forward);
     if ($('centerTotal')) $('centerTotal').textContent = pounds(sums.center);
     $('aftTotal').textContent = pounds(sums.aft);
@@ -83,12 +86,12 @@ if (typeof document !== 'undefined') (function () {
     $('deck').innerHTML = MAIN.map((pos, i) => {
       const p = occupantAt(pos);
       const zone = i === 5 ? ' center' : i > 5 ? ' aft' : '';
-      const block = p ? `<div class="block" draggable="true" data-origin="${esc(p.pos)}"><strong>${esc(p.uld || p.pos)}</strong><span class="unit">${esc(p.unit || p.awb || p.contents || 'Cargo unit')}</span><span class="weight">${pounds(p.weight_lbs)}</span><label class="unit">Move to <select data-origin="${esc(p.pos)}" aria-label="Move ${esc(p.uld || p.pos)} to position">${MAIN.map(target => `<option value="${target}"${target === pos ? ' selected' : ''}>${target}</option>`).join('')}</select></label></div>` : '<div class="empty">Open</div>';
+      const block = p ? `<div class="block" draggable="true" data-origin="${esc(p.pos)}"><strong>${esc(p.uld || p.pos)}</strong><span class="unit">${esc(p.unit || p.awb || p.contents || 'Cargo unit')}</span><span class="weight">${pounds(plannerWeights.loaded(p))}</span>${plannerWeights.tareLabel(p, pounds)}<label class="unit">Move to <select data-origin="${esc(p.pos)}" aria-label="Move ${esc(p.uld || p.pos)} to position">${MAIN.map(target => `<option value="${target}"${target === pos ? ' selected' : ''}>${target}</option>`).join('')}</select></label></div>` : '<div class="empty">Open</div>';
       return `<div class="slot${zone}" data-pos="${pos}"><div class="slot-label">${pos}</div>${block}</div>`;
     }).join('');
     const fixed = plan.positions.filter(p => !MAIN.includes(p.pos));
     $('fixedWrap').hidden = fixed.length === 0;
-    $('fixedDeck').innerHTML = fixed.map(p => `<div class="fixed-card"><strong>${esc(p.pos)} · ${esc(p.uld || 'Cargo')}</strong><span>${esc(p.contents || p.unit || '')}</span><span>${pounds(p.weight_lbs)}</span></div>`).join('');
+    $('fixedDeck').innerHTML = fixed.map(p => `<div class="fixed-card" data-pos="${esc(p.pos)}"><strong>${esc(p.pos)} · ${esc(p.uld || 'Cargo')}</strong><span>${esc(p.contents || p.unit || '')}</span><span class="weight">${pounds(plannerWeights.loaded(p))}</span>${plannerWeights.tareLabel(p, pounds)}</div>`).join('');
     const dirty = changed();
     $('save').disabled = !dirty;
     $('reset').disabled = !dirty;
@@ -146,7 +149,7 @@ if (typeof document !== 'undefined') (function () {
         if (!r.ok || !body.assignments) throw Error(body.error || 'Auto-load is not available for this flight.');
         assignments = body.assignments; render(); status('Auto-load applied: units placed for a takeoff CG near 24% MAC. Review it before saving.'); return;
       }
-      assignments = proposeAllocation(plan.positions); render(); status('Suggested distribution applied. Review it before saving.'); }
+      assignments = proposeAllocation(plan.positions.map(p => ({...p, weight_lbs: plannerWeights.loaded(p)}))); render(); status('Suggested distribution applied. Review it before saving.'); }
     catch (err) { status(err.message, true); }
   });
   $('reset').addEventListener('click', () => { assignments = identityAssignments(plan.positions); render(); status('Changes reset to the saved manifest.'); });
