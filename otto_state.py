@@ -74,5 +74,7 @@ def migrate(con):
         created REAL NOT NULL, updated REAL NOT NULL, validated REAL NOT NULL, actor TEXT NOT NULL)""")
     con.execute("""CREATE INDEX IF NOT EXISTS otto_preferred_pair ON otto_preferred_route(origin,destination,status,is_default)""")
 
+    import aircraft_turnaround
     import otto_queue
+    aircraft_turnaround.migrate(con)
     otto_queue.migrate(con)

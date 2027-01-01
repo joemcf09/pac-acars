@@ -233,6 +233,9 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     with closing(A.db()) as con, con:
         remaining = con.execute("SELECT * FROM otto_flights WHERE status='Committed' AND registration='POS-MD11'").fetchone()
         assert remaining["dep"] == stop and remaining["out_at"] == review["positioning"]["sectors"][1]["planned_out"]
+        turn = con.execute("SELECT profile, minutes, started_at FROM aircraft_turnarounds WHERE flight_id=?",
+                           (first,)).fetchone()
+        assert tuple(turn) == ("technical", 30, early)
         assert con.execute("SELECT location,status FROM airframes WHERE reg='POS-MD11'").fetchone()[:] == (stop, "Booked")
         assert not va.claim_airframe(con, "POS-MD11", "MD11F", stop)
     with patch.object(A.time, "time", return_value=early + 1):

@@ -424,7 +424,9 @@ async function staffOtto() {
     const {summary, config, count} = data;
     const values = [["Slots available", config.enabled ? Math.max(0, config.maximum-count) : 0],
       ["Awaiting departure", summary.Committed || 0], ["Enroute", summary.Enroute || 0],
-      ["Pending settlement", summary.Settling || 0], ["Recovery required", summary.Recovery || 0]];
+      ["Pending settlement", summary.Settling || 0],
+      ...(summary.Turnaround == null ? [] : [["Ground Turnaround", summary.Turnaround], ["Available aircraft", summary.Available]]),
+      ["Recovery required", summary.Recovery || 0]];
     const signature = JSON.stringify([values, config, count, data.network]);
     if (policy.dataset.signature === signature) return;
     policy.dataset.signature = signature;
@@ -441,6 +443,7 @@ async function staffOtto() {
   function tick() {
     if (document.hidden) return;
     if (dialog.open) updateRecordProgress?.();
+    if (state.tab === "fleet") updateTurnaroundCountdowns(work, now);
     if (state.tab === "rotations") {
       for (const node of work.querySelectorAll("[data-ground-release]")) {
         const left = Math.max(0, Math.ceil((Number(node.dataset.groundRelease)-now())/60));
@@ -778,7 +781,7 @@ async function staffOtto() {
         ${results.schedules.map((r,i) => `<tr><td><b>${esc(r.flight)}</b></td>
           <td><b>${esc(r.arr)}</b>${r.destination_name ? `<small>${esc(r.destination_name)}</small>` : ""}</td>
           ${dated ? `<td>${r.out ? stamp(r.out) : "Selectable"}</td>` : ""}<td>${aviation.block(r.block_min)}</td>
-          <td><b>${r.aircraft_count}</b><small>${esc(r.eligible_types.join(", ") || "None")}</small>
+          <td><b>${r.aircraft_count}</b>${r.aircraft_upcoming ? `<small>${r.aircraft_upcoming} in turnaround</small>` : ""}<small>${esc(r.eligible_types.join(", ") || "None")}</small>
             <details class="ops-details"><summary>Scheduled types</summary><small>${esc(r.types.join(", ") || "Flexible equipment")}</small></details></td>
           <td><strong>${r.freight_lbs == null ? "Unavailable" : ottoPounds(r.freight_lbs)}</strong>
             ${r.freight_lbs != null && results.max_freight_lbs > 0 ? `<meter class="otto-freight-meter" min="0" max="${results.max_freight_lbs}" value="${r.freight_lbs}" aria-label="Route-compatible freight relative to the largest matching opportunity" aria-valuetext="${ottoPounds(r.freight_lbs)} of ${ottoPounds(results.max_freight_lbs)}"></meter>` : ""}
@@ -879,7 +882,9 @@ async function staffOtto() {
     };
     function updateOrigin(code) {
       const ready = fleet.aircraft.filter(frame => frame.location === code);
-      summary.textContent = code ? `${code} · ${fmt(ready.length)} potentially dispatchable aircraft` : "";
+      const upcoming = ready.filter(frame => frame.ready_at > now()).length;
+      summary.textContent = code ? `${code} · ${fmt(ready.length)} potentially dispatchable aircraft${upcoming ?
+        " · " + fmt(upcoming) + " in turnaround" : ""}` : "";
       refreshRoutes.disabled = !code;
       if (code) searchRoutes();
     }
@@ -889,7 +894,7 @@ async function staffOtto() {
         filters.page = 1;
         if (!code) { ++version; opportunitySnapshot = null; area.replaceChildren(); work.querySelector("[data-route-status]").textContent = ""; }
         updateOrigin(code);
-      }, {showAll:true, labelFor:station => `${fleetAirportName(station, station.icao, true)} — ${station.available} ready aircraft`});
+      }, {showAll:true, labelFor:station => `${fleetAirportName(station, station.icao, true)} — ${station.available} ready aircraft${station.upcoming ? ", " + station.upcoming + " in turnaround" : ""}`});
     function applyFilters() {
       filters.ready = "1";
       filters.freight = fields.freight.checked ? fields.freight_scope.value === "all" ? "all" : "1" : "";
@@ -952,7 +957,7 @@ async function staffOtto() {
                 <label class="field" hidden>Scheduled departure (UTC)<input name="departure" type="datetime-local"></label>`}
           <label class="field">Aircraft <select name="registration" aria-label="Aircraft" required>
             <option value="">${choices.aircraft.length ? "Choose an aircraft" : "No eligible aircraft at origin"}</option>
-            ${choices.aircraft.map(f => `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)}${f.scheduled_type ? " · Scheduled type" : ""}</option>`).join("")}</select></label>
+            ${choices.aircraft.map(f => `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)}${f.scheduled_type ? " · Scheduled type" : ""}${f.ready_at ? " · ready " + esc(stamp(f.ready_at)) : ""}</option>`).join("")}</select></label>
           <label class="field">Loading mode <select name="loading_mode"><option value="commercial">Commercial cargo</option>
             <option value="positioning">Empty positioning</option></select></label>
           <label class="field">Planning method <select name="planning_method">
@@ -1161,14 +1166,15 @@ async function staffOtto() {
         if (overLimit) prepareStatus.textContent = overLimit;
         else if (prepareStatus.dataset.capacity === "1") prepareStatus.textContent = "";
         prepareStatus.dataset.capacity = overLimit ? "1" : "0";
-        const ready = !!plan && (positioning ? form.elements.confirm_empty.checked : (selected.length > 0 || choices.unified_persistent_cargo) && !overLimit);
+        const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
+        const turnaroundBlocked = frame?.ready_at > now() && (!times().out || times().out < frame.ready_at);
+        const ready = !turnaroundBlocked && !!plan && (positioning ? form.elements.confirm_empty.checked : (selected.length > 0 || choices.unified_persistent_cargo) && !overLimit);
         sb.querySelector("[data-generate]").disabled = !ready;
         sb.querySelectorAll("[data-import]").forEach(button => {
           button.disabled = !ready || (button.dataset.import === "generated" && !generatedId);
         });
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error;
         preview.disabled = !ready || !usable || committing || allocating || loadState !== "valid" || (!!zoneConfirmation && !form.elements.zone_ack.checked);
-        const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
         sb.querySelector("[data-create-routing]").hidden = !committedPlan || !frame;
         const inputPlan = method() === "simbrief" ? committedPlan?.plan : plan;
         if (automatic) {
@@ -1190,7 +1196,8 @@ async function staffOtto() {
           consolidation:currentLoad?.consolidation, retained:currentLoad?.retained_buildup,
           constraint:!allocating && (loadError?.message || capacity?.constraint)
         });
-        readiness.textContent = preview.disabled ? "Awaiting required release inputs" : "Ready for review";
+        readiness.textContent = turnaroundBlocked ? "Ground Turnaround. Earliest departure is " + stamp(frame.ready_at) + "." :
+          preview.disabled ? "Awaiting required release inputs" : "Ready for review";
         ottoFlightPlanningDetails(planningDetails, {plan:inputPlan, capacity, review:quote, stale:staleQuote});
       }
       let allocating = false;
@@ -1289,6 +1296,15 @@ async function staffOtto() {
           choices.zone?.restricted_airport ? choices.zone : null);
         form.querySelector("[data-preferred]").hidden = method() !== "preferred";
         form.querySelector("[data-fallback]").hidden = method() !== "auto";
+        if (field === "registration" && form.elements.departure_mode && !form.elements.departure.value) {
+          const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
+          if (frame?.ready_at > now()) {
+            form.elements.departure_mode.value = "later";
+            form.elements.departure.value = new Date(Math.ceil(frame.ready_at / 60) * 60000).toISOString().slice(0,16);
+            form.elements.departure.closest("label").hidden = false;
+            form.elements.departure.required = true;
+          }
+        }
         if (["registration", "planning_method", "preferred_route", "allow_estimated"].includes(field)) planTail();
         if (field === "departure_mode") {
           const scheduled = form.elements.departure_mode.value === "later";
@@ -1430,7 +1446,7 @@ async function staffOtto() {
       void showQueue();
       if (tab === "dispatch") showSearch();
       else if (tab === "priorities") showPriorities();
-      else if (tab === "fleet") await ottoFleetLocations(work, startFleetDispatch, () => active() && attempt === version);
+      else if (tab === "fleet") await ottoFleetLocations(work, startFleetDispatch, () => active() && attempt === version, post, refresh, now);
       else if (tab === "rotations") await ottoRotationWorkspace(work, post, refresh, stamp, () => active() && attempt === version, id => showRecord({id}), finishDispatch);
       else if (tab === "routings") await ottoRoutingWorkspace(work, post, refresh, data.can_dispatch || data.can_manage_policy, searchAirports,
         () => active() && attempt === version);
@@ -1439,7 +1455,11 @@ async function staffOtto() {
           ["Dispatch", data.config.enabled ? "Enabled" : "Disabled"], ["Concurrent commitments", data.config.maximum],
           ["Network", ottoNetwork(data.network)]])}
           ${data.can_manage_policy ? '<a class="btn ghost" href="#staff/features">Open Feature Management</a>' : ""}</section>
+          ${data.can_manage_policy ? '<section class="otto-settings-card" data-turn-settings></section>' : ""}
           <section class="otto-settings-card"><div data-navigation-settings></div></section>`;
+        if (data.can_manage_policy) await ottoTurnaroundSettings(work.querySelector("[data-turn-settings]"),
+          () => active() && attempt === version);
+        if (!active() || attempt !== version) return;
         await ottoNavigationWorkspace(work.querySelector("[data-navigation-settings]"),post,data.confirmation,
           () => active() && attempt === version);
       } else showOperations();
@@ -1487,12 +1507,77 @@ async function staffOtto() {
     Object.hasOwn(ottoTabs, query.get("tab")) ? query.get("tab") : "active");
 }
 
-async function ottoFleetLocations(root, startDispatch, current) {
+function updateTurnaroundCountdowns(root, now) {
+  for (const element of root.querySelectorAll("[data-turn-ready]")) {
+    const minutes = Math.max(0, Math.ceil((Number(element.dataset.turnReady) - now()) / 60));
+    element.textContent = minutes ? aviation.block(minutes) + " remaining" : "Turnaround elapsed";
+  }
+}
+
+async function ottoTurnaroundSettings(root, current) {
+  const endpoint = "/api/staff/otto-policy";
+  const settings = await api(endpoint);
+  if (!current()) return;
+  const types = settings.turnaround_types;
+  const fields = [["fallback_commercial","Fallback commercial"], ["fallback_positioning","Fallback empty positioning"],
+    ["technical","Technical-stop minimum"]];
+  const number = (name, label) => `<input name="${esc(name)}" type="number" min="0" max="1440" step="1" required aria-label="${esc(label)}">`;
+  root.innerHTML = `<h3>Ground Turnaround</h3><form class="staff-form">
+    <label class="otto-check"><input name="enabled" type="checkbox"> Enable Ground Turnaround</label>
+    <p class="muted">Settings apply to future arrivals. Recorded ready times stay in effect when you disable Ground Turnaround.</p>
+    <div class="otto-config-grid">${fields.map(([name,label]) => `<label class="field">${label} (min)${number(name,label)}</label>`).join("")}</div>
+    <div class="staff-table-scroll"><table class="staff-table">
+      <thead><tr><th>Aircraft type</th><th>Commercial (min)</th><th>Empty positioning (min)</th></tr></thead>
+      <tbody>${types.map(code => `<tr><th scope="row">${esc(code)}</th>
+        <td>${number(code + "-commercial", code + " commercial")}</td>
+        <td>${number(code + "-positioning", code + " empty positioning")}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <label class="otto-check"><input name="confirmed" type="checkbox" required> Confirm Ground Turnaround changes</label>
+    <div class="staff-actions"><button class="btn" value="save">Save Ground Turnaround</button>
+      <button class="btn ghost" value="restore">Restore recommended defaults</button></div>
+    <p role="status"></p></form>`;
+  const form = root.querySelector("form"), input = form.elements, status = form.querySelector("[role=status]");
+  let config;
+  function display(policy) {
+    config = policy;
+    input.enabled.checked = policy.enabled;
+    fields.forEach(([name]) => { input[name].value = policy[name]; });
+    types.forEach(code => {
+      for (const profile of ["commercial","positioning"])
+        input[code + "-" + profile].value = policy.profiles[code]?.[profile] ?? policy["fallback_" + profile];
+    });
+    input.confirmed.checked = false;
+  }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = event.submitter;
+    const profiles = Object.fromEntries(types.filter(code => config.profiles[code] ||
+      ["commercial","positioning"].some(profile => input[code + "-" + profile].valueAsNumber !== config["fallback_" + profile]))
+      .map(code => [code, Object.fromEntries(["commercial","positioning"].map(profile =>
+        [profile, input[code + "-" + profile].valueAsNumber]))]));
+    const policy = Object.fromEntries(fields.map(([name]) => [name, input[name].valueAsNumber]));
+    Object.assign(policy, {enabled:input.enabled.checked, profiles});
+    button.disabled = true;
+    try {
+      const result = await ottoPost(endpoint, settings.confirmation, {section:"turnaround", revision:config.revision,
+        confirmed:input.confirmed.checked, restore:button.value === "restore", policy});
+      display(result.turnaround);
+      status.textContent = "Ground Turnaround settings saved.";
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+  display(settings.turnaround);
+}
+
+async function ottoFleetLocations(root, startDispatch, current, post, refresh, now) {
+  const filters = ["airport-search", "fleet-type", "fleet-status", "fleet-sort"].map(key =>
+    root.querySelector(`[data-${key}]`)?.value);
+  const expanded = [...root.querySelectorAll("details[open][data-fleet-station]")].map(item => item.dataset.fleetStation);
   root.innerHTML = '<p role="status">Loading fleet locations…</p>';
   try {
     const snapshot = await api(OTTO_API + "/fleet-locations");
     if (!current()) return;
-    const {aircraft, airports, can_plan} = snapshot;
+    const {aircraft, airports, can_plan, can_complete_turnaround} = snapshot;
     const types = [...new Set(aircraft.map(row => row.type))].sort();
     root.innerHTML = `<h3>Fleet Locations</h3><div class="fleet-location-tools">
       <label>Airport <input type="search" maxlength="80" data-airport-search placeholder="ICAO or airport name"></label>
@@ -1507,6 +1592,8 @@ async function ottoFleetLocations(root, startDispatch, current) {
     const search = root.querySelector("[data-airport-search]"), type = root.querySelector("[data-fleet-type]");
     const status = root.querySelector("[data-fleet-status]"), sort = root.querySelector("[data-fleet-sort]");
     const results = root.querySelector("[data-fleet-results]");
+    for (const [index, field] of [search, type, status, sort].entries())
+      if (filters[index] !== undefined) field.value = filters[index];
     const category = row => row.availability === "available" && !row.dispatchable ? "unavailable" : row.availability;
     const dispatchButton = (code, reg = "") => `<button type="button" class="btn ghost small"
       data-fleet-dispatch="${esc(code)}" data-registration="${esc(reg)}"${reg ? ` aria-label="Plan Otto dispatch for ${esc(reg)}"` : ""}>
@@ -1514,16 +1601,26 @@ async function ottoFleetLocations(root, startDispatch, current) {
     const table = (rows, label) => `<div class="staff-table-scroll" role="region" aria-label="${esc(label)}" tabindex="0">
       <table class="staff-table"><thead><tr><th scope="col">Registration</th><th scope="col">Type</th><th scope="col">Position</th>
         <th scope="col">Operational status</th><th scope="col">Availability</th><th scope="col">Assignment</th>
-        ${can_plan ? '<th scope="col">Dispatch</th>' : ""}</tr></thead><tbody>
+        ${can_plan || can_complete_turnaround ? '<th scope="col">Actions</th>' : ""}</tr></thead><tbody>
         ${rows.map(row => `<tr><th scope="row">${esc(row.reg)}</th><td>${esc(row.type)}</td>
           <td>${esc(row.location || (row.position === "airborne" ? "In flight" : "Unknown"))}</td>
           <td>${esc(row.status)}</td><td>${esc(row.dispatchable ? "Dispatchable" : fleetStatus[category(row)])}
-            ${row.restriction ? `<small>${esc(row.restriction)}</small>` : ""}</td>
+            ${row.ready_at ? `<small data-turn-ready="${row.ready_at}"></small><small>Ready ${esc(fleetTurnaroundTime(row))}</small>` : ""}
+            ${row.restriction && row.availability !== "turnaround" ? `<small>${esc(row.restriction)}</small>` : ""}</td>
           <td>${esc(row.assignment || "—")}</td>
-          ${can_plan ? `<td>${row.dispatchable ? dispatchButton(row.location, row.reg) : "—"}</td>` : ""}</tr>`).join("")}
+          ${can_plan || can_complete_turnaround ? `<td>${can_plan && (row.dispatchable || row.eligible_later) ?
+            dispatchButton(row.location, row.reg) : ""}
+            ${can_complete_turnaround && row.turnaround_flight ? `<details><summary>Complete Turnaround Now</summary>
+              <form data-turnaround-flight="${esc(row.turnaround_flight)}">
+                <p>${esc(row.reg)} at ${esc(row.location)} · ${aviation.block(Math.max(0, Math.ceil((row.ready_at-now())/60)))} remaining</p>
+                <label>Operational reason <input name="reason" maxlength="240" required></label>
+                <label><input name="confirmed" type="checkbox" required> Confirm completion</label>
+                <button class="btn small">Complete Turnaround Now</button><p role="status"></p>
+              </form></details>` : ""}</td>` : ""}</tr>`).join("")}
         </tbody></table></div>`;
-    function render() {
-      const open = new Set([...results.querySelectorAll("details[open]")].map(item => item.dataset.fleetStation));
+    function render(initial = []) {
+      const open = new Set(initial);
+      results.querySelectorAll("details[open]").forEach(item => open.add(item.dataset.fleetStation));
       const query = search.value.trim().toLowerCase(), grouped = new Map(), airborne = [], unknown = [];
       for (const row of aircraft) {
         if (type.value && row.type !== type.value || status.value && category(row) !== status.value) continue;
@@ -1551,11 +1648,23 @@ async function ottoFleetLocations(root, startDispatch, current) {
         (unknown.length ? `<details class="fleet-station-group" data-fleet-station="unknown" ${open.has("unknown") ? "open" : ""}>
           <summary>Unknown location · ${unknown.length}</summary>${table(unknown, "Unknown location")}</details>` : "");
       if (!results.innerHTML) results.innerHTML = "<p>No aircraft match these filters.</p>";
+      updateTurnaroundCountdowns(root, now);
+      results.querySelectorAll("[data-turnaround-flight]").forEach(form => form.onsubmit = async event => {
+        event.preventDefault();
+        event.submitter.disabled = true;
+        try {
+          await post(OTTO_API + "/" + form.dataset.turnaroundFlight + "/turnaround", {
+            confirmed:form.elements.confirmed.checked, reason:form.elements.reason.value
+          });
+          await refresh();
+        } catch (error) { form.querySelector("[role=status]").textContent = error.message; }
+        finally { event.submitter.disabled = false; }
+      });
       results.querySelectorAll("[data-fleet-dispatch]").forEach(button => button.onclick = () =>
         startDispatch(button.dataset.fleetDispatch, button.dataset.registration));
     }
-    search.oninput = type.onchange = status.onchange = sort.onchange = render;
-    render();
+    search.oninput = type.onchange = status.onchange = sort.onchange = () => render();
+    render(expanded);
   } catch (error) {
     if (current()) root.querySelector("[role=status]").textContent = error.message;
   }
@@ -1596,6 +1705,7 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspec
     <div class="otto-rotation-list">${result.rotations.map((row, i) => {
       const sector = row.plan.sectors[row.sector], totals = row.results;
       const atStop = !row.flight_id && row.sector > 0 && ["ground","hold"].includes(row.status);
+      const last = atStop && row.sector_flights?.find(operation => operation.sector === row.sector-1);
       const stop = atStop ? row.plan.sectors[row.sector-1].stop : sector.stop;
       const recover = result.can_dispatch && (row.status === "hold" || row.flight_issue ||
         row.status === "ground" || row.flight_status === "Committed");
@@ -1605,6 +1715,10 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspec
           ${esc(row.plan.legacy_source ? `Legacy · ${row.plan.legacy_source.id} revision ${row.plan.version}` : row.plan.mode)}</p>
         ${ottoDefinition([["Assigned aircraft", row.reg], ["Sector", `${row.sector+1} of ${row.plan.sectors.length} · ${sector.origin} → ${sector.destination}`],
           [atStop ? "Current stop" : "Arrival stop", stop], ["Minimum ground", aviation.block(sector.turn)],
+          ...(last ? [["Actual arrival", stamp(last.arrived_at)],
+            ["Turnaround", last.turnaround_minutes == null ? null : last.turnaround_minutes + " min"],
+            ["Projected departure delay", sector.dep && row.next_at ? aviation.block(Math.max(0,
+              Math.ceil((row.next_at-sector.dep)/60))) : null]] : []),
           ["Next departure", stamp(row.next_at || row.out_at)],
           ["Flight planning", row.planning_method], ["Weight", row.reconciliation?.weight_pct == null ? null : `${row.reconciliation.weight_pct}%`],
           ["Cube", row.reconciliation?.volume_pct == null ? null : `${row.reconciliation.volume_pct}%`],
@@ -1724,13 +1838,24 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspec
       const quote = await post(path, {...inputs, action:"review"});
       if (version !== formVersion) return;
       const load = quote.release.payload_reconciliation;
+      const ground = quote.turnaround;
+      const dutyMinutes = quote.duty?.reduce((sum, row, i) =>
+        sum + row.block + (ground[i].next_departure == null ? 0 : (ground[i].next_departure - ground[i].arrival)/60), 0);
       preview.innerHTML = `${quote.duty ? `<h4>Review complete legacy duty</h4><p>${esc(quote.plan.name)} ·
-        Programme revision ${quote.plan.version} · ${aviation.block(quote.duty.reduce((sum, row) => sum+row.block+row.ground,0))} estimated duty</p>
-        <div class="staff-table-scroll" role="region" aria-label="Complete duty" tabindex="0"><table class="staff-table">
-        <thead><tr><th>Flight</th><th>Sector</th><th>Arrival stop</th><th>Ground before departure</th><th>Block</th><th>Planning</th><th>Payload limit</th></tr></thead>
-        <tbody>${quote.duty.map(row => `<tr><th scope="row">${esc(row.number)}</th><td>${esc(row.origin)} → ${esc(row.destination)}</td>
-          <td>${esc(row.stop)}</td><td>${aviation.block(row.ground)}</td><td>${aviation.block(row.block)}</td><td>${esc(row.method)}</td>
-          <td>${ottoPounds(row.room_lbs)}</td></tr>`).join("")}</tbody></table></div>` : ""}<h4>Review first sector</h4>${ottoDefinition([
+        Programme revision ${quote.plan.version} · ${aviation.block(dutyMinutes)} estimated duty</p>` : ""}
+        <h4>Rotation ground time</h4><div class="staff-table-scroll" role="region" aria-label="Rotation ground time" tabindex="0">
+        <table class="staff-table"><thead><tr><th>Flight</th><th>Planned arrival</th><th>Scheduled ground</th>
+          <th>Minimum turnaround</th><th>Earliest next departure</th><th>Projected delay</th>
+          ${quote.duty ? "<th>Flight planning</th>" : ""}</tr></thead>
+        <tbody>${ground.map((row, i) => {
+          const sector = quote.plan.sectors[i], duty = quote.duty?.[i];
+          return `<tr><th scope="row">${esc(row.flight)}<small>${esc(sector.origin)} → ${esc(sector.destination)}
+            · ${esc(sector.stop)}</small></th><td>${stamp(row.arrival)}</td>
+            <td>${row.ground == null ? "—" : row.ground + " min"}</td><td>${row.minimum} min</td>
+            <td>${row.next_departure == null ? "—" : stamp(row.next_departure)}</td>
+            <td>${row.delay_minutes == null ? "—" : row.delay_minutes + " min"}</td>
+            ${duty ? `<td>${esc(duty.method)} · ${aviation.block(duty.block)}<small>${ottoPounds(duty.room_lbs)}</small></td>` : ""}</tr>`;
+        }).join("")}</tbody></table></div><h4>Review first sector</h4>${ottoDefinition([
         ["Assigned", quote.release.registration], ["Flight planning", quote.release.planning_method],
         ["Eligible freight", ottoPounds(load.eligible_lbs)], ["Maximum payload", ottoPounds(load.achievable_lbs)],
         ["Reserved at dispatch", ottoPounds(load.reserved_lbs)], ["Unused payload", ottoPounds(load.unused_lbs)],

@@ -4,6 +4,7 @@ import time
 from contextlib import closing
 
 import acmi_fleet
+import aircraft_turnaround
 from communications import capture_preference
 
 HUBS = ('KCVG', 'PANC', 'LIMC', 'KMIA', 'OMDW', 'VHHH')
@@ -66,7 +67,9 @@ def options(va):
     courses=[dict(id=va.CHECKRIDE_ID,name='737 line checkride',types=[va.CHECKRIDE['aircraft']],standard=va.CHECKRIDE)]
     courses += [dict(id=f['checkride_id'],name=f['family']+' type checkride',types=f['types'],standard=va.TYPE_CHECKRIDE) for f in va.ratings_overview(pid) if f['unlocked']]
     with closing(va.C['db']()) as con:
-        frames=[dict(r) for r in con.execute(f"SELECT reg,type,location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')} ORDER BY location,reg")]
+        frames = [dict(row) for row in con.execute(f"""SELECT reg,type,location FROM airframes
+            WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')}
+            AND {aircraft_turnaround.ready_sql('airframes.asset_id', '?')} ORDER BY location,reg""", (time.time(),))]
         me=con.execute('SELECT hub FROM pilots WHERE id=?',(pid,)).fetchone()
     home=(me['hub'] or '').upper() if me else ''
     hubs=sorted(HUBS,key=lambda h:h!=home)   # the pilot's own home base first, so it's the default training airport

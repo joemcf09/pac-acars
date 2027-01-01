@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import math
 import time
 
+import aircraft_turnaround
 import cargo_intelligence
 import cargo_management
 import cargo_network
@@ -80,7 +81,7 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
     mission = source["mission"]
     if cargo_orders.enabled(rules) and cargo_orders.scheduled(mission):
         mission = cargo_orders.empty_offer(mission)
-    _, _, _, _, room, _, _ = otto.flight_plan(con, frame, mission, network, context, rules, now)
+    _, _, _, _, room, _, _ = otto.flight_plan(con, frame, mission, network, context, rules, now, departure=source.get("out"))
     selected = context["automatic_cargo"](con, mission, frame["type"], room=room, now=now, eligible=eligible)
     if not selected:
         raise ValueError("No eligible whole AWB fits the planned payload, volume and handling limits.")
@@ -185,10 +186,12 @@ def search(con, context, args, now, actor, *, money=True):
     fleet, rules = context["schedule_fleet"](), context["settings"]()
     estimate = scheduled_aircraft.estimator(context, fleet)
     frames = defaultdict(list)
+    turns = aircraft_turnaround.active_times(con, now)
     all_frames = con.execute("""SELECT * FROM airframes WHERE status='Available' AND asset_id IS NOT NULL
         ORDER BY type,reg""").fetchall()
     for f in all_frames:
-        if f["location"] in top and (not kind or f["type"] == kind) and not scheduled_aircraft.commitment_problem(con, f, now):
+        if f["location"] in top and (not kind or f["type"] == kind) and not scheduled_aircraft.commitment_problem(
+                con, f, now, departure=turns.get(f["asset_id"])):
             frames[f["location"]].append(f)
     queue = cargo_supply.waiting_by_sector(con)
     ready_types = {code: {f["type"] for f in tails} for code,tails in frames.items()}
@@ -224,14 +227,14 @@ def search(con, context, args, now, actor, *, money=True):
             coverage["assessed"] += 1
             src, dst, mission = r["dep"], r["arr"], r["mission"]
             matching = [f for f in frames[src] if not scheduled_aircraft.operating_problem(
-                dict(f), mission, context, rules, estimate, fleet=fleet, con=con)]
+                dict(f), mission, context, rules, estimate, fleet=fleet, con=con, now=now, departure=r.get("out") or now)]
             matching.sort(key=lambda f: (f["type"] not in r["types"], f["reg"]))
             if not matching:
                 remote = any(f["location"] != src and (not kind or f["type"] == kind)
                     and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet)
                     and not scheduled_aircraft.commitment_problem(con, f, now) for f in all_frames)
                 blocked.append(dict(flight=r["flight"], dep=src, arr=dst,
-                                    reason="No compatible ready aircraft at origin.", positioning_dependent=remote))
+                                    reason="No compatible aircraft ready for departure at origin.", positioning_dependent=remote))
                 continue
             market = (src,dst,cargo_network.service_customer(mission))
             if market not in eligible_by_market:

@@ -196,9 +196,11 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection
     const counts = new Map();
     for (const frame of aircraft) {
       if (fields.type.value && fields.type.value !== frame.type) continue;
-      counts.set(frame.location, (counts.get(frame.location) || 0) + 1);
+      const count = counts.get(frame.location) || {available:0, upcoming:0};
+      count[frame.ready_at > now() ? "upcoming" : "available"]++;
+      counts.set(frame.location, count);
     }
-    return stationRefs.filter(row => counts.has(row.icao)).map(row => ({...row, available:counts.get(row.icao)}));
+    return stationRefs.filter(row => counts.has(row.icao)).map(row => ({...row, ...counts.get(row.icao)}));
   }
   function showAircraft(registration) {
     aircraft.forEach(frame => allTypes.add(frame.type));
@@ -209,7 +211,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection
     const matching = aircraft.filter(frame => (!type || frame.type === type) &&
       (!validOrigin || frame.location === validOrigin));
     fields.registration.replaceChildren(new Option(matching.length ? "Choose an available aircraft" : "No eligible aircraft", ""));
-    matching.forEach(frame => fields.registration.add(new Option(`${frame.reg} · ${frame.type} · ${frame.location}`, frame.reg)));
+    matching.forEach(frame => fields.registration.add(new Option(`${frame.reg} · ${frame.type} · ${frame.location}${frame.ready_at ? " · ready " + aviation.stamp(frame.ready_at) : ""}`, frame.reg)));
     fields.registration.value = matching.some(frame => frame.reg === registration) ? registration : "";
     fields.registration.onchange?.();
   }
@@ -260,7 +262,8 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection
       resetCargo();
       refreshAvailability();
     }
-  }, {showAll:true, labelFor:airport => `${fleetAirportName(airport, airport.icao, true)} (${airport.available} available)`});
+  }, {showAll:true, labelFor:airport => `${fleetAirportName(airport, airport.icao, true)} (${airport.available} available${airport.upcoming ?
+    ", " + airport.upcoming + " in turnaround" : ""})`});
   fields.origin.value = validOrigin;
   refresh.onclick = refreshAvailability;
   const updateTimes = () => {
@@ -346,8 +349,14 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection
       validOrigin = frame.location;
       fields.origin.value = frame.location;
       fields.origin.setCustomValidity("");
+      if (frame.ready_at > now() && !fields.departure.value) {
+        fields.departure_mode.value = "later";
+        fields.departure.value = new Date(Math.ceil(frame.ready_at / 60) * 60000).toISOString().slice(0,16);
+        departure.hidden = false;
+        fields.departure.required = true;
+      }
     }
-    tail.innerHTML = frame ? `<p class="otto-station">Current station <b>${esc(frame.location)}</b></p>` : "";
+    tail.innerHTML = frame ? `<p class="otto-station">Current station <b>${esc(frame.location)}</b>${frame.ready_at ? " · Ground Turnaround until " + esc(aviation.stamp(frame.ready_at)) : ""}</p>` : "";
   };
   form.onchange = event => {
     if (result.contains(event.target) || cargo.contains(event.target)) return;
@@ -368,6 +377,12 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now, selection
     if (!await refreshAvailability() || !frameForRelease()) return;
     if (frameForRelease().location !== selectedOrigin) {
       availability.textContent = "Choose an aircraft at the selected origin.";
+      return;
+    }
+    const ready = frameForRelease().ready_at;
+    const proposed = departure.hidden ? now() : Date.parse(fields.departure.value + "Z") / 1000;
+    if (ready > proposed) {
+      feedback.textContent = "Ground Turnaround. Earliest departure is " + aviation.stamp(ready) + ".";
       return;
     }
     if (commercial() && (!picker?.selected().length || picker.update())) {

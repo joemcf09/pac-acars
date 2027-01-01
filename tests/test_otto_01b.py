@@ -127,9 +127,12 @@ def test_otto_ofp_release_and_map():
         assert cargo_detail["ofp"]["identity"] == doc["params"]["request_id"]
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 0
         assert otto.live_plans(con, [cargo_id, normal_id, empty_id]) == {}
+    onward = f"/api/staff/otto/options?network=legacy&source_id=PAC7008&registration={normal[0]}"
     with patch.object(otto.time, "time", return_value=review["planned_in"]+60):
         policy(client, True, 20)
-        onward = f"/api/staff/otto/options?network=legacy&source_id=PAC7008&registration={normal[0]}"
+        assert "ground turnaround" in json_ok(client.get(onward), 409)["error"]
+        ready = json_ok(client.get(f"/api/staff/otto/{normal_id}"))["turnaround"]["ready_at"]
+    with patch.object(otto.time, "time", return_value=ready):
         inventory = json_ok(client.get(onward))
         assert inventory["onboard_fuel_lbs"] == review["fuel"]["block"] - review["fuel_used_lbs"]
         assert inventory["uplift_lbs"] == inventory["fuel"]["block"] - inventory["onboard_fuel_lbs"]
