@@ -1,0 +1,486 @@
+{
+  "baseline_sha": "06582643d1cf9ec208a9e6d4c06361baf3479d1c",
+  "storage_comparison": {
+    "logbook.db": {
+      "objects": {
+        "table": 196,
+        "index": 278,
+        "trigger": 126,
+        "view": 3
+      },
+      "row_total": 4757,
+      "nonempty_tables": 78,
+      "integrity": [
+        [
+          "ok"
+        ]
+      ],
+      "foreign_key_findings": 0
+    },
+    "problem_reports.sqlite3": {
+      "objects": {
+        "table": 2,
+        "index": 3,
+        "trigger": 0,
+        "view": 0
+      },
+      "row_total": 2,
+      "nonempty_tables": 2,
+      "integrity": [
+        [
+          "ok"
+        ]
+      ],
+      "foreign_key_findings": 0
+    },
+    "usage.db": {
+      "objects": {
+        "table": 6,
+        "index": 6,
+        "trigger": 0,
+        "view": 0
+      },
+      "row_total": 0,
+      "nonempty_tables": 0,
+      "integrity": [
+        [
+          "ok"
+        ]
+      ],
+      "foreign_key_findings": 0
+    }
+  },
+  "logbook_selected_row_counts": {
+    "pilots": 70,
+    "airframes": 38,
+    "bookings": 1,
+    "acars_checkpoints": 1,
+    "pireps": 519,
+    "pirep_telemetry": 1,
+    "soc_sector": 2,
+    "otto_flights": 258,
+    "cargo_shipments": 676,
+    "cargo_movements": 1192,
+    "acmi_aircraft_commitments": 1,
+    "bridge_inbound": 11,
+    "company_ledger": 6,
+    "wallet": 1000,
+    "planning_api_config": 1
+  },
+  "deployment": {
+    "health_gate_seconds": 30,
+    "artifacts": {
+      "previous.zip": {
+        "bytes": 40500656,
+        "sha256": "336ed2d688cf0be2c6162c4edccddd665e25698eea785044cd113835fefca866",
+        "provider_in_archive": false
+      },
+      "candidate.zip": {
+        "bytes": 40504829,
+        "sha256": "f31366dc62243cd23bc9cdf8ecd1271418236f2f0a4d233bf8dcb96e48e296ce",
+        "provider_in_archive": true
+      }
+    },
+    "fresh": {
+      "wall_seconds": 10.733,
+      "app_launch_to_up_seconds": 2.112,
+      "http": {
+        "/up": 200,
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200
+      },
+      "workers": {
+        "cargo-worker-health.json": "live",
+        "otto-worker-health.json": "live"
+      }
+    },
+    "previous": {
+      "wall_seconds": 11.301,
+      "app_launch_to_up_seconds": 2.094,
+      "http": {
+        "/up": 200,
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200
+      }
+    },
+    "upgrade": {
+      "wall_seconds": 14.836,
+      "app_launch_to_up_seconds": 2.119,
+      "http": {
+        "/up": 200,
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200
+      }
+    },
+    "restart_to_up_seconds": 1.244,
+    "restart_http": {
+      "/up": 200,
+      "/api/pilot/dashboard": 200,
+      "/api/staff/operations-health": 200
+    },
+    "verified_pre_upgrade_archive_count": 2,
+    "manual_backup_http": 200,
+    "rollback": {
+      "wall_seconds": 6.197,
+      "app_launch_to_up_seconds": 2.07,
+      "http": {
+        "/up": 200,
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200
+      }
+    },
+    "logical_state_equal": true,
+    "verified_offline_restore_equal": true,
+    "restored_integrity": [
+      [
+        "ok"
+      ]
+    ]
+  },
+  "performance_pairs": {
+    "baseline": [
+      {
+        "busy_error": "SQLITE_BUSY",
+        "busy_wait_ms": 25.605,
+        "connection": {
+          "autocommit": -1,
+          "busy_timeout": 5000,
+          "foreign_keys": 0,
+          "isolation_level": "",
+          "journal_mode": "delete",
+          "row_factory": "Row",
+          "synchronous": 2
+        },
+        "dashboard": {
+          "cache_control": "private, no-store",
+          "digest": "159adba34ea4eced929dec975d95619d0b73123af689cea52fa8234f306bedf1"
+        },
+        "open_logbook_descriptors": [
+          1,
+          1
+        ],
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "startup_import_and_up_ms": 1043.246,
+        "timings": {
+          "disabled_booking_expiration_tick": {
+            "median_ms": 2.732146,
+            "p95_ms": 3.135808,
+            "samples": 30
+          },
+          "open_close": {
+            "median_ms": 0.048377,
+            "p95_ms": 0.087951,
+            "samples": 800
+          },
+          "parameterized_read": {
+            "median_ms": 2.015215,
+            "p95_ms": 2.920938,
+            "samples": 400
+          },
+          "pilot_dashboard": {
+            "median_ms": 19.684134,
+            "p95_ms": 37.513538,
+            "samples": 20
+          },
+          "staff_operations_health": {
+            "median_ms": 20.356035,
+            "p95_ms": 28.944734,
+            "samples": 15
+          },
+          "write_and_rollback": {
+            "median_ms": 1.961259,
+            "p95_ms": 2.41175,
+            "samples": 180
+          }
+        }
+      },
+      {
+        "busy_error": "SQLITE_BUSY",
+        "busy_wait_ms": 25.568,
+        "connection": {
+          "autocommit": -1,
+          "busy_timeout": 5000,
+          "foreign_keys": 0,
+          "isolation_level": "",
+          "journal_mode": "delete",
+          "row_factory": "Row",
+          "synchronous": 2
+        },
+        "dashboard": {
+          "cache_control": "private, no-store",
+          "digest": "159adba34ea4eced929dec975d95619d0b73123af689cea52fa8234f306bedf1"
+        },
+        "open_logbook_descriptors": [
+          1,
+          1
+        ],
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "startup_import_and_up_ms": 576.716,
+        "timings": {
+          "disabled_booking_expiration_tick": {
+            "median_ms": 2.04246,
+            "p95_ms": 2.602184,
+            "samples": 30
+          },
+          "open_close": {
+            "median_ms": 0.042218,
+            "p95_ms": 0.085817,
+            "samples": 800
+          },
+          "parameterized_read": {
+            "median_ms": 1.901951,
+            "p95_ms": 2.84855,
+            "samples": 400
+          },
+          "pilot_dashboard": {
+            "median_ms": 17.083374,
+            "p95_ms": 47.666641,
+            "samples": 20
+          },
+          "staff_operations_health": {
+            "median_ms": 14.745939,
+            "p95_ms": 15.747399,
+            "samples": 15
+          },
+          "write_and_rollback": {
+            "median_ms": 1.963227,
+            "p95_ms": 3.194856,
+            "samples": 180
+          }
+        }
+      },
+      {
+        "busy_error": "SQLITE_BUSY",
+        "busy_wait_ms": 25.438,
+        "connection": {
+          "autocommit": -1,
+          "busy_timeout": 5000,
+          "foreign_keys": 0,
+          "isolation_level": "",
+          "journal_mode": "delete",
+          "row_factory": "Row",
+          "synchronous": 2
+        },
+        "dashboard": {
+          "cache_control": "private, no-store",
+          "digest": "159adba34ea4eced929dec975d95619d0b73123af689cea52fa8234f306bedf1"
+        },
+        "open_logbook_descriptors": [
+          1,
+          1
+        ],
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "startup_import_and_up_ms": 416.212,
+        "timings": {
+          "disabled_booking_expiration_tick": {
+            "median_ms": 2.017157,
+            "p95_ms": 2.346773,
+            "samples": 30
+          },
+          "open_close": {
+            "median_ms": 0.029704,
+            "p95_ms": 0.036505,
+            "samples": 800
+          },
+          "parameterized_read": {
+            "median_ms": 1.865873,
+            "p95_ms": 2.530667,
+            "samples": 400
+          },
+          "pilot_dashboard": {
+            "median_ms": 15.331295,
+            "p95_ms": 19.703037,
+            "samples": 20
+          },
+          "staff_operations_health": {
+            "median_ms": 14.764657,
+            "p95_ms": 17.71622,
+            "samples": 15
+          },
+          "write_and_rollback": {
+            "median_ms": 1.842042,
+            "p95_ms": 2.306703,
+            "samples": 180
+          }
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "busy_error": "SQLITE_BUSY",
+        "busy_wait_ms": 25.451,
+        "connection": {
+          "autocommit": -1,
+          "busy_timeout": 5000,
+          "foreign_keys": 0,
+          "isolation_level": "",
+          "journal_mode": "delete",
+          "row_factory": "Row",
+          "synchronous": 2
+        },
+        "dashboard": {
+          "cache_control": "private, no-store",
+          "digest": "159adba34ea4eced929dec975d95619d0b73123af689cea52fa8234f306bedf1"
+        },
+        "open_logbook_descriptors": [
+          1,
+          1
+        ],
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "startup_import_and_up_ms": 793.838,
+        "timings": {
+          "disabled_booking_expiration_tick": {
+            "median_ms": 2.144583,
+            "p95_ms": 2.497227,
+            "samples": 30
+          },
+          "open_close": {
+            "median_ms": 0.031362,
+            "p95_ms": 0.079889,
+            "samples": 800
+          },
+          "parameterized_read": {
+            "median_ms": 2.743779,
+            "p95_ms": 3.82922,
+            "samples": 400
+          },
+          "pilot_dashboard": {
+            "median_ms": 20.404812,
+            "p95_ms": 27.917039,
+            "samples": 20
+          },
+          "staff_operations_health": {
+            "median_ms": 15.560532,
+            "p95_ms": 17.900084,
+            "samples": 15
+          },
+          "write_and_rollback": {
+            "median_ms": 2.203349,
+            "p95_ms": 3.290493,
+            "samples": 180
+          }
+        }
+      },
+      {
+        "busy_error": "SQLITE_BUSY",
+        "busy_wait_ms": 25.668,
+        "connection": {
+          "autocommit": -1,
+          "busy_timeout": 5000,
+          "foreign_keys": 0,
+          "isolation_level": "",
+          "journal_mode": "delete",
+          "row_factory": "Row",
+          "synchronous": 2
+        },
+        "dashboard": {
+          "cache_control": "private, no-store",
+          "digest": "159adba34ea4eced929dec975d95619d0b73123af689cea52fa8234f306bedf1"
+        },
+        "open_logbook_descriptors": [
+          1,
+          1
+        ],
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "startup_import_and_up_ms": 771.683,
+        "timings": {
+          "disabled_booking_expiration_tick": {
+            "median_ms": 2.113556,
+            "p95_ms": 2.954798,
+            "samples": 30
+          },
+          "open_close": {
+            "median_ms": 0.030305,
+            "p95_ms": 0.08035,
+            "samples": 800
+          },
+          "parameterized_read": {
+            "median_ms": 2.051844,
+            "p95_ms": 3.293552,
+            "samples": 400
+          },
+          "pilot_dashboard": {
+            "median_ms": 20.748328,
+            "p95_ms": 31.615457,
+            "samples": 20
+          },
+          "staff_operations_health": {
+            "median_ms": 16.136309,
+            "p95_ms": 17.902898,
+            "samples": 15
+          },
+          "write_and_rollback": {
+            "median_ms": 2.057663,
+            "p95_ms": 4.009959,
+            "samples": 180
+          }
+        }
+      },
+      {
+        "busy_error": "SQLITE_BUSY",
+        "busy_wait_ms": 25.466,
+        "connection": {
+          "autocommit": -1,
+          "busy_timeout": 5000,
+          "foreign_keys": 0,
+          "isolation_level": "",
+          "journal_mode": "delete",
+          "row_factory": "Row",
+          "synchronous": 2
+        },
+        "dashboard": {
+          "cache_control": "private, no-store",
+          "digest": "159adba34ea4eced929dec975d95619d0b73123af689cea52fa8234f306bedf1"
+        },
+        "open_logbook_descriptors": [
+          1,
+          1
+        ],
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "startup_import_and_up_ms": 551.12,
+        "timings": {
+          "disabled_booking_expiration_tick": {
+            "median_ms": 2.001599,
+            "p95_ms": 2.13677,
+            "samples": 30
+          },
+          "open_close": {
+            "median_ms": 0.030806,
+            "p95_ms": 0.042863,
+            "samples": 800
+          },
+          "parameterized_read": {
+            "median_ms": 1.905641,
+            "p95_ms": 2.438279,
+            "samples": 400
+          },
+          "pilot_dashboard": {
+            "median_ms": 18.820799,
+            "p95_ms": 27.799839,
+            "samples": 20
+          },
+          "staff_operations_health": {
+            "median_ms": 17.793255,
+            "p95_ms": 21.804546,
+            "samples": 15
+          },
+          "write_and_rollback": {
+            "median_ms": 1.994308,
+            "p95_ms": 2.755752,
+            "samples": 180
+          }
+        }
+      }
+    ]
+  },
+  "local_backend_run": {
+    "passed_test_files": 286,
+    "failed_test_files": 0
+  }
+}

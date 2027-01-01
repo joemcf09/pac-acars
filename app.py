@@ -94,6 +94,7 @@ import worker_health
 import booking_expiration
 import pirep_telemetry
 import database_maintenance
+import database_provider
 from maintenance_lock import Busy as MaintenanceBusy, hold as hold_maintenance
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
@@ -682,8 +683,7 @@ def db():
             identity = database_identity(path)
         except FileNotFoundError:
             identity = None
-        con = sqlite3.connect(path)
-        con.row_factory = sqlite3.Row
+        con = database_provider.connect(path)
         try:
             opened = database_identity(path)
             if identity is not None and opened != identity:

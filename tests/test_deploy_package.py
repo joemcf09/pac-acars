@@ -50,7 +50,7 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     archive = tmp_path / "deploy.zip"
     deploy.package(archive)
     with ZipFile(archive) as package:
-        for rel in ("planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
+        for rel in ("database_provider.py", "planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
                     "planning_projection.py", "planning_snapshots.py", "static/app/09-planning-api.js",
                     "contracts/pac-planning/v1/openapi.json"):
             assert "pac-acars/" + rel in package.namelist()
@@ -64,6 +64,8 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
 import hashlib
 import app, uld_load
 assert app.PUBLIC_MODE and uld_load.profile('MD11F')
+assert app.database_provider.BACKEND == 'sqlite'
+assert app.app.test_client().get('/up', base_url='https://pac.invalid').status_code == 200
 assert hashlib.sha256(app.planning_api.CONTRACT_FILE.read_bytes()).hexdigest() == app.planning_api.CONTRACT_SHA256
 assert app.app.test_client().get('/api/planning/v1/manifest', base_url='https://pac.invalid').status_code == 401
 client = app.app.test_client()
