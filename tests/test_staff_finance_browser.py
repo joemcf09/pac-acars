@@ -26,9 +26,21 @@ sys.path.insert(0, str(ROOT / "docs" / "fin-00"))
 import app as A
 import auth
 import company
+import finance_api
 from capture_ui import seed
 
 PASSWORD = "Synthetic-Finance-Browser-2026"
+# Keep the default quarter populated even when CI runs just after a UTC quarter boundary.
+FIXTURE_NOW = datetime(2026, 11, 10, 12, tzinfo=timezone.utc)
+
+
+class ReportClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return FIXTURE_NOW.astimezone(tz)
+
+
+finance_api.datetime = ReportClock
 admin = A.app.test_client()
 assert admin.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 with A.db() as con:
@@ -38,7 +50,7 @@ with A.db() as con:
         VALUES(?,'PAC0001','coverage-fixture','N137TEST-COVERAGE-PARTIAL-AVAILABLE-RECORDS-LONG',
         'B763F','KCVG','KSEA','Scheduled','synthetic-loss',60,0,24000,-24000,'Delivered','Accepted',0,'{}',90)""",
                 (datetime(2024, 2, 2, 12, tzinfo=timezone.utc).timestamp(),))
-seed(A, datetime.now(timezone.utc))
+seed(A, FIXTURE_NOW)
 A.save_json(A.SETTINGS_PATH, {**A.settings(), "acmi_enabled": False})
 auth._set_password("PAC0002", PASSWORD)
 csrf = {"X-Role-CSRF": admin.get("/api/staff/roles").json["csrf_token"]}
@@ -60,6 +72,7 @@ def open_staff(browser, pid):
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
     assert context.request.post("/api/auth/login", data={"pilot_id": pid, "password": PASSWORD}).ok
     page = context.new_page()
+    page.clock.set_fixed_time(FIXTURE_NOW)
     errors, reports = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("request", lambda request: reports.append(request.url) if prefix in request.url else None)
