@@ -110,6 +110,8 @@ def exercise(A, url):
         pane.locator("#flightOpsFilter").select_option("protected")
         expect(pane.get_by_role("row").filter(has_text="PAC4321")).to_contain_text("Preflight protected")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        if page.locator("#staffNav").is_visible():
+            page.locator(".staff-menu-toggle").click()
         screenshot(page, "flight-support-mobile-dark")
 
 

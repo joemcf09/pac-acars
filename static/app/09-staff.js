@@ -368,7 +368,7 @@ function bookingDuration(seconds) {
 }
 
 function bookingWorkerPanel(h, canConfigure = false) {
-  const when = value => value ? aviation.stamp(value) + " UTC" : "—";
+  const when = value => value ? aviation.stamp(value) : "—";
   const counts = h.counts || {};
   return `<section class="panel booking-worker"><div class="staff-page-bar"><h3>Human booking expiration</h3>
     <span class="tag ${h.enabled ? "green" : ""}">${h.enabled ? "Enabled" : "Disabled"}</span></div>
@@ -388,7 +388,7 @@ async function staffFlightOps() {
   catch (err) { host.innerHTML = `<div class="notice err">${esc(err.message)}</div>`; return; }
   if (S.staffTab !== "flightops") return;
   const pilots = (S.staff?.roster || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.id)}</option>`).join('');
-  const when = t => t ? aviation.stamp(t) + " UTC" : "—";
+  const when = t => t ? aviation.stamp(t) : "—";
   const filters = {all: "All active bookings", soon: "Expiring soon", protected: "Flight protected",
     review: "Recovery and review", extended: "Staff extended", expired: "Expired history"};
   const sections = {bookings: "Booking management", incidents: "Incidents", history: "Intervention history"};

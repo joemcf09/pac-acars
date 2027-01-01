@@ -216,7 +216,7 @@ async function staffBookingExpiration(host) {
       if (action === "preview") {
         reviewed = JSON.stringify(config); previewToken = answer.token;
         const totals = Object.entries(answer.counts).map(([key,count]) => `${count} ${bookingLifecycleLabels[key] || key}`).join(" · ");
-        const when = t => t ? aviation.stamp(t) + " UTC" : "—";
+        const when = t => t ? aviation.stamp(t) : "—";
         preview.innerHTML = `<h4>Dry run</h4><p>${esc(totals || "No active bookings.")}</p>
           ${answer.flights.length ? `<ul class="booking-preview-list">${answer.flights.map(f => `<li>
             <b>${esc(f.flight || "Booking")} · ${esc(f.pilot_id)}</b> · ${esc(bookingLifecycleLabels[f.state] || f.state)}

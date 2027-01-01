@@ -590,7 +590,7 @@ async function loadBids() {
         <div><span>Aircraft</span><b>${esc(ac.name || b.aircraft)}</b>${b.airframe ? `<small>${esc(b.airframe)}</small>` : m.operator ? `<small>${esc(m.operator.name)} aircraft</small>` : ""}</div>
         <div><span>${isTrainingMission(m) ? "Training ballast" : "Cargo"}</span><b>${fmt(m.payload_lbs)} lb</b><small>${isTrainingMission(m) ? "Company-funded, non-revenue" : esc(m.cargo || "")}</small></div>
         <div><span>Distance</span><b>${fmt(m.distance_nm || gcNm(m.origin, m.destination))} nm</b><small>${m.target_block_min ? `about ${Math.floor(m.target_block_min / 60)}h ${String(m.target_block_min % 60).padStart(2, "0")}m` : ""}</small></div>
-        <div><span>Booked</span><b>${lifecycle?.booking?.booked_at ? aviation.stamp(lifecycle.booking.booked_at) + " UTC" : !lifecycle && b.requested_at ? aviation.stamp(b.requested_at) + " UTC" : "–"}</b><small>${b.ofp ? "SimBrief OFP attached" : S.ofpWatch ? "Watching SimBrief for the plan" : "No OFP yet"}</small></div>
+        <div><span>Booked</span><b>${lifecycle?.booking?.booked_at ? aviation.stamp(lifecycle.booking.booked_at) : !lifecycle && b.requested_at ? aviation.stamp(b.requested_at) : "–"}</b><small>${b.ofp ? "SimBrief OFP attached" : S.ofpWatch ? "Watching SimBrief for the plan" : "No OFP yet"}</small></div>
       </div>
       <div id="bidLifecycle"></div>
       ${bookedDepartureDetails(m.soc, hello.departure_window)}
@@ -628,7 +628,7 @@ function showBidLifecycle(host, data) {
   if (!data.enabled && !protection && !booking.extended) return;
   host.innerHTML = `<div class="bid-lifecycle"><div class="booking-section-nav">
     <strong data-bid-validity></strong>${booking.extended ? '<span class="tag">Staff extended</span>' : ""}
-    </div>${data.enabled && deadline ? `<span class="muted">Effective deadline ${aviation.stamp(deadline)} UTC</span>` : ""}
+    </div>${data.enabled && deadline ? `<span class="muted">Effective deadline ${aviation.stamp(deadline)}</span>` : ""}
     ${data.enabled ? `<p class="muted">New bookings normally have ${data.validity_hours} hours to start. Active and recoverable flights are protected.</p>` : ""}</div>`;
   const label = host.querySelector("[data-bid-validity]");
   function update() {

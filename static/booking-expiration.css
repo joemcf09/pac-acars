@@ -49,6 +49,7 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.booking-table small.tag { display: inline-block; }
 .booking-id { display: inline-block; word-break: normal; }
 .booking-preview-list { max-height: 22rem; overflow: auto; }
 .booking-preview-list li, .booking-audit li { margin-block: .55rem; }

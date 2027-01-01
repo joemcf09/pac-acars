@@ -461,9 +461,13 @@ def details(con, row, config, C, now):
                    (row["pilot_id"], row["requested_at"]))]
     for extension in extensions:
         extension.update(json.loads(extension.pop("detail")))
-    booking = json.loads(row["data"]) if value.get("remote") is not None else {}
-    may_release = bool(value.get("live") is not None and manual_release_allowed(booking, value))
-    return {**value, "may_release": may_release, "deferred_at": row["deferred_at"],
+    try:
+        booking = C["BookingSnapshot"](row)
+        evidence = flight_evidence(con, row["pilot_id"], booking, C, now)
+        may_release = manual_release_allowed(booking, evidence)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        evidence, may_release = {}, False
+    return {**value, "live": evidence.get("live"), "may_release": may_release, "deferred_at": row["deferred_at"],
             "last_deferral": row["deferral"], "location": aircraft["location"] if aircraft else None, "cargo_awbs": len(cargo),
             "cargo_pieces": sum(r["pieces"] or 0 for r in cargo),
             "cargo_lbs": sum(r["gross_weight_lbs"] or 0 for r in cargo), "extensions": extensions}
