@@ -1,5 +1,7 @@
 # ULD-01B.2 · Electronics classification and consolidation
 
+[Addendum 01 packing performance](packing-performance.md) · [Addendum 02 SQLite contention and operational acceptance](sqlite-contention.md)
+
 ## Root cause and production evidence
 
 PAC's legacy electronics entry assigned ELI and VAL to a broad category. Both dispatch-generated batches and individually tendered warehouse AWBs then appended RLI and UN3481 from the `rli` template. The resulting codes and declaration were stored on the source groups and carried into dispatch. ULD-01B correctly required separate positions for those records. Some job-board and short-haul themes copied the same combination. Independently, the calibrated electronics and server profiles applied VAL while retaining a high-value service tier.

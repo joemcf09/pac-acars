@@ -18,7 +18,7 @@ import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Barrier
+from threading import Barrier, Lock
 import time
 from unittest.mock import patch
 
@@ -287,6 +287,7 @@ def run(args, data):
     import auth
     import cargo_orders
     import cargo_admission
+    import cargo_worker
     import otto_queue
     from otto_fixtures import dispatch_body, policy, stock, submit
     from test_otto_loadsheet import enable_unified_cargo
@@ -433,15 +434,18 @@ def run(args, data):
     state = {"now": EPOCH}
     errors = Counter()
     request_errors = []
+    request_error_lock = Lock()
     windows = []
     window_results = []
     stock_profiles = []
     scenario = getattr(args, "scenario", "stock")
     pace = getattr(args, "pace_seconds", 0)
+    continue_http_errors = getattr(args, "continue_http_errors", False)
     positions_seen = set()
     use_process = getattr(args, "otto_worker_process", False)
     clock_file, worker_report = data / "benchmark-clock", data / "benchmark-otto.json"
     stock_worker_report = data / "benchmark-stock.json"
+    booking_to_release = None
 
     def set_clock(at):
         temporary = clock_file.with_suffix(".new")
@@ -451,6 +455,20 @@ def run(args, data):
     def work(barrier, operation):
         barrier.wait(15)
         operation()
+
+    def record_request_error(error):
+        with request_error_lock:
+            errors["request_assertion"] += 1
+            request_errors.append(str(error))
+
+    def recurring_http(name, call):
+        try:
+            return measure(mixed, name, call)
+        except AssertionError as error:
+            if not continue_http_errors:
+                raise
+            record_request_error(error)
+            return None
 
     with ExitStack() as stack:
         worker = None
@@ -467,14 +485,15 @@ def run(args, data):
             if worker is not None:
                 set_clock(state["now"])
             release = {}
+            stock_recovery_attempts = []
             hold_until = time.monotonic() + getattr(args, "seconds_per_window", 0)
 
             def loads(client):
                 n = 0
                 while n < args.repeats or time.monotonic() < hold_until:
-                    measure(mixed, "human_preview", lambda: preview(client, ids[:4 + n % 3]))
+                    recurring_http("human_preview", lambda: preview(client, ids[:4 + n % 3]))
                     if scenario != "human" and n % 4 == 0:
-                        measure(mixed, "human_auto", lambda: preview(client))
+                        recurring_http("human_auto", lambda: preview(client))
                     n += 1
                     if pace:
                         time.sleep(min(pace, max(0, hold_until - time.monotonic())))
@@ -483,17 +502,18 @@ def run(args, data):
                 n = 0
                 while n < args.repeats * 2 or time.monotonic() < hold_until:
                     telemetry, checkpoint = checkpoints[min(index * args.repeats * 2 + n, len(checkpoints) - 1)]
-                    measure(mixed, "acars_live", lambda: json_ok(acars.post(
+                    recurring_http("acars_live", lambda: json_ok(acars.post(
                         "/api/acars/app/live", json={"requested_at": at, "status": telemetry, "communications": []})))
-                    visible = measure(mixed, "live_position", lambda: json_ok(acars.get("/api/live")))
+                    visible = recurring_http("live_position", lambda: json_ok(acars.get("/api/live")))
                     expected = telemetry["live"]
-                    if any(flight["flight"] == acars_book["flight_number"] and
-                           abs(flight["lat"] - expected["lat"]) < .0001 and
-                           abs(flight["lon"] - expected["lon"]) < .0001 for flight in visible["flights"]):
-                        positions_seen.add((expected["lat"], expected["lon"]))
-                    else:
-                        errors["missing_live_position"] += 1
-                    measure(mixed, "acars_checkpoint", lambda: json_ok(acars.post("/api/acars/app/checkpoint", json={
+                    if visible is not None:
+                        if any(flight["flight"] == acars_book["flight_number"] and
+                               abs(flight["lat"] - expected["lat"]) < .0001 and
+                               abs(flight["lon"] - expected["lon"]) < .0001 for flight in visible["flights"]):
+                            positions_seen.add((expected["lat"], expected["lon"]))
+                        else:
+                            errors["missing_live_position"] += 1
+                    recurring_http("acars_checkpoint", lambda: json_ok(acars.post("/api/acars/app/checkpoint", json={
                         "requested_at": at, "source": "X-Plane", "record": checkpoint,
                     })))
                     n += 1
@@ -552,28 +572,54 @@ def run(args, data):
                     errors[f"otto_{job['state']}"] += 1
 
             def booking():
+                nonlocal booking_to_release
                 client = app.app.test_client()
                 json_ok(client.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
                 body = dict(mission_id=booking_route, aircraft=AIRCRAFT, airframe=booking_frame[0],
                             cargo_transfer_ids=[booking_frame[1]])
                 for _ in range(2):
-                    measure(mixed, "human_booking", lambda: json_ok(client.post("/api/booking", json=body)))
-                    measure(mixed, "human_release", lambda: json_ok(client.delete("/api/booking")))
+                    if continue_http_errors and booking_to_release is not None:
+                        cleared = recurring_http("human_release_retry", lambda: json_ok(client.delete(
+                            "/api/booking", json={"requested_at": booking_to_release})))
+                        if cleared is None:
+                            continue
+                        booking_to_release = None
+                    booked = recurring_http("human_booking", lambda: json_ok(client.post("/api/booking", json=body)))
+                    if booked is not None:
+                        booking_to_release = booked["requested_at"]
+                        release_body = {"requested_at": booking_to_release} if continue_http_errors else None
+                        cleared = recurring_http("human_release", lambda: json_ok(client.delete(
+                            "/api/booking", json=release_body)))
+                        if cleared is not None:
+                            booking_to_release = None
 
             def stock_window():
                 engine = cProfile.Profile() if getattr(args, "profile_stock", False) else None
 
-                def stock():
+                def stock(at):
                     if stock_process is not None:
-                        stock_process.stdin.write(f"{state['now']}\n")
+                        stock_process.stdin.write(f"{at}\n")
                         stock_process.stdin.flush()
                         return json.loads(stock_process.stdout.readline())
                     if engine is None:
                         return app.stock_cargo_orders(background=True)
                     return engine.runcall(app.stock_cargo_orders, background=True)
 
-                outcome = measure(mixed, "stock", stock)
-                windows.append(outcome if outcome is not None else {"error": "stocking did not complete"})
+                started = time.monotonic()
+                outcome = measure(mixed, "stock", lambda: stock(state["now"]))
+                recovery_budget = getattr(args, "stock_recovery_seconds", 0)
+                retry_interval = cargo_worker.POLL_SECONDS if stock_process is not None else app.schedules.MAINTENANCE_RETRY_S
+                attempt_at = time.monotonic() + retry_interval
+                while outcome is None and attempt_at <= started + recovery_budget:
+                    time.sleep(max(0, attempt_at - time.monotonic()))
+                    offset = time.monotonic() - started
+                    outcome = measure(mixed, "stock_recovery", lambda: stock(state["now"] + offset))
+                    stock_recovery_attempts.append(dict(offset_s=offset, completed=outcome is not None))
+                    attempt_at = time.monotonic() + retry_interval
+                if outcome is None:
+                    errors["incomplete_stock_window"] += 1
+                    outcome = {"error": "stocking did not complete"}
+                windows.append(outcome)
                 if engine is not None:
                     stock_profiles.append(profile_functions(engine))
 
@@ -593,8 +639,7 @@ def run(args, data):
                     try:
                         future.result()
                     except AssertionError as error:
-                        errors["request_assertion"] += 1
-                        request_errors.append(str(error))
+                        record_request_error(error)
             # A queued departure owns its aircraft and freight. The next
             # window uses another tail and another AWB.
             queue_frame = stock(app, 1, now=state["now"], origin=otto_origin, destination=final, aircraft=AIRCRAFT)[0]
@@ -609,6 +654,7 @@ def run(args, data):
                 window_results.append(dict(clock=state["now"], otto_reserved=reserved, release=release, rss_kib=resident_kib(),
                                            reviewed_awbs=len(expected), reserved_awbs=len(owned),
                                            wal_bytes=file_size(Path(str(app.DB_PATH) + "-wal")),
+                                           stock_recovery_attempts=stock_recovery_attempts,
                                            attempts={name: len(values) for name, values in mixed.items()}))
     wall = time.perf_counter() - elapsed
     with closing(app.db()) as con:
@@ -622,6 +668,11 @@ def run(args, data):
                           "missing_fixture_awbs": len(ids) - original_route_awbs, "unresolved_queue": pending}.items() if count})
         integrity = dict(inventory_final=remaining, original_route_awbs=original_route_awbs,
                          duplicate_awbs=duplicates, unresolved_queue=pending)
+        if continue_http_errors:
+            booking_left = con.execute("SELECT COUNT(*) FROM bookings WHERE pilot_id='PAC0001'").fetchone()[0]
+            integrity["outstanding_test_bookings"] = booking_left
+            if booking_left:
+                errors["outstanding_test_bookings"] += booking_left
         if getattr(args, "planned_stock", False):
             integrity["stock_accounting"] = stock_accounting(con)
     return dict(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip(),
