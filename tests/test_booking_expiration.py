@@ -1,6 +1,7 @@
 """OPS-01 uses real SQLite, booking/cargo release, authentication and ACARS requests."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from threading import Barrier
@@ -207,11 +208,13 @@ def test_partner_deferral_and_reconciliation(site):
     assert site.load_booking("PAC0011")
     assert rows(site, "SELECT status FROM cargo_shipments") == [("BOOKED",)]
     assert not rows(site, "SELECT * FROM cargo_movements")
-    with patch.object(site.cargo_network, "local_bridge_custody", return_value=True):
-        assert evaluate(site)["state"] == "eligible"
-        with closing(site.db()) as con, con:
-            con.execute("UPDATE booking_expiry SET expiry_next=0")
-        work(site)
+    with closing(site.db()) as con, con:
+        con.execute("""INSERT INTO bridge_inbound(bridge_id,shipment_id,awb,status,gateway,taken_at)
+                       VALUES('box','real-awb','088-real-awb','taken','KCVG',?)""", (time.time(),))
+        con.execute("UPDATE booking_expiry SET expiry_next=0")
+    assert evaluate(site)["state"] == "eligible"
+    work(site)
+    assert rows(site, "SELECT bridge_id,shipment_id,status FROM bridge_inbound") == [("box","real-awb","taken")]
     assert not site.load_booking("PAC0011")
     assert rows(site, "SELECT booking_key,status FROM cargo_shipments") == [("INTERLINE:box", "AT_STATION")]
 
@@ -329,3 +332,54 @@ def test_extension_and_worker_race(site):
     else:
         assert saved.status_code == 409 and not site.load_booking("PAC0011")
         assert rows(site, "SELECT action FROM flight_interventions") == [("automatically_expired",)]
+
+def test_pirep_submission_and_release_race(site):
+    booking = book(site)
+    settings(site, enabled=True)
+    who = client(site, "PAC0011")
+    departed = datetime.fromtimestamp(booking["requested_at"] + 7200, timezone.utc).isoformat(timespec="seconds")
+    gate = Barrier(2, timeout=15)
+
+    def expire():
+        gate.wait()
+        work(site)
+
+    with ThreadPoolExecutor(2) as pool:
+        expiration = pool.submit(expire)
+        gate.wait()
+        filed = who.post("/api/manual-pireps", json={
+            "flight": "PAC4321", "dep": "KCVG", "arr": "KMIA", "aircraft": "B738F", "tail": "N738PC",
+            "departed": departed, "minutes": 60, "reason": "Flight recorder stopped during this operation."
+        })
+        expiration.result()
+    if filed.status_code == 201:
+        assert site.load_booking("PAC0011") is not None
+        assert not rows(site, "SELECT * FROM flight_interventions")
+        assert rows(site, "SELECT review_status FROM pireps") == [("Pending",)]
+    else:
+        assert filed.status_code == 409 and "expired booking" in filed.json["error"]
+        assert not site.load_booking("PAC0011")
+        assert not rows(site, "SELECT * FROM pireps")
+
+
+def test_cargo_write_rolls_back_and_retries(site):
+    booking = book(site)
+    cargo(site, booking)
+    settings(site, enabled=True)
+    remove = site.cargo_network.release_booking
+
+    def interrupted(*args, **kwargs):
+        remove(*args, **kwargs)
+        raise RuntimeError("Synthetic interruption after the cargo writer")
+
+    with patch.object(site.cargo_network, "release_booking", interrupted):
+        assert work(site).state == "retry"
+    assert site.load_booking("PAC0011") is not None
+    assert rows(site, "SELECT status FROM cargo_shipments") == [("BOOKED",)]
+    assert not rows(site, "SELECT * FROM cargo_movements")
+    assert not rows(site, "SELECT * FROM messages WHERE recipient='PAC0011'")
+    with closing(site.db()) as con, con:
+        con.execute("UPDATE booking_expiry SET expiry_next=0")
+    work(site)
+    assert site.load_booking("PAC0011") is None
+    assert rows(site, "SELECT event_type FROM cargo_movements") == [("TRANSFER_CANCELLED",)]
