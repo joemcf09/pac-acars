@@ -13,6 +13,7 @@ import secrets
 import acmi
 import cargo_management
 import cargo_markets
+import cargo_themes
 import commodity_catalog
 from dispatch import SHC_NAMES
 from uld_load import LOCKED_PACKAGING, REFERENCE, RESTRICTIONS
@@ -61,7 +62,7 @@ AIRPORT = obj("icao:airport")
 DG_ENTRY = obj("awb:awb pos:uld_position un:dg_id cls:hazard sub:subsidiary_hazard imp:shc "
                "pieces net:dg_quantity cao packing_instruction:packing_instruction section:dg_section")
 UNIT = obj("awb:awb weight_lbs pieces unit:key pos:uld_position indivisible volume_m3 "
-           "uld:uld_type packaging_state:packaging dg:shc contents:parcel_label",
+           "uld:uld_type packaging_state:packaging dg:shc contents:cargo_label",
            shc=["shc"], dg_entry=DG_ENTRY, verified_piece_dimensions_cm=[[NUMBER]])
 MANUAL_STOCK = obj("operation:key strategic")
 ALLOCATION = obj("awb:awb weight_lbs pieces volume_m3 indivisible dg:shc", shc=["shc"])
@@ -74,12 +75,13 @@ MANIFEST_LINE = obj(
     "awb:awb shipment_id:key cargo_source_awb:awb weight_lbs pieces deadline service:enum "
     "unified_persistent_cargo non_commercial order source_awb:awb connection:airport truck_from:airport "
     "contract_id:key customer_ref:ref recovery_source_ref:ref deliver_h "
-    "contents:parcel_label commodity_id:commodity_id commodity_version:catalogue_version "
+    "contents:cargo_label commodity_id:commodity_id commodity_version:catalogue_version "
     "commodity_catalogue_version:catalogue_version packaging_state:packaging dg:shc indivisible",
     origin=AIRPORT, destination=AIRPORT, unit_details=[UNIT], recovery_source_awbs=["awb"],
-    awb_doc=obj("vol_m3 chg_kg"), shc=["shc"], handling=["shc"], dg_entry=DG_ENTRY,
+    awb_doc=obj("vol_m3 chg_kg packaging:shipper_packaging", dims=[obj("n l w h")]),
+    shc=["shc"], handling=["shc"], dg_entry=DG_ENTRY,
     organic_export_path=["airport"], strategic_export_path=["airport"],
-    interline=obj("bridge_id:key original_pieces"), recovery=obj("shipment_id:key"),
+    interline=obj("bridge_id:key original_pieces"), acmi=obj("contract_id:key"), recovery=obj("shipment_id:key"),
     manual_stock=MANUAL_STOCK, units=["uld_position"])
 EXCLUSION = obj("awb:awb origin:airport destination:airport gross_weight_lbs kind:enum reason:exclusion_reason")
 EQUIPMENT_LIMIT = obj("gross_lbs tare_lbs cube_m3")
@@ -159,7 +161,7 @@ CARGO = {
     "pireps": FLIGHTS | {"detail": ("json", DETAIL)},
     "otto_flights": OTTO | {"detail": ("json", DETAIL), "settlement": ("json", SETTLEMENT)},
     "cargo_shipments": fields("id:key awb:awb booking_key:owner source_awb:awb origin:airport destination:airport "
-                              "current_station:airport status:enum shipper:redact consignee:redact commodity:parcel_or_redacted "
+                              "current_station:airport status:enum shipper:redact consignee:redact commodity:cargo_or_redacted "
                               "pieces gross_weight_lbs chargeable_weight_kg priority:enum security_status:enum "
                               "reserved_booking_key:owner reserved_previous_status:enum created_at updated_at claimed_by:pilot claimed_until")
                       | {"data": ("json", MANIFEST_LINE), "handling": ("json", ["shc"])},
@@ -253,6 +255,8 @@ SETTINGS = obj("unified_persistent_cargo cargo_orders_enabled cargo_orders_hub_t
                **{cargo_markets.SETTING: PARTICIPATION})
 
 
+THEMED_ITEMS = tuple(item for themes in (cargo_themes.JOB, cargo_themes.SHORT, cargo_themes.URGENT)
+                     for theme in themes.values() for item in theme["items"])
 # Values come from public catalogues or the simulation's controlled vocabulary.
 # In particular, cargo and DG free text is never copied.
 CARGO_LABELS = {
@@ -263,7 +267,13 @@ CARGO_LABELS = {
     "uld_compartment": frozenset(name for aircraft in REFERENCE["aircraft"].values()
                                  for name in aircraft["lower_compartments"]) | {"main_deck"},
     "packaging": LOCKED_PACKAGING | {"repackable"},
-    "parcel_label": {"E-commerce parcels", "E-commerce parcels in containers"},
+    "cargo_label": ({"E-commerce parcels"} | {p["name"] for p in commodity_catalog.PROFILES.values()}
+                    | {c["item"][0] for c in commodity_catalog.LEGACY["CATALOG"] if "{cargo}" not in c["item"][0]}
+                    | {item[0] for item in THEMED_ITEMS}),
+    "shipper_packaging": ({"Netted stacks of empty pallets and nested containers"}
+                          | {p["packaging"] for p in commodity_catalog.PROFILES.values()}
+                          | {goods[3] for goods in commodity_catalog.LEGACY["GOODS"]}
+                          | {item[6] for item in THEMED_ITEMS}),
     "commodity_id": frozenset(commodity_catalog.PROFILES),
     "dg_section": {"I", "IA", "IB", "II"},
 }
@@ -298,7 +308,7 @@ class Projection:
             operation = prefix + ":" + (owner if prefix == "PIREP" and re.fullmatch(r"[0-9]{1,16}", owner) else self.identifier(owner))
             marker, _, sid = suffix.partition(":")
             return operation + (":" + marker + ":" + self.identifier(sid) if sep and marker == "arrival" else "")
-        if prefix in ("ROT", "ORDER", "INTERLINE", "RECOVERY", "order", "OFFLOAD", "positioning", "acmi"):
+        if prefix in ("ROT", "ORDER", "INTERLINE", "RECOVERY", "order", "OFFLOAD", "positioning", "ACMI", "acmi"):
             return prefix + ":" + self.identifier(rest)
         if prefix in ("booking", "transfer-booking"):
             pilot, _, remainder = rest.partition(":")
@@ -339,8 +349,8 @@ class Projection:
                     "the current route and cargo rules." else "Review original eligibility evidence")
         if rule == "enum":
             return value if value in OPERATIONAL else "Other"
-        if rule == "parcel_or_redacted":
-            return value if value in CARGO_LABELS["parcel_label"] else "Redacted"
+        if rule == "cargo_or_redacted":
+            return value if value in CARGO_LABELS["cargo_label"] else "Redacted"
         if rule in CARGO_LABELS:
             return value if value in CARGO_LABELS[rule] else "Other" if rule == "shc" else None
         if rule in CARGO_PATTERNS:

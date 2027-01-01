@@ -52,6 +52,7 @@ SHC_NAMES = {
     "VAL": "Valuable cargo", "AVI": "Live animals", "EAT": "Foodstuffs", "MAL": "Mail", "COU": "Courier / express", "RMD": "Miscellaneous dangerous goods",
     "RNG": "Non-flammable gas", "RCM": "Corrosive", "AOG": "Aircraft on ground spares", "HUM": "Human remains", "PEF": "Flowers",
     "PES": "Fish and seafood", "BIG": "Outsized", "LHO": "Living human organs", "RXG": "Explosives 1.4G", "HEG": "Hatching eggs", "ECC": "E-commerce", "RFL": "Flammable liquid", "RRY": "Radioactive material",
+    "DGR": "Dangerous-goods classification requires review",
 }
 
 # (keywords, contents, SHC codes, dangerous goods entry or None)
@@ -292,7 +293,9 @@ def generate(booking, fleet, pilot, now=None):
         reserve_main = min(main_count, int(booking.get("cargo_transfer_unit_count") or 0))
         n_main = max(1, min(main_count - reserve_main, round(main_count * fill)))
         n_low = min(len(lower), round(len(lower) * fill * 0.8))
-        if m.get("empty_uld_stack"):
+        empty_uld_lot = m.get("empty_uld_reposition")
+        legacy_uld_stack = m.get("empty_uld_stack")
+        if empty_uld_lot or legacy_uld_stack:
             n_main, n_low = 1, 0
         import wb  # documented per-position limits where PAC has the aircraft's weight-and-balance data
         caps = wb.position_limits_lbs(code)
@@ -379,7 +382,10 @@ def generate(booking, fleet, pilot, now=None):
         for n, ((pos, uld, cap), w) in enumerate(zip(slots, wts)):
             item = pick(n == 0)
             desc, shc, dgkey = item[0], item[1], item[2]
-            pcs = 2 if m.get("empty_uld_stack") else max(1, round(w / rng.uniform(60, 420)))
+            if empty_uld_lot or legacy_uld_stack:
+                pcs = 1 if empty_uld_lot else 2
+            else:
+                pcs = max(1, round(w / rng.uniform(60, 420)))
             if uld == "BULK":
                 unit_id = "BULK"
             else:

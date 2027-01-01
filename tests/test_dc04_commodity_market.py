@@ -121,7 +121,8 @@ def test_native_terms_and_equipment_are_prospective():
         assert left["awb_doc"]["vol_m3"] == right["awb_doc"]["vol_m3"]
         assert left["awb_doc"]["tariff_reference"] == cargo_tariffs.reference()["version"]
         eq = json.loads(equipment["data"])
-        assert eq["weight_lbs"] == 420 and eq["pieces"] == 2
+        assert eq["weight_lbs"] == 420 and eq["pieces"] == 1
+        assert eq["packaging_state"] == "equipment"
         assert eq["non_commercial"] and eq["awb_doc"]["value"] is None and eq["awb_doc"]["total"] == 0
         assert eq["awb_doc"]["vol_m3"] > 2
         assert con.execute("SELECT data FROM cargo_shipments WHERE id=?", (original["id"],)).fetchone()[0] == original["data"]
