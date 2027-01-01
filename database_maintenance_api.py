@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, request, session
 import auth
 import database_maintenance as maintenance
 from diagnostic_backups import online_snapshot
+import pirep_documents as documents
 import pirep_storage_audit as storage_audit
 from maintenance_lock import Busy, hold, workspace
 
@@ -73,6 +74,8 @@ def register(app, database, legacy_verified, backup_dir):
                 con.execute("BEGIN")
                 sampled_at = time.time()
                 state = maintenance.migration(con)
+                evidence = {"enabled": documents.enabled(con), "conversion": documents.progress(con),
+                            "components": documents.metrics(con)}
                 storage = maintenance.storage(con, db) | {"sampled_at": sampled_at}
                 analysis = maintenance.job(control, "pirep_audit_result")
                 jobs = {kind: maintenance.job(control, kind) for kind in KINDS}
@@ -112,7 +115,7 @@ def register(app, database, legacy_verified, backup_dir):
                     if work:
                         for key in ("digest", "identity", "rollback", "name", "backup"):
                             work["details"].pop(key, None)
-            return jsonify(storage=storage, migration=state, jobs=jobs,
+            return jsonify(storage=storage, migration=state, document_storage=evidence, jobs=jobs,
                            pirep_analysis=analysis["details"] if analysis else None, skipped=skips[:50],
                            next=skips[49]["pirep_id"] if len(skips) > 50 else None, history=history,
                            backup_ready=backup_ready, migration_backup_ready=bool(migration_backup_ready),
@@ -206,6 +209,8 @@ def register(app, database, legacy_verified, backup_dir):
         maintenance.fresh_backup(control, db)
         if maintenance.migration(con)["state"] in ("migrating", "restoring"):
             raise maintenance.Rejected("Finish the telemetry migration or rollback before compaction.")
+        if documents.conversion_pending(con):
+            raise maintenance.Rejected("Finish the PIREP document conversion or re-inline before compaction.")
         sizes = maintenance.storage(con, db)
         if not sizes["recoverable"]:
             raise maintenance.Rejected("SQLite reports no reusable database pages.")

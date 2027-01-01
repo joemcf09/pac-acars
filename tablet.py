@@ -152,13 +152,19 @@ def flight_release(flight):
     booking = C["load_booking"](pid)
     if booking and booking.get("dispatch") and str(booking.get("flight_number") or "").upper() == number:
         return _json(_from_booking(pid, booking))
-    with closing(C["db"]()) as con:
-        row = con.execute("""SELECT detail FROM pireps WHERE pilot_id=? AND UPPER(flight_number)=?
+    import pirep_documents
+    with closing(C["db"]()) as con, con:
+        con.execute("BEGIN")
+        row = con.execute("""SELECT id,detail FROM pireps WHERE pilot_id=? AND UPPER(flight_number)=?
                              AND json_extract(detail, '$.dispatch') IS NOT NULL
                              ORDER BY filed_at DESC, id DESC LIMIT 1""", (pid, number)).fetchone()
-    if not row:
-        return _error("No release for that flight number.", 404)
-    return _json(_from_pirep(json.loads(row["detail"])))
+        if not row:
+            return _error("No release for that flight number.", 404)
+        try:
+            detail = pirep_documents.hydrate(con, row["id"], json.loads(row["detail"]), row["detail"])
+        except (TypeError, ValueError, RecursionError):
+            return _error("Historical dispatch evidence failed integrity verification.", 503)
+    return _json(_from_pirep(detail))
 
 
 # ---------------------------------------------------------------- the pilot's own key (Profile > Cockpit tablet)

@@ -24,16 +24,21 @@ function pirepStorageAnalysis(report, job, auditButton) {
       ${cargoTable(["Metric", "Value"], [
         ["Core PIREP table allocation", size(allocated("pireps"))],
         ["Separate recorder table allocation", size(allocated("pirep_telemetry"))],
+        ["PIREP evidence table allocation", size(allocated("pirep_documents"))],
         ["Total active SQLite storage at capture", size(pages.active_bytes)],
         ["Reusable SQLite space at capture", size(pages.reusable_bytes)],
         ["Inline detail documents", size(totals.inline_bytes ?? 0)],
+        ["Reconstructed detail, excluding recorder", size(totals.logical_inline_bytes ?? totals.inline_bytes ?? 0)],
         ["Separated recorder documents, decoded", size(totals.decoded_bytes ?? 0)],
         ["Separated recorder payloads, compressed", size(totals.compressed_bytes ?? 0)],
         ["Average / median bytes per PIREP", size(all?.average) + " / " + size(all?.median)],
         ["Average bytes per completed flight", size(completed?.average)],
         ["Estimated lossless whitespace savings", size(totals.compact_savings ?? 0)],
       ])}
-      <p class="muted">Per-flight values estimate stored columns and recorder payloads. SQLite pages, indexes, and reusable
+      ${Object.keys(report.evidence || {}).length ? cargoTable(["Separated evidence", "Documents", "Logical bytes", "Stored payload bytes"],
+        Object.entries(report.evidence).map(([component, item]) => [esc(component), number(item.documents),
+          size(item.logical_bytes), size(item.compressed_bytes)])) : ""}
+      <p class="muted">Per-flight values estimate stored columns and compressed payloads. SQLite pages, indexes, and reusable
         space are measured separately. Whitespace savings describe logical bytes.</p>
       <details><summary>SQLite allocation and backup footprint</summary>
         <p>${number(pages.page_count)} pages at ${size(pages.page_size)} each · ${number(pages.active_pages)} active ·
@@ -56,7 +61,7 @@ function pirepStorageAnalysis(report, job, auditButton) {
       </details>
       <details><summary>Largest PIREPs and data quality</summary>
         <p>References are row ordinals within this snapshot.</p>
-        ${cargoTable(["Snapshot reference", "Estimated stored bytes", "Inline detail", "Compressed recorder"],
+        ${cargoTable(["Snapshot reference", "Estimated stored bytes", "Inline detail", "Compressed payloads"],
           report.largest.map(item => [number(item.reference), size(item.stored_bytes), size(item.inline_bytes), size(item.compressed_bytes)]))}
         ${problems.length ? cargoTable(["Issue", "Count"], problems.map(([label, count]) =>
           [esc(label.replaceAll("_", " ")), number(count)])) : "<p>No unreadable documents encountered.</p>"}
