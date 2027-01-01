@@ -111,6 +111,14 @@ def frozen(app, con):
     return reports
 
 
+def profile_functions(engine):
+    stats = pstats.Stats(engine)
+    rows = [{"file": Path(path).name, "line": line, "function": name, "calls": ncall,
+             "time": round(local, 6), "cumulative": round(cumulative, 6)}
+            for (path, line, name), (_, ncall, local, cumulative, _) in stats.stats.items()]
+    return sorted(rows, key=lambda row: -row["cumulative"])
+
+
 def profile(app, con, kind, count, *, aircraft="B748F", stored=None):
     from tools.rjaa_uld_comparison import store_fixture
 
@@ -127,13 +135,10 @@ def profile(app, con, kind, count, *, aircraft="B748F", stored=None):
                               room=electronics.ROUTES["PAC7001"], now=electronics.NOW, diagnostics=diagnostics)
     elapsed, cpu = perf_counter() - start, process_time() - cpu
     from collections import Counter
-    stats = pstats.Stats(engine)
-    rows = [{"file": Path(path).name, "line": line, "function": name, "calls": ncall,
-             "time": round(local, 6), "cumulative": round(cumulative, 6)}
-            for (path, line, name), (_, ncall, local, cumulative, _) in stats.stats.items()]
+    rows = profile_functions(engine)
     return dict(accepted=[i["awb"] for i in selected], rejected_trials=diagnostics,
                 wall_s=elapsed, cpu_s=cpu, sql=Counter(calls), peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-                function_calls=stats.total_calls, functions=sorted(rows, key=lambda row: -row["cumulative"]))
+                function_calls=sum(row["calls"] for row in rows), functions=rows)
 
 
 def main():

@@ -19,6 +19,9 @@ The following `cProfile` comparison uses the same product, piece, and weight inp
 | Whole-piece fit calculations in occupied positions | — | 5,639,583 | 60,279 |
 | Empty-position envelope evaluations | 193,256 | 2,264,880 | 11,148 |
 | Residual hold checks | 193,256 | 7,904,589 | 71,553 |
+| Actual piece placements | 80,840 | 184,195 | 496 |
+| Source handling restriction checks | 21,189 | 27,047 | 668 |
+| Sharing group evaluations | — | 94,671 | 1,176 |
 | Source preparations | 9,096 | 19,381 | 640 |
 | Aircraft position snapshots | 640 | 640 | 1 |
 | Empty manifest builds | 641 | 641 | 2 |
@@ -55,7 +58,7 @@ The compressed reference captures accepted and rejected identities, the reasons 
 
 The manual figures are the original incremental station fixtures. The automatic figures come from the same station stock with the commercial allocator's normal ordering. Preliminary and final manifests agree in each case. The focused 640-shipment performance fixture is a separate, larger pool.
 
-The differential suite compares each successful trial's full manifest and each failed trial's exact error against a complete rebuild. It runs two seeds for each of B732F, B733F, B738F, B722F, B752F, B763F, B77F, B742F, B744F, B748F, A306F, A332F and MD11F. Each seed covers an empty selection, manual preselection and deselection, automatic fill, a forced late validation failure and interruption followed by a clean retry. The ordinary fleet, mature interline, through-cargo and protected stock tests remain in the broader suite. [Differential tests](../../tests/test_uld_01b2_trials.py)
+The differential suite compares each successful trial's full manifest and each failed trial's exact error against a complete rebuild. It runs two seeds for each of B732F, B733F, B738F, B722F, B752F, B763F, B77F, B742F, B744F, B748F, A306F, A332F and MD11F. Each seed covers an empty selection, manual preselection and deselection, automatic fill, a forced late validation failure and interruption followed by a clean retry. The ordinary fleet, mature interline, through-cargo and protected stock tests remain in the broader suite. The 26 seeded cases and the complete frozen-reference assertion passed. [Differential tests](../../tests/test_uld_01b2_trials.py) · [Per-case evidence](evidence/packing-addendum/fleet-verification.json)
 
 ## Running the evidence
 
@@ -79,3 +82,51 @@ python tools/benchmark_electronics_uld.py --checkout /path/to/checkout --mix mix
 For a three-window sustained run, add `--windows 3 --seconds-per-window 1800 --pace-seconds 15`. The test advances the isolated application clock by one 30-minute stocking tick per window while the load runs at wall-clock pace. For the short contention matrix, keep the default accelerated duration and vary `--humans` and `--active`. The 10,000 and 100,000 settings add unrelated PAC-PERF stock at KCVG so the VHHH candidate pool remains fixed.
 
 The HTTP fixture uses distinct booking and queued-release contexts. It exercises the real queued admission and existing bounded release worker. The queue measurements retain time from acknowledgment to completion, retry count, planning time and commit time. The SQLite trace captures writer acquisition and transaction time independently. ACARS checkpoint data comes from a local synthetic climb segment, and the live endpoint and position reader are verified against those coordinates. The Human booking test includes final validation. The subsequent deletion measures the ordinary unbooking path.
+
+## HTTP profile
+
+The isolated HTTP profile uses the same 250 stored electronics candidates in all arms. The table shows total request-thread CPU over the two profiled iterations. The incremental selection phase contains three requests per iteration. These runs identify where work is spent. The repeated raw request samples supply latency distributions.
+
+| HTTP phase | Upstream CPU | Corrected CPU | Optimized CPU |
+| --- | ---: | ---: | ---: |
+| Initial Human loadsheet | 295 ms | 228 ms | 219 ms |
+| Human incremental selection, six requests | 503 ms | 603 ms | 523 ms |
+| Human deselection | 152 ms | 164 ms | 182 ms |
+| Human automatic allocation | 27.62 s | 29.69 s | 2.44 s |
+| Human fill to capacity | 24.17 s | 27.31 s | 2.01 s |
+| Otto manual loadsheet | 42 ms | 46 ms | 51 ms |
+| Otto automatic loadsheet | 28.72 s | 29.54 s | 2.21 s |
+| Human booking with final validation | 158 ms | 169 ms | 180 ms |
+
+The profiles show `build_up` dominating automatic paths. Manual requests also retrieve and validate every available AWB for the selection view, prepare handling details, and serialize the response. The incremental manual profile called `build_up` six times in every arm and validated the same 1,626 source records. Further work on Human tails should focus on measured option projection and contention. The controlled profiles do not indicate a need to change manual cargo placement. The repeat counters record calls without retaining mock arguments and whole trial manifests.
+
+## Initial operational observations
+
+Concurrent timings depend on the SQLite journal, worker placement, stock activity, and other users of the development host. The tests below use Flask request dispatch, independent sessions, and the existing SQLite worker code. Hosted browser jobs exercise the UI separately. The first development passes were useful for identifying which limits needed a controlled repeat.
+
+| Isolated probe | Human preview p95, upstream → optimized | Human automatic p95 | ACARS ingestion p95 | Live position p95 | ACARS checkpoint p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Human loadsheets only | 672 → 586 ms | — | — | — | — |
+| Human manual and automatic | 376 → 482 ms | 9.92 → 3.50 s | — | — | — |
+| Human while Otto allocates automatically | 868 → 665 ms | 22.13 → 4.62 s | — | — | — |
+| Human and queued Otto | 488 → 715 ms | 5.82 → 2.72 s | — | — | — |
+| Human, queued Otto and ACARS | 850 → 803 ms | 6.68 → 3.42 s | 175 → 139 ms | 97 → 131 ms | 204 → 321 ms |
+| Human, queued Otto, ACARS and 640-candidate mixed stock | 1,133 → 882 ms | 31.22 → 4.52 s | 188 → 305 ms | 274 → 195 ms | 1,494 → 500 ms |
+
+These first passes include heartbeat traffic and checkpoint data. The later workload adds coordinates and asserts four distinct ACARS positions appear in the live response. They also distinguish queue acknowledgment, validation and completion; a fast acknowledgment can still precede a retry. In an isolated test with 250 available AWBs on two separate routes, the optimized arm reserved all 33 and 32 automatically selected Otto AWBs and returned all four ACARS positions. It recorded zero SQLite lock errors, zero duplicate AWBs and no unresolved queue item. The upstream arm encountered lock errors and neither queue item committed. An additional optimized smoke run with a real Otto worker process recorded two lock-related HTTP failures in rollback-journal mode, even though both Otto reservations reconciled. The operational gate requires matched confirmation across journal modes and acceptable ACARS and Human tails.
+
+The production service uses an Otto worker subprocess. In the subprocess probe, the benchmark starts the existing `otto_worker.serve` loop with its configured semaphores and maintenance lock, points it at the disposable database and shares an isolated clock. The supported withdrawal, stale-plan, retry and reservation paths use normal services. SQLite timings from the subprocess are included separately from the web process. `--journal wal` selects the published staging fixture mode. `--journal delete` tests rollback-journal behavior. These switches apply to the disposable database only. The 100,000-active test also accepts 50,000 terminal synthetic records with `--terminal-awbs` to match the existing PAC-PERF fixture shape. [Published PAC-PERF acceptance plan](../dc-07a/validation-plan.md)
+
+The first matched subprocess runs used 100 corrected candidates per station, three windows and ten recurring iterations per window. In WAL, both arms completed every queued reservation with four live positions observed and zero service-impacting SQLite lock failures. Human automatic p95 fell from 8.75 s to 4.16 s. Queue completion p95 fell from 19.18 s to 6.11 s. Human preview rose from 488 to 621 ms and ACARS checkpoint rose from 229 to 326 ms. In rollback-journal mode, the measured upstream run logged four lock events and one HTTP failure, and the optimized repeat completed without a lock. At five concurrent Human users with stock intake and WAL, both arms returned a retryable 503 for the first queued admission in each window. The measured maximum writer holdings were 3.11 s upstream and 3.58 s optimized. The retry uses the same reviewed release and idempotency key, and the probe records each 503 separately from eventual acknowledgment. The earlier optimized smoke run recorded two lock-related HTTP failures in that same journal mode. These results leave a tail-latency and contention gate open despite the compute improvement.
+
+## Deployment and Roadmap
+
+The isolated versioned release check started f475046, upgraded to the optimized application, and rolled back to f475046. All three builds returned HTTP 200 at `/up`. The shared reservation, flight state, uploaded file, and sentinel survived, and the historical and newly generated AWBs retained their serialized declarations byte-for-byte. This change adds no schema migration or cross-request cache. If owner testing approves deployment, use the existing application update and rollback commands and keep the current worker, warehouse and SQLite settings.
+
+The private PAC Roadmap was inaccessible to the available GitHub integration. Proposed entry: **ULD-01B.2 Packing performance**. Preserve the corrected Hong Kong, Shanghai and Narita loadsheets. Reuse accepted packing prefixes within each allocation. Keep operational acceptance open until the measured Human and ACARS tails, SQLite contention, and normal stocking cadence meet the existing limits on a representative host.
+
+| Decision | Recommendation |
+| --- | --- |
+| Technical merge | Keep PR #279 in draft while the operational thresholds remain open. The corrected functional fixtures, release equivalence, and hosted regression checks establish the technical behavior. |
+| Owner operational acceptance | Review the isolated evidence, then verify representative staging traffic with the owner's normal journal and worker settings, AWB stock, and ACARS cadence. The development container is a shared CPU-quota host with disposable inventory. |
+| Production deployment | Hold for owner operational acceptance and explicit deployment approval. |

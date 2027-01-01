@@ -3,6 +3,7 @@ from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext
+import cProfile
 from datetime import datetime, timezone
 import json
 import os
@@ -20,6 +21,7 @@ from unittest.mock import patch
 
 from benchmark_pac_opt import distribution
 from pac_sqlite_trace import Recorder, actor
+from verify_uld_trials import profile_functions
 
 
 SIZES = (25, 100, 250, 640, 1_000)
@@ -172,6 +174,7 @@ def run(args, data):
     import app
     import auth
     import cargo_orders
+    import otto_queue
     from otto_fixtures import dispatch_body, policy, stock, submit
     from test_otto_loadsheet import enable_unified_cargo
     from test_otto_queue import find, run_one
@@ -230,18 +233,26 @@ def run(args, data):
     cpu, elapsed = time.process_time(), time.perf_counter()
     request_cpu = defaultdict(list)
     packing_calls = defaultdict(list)
-    builds = None
+    builds = 0
+    build_dispatch = app.build_dispatch_with_transfers
+    count_packing = getattr(args, "http_matrix", False)
+    profilers = defaultdict(cProfile.Profile) if getattr(args, "profile_http", False) else None
+
+    def count_build(*args, **kwargs):
+        nonlocal builds
+        builds += 1
+        return build_dispatch(*args, **kwargs)
 
     def measure(samples, name, action):
         starting_cpu = time.thread_time()
-        starting_builds = builds.call_count if builds is not None else 0
-        result = measured(samples, name, action)
+        starting_builds = builds
+        result = (profilers[name].runcall(measured, samples, name, action) if profilers is not None
+                  else measured(samples, name, action))
         request_cpu[name].append((time.thread_time() - starting_cpu) * 1000)
-        if builds is not None:
-            packing_calls[name].append(builds.call_count - starting_builds)
+        if count_packing:
+            packing_calls[name].append(builds - starting_builds)
         return result
 
-    http_matrix = getattr(args, "http_matrix", False)
     for count in (() if args.mixed_only else SIZES):
         with closing(app.db()) as con, con:
             con.execute("""UPDATE cargo_shipments SET current_station=CASE WHEN id<=? THEN origin ELSE 'ZZZZ' END
@@ -249,17 +260,19 @@ def run(args, data):
         samples = defaultdict(list)
         request_cpu.clear()
         packing_calls.clear()
+        if profilers is not None:
+            profilers.clear()
         single_trace = Recorder(event_limit=0)
-        trace_context = patch.object(sqlite3, "connect", single_trace.connect) if http_matrix else nullcontext()
-        build_context = patch.object(app, "build_dispatch_with_transfers", wraps=app.build_dispatch_with_transfers) if http_matrix else nullcontext()
+        trace_context = patch.object(sqlite3, "connect", single_trace.connect) if count_packing else nullcontext()
+        build_context = patch.object(app, "build_dispatch_with_transfers", count_build) if count_packing else nullcontext()
         repeats = getattr(args, "stress_repeats", args.repeats) if count >= 1000 else args.repeats
-        with trace_context, build_context as builds:
+        with trace_context, build_context:
             for _ in range(repeats):
-                if http_matrix:
+                if count_packing:
                     measure(samples, "initial", lambda: preview(pilot, []))
                 for selected in (ids[:4], ids[:5], ids[:6]):
                     measure(samples, "manual_increment", lambda: preview(pilot, selected))
-                if http_matrix:
+                if count_packing:
                     measure(samples, "deselection", lambda: preview(pilot, ids[:4]))
                     measure(samples, "fill", lambda: preview(pilot, ids[:4], fill=True))
                     for label, chosen in (("otto_manual", ids[:5]), ("otto_auto", None)):
@@ -271,9 +284,11 @@ def run(args, data):
                 automatic = measure(samples, "automatic", lambda: preview(pilot))
         results.append(dict(inventory=count, timing={name: distribution(values) for name, values in samples.items()},
                             raw_ms=dict(samples), cpu_ms=dict(request_cpu), packing_calls=dict(packing_calls),
-                            sqlite=single_trace.result()["operations"], rss_kib=resident_kib(), allocation=load_metrics(automatic)))
+                            sqlite=single_trace.result()["operations"], rss_kib=resident_kib(), allocation=load_metrics(automatic),
+                            profiles={name: profile_functions(p) for name, p in (profilers or {}).items()}))
+        print(f"Completed {AIRCRAFT} HTTP probes for {count:,} candidates", file=sys.stderr, flush=True)
 
-    builds = None
+    count_packing = False
     mixed = defaultdict(list)
     request_cpu.clear()
     trace = Recorder()
@@ -353,8 +368,15 @@ def run(args, data):
                 if queue_automatic:
                     body["cargo_ids"] = None
                 review, reviewed = measure(mixed, "otto_plan", lambda: submit(staff, nonce, body, commit=False))
-                response = measure(mixed, "otto_queue", lambda: staff.post("/api/staff/otto/dispatch", json=review,
-                                                                            headers={"X-Otto-Confirmation": nonce}))
+                submitted = time.monotonic()
+                for attempt in range(otto_queue.MAX_ATTEMPTS):
+                    response = measure(mixed, "otto_queue", lambda: staff.post(
+                        "/api/staff/otto/dispatch", json=review, headers={"X-Otto-Confirmation": nonce}))
+                    if response.status_code != 503:
+                        break
+                    release["admission_busy"] = attempt + 1
+                    time.sleep(otto_queue.POLL_SECONDS)
+                release["submission_to_ack_ms"] = (time.monotonic() - submitted) * 1_000
                 if response.status_code != 202:
                     errors[f"otto_http_{response.status_code}"] += 1
                     release.update(response.json or {})

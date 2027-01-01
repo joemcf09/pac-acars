@@ -96,6 +96,13 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
     booking["aircraft"] = aircraft
     mission = booking["mission"]
     room = min(ROUTES["PAC7001"], app.FLEET[aircraft]["max_payload_lbs"])
+    build_dispatch = app.build_dispatch_with_transfers
+    builds = 0
+
+    def count_build(*args, **kwargs):
+        nonlocal builds
+        builds += 1
+        return build_dispatch(*args, **kwargs)
 
     def build(selected, *, preliminary):
         return app.build_dispatch_with_transfers(dict(booking), selected, preliminary=preliminary, room_lbs=room,
@@ -116,9 +123,9 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
                 wall, cpu, query_counts, attempts = [], [], [], []
                 statements = []
                 con.set_trace_callback(statements.append)
-                with patch.object(app, "build_dispatch_with_transfers", wraps=app.build_dispatch_with_transfers) as builds:
+                with patch.object(app, "build_dispatch_with_transfers", count_build):
                     for _ in range(stress_repeats if size >= 1000 else repeats):
-                        builds.reset_mock()
+                        builds = 0
                         statements.clear()
                         start, start_cpu = time.perf_counter(), time.process_time()
                         if phase == "automatic":
@@ -131,7 +138,7 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
                         wall.append(1000 * (time.perf_counter() - start))
                         cpu.append(1000 * (time.process_time() - start_cpu))
                         query_counts.append(len(statements))
-                        attempts.append(builds.call_count)
+                        attempts.append(builds)
                 samples[phase] = dict(wall=distribution(wall), cpu=distribution(cpu),
                                       sqlite_statement_count=max(query_counts), packing_attempts=max(attempts),
                                       raw=dict(wall_ms=wall, cpu_ms=cpu, statements=query_counts, builds=attempts))
@@ -139,6 +146,7 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
             with con:
                 con.executemany("DELETE FROM cargo_shipments WHERE id=?", ((item["id"],) for item in stock))
         results.append(dict(inventory=size, phases=samples))
+        print(f"Completed {aircraft} packing probes for {size:,} candidates", file=sys.stderr, flush=True)
     return dict(samples=results, aircraft=aircraft, room_lb=room,
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
@@ -157,6 +165,7 @@ def main():
     parser.add_argument("--mixed-only", action="store_true", help="Repeat concurrent dispatch and ACARS only.")
     parser.add_argument("--single-only", action="store_true", help="Skip concurrent requests after the isolated HTTP probes.")
     parser.add_argument("--http-matrix", action="store_true", help="Include manual, auto, fill and booking HTTP probes.")
+    parser.add_argument("--profile-http", action="store_true", help="Record cProfile output per isolated HTTP operation.")
     parser.add_argument("--humans", type=int, default=1)
     parser.add_argument("--active", type=int, default=0, help="Add distributed on-hand PAC-PERF AWBs up to this size.")
     parser.add_argument("--terminal-awbs", type=int, default=0, help="Include this many delivered PAC-PERF fixture records.")
@@ -172,7 +181,8 @@ def main():
     args.checkout = args.checkout.resolve()
     if (min(args.repeats, args.stress_repeats, args.humans, args.windows, *args.sizes) < 1
             or min(args.seconds_per_window, args.pace_seconds, args.active, args.terminal_awbs) < 0 or args.output.exists()
-            or args.single_only and args.mixed_only):
+            or args.single_only and args.mixed_only
+            or args.profile_http and not (args.http_matrix and args.single_only)):
         parser.error("Use a positive sample count and a fresh output file.")
     workload = None
     if args.warehouse_fixture:
@@ -197,14 +207,15 @@ def main():
             os.environ.update(PAC_DATA_DIR=folder, PAC_STAGING="1")
             shutil.copyfile(args.checkout / "data/runways.json", Path(folder) / "runways.json")
             result = release_probes(args.repeats, args.mix == "mixed", args.sizes, args.aircraft, args.stress_repeats)
-            args.output.write_text(json.dumps(result | {"case": args.mix, "input": source}, indent=2, sort_keys=True) + "\n")
+            args.output.write_text(json.dumps(result | {"case": args.mix, "input": source, "counter": "calls only"},
+                                              indent=2, sort_keys=True) + "\n")
             return
         with patch.object(time, "time", return_value=uld.EPOCH), patch.object(uld, "SIZES", tuple(sorted(args.sizes))), \
                 patch.object(uld, "AIRCRAFT", args.aircraft), patch.object(
                     uld, "seed", side_effect=lambda con, origin, final, **kw: seed(con, origin, final, args.mix == "mixed", **kw)):
             args.output.write_text(json.dumps(uld.run(args, Path(folder)) | {
-                "case": args.mix, "input": source, "active_target": args.active, "scenario": args.scenario,
-                "humans": args.humans, "queue_automatic": args.queue_automatic,
+                "case": args.mix, "input": source, "counter": "calls only", "active_target": args.active, "scenario": args.scenario,
+                "humans": args.humans, "queue_automatic": args.queue_automatic, "profiled_http": args.profile_http,
                 "minimum_window_s": args.seconds_per_window, "pace_s": args.pace_seconds,
                 "generation": generation_probes(args.repeats)}, indent=2, sort_keys=True) + "\n")
 
