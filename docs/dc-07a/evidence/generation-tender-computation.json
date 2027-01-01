@@ -1,0 +1,16 @@
+{
+  "full_manifest": {
+    "attempted": 100,
+    "accepted": 0,
+    "pounds": 0,
+    "cpu_s": 3.7160590510000002,
+    "elapsed_s": 9.331870847001483
+  },
+  "individual": {
+    "attempted": 100,
+    "accepted": 94,
+    "pounds": 470000,
+    "cpu_s": 0.7398066789999991,
+    "elapsed_s": 1.831919074000325
+  }
+}

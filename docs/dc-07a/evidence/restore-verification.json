@@ -1,0 +1,13 @@
+{
+  "revision": "37d2b0c",
+  "files": 1,
+  "database_files": [
+    "logbook.db"
+  ],
+  "foreign_key_violations": {
+    "logbook.db": 0
+  },
+  "data_bytes": 45056000,
+  "archive_bytes": 7191445,
+  "seconds": 2.002
+}

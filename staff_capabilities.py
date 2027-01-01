@@ -158,6 +158,8 @@ POST ops-exceptions/<case_key>/decision
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules
 GET otto/options
+GET otto/queue
+POST otto/queue
 POST otto/dispatch
 POST otto/loadsheet
 POST otto/plan

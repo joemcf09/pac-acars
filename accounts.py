@@ -8,6 +8,7 @@ freight to other carriers, so its new orders become rarer.
 The standings are recomputed by the cargo order tick and cached here, so building a manifest never needs the database."""
 from __future__ import annotations
 
+import json
 import time
 
 WINDOW_S = 90 * 86400
@@ -22,15 +23,17 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None):
+def compute(con, now=None, *, prepared=False, shippers=None):
     """{shipper name: {...}} for shippers with at least one finished shipment in the window."""
     now = now or time.time()
-    rows = con.execute("""SELECT s.shipper, s.status, COUNT(*) n, MAX(s.updated_at) last FROM cargo_shipments s
+    scope = "" if shippers is None else "AND s.shipper IN (SELECT value FROM json_each(?))"
+    params = (now - WINDOW_S,) if shippers is None else (now - WINDOW_S, json.dumps(sorted(shippers)))
+    rows = con.execute(f"""SELECT s.shipper, s.status, COUNT(*) n, MAX(s.updated_at) last FROM cargo_shipments s
         WHERE s.status IN ('DELIVERED','DELIVERED_LATE','EXCEPTION','WITHDRAWN') AND s.updated_at>=? AND COALESCE(s.shipper,'')!=''
         AND CASE WHEN json_valid(s.data) THEN COALESCE(json_extract(s.data,'$.non_commercial'),0)=0 ELSE 1 END
         AND (s.status!='WITHDRAWN' OR NOT EXISTS (SELECT 1 FROM cargo_movements m
             WHERE m.shipment_id=s.id AND m.event_type='BOOKING_CANCELLED'))
-        GROUP BY s.shipper, s.status""", (now - WINDOW_S,)).fetchall()
+        {scope} GROUP BY s.shipper, s.status""", params).fetchall()
     out = {}
     for r in rows:
         a = out.setdefault(r["shipper"], {"shipper": r["shipper"], "on_time": 0, "late": 0, "failed": 0, "rolled": 0, "last": 0})
@@ -39,7 +42,7 @@ def compute(con, now=None):
         a["last"] = max(a["last"], r["last"] or 0)
     try:
         import ceo
-        adj = ceo.adjustments(con, now)
+        adj = ceo.adjustments(con, now, prepared=prepared)
     except Exception:
         adj = {}
     for a in out.values():
@@ -113,8 +116,8 @@ def flight_effect(con, pirep_id, now=None):
     return sorted(out.values(), key=lambda e: (e["change"], e["shipper"]))
 
 
-def refresh(con, now=None):
-    _cache.update(at=time.time(), accounts=compute(con, now))
+def refresh(con, now=None, *, prepared=False):
+    _cache.update(at=time.time(), accounts=compute(con, now, prepared=prepared))
     return _cache["accounts"]
 
 
@@ -122,7 +125,16 @@ def standing(name):
     return _cache["accounts"].get(name)
 
 
-def keeps_order(name, rng):
+def keeps_order(name, rng, observed=None):
     """Whether this shipper still gives PAC a new order (False: it went to another carrier)."""
     a = standing(name)
-    return True if not a else rng.random() < KEEP[a["tier"]]
+    rate = KEEP[a["tier"]] if a else None
+    if observed is not None:
+        observed[name] = rate
+    # An established shipper consumes a random draw even at a keep rate of one.
+    return rate is None or rng.random() < rate
+
+
+def retention_rates(con, now, shippers):
+    accounts = compute(con, now, prepared=True, shippers=shippers)
+    return {name: KEEP[accounts[name]["tier"]] if name in accounts else None for name in shippers}

@@ -176,6 +176,31 @@ def opportunities(con, context, now):
     return ready, blocked
 
 
+def cargo_routes(con, context, routes, now):
+    """Use each reviewed legacy sector in its published commercial span."""
+    plans, _ = opportunities(con, context, now)
+    consumed, projected = set(), []
+    for plan in plans:
+        for span in schedule_rotations.commercial_spans(plan):
+            if span[0]["origin"] == span[-1]["destination"]:
+                continue
+            types = plan["aircraft"]
+            physical = [dict(source_mission(context, row, types),
+                             ground_before_min=row["turn"] if index else 0)
+                        for index, row in enumerate(span)]
+            origin, destination = physical[0]["origin"], physical[-1]["destination"]
+            source = plan["legacy_source"]["id"]
+            identity = f"ROT-LANE:{source}:{origin['icao']}:{destination['icao']}"
+            projected.append(dict(physical[0], id=identity, origin=origin, destination=destination,
+                title=plan["name"], target_block_min=sum(row["block"] for row in span),
+                distance_nm=sum(row["distance_nm"] for row in span), rotation_path=physical, rotation_daily_available=True,
+                rotation_opportunities=[dict(id=plan["id"], day=plan["service_day"], published=True,
+                    path=[row["destination"] for row in span], types=types,
+                    sectors=[row["mission_id"] for row in span], departure=None)]))
+            consumed.update(key for row in span for key in row["legacy_routes"])
+    return [route for route in routes if route["id"] not in consumed] + projected
+
+
 def mission(con, context, plan, step, pilot, now):
     next_step, _ = schedule_rotations.next_sector(con, plan, now, schedule_operations.policy(context["settings"]()), pilot=pilot)
     if next_step != step:

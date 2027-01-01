@@ -251,6 +251,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                   ("GET", "/api/staff/otto/fleet-locations"),
                   ("GET", "/api/staff/otto/navigation")}
     otto_dispatch = {("GET", "/api/staff/otto/options"), ("GET", "/api/staff/otto/schedules"),
+                     ("GET", "/api/staff/otto/queue"), ("POST", "/api/staff/otto/queue"),
                      ("POST", "/api/staff/otto/dispatch"), ("POST", "/api/staff/otto/loadsheet"),
                      ("POST", "/api/staff/otto/plan"), ("POST", "/api/staff/otto/<flight_id>/recovery"),
                      ("POST", "/api/staff/otto/rotations"), ("POST", "/api/staff/otto/routings")}

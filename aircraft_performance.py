@@ -1,6 +1,7 @@
 """PAC's shared nominal range advisory and fuel-based performance estimates."""
 
 import math
+from functools import lru_cache
 
 import dispatch
 import economics
@@ -91,9 +92,18 @@ def payload_headroom(code, profile, block, trip, taxi, *, dry_weight=None, rider
 
 def estimated_payload(code, profile, distance_nm, alternate_nm=150):
     """An inexpensive nonstop planning screen. None means the empty plan cannot be established."""
-    if not all((number(profile.get(key)) or 0) > 0 for key in
-               ("fuel_burn_pph", "cruise_ktas", "mtow_lbs", "max_payload_lbs", "usable_fuel_lbs")):
+    inputs = tuple(profile.get(key) for key in
+                   ("fuel_burn_pph", "cruise_ktas", "mtow_lbs", "max_payload_lbs", "usable_fuel_lbs"))
+    if not all((number(value) or 0) > 0 for value in inputs):
         return None
+    return _estimated_payload(code, inputs, dispatch.LIMITS.get(code), distance_nm, alternate_nm)
+
+
+@lru_cache(maxsize=32768)
+def _estimated_payload(code, inputs, limits, distance_nm, alternate_nm):
+    # Every editable performance input, including the active structural limits,
+    # belongs to the key. This cache contains no load, aircraft or AWB availability.
+    profile = dict(zip(("fuel_burn_pph", "cruise_ktas", "mtow_lbs", "max_payload_lbs", "usable_fuel_lbs"), inputs))
     fuel = planning_fuel(profile, distance_nm, alternate_nm)
     if fuel_problem(profile, fuel["block"], fuel["trip"], fuel["taxi"], fuel["final_reserve"]):
         return None

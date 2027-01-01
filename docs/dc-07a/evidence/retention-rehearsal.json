@@ -1,0 +1,20 @@
+{
+  "awbs_compacted": 3005,
+  "aggregate_shipments": 3005,
+  "aggregate_pounds": 22860348.0,
+  "foregone_cents": 5169839099,
+  "batches": 94,
+  "prior_pages": 11000,
+  "final_pages": 11000,
+  "reusable_pages": 4203,
+  "page_bytes": 4096,
+  "protected_rows_unchanged": [
+    "pireps",
+    "otto_flights",
+    "cargo_commercial_effects",
+    "bookings",
+    "airframes",
+    "protected_shipments"
+  ],
+  "duplicate_pass_result": {}
+}

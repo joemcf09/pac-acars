@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from decimal import Decimal
 import datetime as dt
+from functools import lru_cache
 import math
 import random
 import re
@@ -118,12 +119,17 @@ def aog_pool(cargo):
         [("Aircraft spares", ["AOG"], None)]
 
 
+@lru_cache(maxsize=1024)
+def _keyword_pattern(key):
+    wildcard = key.endswith("*")
+    prefix = key[:-1] if wildcard else key
+    return re.compile(r"(?<![a-z])" + re.escape(prefix) + ("" if wildcard else r"(s|es)?(?![a-z])"))
+
+
 def keyword_hit(key, text):
     """A keyword matches whole words only (plurals allowed): "tent" is not in "content", "hospital" not in "hospitality".
     A trailing * matches the start of a word ("pharma*" finds "pharmaceuticals")."""
-    if key.endswith("*"):
-        return re.search(r"(?<![a-z])" + re.escape(key[:-1]), text) is not None
-    return re.search(r"(?<![a-z])" + re.escape(key) + r"(s|es)?(?![a-z])", text) is not None
+    return _keyword_pattern(key).search(text) is not None
 
 
 _LEAD_IN = re.compile(r"^(with|for|in|on|under|from|to|of|a|an|the|loaded|staged|bound)\b", re.I)
@@ -457,6 +463,66 @@ def generate(booking, fleet, pilot, now=None):
     return group.add_onward(d, booking)
 
 
+@lru_cache(maxsize=2048)
+def _warehouse_pool(cargo, category, profile, catalogued):
+    pool = pool_for(cargo, category, {"commodity_profile": profile, "commodity_catalogue_version": catalogued})
+    return tuple((contents, tuple(codes), dg, *other) for contents, codes, dg, *other in pool)
+
+
+def warehouse_commodity_pool(mission):
+    from cargo_themes import theme_key
+
+    cargo, category = mission.get("cargo", ""), mission.get("category", "")
+    if theme_key(mission):
+        return pool_for(cargo, category, mission)
+    return _warehouse_pool(cargo, category, mission.get("commodity_profile"), bool(mission.get("commodity_catalogue_version")))
+
+
+def warehouse_tender(mission, code, aircraft, weight, seed, now):
+    """Build a single warehouse consignment with the normal commodity and AWB inputs."""
+    import shipments
+
+    rng = random.Random(seed)
+    pool = warehouse_commodity_pool(mission)
+    contents, codes, dg, *_ = pool[0] if rng.random() < .65 else rng.choice(pool)
+    if dg or set(codes) - uld_load.LOOSE_CODES:
+        density = (mission.get("cargo_density") or {}).get("kg_m3") or shipments._goods(contents)[3]
+        weight = min(weight, warehouse_dedicated_lbs(code, density))
+    header = awb(rng)
+    pieces = max(1, round(weight / rng.uniform(60, 420)))
+    # Stored package units are unassigned. Dispatch chooses their aircraft positions.
+    unit = dict(pos="W1", uld="BULK", unit="BULK", awb=header, contents=contents,
+                shc=list(codes), pieces=pieces, weight_lbs=weight, dg=None)
+    declarations = []
+    if dg:
+        spec = DG[dg]
+        quantity = rng.randint(*spec["qty"])
+        declarations.append(dict(un=spec["un"], name=spec["name"], cls=spec["cls"], sub=spec.get("sub", ""),
+            imp=spec["imp"], pieces=1 if spec["unit"] == "pc" else rng.randint(1, 12),
+            net=f"{quantity} {spec['unit']}", pos=unit["pos"], awb=header, cao=dg in ("rli0", "fw")))
+        unit["dg"] = spec["imp"]
+        if spec["imp"] not in unit["shc"]:
+            unit["shc"].append(spec["imp"])
+    std = dt.datetime.fromtimestamp(now + 45 * 60, dt.timezone.utc)
+    paperwork = dict(mission, positions=[unit], dg=declarations, shipment_seed=seed, flight=mission["id"],
+        date=std.strftime("%d %b %Y"), std=std.strftime("%H%MZ"), requested_at=now,
+        block_min=mission.get("target_block_min"), deck=deck_layout(code, aircraft["max_payload_lbs"]),
+        mission_title=mission.get("title"))
+    return shipments.add(paperwork, warehouse=True)
+
+
+@lru_cache(maxsize=128)
+def warehouse_dedicated_lbs(code, density):
+    """A dedicated source package must fit one calibrated ULD by net weight and cube."""
+    layout = uld_load.snapshot(code)
+    compartments = uld_load.compartment_limits(code, layout)
+    return max((int(min(equipment["gross_lbs"]-equipment["tare_lbs"],
+                        compartments[position["compartment"]]["gross_lbs"]-equipment["tare_lbs"],
+                        (equipment["cube_m3"] * density * uld_load.KG_TO_LB / 1.2
+                         if equipment["cube_m3"] is not None else math.inf)))
+                for position in layout.values() for equipment in position["equipment"].values()), default=4000)
+
+
 def buildup_balance_plan(d):
     """Get a balance assignment that respects the frozen loading envelopes."""
     lc = d.get("load_control")
@@ -598,6 +664,16 @@ def uses_buildup(booking):
     return (mission.get("unified_persistent_cargo") is True and not mission.get("contract")
             and not rotation.get("technical_origin") and aircraft in uld_load.REFERENCE["aircraft"]
             and uld_load.mode.get() != "baseline")
+
+
+def copy_empty_transfer_sheet(template):
+    """Copy the working fields of an empty sheet for an unsaved packing trial."""
+    if template["positions"] or template["shipments"] or template["dg"] or template.get("onward"):
+        return deepcopy(template)
+    result = dict(template, positions=[], shipments=[], dg=[], weights=dict(template["weights"]))
+    if template.get("load_control"):
+        result["load_control"] = dict(template["load_control"])
+    return result
 
 
 def attach_transfers(d, shipments, booking, *, packing_state=None):

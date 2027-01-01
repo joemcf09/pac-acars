@@ -296,7 +296,7 @@ async function staffOtto() {
     <div data-policy class="otto-overview">Loading Otto flights…</div>
     <nav class="otto-tabs" aria-label="Otto operations">${Object.entries(ottoTabs).map(([key, label]) =>
       `<button type="button" class="btn ghost small" data-tab="${key}" ${key === "dispatch" ? "hidden" : ""}>${label}</button>`).join("")}</nav>
-    <p role="status" data-feedback></p><div data-work></div>
+    <p role="status" data-feedback></p><div data-queue hidden></div><div data-work></div>
     <dialog class="otto-dialog otto-flight-modal" data-details-dialog aria-labelledby="ottoDialogTitle"></dialog>
   </section>`;
   const work = root.querySelector("[data-work]"), feedback = root.querySelector("[data-feedback]");
@@ -336,16 +336,71 @@ async function staffOtto() {
   const buttonList = [...root.querySelectorAll("[data-tab]")];
   const dispatchTab = root.querySelector('[data-tab="dispatch"]');
   const nextDispatch = root.querySelector("[data-next-dispatch]");
-  async function finishDispatch() {
+  async function finishDispatch(result) {
     await selectTab("active");
     if (active()) {
-      feedback.textContent = "Otto release committed.";
+      feedback.textContent = result?.queue_id
+        ? "Otto dispatch queued. The worker will process it automatically."
+        : "Otto release committed.";
       nextDispatch.hidden = false;
     }
   }
   nextDispatch.onclick = () => selectTab("dispatch");
   const post = (url, body) => ottoPost(url, data.confirmation, body);
   const viewError = error => { if (active()) feedback.textContent = error.message; };
+
+  const queuePanel = root.querySelector("[data-queue]");
+  async function showQueue(force = false) {
+    queuePanel.hidden = !data.queue_enabled || state.tab !== "active";
+    if (queuePanel.hidden || (!force && queuePanel.contains(document.activeElement))) return;
+    try {
+      const snapshot = await api(OTTO_API + "/queue");
+      if (!active() || state.tab !== "active") return;
+      const labels = {queued:"Queued", retry:"Waiting for retry", planning:"Planning", ready:"Awaiting commitment",
+        committing:"Committing", released:"Released", cancelled:"Cancelled", failed:"Review required"};
+      const cancellable = new Set(["queued", "retry", "planning", "ready", "committing"]);
+      const pending = Object.values(snapshot.counts).reduce((sum, value) => sum+value, 0);
+      const age = snapshot.oldest == null ? "—" : `${Math.max(0, Math.floor((snapshot.now-snapshot.oldest)/60))} min`;
+      queuePanel.innerHTML = `<details ${queuePanel.querySelector("details")?.open ? "open" : ""}>
+        <summary>Dispatch queue · ${pending} pending · Worker ${snapshot.available ? "available" : "unavailable"}</summary>
+        ${ottoDefinition([["Active aircraft", `${snapshot.active} / ${snapshot.active_limit}`],
+          ["Queue limit", snapshot.limits.queue], ["Oldest pending request", age],
+          ["Planning", `${snapshot.counts.planning || 0} / ${snapshot.limits.planning}`],
+          ["Awaiting commitment", snapshot.counts.ready || 0],
+          ["Releases committing", `${snapshot.counts.committing || 0} / ${snapshot.limits.commits}`],
+          ["Waiting for retry", snapshot.counts.retry || 0],
+          ["Admission", snapshot.sealed || snapshot.mode === "drain" ? "Draining" : data.config.enabled ? "Open" : "Paused"]])}
+        <div class="staff-table-scroll"><table class="staff-table"><thead><tr><th>Request</th><th>Queued UTC</th>
+          <th>Scheduled UTC</th><th>Status</th><th>Release / departure UTC</th><th>Action</th></tr></thead><tbody>
+        ${[...snapshot.rows].reverse().map(row => `<tr>
+          <td>${esc([row.registration, row.occurrence].filter(Boolean).join(" · ") || row.kind)}</td>
+          <td>${esc(stamp(row.enqueued_at))}</td><td>${row.scheduled_at == null ? "—" : esc(stamp(row.scheduled_at))}</td>
+          <td>${esc(labels[row.state])}${row.flight_status ? ` · ${esc(row.flight_status === "Committed" ? "Awaiting departure" : row.flight_status)}` : ""}
+          ${row.issue ? `<small>${esc(row.issue)}</small>` : ""}</td>
+          <td>${row.committed_at == null ? "—" : esc(stamp(row.committed_at))}
+            ${row.departed_at == null ? "" : `<small>${esc(stamp(row.departed_at))}</small>`}</td>
+          <td>${cancellable.has(row.state) ? `<form data-cancel-id="${esc(row.id)}"><label>Reason
+            <input name="reason" required maxlength="240"></label><button class="btn ghost small">Cancel request</button>
+            <span role="status"></span></form>` : ""}</td></tr>`).join("")}
+        </tbody></table></div></details>`;
+      queuePanel.querySelectorAll("[data-cancel-id]").forEach(form => {
+        form.onsubmit = async event => {
+          event.preventDefault();
+          const button = event.submitter;
+          button.disabled = true;
+          try {
+            await post(OTTO_API+"/queue", {action:"cancel", id:form.dataset.cancelId, reason:form.elements.reason.value});
+            await showQueue(true);
+          } catch (error) {
+            form.querySelector("[role=status]").textContent = error.message;
+            button.disabled = false;
+          }
+        };
+      });
+    } catch (error) {
+      queuePanel.textContent = error.message;
+    }
+  }
 
   function showPolicy() {
     const {summary, config, count} = data;
@@ -1256,8 +1311,8 @@ async function staffOtto() {
             committing = confirm.disabled = true;
             preview.disabled = true;
             try {
-              await post(OTTO_API + "/dispatch", {...input, action:"commit", review:result.review, request_key:requestKey});
-              if (active()) await finishDispatch();
+              const release = await post(OTTO_API + "/dispatch", {...input, action:"commit", review:result.review, request_key:requestKey});
+              if (active()) await finishDispatch(release);
             } catch (error) {
               if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message;
             } finally { committing = confirm.disabled = false; selection(); }
@@ -1300,10 +1355,11 @@ async function staffOtto() {
       clockOffset = data.now - lastUpdated/1000;
       feedback.textContent = "";
       showPolicy();
+      void showQueue();
       if (tab === "dispatch") showSearch();
       else if (tab === "priorities") showPriorities();
       else if (tab === "fleet") await ottoFleetLocations(work, startFleetDispatch, () => active() && attempt === version);
-      else if (tab === "rotations") await ottoRotationWorkspace(work, post, refresh, stamp, () => active() && attempt === version, id => showRecord({id}));
+      else if (tab === "rotations") await ottoRotationWorkspace(work, post, refresh, stamp, () => active() && attempt === version, id => showRecord({id}), finishDispatch);
       else if (tab === "routings") await ottoRoutingWorkspace(work, post, refresh, data.can_dispatch || data.can_manage_policy, searchAirports,
         () => active() && attempt === version);
       else if (tab === "settings") {
@@ -1321,6 +1377,7 @@ async function staffOtto() {
 
   async function selectTab(tab) {
     state.tab = tab;
+    if (tab !== "active") queuePanel.hidden = true;
     if (tab === "dispatch") nextDispatch.hidden = true;
     buttonList.forEach(button => button.setAttribute("aria-pressed", String(tab === button.dataset.tab)));
     work.replaceChildren();
@@ -1422,7 +1479,7 @@ async function ottoFleetLocations(root, startDispatch, current) {
   }
 }
 
-async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspect) {
+async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspect, finishDispatch) {
   const path = OTTO_API + "/rotations";
   const result = await api(path);
   if (!current()) return;
@@ -1602,7 +1659,11 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspec
       const key = browserUUID(), button = preview.querySelector("[data-authorize]");
       button.onclick = async () => {
         button.disabled = true;
-        try { await post(path, {...inputs, action:"dispatch", confirmed:true, review:quote.review, request_key:key}); await refresh(); }
+        try {
+          const release = await post(path, {...inputs, action:"dispatch", confirmed:true, review:quote.review, request_key:key});
+          if (release.queue_id) await finishDispatch(release);
+          else await refresh();
+        }
         catch (error) { feedback.textContent = error.message; button.disabled = false; }
       };
     } catch (error) {

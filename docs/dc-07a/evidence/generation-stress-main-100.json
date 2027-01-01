@@ -1,0 +1,2345 @@
+{
+  "active_awbs": 100000,
+  "at_origin": 158,
+  "samples": 100,
+  "fixed_load": true,
+  "workload": {
+    "approved_releases": 20,
+    "applied_otto_transitions": 60,
+    "otto_failures": 0,
+    "stock_completed": 99,
+    "stock_attempts": 100,
+    "active_stock_ticks": 10
+  },
+  "enabled": false,
+  "ablation_arm": null,
+  "aircraft": "B752F",
+  "capture_first": "human",
+  "trace": false,
+  "first_human": {
+    "ms": 831.4267839996319,
+    "cpu_ms": 630.9145459999996,
+    "statements": 0,
+    "writer_transactions": 0,
+    "writer_phase_ms": 0,
+    "writer_entry_ms": 0,
+    "automatic_selection_ms": 0,
+    "departure_capture_ms": 0
+  },
+  "first_net_lbs": 22500,
+  "first_gross_lbs": 23770,
+  "eligible_before": {
+    "awbs": 4,
+    "lbs": 22500.0
+  },
+  "eligible_after": {
+    "awbs": 4,
+    "lbs": 22500.0
+  },
+  "first_otto": {
+    "ms": 132.0616399989376,
+    "cpu_ms": 109.78973200000297,
+    "statements": 0,
+    "writer_transactions": 0,
+    "writer_phase_ms": 0,
+    "writer_entry_ms": 0,
+    "automatic_selection_ms": 0,
+    "departure_capture_ms": 0
+  },
+  "otto_net_lbs": 22500,
+  "otto_gross_lbs": 23770,
+  "supplemental_awbs": 0,
+  "supplemental_lbs": 0,
+  "process_peak_rss_kib": 255272,
+  "database_busy_responses": {
+    "mixed_checkpoint": [
+      {
+        "status": 500,
+        "ms": 5466.58
+      },
+      {
+        "status": 500,
+        "ms": 5934.59
+      },
+      {
+        "status": 500,
+        "ms": 5559.66
+      },
+      {
+        "status": 500,
+        "ms": 5787.6
+      },
+      {
+        "status": 500,
+        "ms": 6313.98
+      }
+    ],
+    "mixed_booking": [
+      {
+        "status": 503,
+        "ms": 6959.78
+      },
+      {
+        "status": 503,
+        "ms": 7964.67
+      },
+      {
+        "status": 503,
+        "ms": 8090.55
+      },
+      {
+        "status": 503,
+        "ms": 7570.28
+      },
+      {
+        "status": 503,
+        "ms": 9231.91
+      },
+      {
+        "status": 503,
+        "ms": 8602.55
+      },
+      {
+        "status": 503,
+        "ms": 8772.51
+      },
+      {
+        "status": 503,
+        "ms": 8811.39
+      },
+      {
+        "status": 503,
+        "ms": 6801.29
+      },
+      {
+        "status": 503,
+        "ms": 10591.03
+      }
+    ]
+  },
+  "timings": {
+    "human_loadsheet": {
+      "ms": {
+        "median": 1447.22,
+        "p95": 1765.01,
+        "p99": 1861.97
+      },
+      "cpu_ms": {
+        "median": 594.8,
+        "p95": 699.82,
+        "p99": 759.65
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "otto_loadsheet": {
+      "ms": {
+        "median": 243.19,
+        "p95": 343.97,
+        "p99": 412.85
+      },
+      "cpu_ms": {
+        "median": 105.15,
+        "p95": 139.18,
+        "p99": 148.61
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "booking": {
+      "ms": {
+        "median": 1011.76,
+        "p95": 1352.53,
+        "p99": 1393.26
+      },
+      "cpu_ms": {
+        "median": 435.47,
+        "p95": 516.87,
+        "p99": 560.06
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "concurrent_human": {
+      "ms": {
+        "median": 1275.26,
+        "p95": 1853.86,
+        "p99": 2001.86
+      },
+      "cpu_ms": {
+        "median": 544.3,
+        "p95": 691.11,
+        "p99": 745.79
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "concurrent_otto": {
+      "ms": {
+        "median": 297.1,
+        "p95": 492.26,
+        "p99": 531.79
+      },
+      "cpu_ms": {
+        "median": 101.39,
+        "p95": 136.74,
+        "p99": 159.86
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "acars_live_concurrent": {
+      "ms": {
+        "median": 424.39,
+        "p95": 707.57,
+        "p99": 824.24
+      },
+      "cpu_ms": {
+        "median": 108.54,
+        "p95": 150.65,
+        "p99": 167.14
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "acars_checkpoint_concurrent": {
+      "ms": {
+        "median": 318.34,
+        "p95": 537.77,
+        "p99": 635.18
+      },
+      "cpu_ms": {
+        "median": 84.98,
+        "p95": 118.43,
+        "p99": 146.97
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "mixed_human": {
+      "ms": {
+        "median": 2603.17,
+        "p95": 4081.1,
+        "p99": 5150.61
+      },
+      "cpu_ms": {
+        "median": 679.62,
+        "p95": 856.28,
+        "p99": 954.82
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "mixed_otto": {
+      "ms": {
+        "median": 797.21,
+        "p95": 1362.55,
+        "p99": 1605.5
+      },
+      "cpu_ms": {
+        "median": 133.81,
+        "p95": 189.92,
+        "p99": 271.44
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "mixed_live": {
+      "ms": {
+        "median": 778.56,
+        "p95": 1224.93,
+        "p99": 1390.29
+      },
+      "cpu_ms": {
+        "median": 127.64,
+        "p95": 173.75,
+        "p99": 250.4
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "mixed_checkpoint": {
+      "ms": {
+        "median": 486.9,
+        "p95": 3227.1,
+        "p99": 5934.59
+      },
+      "cpu_ms": {
+        "median": 94.68,
+        "p95": 144.46,
+        "p99": 179.1
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "mixed_booking": {
+      "ms": {
+        "median": 2313.47,
+        "p95": 8090.55,
+        "p99": 9231.91
+      },
+      "cpu_ms": {
+        "median": 457.13,
+        "p95": 579.58,
+        "p99": 706.48
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    "mixed_otto_worker": {
+      "ms": {
+        "median": 269.54,
+        "p95": 627.2,
+        "p99": 888.69
+      },
+      "cpu_ms": {
+        "median": 33.1,
+        "p95": 85.87,
+        "p99": 99.0
+      },
+      "writer_wait_ms": {
+        "median": 0.0,
+        "p95": 0,
+        "p99": 9
+      },
+      "commit_ms": {
+        "median": 20.5,
+        "p95": 78,
+        "p99": 93
+      },
+      "max_transition_ms": {
+        "median": 38.5,
+        "p95": 416,
+        "p99": 547
+      }
+    },
+    "mixed_otto_worker_active": {
+      "ms": {
+        "median": 357.68,
+        "p95": 793.05
+      },
+      "cpu_ms": {
+        "median": 45.67,
+        "p95": 86.35
+      },
+      "writer_wait_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "commit_ms": {
+        "median": 38.0,
+        "p95": 91
+      },
+      "max_transition_ms": {
+        "median": 128.0,
+        "p95": 489
+      }
+    },
+    "mixed_stock_worker": {
+      "ms": {
+        "median": 755.26,
+        "p95": 28142.84,
+        "p99": 33939.6
+      },
+      "cpu_ms": {
+        "median": 115.26,
+        "p95": 11340.2,
+        "p99": 12563.74
+      }
+    },
+    "mixed_active_stock_human": {
+      "ms": {
+        "median": 3987.42,
+        "p95": 7310.63
+      },
+      "cpu_ms": {
+        "median": 673.58,
+        "p95": 1760.35
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_otto": {
+      "ms": {
+        "median": 1072.29,
+        "p95": 1510.27
+      },
+      "cpu_ms": {
+        "median": 136.92,
+        "p95": 186.59
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_live": {
+      "ms": {
+        "median": 1050.38,
+        "p95": 1390.29
+      },
+      "cpu_ms": {
+        "median": 124.96,
+        "p95": 173.75
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_checkpoint": {
+      "ms": {
+        "median": 3056.74,
+        "p95": 6313.98
+      },
+      "cpu_ms": {
+        "median": 93.06,
+        "p95": 179.1
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_booking": {
+      "ms": {
+        "median": 8346.55,
+        "p95": 10591.03
+      },
+      "cpu_ms": {
+        "median": 425.67,
+        "p95": 559.27
+      },
+      "statements": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_transactions": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_phase_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "writer_entry_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "automatic_selection_ms": {
+        "median": 0.0,
+        "p95": 0
+      },
+      "departure_capture_ms": {
+        "median": 0.0,
+        "p95": 0
+      }
+    },
+    "mixed_active_stock_stock_worker": {
+      "ms": {
+        "median": 28662.33,
+        "p95": 34168.97
+      },
+      "cpu_ms": {
+        "median": 11370.9,
+        "p95": 16664.87
+      }
+    }
+  },
+  "arm": "U",
+  "runtime_commit": "e8ac39185b377913455a94ee450981a84295836a",
+  "fixture_commit": "1753d30b71152575cbe519228842c76f21a1ea1c",
+  "terminal_awbs": 50000,
+  "journal": "wal",
+  "stock_writer_samples": [
+    {
+      "wait_ms": 0.216503998672124,
+      "hold_before_finish_ms": 22986.19909700028,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.4276310010027373,
+      "hold_before_finish_ms": 23595.155594999596,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.22684900068270508,
+      "hold_before_finish_ms": 17281.583288999173,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.41837400021904614,
+      "hold_before_finish_ms": 18767.09119500083,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.47379299940075725,
+      "hold_before_finish_ms": 26553.769553000166,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 51.70931999964523,
+      "hold_before_finish_ms": 28175.34877900107,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.5938149988651276,
+      "hold_before_finish_ms": 32598.088923999967,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 161.49809600028675,
+      "hold_before_finish_ms": 31862.887197999953,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.7671429993933998,
+      "hold_before_finish_ms": 31808.57068200021,
+      "outcome": "COMMIT"
+    },
+    {
+      "wait_ms": 0.5229189991950989,
+      "hold_before_finish_ms": 29288.773364000008,
+      "outcome": "COMMIT"
+    }
+  ],
+  "stock_worker_samples": [
+    {
+      "elapsed_ms": 2364.565830999709,
+      "cpu_ms": 483.379604,
+      "wal_bytes": 4165352,
+      "result": null
+    },
+    {
+      "elapsed_ms": 23582.025122999767,
+      "cpu_ms": 16664.786824,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 1,
+        "withdrawn": 0,
+        "embargoed": [
+          "VOHS",
+          "VOMM",
+          "VQPR",
+          "VTBS",
+          "VVNB",
+          "VVTS",
+          "VYYY",
+          "WADD",
+          "WBGG",
+          "WBKK",
+          "WIII",
+          "WMKK",
+          "WSSS",
+          "YBBN",
+          "YBCS",
+          "YMML",
+          "YPDN",
+          "YPKA",
+          "YPPD",
+          "YPPH",
+          "YSSY",
+          "ZBAA",
+          "ZBTJ",
+          "ZGGG",
+          "ZGSZ",
+          "ZHEC",
+          "ZHHH",
+          "ZLXY",
+          "ZSAM",
+          "ZSHC",
+          "ZSNJ"
+        ],
+        "season": 0,
+        "stations_visited": 32,
+        "organic_export_lbs": {}
+      }
+    },
+    {
+      "elapsed_ms": 399.1979860002175,
+      "cpu_ms": 67.56179699999976,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 618.9809430015885,
+      "cpu_ms": 79.19525799999994,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 482.83456200078945,
+      "cpu_ms": 100.69031099999992,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 650.7868919998145,
+      "cpu_ms": 95.92035900000018,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 678.19276299997,
+      "cpu_ms": 103.45242999999994,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 537.4452089999977,
+      "cpu_ms": 117.89353700000005,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 641.4297120008996,
+      "cpu_ms": 88.16864499999966,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 615.1769179996336,
+      "cpu_ms": 103.26239500000156,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 24406.217015999573,
+      "cpu_ms": 11406.098469,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "ZSQD",
+          "ZUCK",
+          "ZUUU",
+          "ZYTL",
+          "AGGH",
+          "AYPY",
+          "BGGH",
+          "BGSF",
+          "BGTL",
+          "BIKF",
+          "CYBK",
+          "CYCB",
+          "CYEG",
+          "CYFB",
+          "CYHM",
+          "CYLT",
+          "CYOA",
+          "CYRB",
+          "CYRT",
+          "CYUL",
+          "CYUX",
+          "CYVP",
+          "CYVR",
+          "CYWG",
+          "CYYC",
+          "CYYQ",
+          "CYYZ",
+          "CYZF",
+          "CYZS",
+          "DAAG",
+          "DGAA",
+          "DIAP"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 380.1970849999634,
+      "cpu_ms": 80.14522599999907,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 801.0754809984064,
+      "cpu_ms": 120.2677200000002,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 511.17502600027365,
+      "cpu_ms": 94.37370900000008,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 733.4343420006917,
+      "cpu_ms": 92.61152900000002,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 561.2652729996626,
+      "cpu_ms": 100.23813499999967,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 613.6807820003014,
+      "cpu_ms": 97.62365799999984,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 453.0852910011163,
+      "cpu_ms": 104.57974000000014,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1011.2999919983849,
+      "cpu_ms": 127.84772000000011,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 788.426208000601,
+      "cpu_ms": 103.88005699999958,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 18555.031062000126,
+      "cpu_ms": 10687.557408,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "DNAA",
+          "DNMM",
+          "DTTA",
+          "EBLG",
+          "EDDF",
+          "EDDK",
+          "EDDP",
+          "EETN",
+          "EFHK",
+          "EGAA",
+          "EGLL",
+          "EGNX",
+          "EGPD",
+          "EGSS",
+          "EHAM",
+          "EIDW",
+          "EINN",
+          "EKCH",
+          "EKVG",
+          "ELLX",
+          "ENBO",
+          "ENBR",
+          "ENGM",
+          "ENSB",
+          "ENTC",
+          "ENVA",
+          "EPKT",
+          "EPWA",
+          "ESSA",
+          "EVRA",
+          "EYVI",
+          "FACT"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 573.9134010000271,
+      "cpu_ms": 101.03408300000183,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 702.2599230003834,
+      "cpu_ms": 124.91391900000082,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 395.2357479993225,
+      "cpu_ms": 91.45440699999963,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 995.1077149999037,
+      "cpu_ms": 200.0004990000015,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 803.6378540000442,
+      "cpu_ms": 173.9315089999991,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 862.4738939997769,
+      "cpu_ms": 151.92181900000003,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 902.7592370002822,
+      "cpu_ms": 191.63495700000155,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 647.5074070003757,
+      "cpu_ms": 101.58670599999996,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 533.1462920003105,
+      "cpu_ms": 84.4525039999997,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 19574.087740000323,
+      "cpu_ms": 11108.495621,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "FAOR",
+          "FBSK",
+          "FIMP",
+          "FLKK",
+          "FMEE",
+          "FMMI",
+          "FNLU",
+          "FQMA",
+          "FVRG",
+          "FWKI",
+          "FYWH",
+          "FZAA",
+          "FZQA",
+          "GCLP",
+          "GMMN",
+          "GMMX",
+          "GOBD",
+          "HAAB",
+          "HCMM",
+          "HDAM",
+          "HECA",
+          "HKJK",
+          "HKMO",
+          "HRYR",
+          "HSSK",
+          "HTDA",
+          "HTKJ",
+          "HTMW",
+          "HUEN",
+          "KABQ",
+          "KAFW",
+          "KATL"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 1198.7430889985262,
+      "cpu_ms": 246.52692300000112,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 955.6278359996213,
+      "cpu_ms": 127.4408600000001,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1018.495685999369,
+      "cpu_ms": 116.05368000000027,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 534.4742000015685,
+      "cpu_ms": 77.89904100000022,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 931.8047310007387,
+      "cpu_ms": 162.50161500000004,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1105.8986699990783,
+      "cpu_ms": 187.90259200000037,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 307.78087799990317,
+      "cpu_ms": 55.22034399999853,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 694.5669920005457,
+      "cpu_ms": 116.35570800000039,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 810.5439710016071,
+      "cpu_ms": 98.69095900000247,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 28142.73639500061,
+      "cpu_ms": 11340.105069999996,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 1,
+        "withdrawn": 0,
+        "embargoed": [
+          "KBNA",
+          "KBOI",
+          "KBOS",
+          "KBWI",
+          "KCLT",
+          "KDEN",
+          "KDFW",
+          "KDTW",
+          "KELP",
+          "KEWR",
+          "KIAD",
+          "KIAH",
+          "KILN",
+          "KIND",
+          "KJFK",
+          "KLAS",
+          "KLAX",
+          "KLCK",
+          "KMCI",
+          "KMCO",
+          "KMEM",
+          "KMIA",
+          "KMSP",
+          "KOAK",
+          "KOMA",
+          "KONT",
+          "KORD",
+          "KPDX",
+          "KPHL",
+          "KPHX",
+          "KRDU"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 400.5382710001868,
+      "cpu_ms": 110.64587999999986,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 712.5236190004216,
+      "cpu_ms": 121.12694200000007,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 515.4705590011872,
+      "cpu_ms": 86.23396499999814,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1201.167709999936,
+      "cpu_ms": 127.68555700000128,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 817.6215109997429,
+      "cpu_ms": 126.15285099999873,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 942.7466299985099,
+      "cpu_ms": 122.11994400000492,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 391.0665660005179,
+      "cpu_ms": 103.81890799999383,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 868.0119500004366,
+      "cpu_ms": 113.08328299999992,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 440.66418100010196,
+      "cpu_ms": 63.787033999998854,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 29181.735087999186,
+      "cpu_ms": 11075.410311000003,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "KRFD",
+          "KSAN",
+          "KSAT",
+          "KSDF",
+          "KSEA",
+          "KSFO",
+          "KSLC",
+          "KSTL",
+          "KTPA",
+          "LATI",
+          "LBSF",
+          "LCLK",
+          "LDZA",
+          "LEBL",
+          "LEMD",
+          "LEZG",
+          "LFPG",
+          "LGAV",
+          "LGIR",
+          "LHBP",
+          "LICC",
+          "LIEE",
+          "LIMC",
+          "LIRF",
+          "LKPR",
+          "LLBG",
+          "LMML",
+          "LOWW",
+          "LPLA",
+          "LPMA",
+          "LPPT",
+          "LQSA"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 625.0566729995626,
+      "cpu_ms": 95.37064899999947,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 549.7237900017353,
+      "cpu_ms": 82.95646999999917,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 911.2086509994697,
+      "cpu_ms": 139.497274,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 964.7772019998229,
+      "cpu_ms": 139.43390300000047,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 804.7609040004318,
+      "cpu_ms": 102.27378199999748,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 841.9972929987125,
+      "cpu_ms": 128.0929210000039,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 698.238709999714,
+      "cpu_ms": 158.24727499999725,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 854.1888430008839,
+      "cpu_ms": 124.5506800000058,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 578.0320029989525,
+      "cpu_ms": 76.9541320000009,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 33938.097202999415,
+      "cpu_ms": 12263.134695999997,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "LROP",
+          "LTFM",
+          "LUKK",
+          "LWSK",
+          "LXGB",
+          "LYBE",
+          "MBPV",
+          "MDPC",
+          "MDSD",
+          "MDST",
+          "MGGT",
+          "MHLM",
+          "MKJP",
+          "MMGL",
+          "MMMX",
+          "MMMY",
+          "MMQT",
+          "MMTJ",
+          "MMUN",
+          "MNMG",
+          "MPTO",
+          "MROC",
+          "MSLP",
+          "MTPP",
+          "MWCR",
+          "MYNN",
+          "MZBZ",
+          "NCRG",
+          "NFFN",
+          "NFTF",
+          "NSFA",
+          "NSTU"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 889.0874090011494,
+      "cpu_ms": 140.32443400000005,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 592.7730120001797,
+      "cpu_ms": 128.13785700000224,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 692.0945549991302,
+      "cpu_ms": 97.08982799999433,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 282.493438999154,
+      "cpu_ms": 62.93555399999917,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1004.5386450001388,
+      "cpu_ms": 151.18404200000413,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1096.906624001349,
+      "cpu_ms": 125.3521939999942,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 444.1542069998832,
+      "cpu_ms": 77.74015299999704,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 776.8518020002375,
+      "cpu_ms": 133.12724200000048,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 792.2209669995937,
+      "cpu_ms": 99.1937300000032,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 34168.459944999995,
+      "cpu_ms": 12563.238530999995,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "NTAA",
+          "NTGJ",
+          "NVVV",
+          "NWWW",
+          "NZAA",
+          "NZCH",
+          "NZWN",
+          "OBBI",
+          "OEDF",
+          "OEJN",
+          "OERK",
+          "OJAI",
+          "OKKK",
+          "OLBA",
+          "OMDW",
+          "OOMS",
+          "OPKC",
+          "ORBI",
+          "ORER",
+          "OTHH",
+          "OYAA",
+          "PABE",
+          "PABR",
+          "PADG",
+          "PADQ",
+          "PAFA",
+          "PAJN",
+          "PAKN",
+          "PAKT",
+          "PANC",
+          "PAOM",
+          "PAOT"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 625.0136069993459,
+      "cpu_ms": 97.24522999999863,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1084.253307999461,
+      "cpu_ms": 131.45286800000022,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 657.1012449985574,
+      "cpu_ms": 142.89913800000065,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 691.7285429990443,
+      "cpu_ms": 119.28162799999598,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 492.0044809987303,
+      "cpu_ms": 78.90310999999883,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 980.6701289999182,
+      "cpu_ms": 105.37154000000015,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 874.6672540000873,
+      "cpu_ms": 104.765117999996,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 631.8846100002702,
+      "cpu_ms": 67.44109200000281,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 715.1655739999114,
+      "cpu_ms": 114.06039600000284,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 33459.78402199944,
+      "cpu_ms": 11112.077622,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "PASC",
+          "PGUM",
+          "PHNL",
+          "PHOG",
+          "PHTO",
+          "PKMJ",
+          "PTRO",
+          "RCKH",
+          "RCTP",
+          "RJAA",
+          "RJBB",
+          "RJCC",
+          "RJFF",
+          "RKPK",
+          "RKSI",
+          "RPLC",
+          "RPLL",
+          "RPMD",
+          "RPVM",
+          "SAEZ",
+          "SAME",
+          "SAWH",
+          "SBCF",
+          "SBEG",
+          "SBFZ",
+          "SBGL",
+          "SBGR",
+          "SBKP",
+          "SBPA",
+          "SBRF",
+          "SBTT",
+          "SCCI"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 401.1731079990568,
+      "cpu_ms": 62.28303099999977,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 365.3686760007986,
+      "cpu_ms": 65.21965599999646,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 838.8117750000674,
+      "cpu_ms": 166.99809299999657,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 781.1835940010496,
+      "cpu_ms": 102.32090899999946,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1127.3804619995644,
+      "cpu_ms": 165.1860459999952,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1442.0895679995738,
+      "cpu_ms": 186.9862220000016,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 692.8551840010186,
+      "cpu_ms": 75.42513799999995,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 824.1979999984324,
+      "cpu_ms": 127.62634199999923,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1126.6436410005554,
+      "cpu_ms": 126.35310099999941,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 31067.634213999554,
+      "cpu_ms": 11401.459387000003,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0,
+        "embargoed": [
+          "SCEL",
+          "SCFA",
+          "SCIP",
+          "SEGS",
+          "SEGU",
+          "SEQM",
+          "SGAS",
+          "SKBO",
+          "SKCL",
+          "SKRG",
+          "SLLP",
+          "SLVR",
+          "SMJP",
+          "SOCA",
+          "SPJC",
+          "SPZO",
+          "SUMU",
+          "SYCJ",
+          "TAPA",
+          "TBPB",
+          "TFFF",
+          "TFFR",
+          "TGPY",
+          "TIST",
+          "TJSJ",
+          "TLPL",
+          "TNCA",
+          "TNCC",
+          "TNCM",
+          "TTPP",
+          "TXKF",
+          "UAAA"
+        ],
+        "season": 0,
+        "stations_visited": 32
+      }
+    },
+    {
+      "elapsed_ms": 374.4030079997174,
+      "cpu_ms": 75.86007399999772,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 477.9397959991911,
+      "cpu_ms": 89.78590899999972,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 660.9126839994133,
+      "cpu_ms": 85.93266700000157,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 910.8019140003307,
+      "cpu_ms": 121.63724700000245,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 1186.2183939992974,
+      "cpu_ms": 195.16829599999852,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 891.2649810008588,
+      "cpu_ms": 145.35732900000653,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 680.412580999473,
+      "cpu_ms": 113.3226490000041,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 209.77153000058024,
+      "cpu_ms": 61.90489300000479,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    },
+    {
+      "elapsed_ms": 339.4608430007793,
+      "cpu_ms": 58.30418799999393,
+      "wal_bytes": 4461992,
+      "result": {
+        "created": 0,
+        "withdrawn": 0
+      }
+    }
+  ],
+  "warehouse_awbs": {
+    "awbs": 32,
+    "pounds": 130378.0
+  },
+  "pages": {
+    "page_size": 4096,
+    "page_count": 48556,
+    "freelist_count": 3
+  },
+  "companion_operations": [
+    {
+      "operation": "pirep",
+      "elapsed_ms": 4168.68160300146,
+      "cpu_ms": 1556.653823,
+      "status": 200,
+      "report": 1,
+      "review": "Accepted",
+      "error": null
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 588.9765020001505,
+      "cpu_ms": 50.163076,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 7282.7358179984,
+      "cpu_ms": 303.62508199999996,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 5968.565846000274,
+      "cpu_ms": 76.39373299999997,
+      "error": "database is locked"
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 6889.258734001487,
+      "cpu_ms": 233.07132100000015,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 607.6601089989708,
+      "cpu_ms": 49.93854199999998,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 7331.140708000021,
+      "cpu_ms": 243.66505799999993,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 722.7479299999686,
+      "cpu_ms": 50.17501599999985,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 6838.2277470009285,
+      "cpu_ms": 221.0582860000001,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 597.2708249992138,
+      "cpu_ms": 51.51557299999998,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 6480.527833999076,
+      "cpu_ms": 235.16133299999998,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 446.30279100056214,
+      "cpu_ms": 43.077992999999815,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 7347.582701999272,
+      "cpu_ms": 301.54621500000013,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 789.8383339997963,
+      "cpu_ms": 80.81760299999996,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 9004.906107000352,
+      "cpu_ms": 416.15774999999996,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 2091.168433000348,
+      "cpu_ms": 210.67633500000005,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 7393.233994998809,
+      "cpu_ms": 332.4099659999997,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 888.3202679990063,
+      "cpu_ms": 78.8154780000001,
+      "taken": 1
+    },
+    {
+      "operation": "pirep",
+      "elapsed_ms": 10482.128851001107,
+      "cpu_ms": 356.79564099999993,
+      "status": 500,
+      "report": null,
+      "review": null,
+      "error": "Server error in /api/pirep: OperationalError: database is locked. Details are in the ACARS console window."
+    },
+    {
+      "operation": "interline",
+      "elapsed_ms": 1260.3094870009954,
+      "cpu_ms": 150.55200499999978,
+      "taken": 1
+    }
+  ],
+  "owner_export_fixture": true,
+  "wal_final_bytes": 4461992
+}

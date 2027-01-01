@@ -15,23 +15,30 @@ def test_rollover_prefilter_keeps_legacy_receipt_authority(tmp_path, monkeypatch
     import cargo_orders as orders
 
     monkeypatch.setattr(app, "DB_PATH", tmp_path / "rollover.sqlite")
-    now = time.time()
+    now = int(time.time())
     old = now - 2 * orders.ROLLOVER_GRACE_S
     fresh = now - orders.ROLLOVER_GRACE_S
     cases = (
-        (json.dumps({"deadline": fresh}), False),
-        (f'{{"deadline":{fresh},"deadline":{old}}}', True),
-        ("{invalid", True),
-        (json.dumps({"deadline": False}), True),
-        (json.dumps({"deadline": old}), True),
+        (json.dumps({"deadline": fresh}), old, False),
+        (f'{{"deadline":{fresh},"deadline":{old}}}', old, True),
+        (f'{{"deadline":{fresh},"measurement":NaN}}', old, False),
+        ("{invalid", old, True),
+        (json.dumps({"deadline": False}), old, True),
+        (json.dumps({"deadline": old}), old, True),
+        ("{}", fresh, False),
+        ("{}", old, True),
+        ("{}", None, False),
+        (json.dumps({"deadline": old}), None, True),
     )
     expected = set()
-    for receipt, expires in cases:
+    for receipt, deadline, expires in cases:
         _, shipment, _ = stock(app, 1, now=now)[0]
         if expires:
             expected.add(shipment)
         with closing(app.db()) as con, con:
-            con.execute("UPDATE cargo_shipments SET data=json_set(data,'$.deadline',?) WHERE id=?", (old, shipment))
+            con.execute("UPDATE cargo_shipments SET data=json_remove(data,'$.deadline') WHERE id=?", (shipment,))
+            if deadline is not None:
+                con.execute("UPDATE cargo_shipments SET data=json_set(data,'$.deadline',?) WHERE id=?", (deadline, shipment))
             con.execute("UPDATE cargo_movements SET details=? WHERE shipment_id=?", (receipt, shipment))
     with closing(app.db()) as con, con:
         assert orders.withdraw_stale(con, now) == len(expected)

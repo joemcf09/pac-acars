@@ -1,0 +1,71 @@
+{
+  "first": {
+    "before": {
+      "KMIA": {
+        "destination": "KMIA",
+        "target_lbs": 24745,
+        "allowance_lbs": 24745.0,
+        "generated_lbs": 24745.0,
+        "generated_awbs": 4,
+        "available_lbs": 24745.0,
+        "committed_lbs": 0.0
+      },
+      "SKBO": {
+        "destination": "SKBO",
+        "target_lbs": 25866,
+        "allowance_lbs": 25866.0,
+        "generated_lbs": 25866.0,
+        "generated_awbs": 6,
+        "available_lbs": 25866.0,
+        "committed_lbs": 0.0
+      }
+    },
+    "simulated_consumed_lb": 24745.0
+  },
+  "after_restart": {
+    "repeated": {
+      "created": 0,
+      "withdrawn": 0
+    },
+    "prior": {
+      "KMIA": {
+        "destination": "KMIA",
+        "target_lbs": 24745,
+        "allowance_lbs": 24745.0,
+        "generated_lbs": 24745.0,
+        "generated_awbs": 4,
+        "available_lbs": 24745.0,
+        "committed_lbs": 0.0
+      },
+      "SKBO": {
+        "destination": "SKBO",
+        "target_lbs": 25866,
+        "allowance_lbs": 25866.0,
+        "generated_lbs": 25866.0,
+        "generated_awbs": 6,
+        "available_lbs": 25866.0,
+        "committed_lbs": 0.0
+      }
+    },
+    "next": {
+      "KMIA": {
+        "destination": "KMIA",
+        "target_lbs": 30489,
+        "allowance_lbs": 30489.0,
+        "generated_lbs": 30489.0,
+        "generated_awbs": 5,
+        "available_lbs": 30489.0,
+        "committed_lbs": 0.0
+      },
+      "SKBO": {
+        "destination": "SKBO",
+        "target_lbs": 22608,
+        "allowance_lbs": 0.0,
+        "generated_lbs": 0.0,
+        "generated_awbs": 0,
+        "available_lbs": 25866.0,
+        "committed_lbs": 0.0
+      }
+    }
+  }
+}

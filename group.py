@@ -12,6 +12,9 @@ wallet or settings.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import datetime as dt
 import hmac
 import json
@@ -184,6 +187,7 @@ def onward_cargo(seed, payload_lbs=None, gateway=GATEWAY):
 # Members publish on the Bridge where they take freight on from (gateways) and to (their airports). PAC flights into
 # one of those gateways carry a little freight for that member's airports, handed over like PRA's (bridge.py).
 PARTNERS = {"members": [], "at": 0}       # filled by bridge.py from the Bridge's /api/public/networks
+PARTNER_SNAPSHOT = ContextVar("partner_snapshot", default=None)
 NOT_PARTNERS = {"PAC", "PRA"}             # PAC itself, and PRA (its freight is the village freight above)
 
 PARTNER_FREIGHT = [   # (contents, lb range, pieces, shipper, consignee, note, shc)
@@ -200,10 +204,20 @@ PARTNER_FREIGHT = [   # (contents, lb range, pieces, shipper, consignee, note, s
 ]
 
 
+@contextmanager
+def partner_snapshot(members):
+    token = PARTNER_SNAPSHOT.set(members)
+    try:
+        yield
+    finally:
+        PARTNER_SNAPSHOT.reset(token)
+
+
 def partners_at(gateway):
     """Members (not PAC or PRA) that take freight on from this gateway, with the airports they fly on to."""
     out = []
-    for m in PARTNERS.get("members") or []:
+    snapshot = PARTNER_SNAPSHOT.get()
+    for m in (PARTNERS["members"] if snapshot is None else snapshot):
         if m.get("code") in NOT_PARTNERS:
             continue
         dests = ((m.get("gateways") or {}).get(gateway))

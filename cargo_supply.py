@@ -7,6 +7,7 @@ import math
 
 import cargo_demand
 import cargo_management
+import warehouse_pressure
 import cargo_network
 import schedule_operations
 from sim_sources import gc_distance_nm
@@ -219,13 +220,17 @@ class Network:
                 offer(final, ref, first, truck=True)
         return dict(sorted(candidates.items(), key=lambda item: (item[0][0], item[0][1] or "")))
 
-    def export_markets(self, origin, *, preferred=(), regions=None, feasible=None):
-        """Choose a public, feasible path per commercial final destination."""
+    def export_paths(self, origin, preferred=()):
+        """Get the ranked published topology before checking effective lift."""
         key = origin, tuple(preferred)
         if key not in self._export_markets:
             self._export_markets[key] = self._export_paths(origin, preferred)
+        return self._export_markets[key]
+
+    def export_markets(self, origin, *, preferred=(), regions=None, feasible=None):
+        """Choose a public, feasible path per commercial final destination."""
         available = []
-        for final, options in self._export_markets[key].items():
+        for final, options in self.export_paths(origin, preferred).items():
             if regions is not None and self.regions[final] not in regions:
                 continue
             for _, market in options:
@@ -236,7 +241,7 @@ class Network:
 
     def _export_paths(self, origin, preferred):
         options = defaultdict(list)
-        gateways = self.gateways | EXPORT_GATEWAYS | set(preferred)
+        gateways = self.export_gateways(preferred)
         origin_region = self.regions.get(origin)
         origin_country = self.airports.get(origin, {}).get("country")
         priorities = {code: index for index, code in enumerate(preferred)}
@@ -267,6 +272,9 @@ class Network:
         if origin_region:
             follow(origin, (), {origin}, 0, ())
         return {final: sorted(options[final], key=lambda pair: pair[0]) for final in sorted(options)}
+
+    def export_gateways(self, preferred):
+        return self.gateways | EXPORT_GATEWAYS | set(preferred)
 
 
 @lru_cache(maxsize=6)
@@ -350,6 +358,8 @@ def recurring_legs(reputations, published, now, fields=None):
 
 
 def pressure(station, pounds, config=None):
+    if curve := warehouse_pressure.active_curve(config):
+        return warehouses.native_pressure(station, pounds, config, curve)
     # Keep routine staging space usable while tapering tenders more sharply
     # as the shed approaches the existing 85% embargo.
     ceiling = warehouses.admission_fraction(station, config)
@@ -384,8 +394,10 @@ def profile_weight(market, fleet):
     return profile
 
 
-def waiting_by_sector(con):
+def waiting_by_sector(con, *, stations=None):
     """Count native orders waiting for the same physical outbound sector."""
+    station_filter = "" if stations is None else " AND current_station IN (SELECT value FROM json_each(?))"
+    params = () if stations is None else (json.dumps(sorted(stations)),)
     rows = con.execute("""SELECT current_station AS origin,
             CASE WHEN json_valid(data) THEN CASE
                 WHEN current_station=origin THEN COALESCE(
@@ -400,8 +412,8 @@ def waiting_by_sector(con):
             ELSE destination END AS onward,
             SUM(gross_weight_lbs) AS pounds
         FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
-            AND reserved_booking_key IS NULL AND booking_key LIKE 'ORDER:%'
-        GROUP BY current_station,onward""")
+            AND reserved_booking_key IS NULL AND booking_key LIKE 'ORDER:%'""" + station_filter + """
+        GROUP BY current_station,onward""", params)
     return {(row["origin"], row["onward"]): row["pounds"] for row in rows}
 
 
@@ -611,7 +623,7 @@ class StrategicPlan:
 
 
 def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible, *,
-                   ordinary_credit=None, queue_load=None):
+                   ordinary_credit=None, queue_load=None, path_details=None, opening_lbs=None):
     """Allocate gross-weight targets by commercial final region and market."""
     strategy = config["overrides"][origin]
     shares = strategy["organic_export_distribution"]
@@ -642,7 +654,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
         normal_by_region[graph.regions.get(final)] += rate
     choices, details, shortfall = [], {}, {}
     gateways = set()
-    shed = pressure(origin, occupied.get(origin, (0, 0))[1], config)
+    shed = pressure(origin, occupied.get(origin, (0, 0))[1] if opening_lbs is None else opening_lbs, config)
     for region, pct in shares.items():
         portfolio = sorted(candidates[region], key=lambda row: (-row[2], row[0].final))[:MAX_EXPORT_MARKETS_PER_REGION]
         denominator = math.fsum(weight for _, _, weight, _ in portfolio)
@@ -654,26 +666,57 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
         region_gap = max(0, offered - normal_by_region[region])
         share = min(region_gap, missing) / missing if missing else 0
         supplement, expected, before_origin = missing * share, 0, 0
+        blocked_at_transfer, blocked_in_queue = 0, 0
         shortfall[region] = supplement
         for market,demand,gap in gaps:
             if market.onward:
                 gateways.update(market.path[:-1])
             if not share or not gap:
                 continue
-            handling = math.prod(transfer_pressure(stop, occupied, config)[2] for stop in market.path[:-1])
-            queue = math.prod(queue_pressure(leg, waiting.get((
-                leg["origin"]["icao"], leg["destination"]["icao"]), 0), fleet, 0, fields,
-                queue_load=queue_load) for leg in market.legs)
-            rate = gap * share * handling * queue
+            transfers = [(stop, transfer_pressure(stop, occupied, config)) for stop in market.path[:-1]]
+            handling = math.prod(item[2] for _, item in transfers)
+            queues = []
+            for leg in market.legs:
+                sector = leg["origin"]["icao"], leg["destination"]["icao"]
+                waiting_lbs = waiting.get(sector, 0)
+                queues.append((sector, waiting_lbs, queue_pressure(leg, waiting_lbs, fleet, 0, fields, queue_load=queue_load)))
+            queue = math.prod(factor for _, _, factor in queues)
+            offered_rate = gap * share
+            after_transfer = offered_rate * handling
+            rate = after_transfer * queue
+            blocked_at_transfer += offered_rate - after_transfer
+            blocked_in_queue += after_transfer - rate
+            if path_details is not None:
+                previous = offered_rate
+                stops, sectors = [], []
+                for stop, (original, influence, factor) in transfers:
+                    stops.append(dict(station=stop, occupancy_lbs=occupied.get(stop, (0, 0))[1],
+                                      unadjusted_factor=original, influence_pct=influence, factor=factor,
+                                      restricted_lbs_day=previous*(1-factor)))
+                    previous *= factor
+                previous = after_transfer
+                for sector, waiting_lbs, factor in queues:
+                    sectors.append(dict(sector=sector, waiting_lbs=waiting_lbs, factor=factor,
+                                        restricted_lbs_day=previous*(1-factor)))
+                    previous *= factor
+                path_details.append(dict(origin=origin, final=market.final, region=region, commercial_path=market.path,
+                    technical_stops=[item["destination"]["icao"] for leg in market.legs
+                                     for item in leg.get("rotation_path", ())[:-1]], first_equipment=market.first["aircraft"],
+                    potential_lbs_day=offered_rate, after_transfers_lbs_day=after_transfer, after_queue_lbs_day=rate,
+                    estimated_lbs_day=rate*shed, transfers=stops, queues=sectors))
             if rate:
                 choices.append((market, demand, typical_weight(market, fleet), rate))
                 before_origin += rate
                 expected += rate * shed
         details[region] = dict(configured_pct=pct, nominal_lbs_day=nominal[region], allocated_lbs_day=budgets[region],
-                               eligible_existing_lbs_day=normal_by_region[region], supplemental_lbs_day=supplement,
+                               eligible_target_lbs_day=offered, eligible_existing_lbs_day=normal_by_region[region],
+                               supplemental_lbs_day=supplement,
                                combined_lbs_day=normal_by_region[region]+supplement,
                                expected_supplemental_lbs_day=expected,
+                               **({"origin_pressure_lbs_day": before_origin-expected}
+                                  if warehouse_pressure.active_curve(config) else {}),
                                queue_and_transfer_lbs_day=max(0, supplement-before_origin),
+                               transfer_pressure_lbs_day=blocked_at_transfer, queue_pressure_lbs_day=blocked_in_queue,
                                uncaptured_lbs_day=max(0, budgets[region]-normal_by_region[region]-expected))
     return StrategicPlan(choices, shortfall, dict(
         configured_lbs_day=strategy["organic_export_lbs_day"], airport_lbs_day=target, standard_lbs_day=standard,

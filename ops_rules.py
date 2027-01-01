@@ -5,6 +5,7 @@ The lists are deliberately short and limited to well-known rules; each line says
 from __future__ import annotations
 
 import datetime as dt
+from functools import lru_cache
 import math
 from zoneinfo import ZoneInfo
 
@@ -80,6 +81,17 @@ def _gc_points(a, b, step_nm=60):
     return pts
 
 
+@lru_cache(maxsize=128)
+def _worst_diversion_distance(origin, destination, adequate):
+    worst = 0
+    for la, lo in _gc_points(origin, destination):
+        best = min((_dist(la, lo, a, b) for a, b in adequate if abs(a - la) < 12), default=None)
+        if best is None:
+            best = min(_dist(la, lo, a, b) for a, b in adequate)
+        worst = max(worst, best)
+    return worst
+
+
 def etops(aircraft, origin, dest, airports):
     """For twins: the farthest the great-circle route gets from an adequate airport, and the ETOPS time that needs."""
     if aircraft not in TWINS or not airports:
@@ -87,13 +99,11 @@ def etops(aircraft, origin, dest, airports):
     o, d = airports.get(origin) or {}, airports.get(dest) or {}
     if o.get("lat") is None or d.get("lat") is None:
         return None
-    adequate = [(a["lat"], a["lon"]) for a in airports.values() if (a.get("rwy_ft") or 0) >= ADEQUATE_RWY_FT and a.get("lat") is not None]
-    worst = 0
-    for la, lo in _gc_points((o["lat"], o["lon"]), (d["lat"], d["lon"])):
-        best = min((_dist(la, lo, a, b) for a, b in adequate if abs(a - la) < 12), default=None)
-        if best is None:
-            best = min(_dist(la, lo, a, b) for a, b in adequate)
-        worst = max(worst, best)
+    # Cache only geometry. Actual catalogue coordinates and runway eligibility
+    # are part of the key, so edits and isolated fixtures get a fresh result.
+    adequate = tuple((a["lat"], a["lon"]) for a in airports.values()
+                     if (a.get("rwy_ft") or 0) >= ADEQUATE_RWY_FT and a.get("lat") is not None)
+    worst = _worst_diversion_distance((o["lat"], o["lon"]), (d["lat"], d["lon"]), adequate)
     minutes = worst / ONE_ENGINE_KT * 60
     if minutes <= 60:
         return {"required": False, "max_nm": round(worst), "minutes": round(minutes)}

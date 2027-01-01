@@ -83,7 +83,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id> /api/staff/cargo-demand/airport/<code>/inventory
 /api/staff/acmi/settings
-/api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules
+/api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules /api/staff/otto/queue
 /api/staff/hoppie/flights /api/staff/hoppie/conversations /api/staff/hoppie/templates
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
@@ -212,6 +212,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/airspace/refresh'),
     ('POST', '/api/staff/otto-policy'),
     ('POST', '/api/staff/otto/dispatch'),
+    ('POST', '/api/staff/otto/queue'),
     ('POST', '/api/staff/otto/loadsheet'),
     ('POST', '/api/staff/otto/plan'),
     ('POST', '/api/staff/otto/rotations'),

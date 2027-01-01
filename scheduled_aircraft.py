@@ -43,15 +43,19 @@ def estimator(context, fleet=None):
     fleet = context["FLEET"] if fleet is None else fleet
 
     @cache
-    def estimate(code, dep, arr):
-        profile = fleet[code]
+    def sector(dep, arr):
         origin, destination = context["airport_obj"](dep), context["airport_obj"](arr)
         if not all(airport and all(type(airport.get(key)) in (int, float) and math.isfinite(airport[key])
                                    for key in ("lat", "lon")) for airport in (origin, destination)):
             raise ValueError("The route requires two airports with valid coordinates in the PAC catalogue.")
         nm = context["gc_distance_nm"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+        return origin, destination, nm
+
+    @cache
+    def estimate(code, dep, arr):
+        origin, destination, nm = sector(dep, arr)
         # Eligibility uses nominal block time, taxi and final reserve. Release planning chooses the alternate.
-        return origin, destination, nm, context["planning_fuel"](profile, nm, 0)
+        return origin, destination, nm, context["planning_fuel"](fleet[code], nm, 0)
 
     return estimate
 
@@ -66,11 +70,12 @@ def type_problem(mission, code, context, estimate, *, fleet=None):
     if required is not None and code not in required:
         return "This route requires its designated gravel-kit aircraft." if mission.get("gravel_kit") else "This route requires its designated equipment."
     divisions = mission.get("aircraft_divisions")
-    division = context["fleet_division"](code, fleet)
-    if not mission.get("separate_aircraft_divisions"):
-        division = schedule_calendar.division_group(division)
-    if divisions is not None and division not in divisions:
-        return "This service restricts aircraft to the published fleet divisions."
+    if divisions is not None:
+        division = context["fleet_division"](code, fleet)
+        if not mission.get("separate_aircraft_divisions"):
+            division = schedule_calendar.division_group(division)
+        if division not in divisions:
+            return "This service restricts aircraft to the published fleet divisions."
     if not profile.get("min_rwy_ft") or not profile.get("usable_fuel_lbs"):
         return "The aircraft type needs verified runway and fuel capacity data."
     try:

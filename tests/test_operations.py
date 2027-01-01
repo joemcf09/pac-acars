@@ -2,6 +2,7 @@
 Run from the PAC folder: python tests/test_operations.py"""
 import os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
+from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 if len(sys.argv) == 1:
     with tempfile.TemporaryDirectory(prefix="pac-ops-") as temp:
@@ -12,6 +13,9 @@ sys.path.insert(0, str(ROOT))
 import app as A  # noqa: E402
 import cargo_programs as CP  # noqa: E402
 
+# Exercise an actual UTC-day boundary without depending on when this job starts.
+patch.object(time, "time", return_value=1796083230).start()
+
 failures = []
 def check(name, cond, detail=""):
     print(("  ok  " if cond else "  FAIL ") + name + ("" if cond else f" · {detail}"))
@@ -19,7 +23,7 @@ def check(name, cond, detail=""):
 
 c = A.app.test_client()
 c.post("/api/auth/setup", json={"password": "Ops-Test-1"})
-today = time.strftime("%Y-%m-%d", time.gmtime())
+today = time.strftime("%Y-%m-%d", time.gmtime(time.time()))
 r = c.post("/api/staff/cargo-campaigns", json={"title": "Operation Island Supply", "description": "Relief", "start_date": today,
                                                "end_date": today, "target_lbs": 300000, "destinations": ["MYNN", "TJSJ", "TNCM"]})
 cid = r.json["id"]
@@ -41,7 +45,9 @@ with A.db() as con:
     con.execute("INSERT OR IGNORE INTO pilots (id, name, status) VALUES ('PAC0002','Alex B.','Active')")
     for pid, arr, lbs in (("PAC0001", "TJSJ", 50000), ("PAC0002", "MYNN", 40000), ("PAC0002", "KMIA", 99999)):
         con.execute("""INSERT INTO pireps (filed_at, pilot_id, dep, arr, payload_lbs, status, review_status, demo, category)
-                       VALUES (?,?,?,?,?,'Delivered','Accepted',0,'Scheduled')""", (now - 60, pid, "KMIA" if arr != "KMIA" else "KCVG", arr, lbs))
+                       VALUES (?,?,?,?,?,'Delivered','Accepted',0,'Scheduled')""", (now - 10, pid, "KMIA" if arr != "KMIA" else "KCVG", arr, lbs))
+    con.execute("""INSERT INTO pireps (filed_at, pilot_id, dep, arr, payload_lbs, status, review_status, demo, category)
+        VALUES (?,'PAC0001','KMIA','TJSJ',99999,'Delivered','Accepted',0,'Scheduled')""", (now - 60,))
 d = c.get("/api/pilot/cargo-campaigns").json["campaigns"][0]
 check("progress counts the starting total plus flown cargo", d["cargo_lbs"] == 213500 + 90000 and d["goal_met"], d["cargo_lbs"])
 check("top contributors ranked by pounds", [t["name"] for t in d["top"]][:2] == [d["top"][0]["name"], "Alex B."] and d["top"][0]["cargo_lbs"] == 50000, d["top"])

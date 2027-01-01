@@ -1,0 +1,1833 @@
+[
+  {
+    "case": "A",
+    "runtime_commit": "0366cbd8842551484f29c0475620062a2ffb054a",
+    "initial": {
+      "stock": {
+        "created": 23,
+        "withdrawn": 0,
+        "embargoed": [],
+        "season": 0,
+        "stations_visited": 0,
+        "daily_markets_visited": 6
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          3,
+          24989.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          1,
+          15330.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          6,
+          54560.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          2,
+          14642.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          6,
+          45174.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          6,
+          60726.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          34211,
+          29561.0,
+          20339.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          17041,
+          17041.0,
+          15330.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          54560.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          16407,
+          16407.0,
+          14642.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          175767,
+          175767.0,
+          45174.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          107585,
+          107585.0,
+          60726.0
+        ]
+      ]
+    },
+    "restart": {
+      "stock": {
+        "created": 0,
+        "withdrawn": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          3,
+          24989.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          1,
+          15330.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          6,
+          54560.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          2,
+          14642.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          6,
+          45174.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          6,
+          60726.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          34211,
+          29561.0,
+          20339.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          17041,
+          17041.0,
+          15330.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          54560.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          16407,
+          16407.0,
+          14642.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          175767,
+          175767.0,
+          45174.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          107585,
+          107585.0,
+          60726.0
+        ]
+      ]
+    }
+  },
+  {
+    "case": "B",
+    "runtime_commit": "9cd32e6b373f21b8d1dc2405d863f2ee8d49ccdf",
+    "initial": {
+      "stock": {
+        "created": 76,
+        "withdrawn": 0,
+        "embargoed": [],
+        "season": 0,
+        "stations_visited": 0,
+        "daily_markets_visited": 6,
+        "daily_markets_budget_deferred": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          35,
+          229331.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          12,
+          107585.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          229331,
+          229331.0,
+          229331.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          107585,
+          107585.0,
+          107585.0
+        ]
+      ]
+    },
+    "restart": {
+      "stock": {
+        "created": 0,
+        "withdrawn": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          35,
+          229331.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          12,
+          107585.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          229331,
+          229331.0,
+          229331.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          107585,
+          107585.0,
+          107585.0
+        ]
+      ]
+    }
+  },
+  {
+    "case": "C",
+    "runtime_commit": "9cd32e6b373f21b8d1dc2405d863f2ee8d49ccdf",
+    "initial": {
+      "stock": {
+        "created": 94,
+        "withdrawn": 0,
+        "embargoed": [],
+        "season": 0,
+        "stations_visited": 0,
+        "daily_markets_visited": 6,
+        "daily_markets_budget_deferred": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          44,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          21,
+          188274.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          287265,
+          287265.0,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          188274,
+          188274.0,
+          188274.0
+        ]
+      ]
+    },
+    "restart": {
+      "stock": {
+        "created": 0,
+        "withdrawn": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          44,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          21,
+          188274.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          287265,
+          287265.0,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          188274,
+          188274.0,
+          188274.0
+        ]
+      ]
+    }
+  },
+  {
+    "case": "D",
+    "runtime_commit": "9cd32e6b373f21b8d1dc2405d863f2ee8d49ccdf",
+    "initial": {
+      "stock": {
+        "created": 94,
+        "withdrawn": 0,
+        "embargoed": [],
+        "season": 0,
+        "stations_visited": 2,
+        "organic_export_lbs": {},
+        "strategic_allowances": {
+          "VHHH": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 0.0,
+              "EU": 0.0,
+              "ME": 0.0,
+              "SA": 0.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 150000,
+            "airport_lbs_day": 150000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0.9418520952553137,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 120000.0,
+                "allocated_lbs_day": 120000.0,
+                "eligible_existing_lbs_day": 287265.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 287265.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 15000.0,
+                "allocated_lbs_day": 15000.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 15000.0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "PANC"
+            ],
+            "preferred_gateways": []
+          },
+          "ZSPD": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 0.0,
+              "EU": 0.0,
+              "ME": 0.0,
+              "SA": 0.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 125000,
+            "airport_lbs_day": 125000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0.9330263012274858,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 100000.0,
+                "allocated_lbs_day": 100000.0,
+                "eligible_existing_lbs_day": 188274.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 188274.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 12500.0,
+                "allocated_lbs_day": 12500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 12500.0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "PANC"
+            ],
+            "preferred_gateways": []
+          }
+        },
+        "daily_markets_visited": 6,
+        "daily_markets_budget_deferred": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          44,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          21,
+          188274.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          287265,
+          287265.0,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          188274,
+          188274.0,
+          188274.0
+        ]
+      ]
+    },
+    "restart": {
+      "stock": {
+        "created": 0,
+        "withdrawn": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          44,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          21,
+          188274.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          287265,
+          287265.0,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          188274,
+          188274.0,
+          188274.0
+        ]
+      ]
+    }
+  },
+  {
+    "case": "E",
+    "runtime_commit": "9cd32e6b373f21b8d1dc2405d863f2ee8d49ccdf",
+    "initial": {
+      "stock": {
+        "created": 96,
+        "withdrawn": 0,
+        "embargoed": [],
+        "season": 1,
+        "stations_visited": 2,
+        "organic_export_lbs": {
+          "VHHH": 9000,
+          "ZSPD": 7425
+        },
+        "strategic_allowances": {
+          "VHHH": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 82960.7843137255,
+              "EU": 0.0,
+              "ME": 0.0,
+              "SA": 0.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 150000,
+            "airport_lbs_day": 150000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0.9418520952553137,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 120000.0,
+                "allocated_lbs_day": 120000.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 91960.7843137255,
+                "combined_lbs_day": 91960.7843137255,
+                "expected_supplemental_lbs_day": 79218.54587286036,
+                "queue_and_transfer_lbs_day": 7851.457305872842,
+                "transfer_pressure_lbs_day": 7851.457305872838,
+                "queue_pressure_lbs_day": 0.0,
+                "uncaptured_lbs_day": 40781.454127139645
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 15000.0,
+                "allocated_lbs_day": 15000.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 15000.0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 7500.0,
+                "allocated_lbs_day": 7500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 7500.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "PANC"
+            ],
+            "preferred_gateways": []
+          },
+          "ZSPD": {
+            "credited_lbs": {},
+            "remaining_lbs": {
+              "NA": 69208.98692810458,
+              "EU": 0.0,
+              "ME": 0.0,
+              "SA": 0.0,
+              "AS": 0.0,
+              "AF": 0.0,
+              "OC": 0.0
+            },
+            "already_on_hand_lbs": {},
+            "configured_lbs_day": 125000,
+            "airport_lbs_day": 125000.0,
+            "standard_lbs_day": 0.0,
+            "standard_after_pressure_lbs_day": 0,
+            "origin_shed_factor": 0.9330263012274858,
+            "distribution": {
+              "NA": {
+                "configured_pct": 80,
+                "nominal_lbs_day": 100000.0,
+                "allocated_lbs_day": 100000.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 76633.98692810458,
+                "combined_lbs_day": 76633.98692810458,
+                "expected_supplemental_lbs_day": 65396.845230724866,
+                "queue_and_transfer_lbs_day": 6542.881088227368,
+                "transfer_pressure_lbs_day": 6542.881088227365,
+                "queue_pressure_lbs_day": 0.0,
+                "uncaptured_lbs_day": 34603.154769275134
+              },
+              "EU": {
+                "configured_pct": 10,
+                "nominal_lbs_day": 12500.0,
+                "allocated_lbs_day": 12500.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 12500.0
+              },
+              "ME": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "SA": {
+                "configured_pct": 5,
+                "nominal_lbs_day": 6250.0,
+                "allocated_lbs_day": 6250.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 6250.0
+              },
+              "AS": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "AF": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              },
+              "OC": {
+                "configured_pct": 0,
+                "nominal_lbs_day": 0.0,
+                "allocated_lbs_day": 0.0,
+                "eligible_existing_lbs_day": 0.0,
+                "supplemental_lbs_day": 0.0,
+                "combined_lbs_day": 0.0,
+                "expected_supplemental_lbs_day": 0,
+                "queue_and_transfer_lbs_day": 0,
+                "transfer_pressure_lbs_day": 0,
+                "queue_pressure_lbs_day": 0,
+                "uncaptured_lbs_day": 0
+              }
+            },
+            "feasible_gateways": [
+              "PANC"
+            ],
+            "preferred_gateways": []
+          }
+        },
+        "daily_markets_visited": 6,
+        "daily_markets_budget_deferred": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "KONT",
+          "AT_STATION",
+          1,
+          9000.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          44,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          21,
+          188274.0
+        ],
+        [
+          "ZSPD",
+          "PASC",
+          "AT_STATION",
+          1,
+          7425.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          287265,
+          287265.0,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          188274,
+          188274.0,
+          188274.0
+        ]
+      ]
+    },
+    "restart": {
+      "stock": {
+        "created": 0,
+        "withdrawn": 0
+      },
+      "inventory": [
+        [
+          "KCVG",
+          "KLAX",
+          "AT_STATION",
+          1,
+          2820.0
+        ],
+        [
+          "LIMC",
+          "SBKP",
+          "AT_STATION",
+          2,
+          1950.0
+        ],
+        [
+          "MPTO",
+          "KMIA",
+          "AT_STATION",
+          6,
+          44175.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          "AT_STATION",
+          5,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          "AT_STATION",
+          12,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PAFA",
+          "AT_STATION",
+          1,
+          3420.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          "AT_STATION",
+          7,
+          20114.0
+        ],
+        [
+          "RJAA",
+          "ZYTL",
+          "AT_STATION",
+          1,
+          820.0
+        ],
+        [
+          "RKSI",
+          "ZSQD",
+          "AT_STATION",
+          1,
+          4930.0
+        ],
+        [
+          "VHHH",
+          "KONT",
+          "AT_STATION",
+          1,
+          9000.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          "AT_STATION",
+          44,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          "AT_STATION",
+          21,
+          188274.0
+        ],
+        [
+          "ZSPD",
+          "PASC",
+          "AT_STATION",
+          1,
+          7425.0
+        ]
+      ],
+      "markets": [
+        [
+          "MPTO",
+          "KMIA",
+          44175,
+          39525.0,
+          39525.0
+        ],
+        [
+          "MPTO",
+          "SKBO",
+          22399,
+          22399.0,
+          22399.0
+        ],
+        [
+          "PANC",
+          "KONT",
+          99024,
+          99024.0,
+          99024.0
+        ],
+        [
+          "PANC",
+          "PASC",
+          20114,
+          20114.0,
+          20114.0
+        ],
+        [
+          "VHHH",
+          "PANC",
+          287265,
+          287265.0,
+          287265.0
+        ],
+        [
+          "ZSPD",
+          "PANC",
+          188274,
+          188274.0,
+          188274.0
+        ]
+      ]
+    }
+  }
+]

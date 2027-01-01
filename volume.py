@@ -73,13 +73,14 @@ def enabled(settings):
     return bool((settings or {}).get("volumetric_loading"))
 
 
-def mission_density(m):
+def mission_density(m, *, pool=None):
     """Typical density of a mission's freight, kg per m3, from the same commodity pool the load sheet draws from.
     The leading commodity weighs most (the load sheet picks it about six times in ten)."""
     if m.get("cargo_density"):
         return m["cargo_density"]["kg_m3"]
     import dispatch, shipments
-    pool = dispatch.pool_for(m.get("cargo", ""), m.get("category", ""), m)
+    if pool is None:
+        pool = dispatch.pool_for(m.get("cargo", ""), m.get("category", ""), m)
     if not pool:
         return CHARGEABLE_KG_PER_M3
     dens = [shipments._goods(it[0])[3] or CHARGEABLE_KG_PER_M3 for it in pool]
