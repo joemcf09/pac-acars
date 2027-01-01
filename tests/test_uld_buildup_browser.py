@@ -190,6 +190,10 @@ if __name__ == "__main__":
                 con.execute("""UPDATE cargo_shipments SET handling='["ECC","RMD"]',
                     data=json_set(data,'$.shc',json('["ECC","RMD"]'),'$.handling',json('["ECC","RMD"]'),
                     '$.unit_details[0].shc',json('["ECC","RMD"]')) WHERE id=?""", (freight[-1][1],))
+                con.execute("""UPDATE cargo_shipments SET commodity='Consumer electronics',handling='["DGR"]',
+                    data=json_set(data,'$.shc',json('["DGR"]'),'$.handling',json('[]'),
+                    '$.electronics_classification',json('{"variant":"handsets","battery":"unknown"}'),
+                    '$.unit_details[0].shc',json('["DGR"]')) WHERE id=?""", (freight[-2][1],))
             with browser.new_context(base_url=origin, viewport=dict(width=1440, height=1040)) as context:
                 context.add_init_script("localStorage.setItem('pac-consent','1')")
                 context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
@@ -202,6 +206,12 @@ if __name__ == "__main__":
                 page.get_by_role("row").filter(has_text="PAC7001").get_by_role("button", name="Plan Flight").click()
                 page.get_by_label("Aircraft", exact=True).select_option(freight[0][0])
                 choices = page.locator(".otto-cargo-table")
+                review = choices.get_by_role("row").filter(has_text=freight[-2][2])
+                expect(review.locator(".otto-handling-codes abbr")).to_have_text(["DGR"])
+                review.get_by_text("Classification review required", exact=True).click()
+                expect(review.get_by_text("handling classification needs verification", exact=False)).to_be_visible()
+                review.locator("details.cargo-handling-details summary").click()
+                expect(review.get_by_text("Handsets with battery details pending", exact=True)).to_be_visible()
                 protected = choices.get_by_role("row").filter(has_text=freight[-1][2])
                 expect(protected.locator(".otto-handling-codes abbr")).to_have_text(["ECC", "RMD"])
                 protected.get_by_text("Separate position required", exact=True).click()

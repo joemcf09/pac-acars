@@ -157,8 +157,8 @@ JOB = {
         ("Telescope mirror in a shock-logged crate", ["VAL", "BIG"], None, 1, "9002.90", "TELESCOPE PRIMARY MIRROR", "SHOCK-ISOLATED CRATE WITH LOGGERS", 400),
         ("Mirror cell and handling fixtures", ["GEN"], None, None, "9005.90", "TELESCOPE MOUNTING FIXTURES", "CRATES", 400)]},
     "Semicon": {"sector": "semis", "items": [
-        ("Lithography tool modules in shock-isolated crates", ["VAL", "BIG", "CRT"], None, None, "8486.20", "MACHINES FOR MANUFACTURING SEMICONDUCTOR DEVICES", "SHOCK-ISOLATED, CLIMATE-CONTROLLED CRATES", 250),
-        ("Fab tool spares and vacuum pumps", ["VAL"], None, None, "8486.90", "PARTS OF SEMICONDUCTOR MANUFACTURING MACHINES", "CRATES", 300)]},
+        ("Lithography tool modules in shock-isolated crates", ["BIG", "CRT"], None, None, "8486.20", "MACHINES FOR MANUFACTURING SEMICONDUCTOR DEVICES", "SHOCK-ISOLATED, CLIMATE-CONTROLLED CRATES", 250),
+        ("Fab tool spares and vacuum pumps", ["GEN"], None, None, "8486.90", "PARTS OF SEMICONDUCTOR MANUFACTURING MACHINES", "CRATES", 300)]},
     "Aerospace": {"sector": "aog", "items": [
         ("Fuselage sections in transport jigs", ["BIG"], None, None, "8803.30", "PARTS OF AIRPLANES: FUSELAGE SECTIONS", "TRANSPORT JIGS", 60),
         ("Assembly fixtures and fasteners", ["GEN"], None, None, "8803.30", "AIRCRAFT ASSEMBLY FIXTURES AND FASTENERS", "CRATES", 400)]},
@@ -464,7 +464,7 @@ SHORT = {
         ("Tyres, drained fuel cells and car spares", ["GEN"], None, None, "4011.10", "RACING TYRES AND CAR SPARES", "TYRE RACKS AND CASES", 300)]},
     "telecom": {"sector": "electronics", "items": [
         ("Cell tower sections", ["BIG", "HEA"], None, None, "7308.20", "STEEL TOWER SECTIONS", "BUNDLES ON SPREADERS", 500),
-        ("Antennas and radio units", ["GEN"], None, None, "8517.71", "ANTENNAS AND RADIO EQUIPMENT", "CRATES", 200),
+        ("Antennas and radio units", ["DGR"], None, None, "8517.71", "ANTENNAS AND RADIO EQUIPMENT", "CRATES", 200),
         ("Tower backup batteries (wet, acid)", ["GEN"], "acid", None, "8507.20", "LEAD-ACID ACCUMULATORS", "UN-SPECIFICATION CRATES", 900)]},
 }
 
