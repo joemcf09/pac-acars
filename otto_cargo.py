@@ -73,7 +73,7 @@ def cargo_problem(con, item, held, mission, confirmed_custody):
 def available_stock(con, origin, now, held):
     """Normalize one request's station inventory for nonbinding comparisons."""
     items = []
-    for row in cargo_network.waiting_transfers(con, origin, now, release_fields=True):
+    for row in cargo_network.waiting_transfers(con, origin, now):
         item = dict(row, data=cargo_network.shipment_data(row["data"]))
         if not cargo_manifest.problem(item):
             items.append(item)
@@ -132,7 +132,7 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             continue
         if route_exclusion:
             blocked.append(route_exclusion)
-        receipt = item.pop("receipt")
+        receipt = item.pop("receipt", None)
         item.update(routing=routing, truck=routing["classification"] == "ground",
                     customer_deadline=cargo_network.retained_deadline(
                         receipt if item["booking_key"].startswith("ORDER:") else None, data))

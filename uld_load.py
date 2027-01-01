@@ -40,6 +40,8 @@ DEDICATED_PACKAGING = frozenset(("equipment", "dedicated"))
 LOCKED_PACKAGING = SEALED_PACKAGING | DEDICATED_PACKAGING
 KNOWN_PACKAGING = LOCKED_PACKAGING | {None, "repackable"}
 KNOWN_HANDLING = ORDINARY_CODES | SPECIAL_HANDLING_CODES | DG_REVIEW_CODES
+EVIDENCE_REASONS = frozenset(("unverified_handling", "unknown_packaging", "unknown_volume", "temperature_review"))
+CONDITIONAL_REASONS = frozenset(("temperature", "perishable_food"))
 COMPARTMENT_LABELS = {
     "main_deck": "Main deck", "lower_hold": "Lower hold", "forward_hold": "Forward lower hold",
     "centre_hold": "Centre lower hold", "aft_hold": "Aft lower hold",
@@ -276,8 +278,10 @@ def selection_handling(item, *, assess=True):
     reasons = list(dict.fromkeys(reason for group in groups for reason in group))
     eligible = bool(groups) and not all(groups)
     compatible_with = "Shelf-stable packaged food for the same unloading point." if eligible and packaged_food(item["data"]) else None
+    kinds = list(dict.fromkeys("review" if reason in EVIDENCE_REASONS else
+                              "conditional" if reason in CONDITIONAL_REASONS else "dedicated" for reason in reasons))
     return dict(shc=codes, consolidation=dict(eligible=eligible, partial=bool(reasons) and eligible,
-                                               compatible_with=compatible_with,
+                                               compatible_with=compatible_with, restriction_kinds=kinds,
                                                reason_codes=reasons, reasons=[RESTRICTIONS[reason] for reason in reasons]))
 
 

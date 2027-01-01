@@ -551,12 +551,10 @@ function humanCargoSelectionHTML(ls) {
   if (!transferOptions.length) return "";
   const transferIds = new Set(ls.cargo_transfer_ids || []);
   const transferWeight = Number(ls.cargo_transfer_weight_lbs || 0);
-  const totalPayload = ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs;
   return `<section class="ls-transfer"><h4>${ls.unified_persistent_cargo ? "Allocate warehouse cargo" : "Choose transfer cargo"} at ${esc(ls.origin.icao)}</h4><p class="muted">Select freight already at this station and routed through ${esc(ls.destination.icao)}. It keeps its original AWB and is delivered only when it reaches its final destination.</p>
-    ${ls.unified_persistent_cargo ? `<button type="button" class="btn ghost small" data-auto-cargo>Fill to maximum available capacity</button>
-      <p class="ls-transfer-breakdown">${fmt(transferWeight)} lb selected · ${fmt(ls.cargo_room_lbs || 0)} lb planned aircraft payload limit.</p>`
-    : `<p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight goes on top of the flight's own cargo, up to ${fmt(ls.cargo_room_lbs || 0)} lb in all (the most this aircraft lifts on this leg with the fuel planned); past that the own cargo is trimmed. ${S.ofp ? "<b>You already have an OFP: generate it again so SimBrief plans the extra weight.</b>" : ""}</p>`}
-    ${ls.fill_result ? `<p class="muted" role="status">${fmt(ls.fill_result.added || 0)} AWBs added · ${fmt(ls.chargeable_kg || 0)} kg chargeable · ${fmt(Math.max(0, (ls.cargo_room_lbs || 0) - totalPayload))} lb physical margin.
+    ${ls.unified_persistent_cargo ? '<button type="button" class="btn ghost small" data-auto-cargo>Fill to maximum available capacity</button>'
+    : `<p class="ls-transfer-breakdown">${fmt(transferWeight)} lb of transfer freight is included. The load trims other cargo when transfers would exceed the planned payload limit. ${S.ofp ? "<b>You already have an OFP: generate it again so SimBrief plans the extra weight.</b>" : ""}</p>`}
+    ${ls.fill_result ? `<p class="muted" role="status">${fmt(ls.fill_result.added || 0)} AWBs added · ${fmt(ls.chargeable_kg || 0)} kg chargeable.
        ${ls.fill_result.remaining_eligible ? "Remaining eligible freight could not be included within the route, weight, volume or ULD limits." : "No additional eligible freight remains for this load."}</p>` : ""}
     <div class="ls-transfer-list">${transferOptions.map(x => `<div class="ls-transfer-row">
       <label><input type="checkbox" data-transfer-id="${esc(x.id)}" aria-label="Select AWB ${esc(x.awb)}" ${transferIds.has(x.id) ? "checked" : ""}>

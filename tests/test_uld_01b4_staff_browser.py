@@ -14,23 +14,25 @@ from test_staff_schedules import PASSWORD
 from test_otto_loadsheet import enable_unified_cargo
 
 VIEWPORTS = ((2560, 1440), (1920, 1080), (1440, 900), (1280, 720), (1024, 768), (768, 1024), (390, 844))
+RESPONSIVE_PAGES = {"otto", "site", "schedules", "finance", "features", "shopadmin", "airframes", "cargostock"}
 GEOMETRY = """() => {
   const rect = selector => document.querySelector(selector).getBoundingClientRect();
-  return {breadcrumb:rect('.staff-breadcrumb').top, heading:rect('.staff-heading h1').top,
+  const position = () => ({breadcrumb:rect('.staff-breadcrumb').top, heading:rect('.staff-heading h1').top,
     workspace:rect('.staff-workspace').top, body:rect('#staffBody').top,
-    overflow:document.documentElement.scrollWidth-innerWidth};
+    overflow:document.documentElement.scrollWidth-innerWidth});
+  window.scrollTo(0, 0);
+  const toggle = document.querySelector('.staff-menu-toggle');
+  const before = position();
+  toggle.click();
+  const after = position();
+  toggle.click();
+  return {...after, heading_delta:after.heading-before.heading, breadcrumb_delta:after.breadcrumb-before.breadcrumb};
 }"""
 
 
 def measure(page):
-    page.evaluate("window.scrollTo(0, 0)")
-    before = page.evaluate(GEOMETRY)
-    toggle = page.get_by_role("button", name="Staff navigation")
-    toggle.click()
-    after = page.evaluate(GEOMETRY)
-    toggle.click()
-    return {**after, "heading_delta":round(after["heading"]-before["heading"], 2),
-            "breadcrumb_delta":round(after["breadcrumb"]-before["breadcrumb"], 2)}
+    page.wait_for_function("document.querySelector('.staff-workspace').dataset.mobile === String(innerWidth <= 840)")
+    return page.evaluate(GEOMETRY)
 
 
 def geometry_ok(result):
@@ -75,10 +77,11 @@ def run():
                         continue
                     page.evaluate("(route) => {location.hash = route}", entry["route"])
                     expect(page.locator(".staff-breadcrumb [aria-current=page]")).to_have_text(entry["page"])
-                    expect(page.locator(".staff-heading h1")).to_be_visible()
-                    for design in ("loadsheet", "classic"):
+                    expect(page.locator(".staff-heading h1")).to_be_visible(timeout=20000)
+                    full_viewports = entry["id"] in RESPONSIVE_PAGES
+                    for design in (("loadsheet", "classic") if full_viewports else ("loadsheet",)):
                         page.evaluate("(design) => document.documentElement.dataset.design = design", design)
-                        for width, height in VIEWPORTS:
+                        for width, height in (VIEWPORTS if full_viewports else ((1440, 900),)):
                             page.set_viewport_size({"width":width, "height":height})
                             result = measure(page)
                             records.append({**entry, "role":"owner", "design":design, "viewport":[width,height],

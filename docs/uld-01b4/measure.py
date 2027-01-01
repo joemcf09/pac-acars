@@ -67,6 +67,8 @@ MIXES = {
     "perishables": ("produce", "flowers", "partner", "ordinary", "food"),
     "automotive": ("auto", "ordinary", "outsize", "machinery"),
 }
+MILAN_FIRST = ("luxury", "machinery", "pharma", "secure", "active", "crt", "dry_ice",
+               "partner", "external", "food", "luxury", "machinery", "outsize")
 
 
 def fixture(origin, unload, count, mix, *, case):
@@ -76,9 +78,15 @@ def fixture(origin, unload, count, mix, *, case):
     result = []
     for index in range(count):
         family = MIXES[mix][index % len(MIXES[mix])]
-        name, handling, dg = FAMILIES[family]
         weight = 3300 + (index * 1973) % 8143
         cube = round(3.5 + (index % 9) * .58, 3)
+        if (origin, unload, count) == ("LIMC", "KJFK", 113):
+            if index < 42:
+                family = MILAN_FIRST[index % len(MILAN_FIRST)]
+                weight, cube = (2100 + index % 3 * 140, 2.9) if index % 4 == 3 else (4850 + index % 5 * 180, 5.5)
+            else:
+                weight += 4100
+        name, handling, dg = FAMILIES[family]
         final = ("KCVG" if unload != "KCVG" else "KLAX") if family == "partner" else unload
         item = consignment(index, name, weight, cube, shc=handling, dg=dg, pieces=ceil(weight / 245),
                            origin=origin, destination=final,
@@ -101,7 +109,7 @@ def fixture(origin, unload, count, mix, *, case):
     return result
 
 
-def run_pack(app, con, route, case, repeats):
+def run_pack(app, con, route, case, repeats, *, audit_rejections=False):
     import dispatch
     import uld_load
     from test_uld_01a import check_quantities
@@ -152,7 +160,7 @@ def run_pack(app, con, route, case, repeats):
     cube = final["usable_cube"]
     residual = uld_load.consolidation_space(final, room, cube["capacity_m3"])
     rejected = []
-    if count <= 113:
+    if audit_rejections:
         for item in items:
             if item["awb"] in selected:
                 continue
@@ -256,7 +264,8 @@ def main():
             with closing(app.db()) as con:
                 con.execute("PRAGMA query_only=ON")
                 if args.workload == "fixtures":
-                    report = [run_pack(app, con, route, case, 1) for route in ROUTES for case in cases]
+                    report = [run_pack(app, con, route, case, 1, audit_rejections=True)
+                              for route in ROUTES for case in cases]
                 else:
                     routes = [("LIMC", "KJFK", "B77F", 224900, count, mix) for count in (50, 100, 250, 640)
                               for mix in ("general", "electronics", "special", "partner", "external", "mixed")]

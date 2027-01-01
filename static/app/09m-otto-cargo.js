@@ -305,7 +305,7 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
         ["Landing CG", figures.mac_ldw + "% MAC"], ["Take-off trim", figures.trim]]) +
         (balance.warnings?.length ? `<ul class="notice">${balance.warnings.map(warning => `<li>${esc(warning)}</li>`).join("")}</ul>` : "") :
         '<p class="muted">Aircraft balance is unavailable for this load.</p>'}
-      <p class="muted">PAC checks modeled position weights and cargo volume. Individual piece dimensions and door clearance are unavailable.</p>` :
+      <p class="muted">PAC checks modeled position weights, cargo volume and retained verified dimensions. Check the actual equipment envelope and restraint for individual pieces.</p>` :
       '<p class="muted">Structural and balance figures were not saved with this release.</p>'}`;
 }
 

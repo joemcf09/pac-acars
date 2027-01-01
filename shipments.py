@@ -144,6 +144,7 @@ def handler(icao, rng):
 WAREHOUSE_CLASSIFICATION = "uld-01b4"
 HEAVY_PIECE_KG = 150
 TEMPERATURE_REVIEW = "CONFIRM PRODUCT-SPECIFIC TEMPERATURE, PACKAGING AND EQUIPMENT BEFORE LOADING."
+DRY_ICE_WORDING = re.compile(r"\b(?:dry[-\s]+ice|un[\s-]*1845)\b", re.IGNORECASE)
 LEGACY_REFRIGERANT_TEMPLATES = {
     "Pharmaceuticals, +2/+8 °C active containers": ("Pharmaceuticals", "PHARMACEUTICAL PRODUCTS"),
     "Test kits and reagents": ("Test kits and reagents", "TEST KITS AND REAGENTS"),
@@ -169,7 +170,7 @@ def classify_warehouse_order(shipment, units, mission, *, authored):
         # Generated source groups use proportional, equally weighted pieces.
         codes = {"GEN"}
     if (not authored and contents in LEGACY_REFRIGERANT_TEMPLATES
-            and not mission.get("commodity_profile") and "dry ice" not in (mission.get("cargo") or "").casefold()
+            and not mission.get("commodity_profile") and not DRY_ICE_WORDING.search(mission.get("cargo") or "")
             and all((u.get("dg_entry") or {}).get("un") == "UN1845" for u in units)):
         shipment["contents"], description = LEGACY_REFRIGERANT_TEMPLATES[contents]
         packaging = "Refrigeration and packaging to be confirmed"
@@ -186,7 +187,7 @@ def classify_warehouse_order(shipment, units, mission, *, authored):
         review = True
     packaged_food = mission.get("commodity_profile") in {"specialty_food", "beverages"} and not authored
     if not (review or packaging or packaged_food or codes != set(reference["handling"])):
-        return
+        return False
     if codes != set(reference["handling"]):
         if not review:
             for unit in units:
@@ -201,6 +202,7 @@ def classify_warehouse_order(shipment, units, mission, *, authored):
         shipment["temperature_review"] = True
         shipment["handling"] = [instruction for instruction in shipment["handling"] if instruction not in (
             HANDLING["PIL"], HANDLING["COL"], HANDLING["CRT"])] + [TEMPERATURE_REVIEW]
+    return True
 
 
 def add(d, *, warehouse=False):
@@ -641,7 +643,8 @@ def enrich(d):
         if s["service"] == "TEMP CONTROLLED FROZEN" or ("ICE" in (s.get("shc") or []) and temp == "AMBIENT"):
             temp = "FROZEN -20 C OR BELOW"
         if s.get("temperature_review"):
-            temp = "PRODUCT-SPECIFIC REQUIREMENTS PENDING VERIFICATION"
+            temp = ("FROZEN. " if s["service"] == "TEMP CONTROLLED FROZEN" else "") + (
+                "PRODUCT-SPECIFIC REQUIREMENTS PENDING VERIFICATION")
         method = next(((m, why) for c, m, why in SCREEN if c in (s.get("shc") or [])), None)
         if not method:
             method = ("XRY", "X-RAY SCREENING") if not big else ("ETD", "EXPLOSIVE TRACE DETECTION (TOO LARGE FOR X-RAY)")

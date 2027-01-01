@@ -784,6 +784,8 @@ async function staffOtto() {
             ${r.freight_lbs != null && results.max_freight_lbs > 0 ? `<meter class="otto-freight-meter" min="0" max="${results.max_freight_lbs}" value="${r.freight_lbs}" aria-label="Route-compatible freight relative to the largest matching opportunity" aria-valuetext="${ottoPounds(r.freight_lbs)} of ${ottoPounds(results.max_freight_lbs)}"></meter>` : ""}
             <details class="ops-details"><summary>Freight detail</summary>
             ${origin ? "" : `<small>Available at ${esc(r.dep)} · ${ottoPounds(r.station_freight_lbs)}</small>`}
+            ${Object.entries(r.freight_breakdown || {}).filter(([kind]) => kind !== "consolidation").map(([kind,lbs]) =>
+              `<small>${esc(ottoCargoLabels[kind] || kind)} · ${ottoPounds(lbs)}</small>`).join("")}
             <small>Consolidation estimate · ${ottoPounds(r.consolidation_lbs)}</small></details></td>
           <td><button type="button" class="btn ghost small" data-route="${i}">Plan Flight</button></td></tr>`).join("") ||
           `<tr><td colspan="${dated ? 7 : 6}">No scheduled flights match the current origin and options.</td></tr>`}

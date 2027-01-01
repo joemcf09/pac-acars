@@ -3,8 +3,10 @@ from contextlib import closing
 from copy import deepcopy
 
 import pytest
+from werkzeug.datastructures import MultiDict
 
 import cargo_integrity_api
+import otto
 import shipments
 import uld_load
 from tools.rjaa_uld_comparison import consignment, store_fixture
@@ -43,8 +45,9 @@ def test_refrigerant_template_only_changes_prospective_records():
     }
     assert original["data"]["unit_details"][0]["dg_entry"]["un"] == "UN1845"
     frozen = deepcopy(original)
-    classify(original, cargo="Pharmaceuticals with dry ice")
-    assert original == frozen
+    for description in ("Pharmaceuticals with dry ice", "Pharmaceuticals with dry-ice", "Pharmaceuticals with UN 1845"):
+        classify(original, cargo=description)
+        assert original == frozen
 
 
 def test_dedicated_equipment_and_independent_reasons_remain_protected():
@@ -93,3 +96,34 @@ def test_historical_classification_review_is_read_only():
         assert rows[0]["codes"] == ("VAL",)
         assert rows[0]["reason_codes"] == ("security",)
         assert con.execute("SELECT handling FROM cargo_shipments WHERE id=?", (old["id"],)).fetchone()[0] == '["VAL"]'
+
+
+@pytest.mark.parametrize("network", ("legacy", "soc"))
+def test_opportunity_sort_is_global_and_keeps_unavailable_after_zero(monkeypatch, network):
+    rows = [dict(id=f"{network}-{i}", flight=f"PAC{9100+i}", dep="PHNL", arr="KLAX", mission={},
+                 out=1798800000 + i, types=["B752F"]) for i in range(31)]
+    weights = [0, None, *[1000 * ((index * 11) % 13 + 1) for index in range(29)]]
+    freight = dict(zip((row["id"] for row in rows), weights, strict=True))
+    monkeypatch.setattr(otto, "schedule_candidates", lambda *args, **kwargs: deepcopy(rows))
+
+    def availability(con, context, candidates, *args, **kwargs):
+        for row in candidates:
+            row.update(freight_lbs=freight[row["id"]], aircraft_count=1, eligible_types=["B752F"])
+
+    monkeypatch.setattr(otto, "add_availability", availability)
+    context = {"schedule_fleet":lambda: {}, "AIRPORTS":{}}
+
+    def search(**params):
+        return otto.schedules_for(None, context, network, MultiDict({"dep":"PHNL", "size":10, **params}), 0)
+
+    result = search(opportunities="1")
+    ordered = result["opportunities"]
+    assert result["total"] == 31 and result["max_freight_lbs"] == 13000
+    assert [row["freight_lbs"] for row in ordered[-2:]] == [0, None]
+    assert [(row["freight_lbs"], row["flight"]) for row in ordered[:-2]] == sorted(
+        [(weight, row["flight"]) for weight, row in zip(weights, rows, strict=True) if weight],
+        key=lambda value: (-value[0], value[1]))
+    page_two = search(page=2)["schedules"]
+    assert [row["id"] for row in page_two] == [row["id"] for row in ordered[10:20]]
+    chosen = search(page=2, sort="flight", dir="asc")["schedules"]
+    assert [row["id"] for row in chosen] == [row["id"] for row in rows[10:20]]

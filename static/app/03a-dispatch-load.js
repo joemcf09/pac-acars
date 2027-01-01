@@ -29,7 +29,8 @@ function cargoSelectionHandling(item) {
 function cargoConsolidationDetails(status) {
   if (!status) return "";
   const label = status.eligible ? (status.partial ? "Some groups eligible" : "Eligible for compatible space")
-    : "Separate position required";
+    : !status.restriction_kinds?.length || status.restriction_kinds.includes("dedicated") ? "Separate position required"
+    : status.restriction_kinds.includes("review") ? "Evidence review required" : "Compatible handling required";
   const details = [...(status.reasons || []), status.compatible_with].filter(Boolean);
   return details.length
     ? `<details><summary>${esc(label)}</summary>${details.map(reason => `<small>${esc(reason)}</small>`).join("")}</details>`
@@ -50,7 +51,7 @@ function renderDispatchLoadSummary(host, {aircraft, route, state, selected, tota
   const margin = Number.isFinite(loaded) && Number.isFinite(room) ? Math.max(0, room - loaded) : null;
   const canShare = consolidation ? Object.values(consolidation.positions).some(position => position.eligible) :
     state === "valid" && margin > 0 && !retained;
-  const {main, lower, canShare: compatibleSpace} = cargoPositionOccupancy(deck, positions || [], canShare);
+  const {main, lower, note} = cargoPositionOccupancy(deck, positions || [], canShare);
   const occupied = main ? main.used + lower.used : null;
   const available = main ? main.total + lower.total - occupied : null;
   const lbs = value => Number.isFinite(value) ? `${fmt(value)} lb` : "—";
@@ -70,7 +71,7 @@ function renderDispatchLoadSummary(host, {aircraft, route, state, selected, tota
     </dl>
     ${state === "valid" && consolidation && occupied ? `<p class="dispatch-load-share">
       Compatible occupied space · ${lbs(consolidation.compatible_lbs)} · ${preciseCube.format(consolidation.compatible_m3)} m³</p>` : ""}
-    ${available === 0 && compatibleSpace ? '<p class="dispatch-load-share">Occupied ULDs may still have room for compatible cargo.</p>' : ""}
+    ${note ? `<p class="dispatch-load-share">${esc(note)}</p>` : ""}
     ${constraint ? `<p class="dispatch-load-share"><strong>Limiting constraint</strong> · ${esc(constraint)}</p>` : ""}`;
 }
 

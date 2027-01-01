@@ -106,19 +106,31 @@ def run(args, data):
     os.environ.update(PAC_DATA_DIR=str(data), PAC_STAGING="1", PAC_PUBLIC="0", PAC_OTTO_EXECUTION="queued")
     shutil.copyfile(args.checkout / "data/runways.json", data / "runways.json")
     import app
+    import auth
     import cargo_orders
     from otto_fixtures import dispatch_body, policy, stock, submit
     from test_otto_loadsheet import enable_unified_cargo
     from test_otto_queue import run_one
     from test_soc_operations import setup
-    from test_staff_schedules import json_ok
+    from test_staff_schedules import PASSWORD, json_ok
 
     staff, pilot, acars, _, narrow_frames = setup(app)
     enable_unified_cargo(staff)
     route = app.ROUTES[ROUTE]
     origin, final = (route[key]["icao"] for key in ("origin", "destination"))
     with closing(app.db()) as con, con:
+        if args.wal:
+            assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
         ids = seed(con, origin, final)
+        pilots = [f"PAC{3000+i:04}" for i in range(args.humans - 1)]
+        con.executemany("INSERT INTO pilots(id,name,status,location) VALUES(?,?,'Active',?)",
+                        [(pid, pid, origin) for pid in pilots])
+    humans = [pilot]
+    for pid in pilots:
+        auth._set_password(pid, PASSWORD)
+        client = app.app.test_client()
+        json_ok(client.post("/api/auth/login", json={"pilot_id":pid, "password":PASSWORD}))
+        humans.append(client)
     frame = stock(app, 1, now=EPOCH, origin=origin, destination=final, aircraft=AIRCRAFT)[0]
     nonce = policy(staff, True, 2)
     requested = lambda items: {"mission_id": ROUTE, "aircraft": AIRCRAFT, "cargo_transfer_ids": items}
@@ -147,6 +159,7 @@ def run(args, data):
     trace = Recorder()
     state = {"now": EPOCH}
     errors = Counter()
+    error_details = []
     windows = []
 
     def work(barrier, operation):
@@ -156,11 +169,13 @@ def run(args, data):
     with patch.object(sqlite3, "connect", trace.connect), patch.object(time, "time", lambda: state["now"]):
         for index in range(2):
             state["now"] += cargo_orders.TICK_S
-            barrier = Barrier(5)
+            barrier = Barrier(args.humans + 4)
 
-            def loads():
+            def loads(client):
                 for n in range(args.repeats):
-                    measured(mixed, "human_preview", lambda: preview(pilot, ids[:4 + n % 3]))
+                    measured(mixed, "human_preview", lambda: preview(client, ids[:4 + n % 3]))
+                if args.operational_mix:
+                    measured(mixed, "human_automatic", lambda: preview(client))
 
             def live():
                 for n in range(args.repeats * 2):
@@ -173,8 +188,13 @@ def run(args, data):
 
             def releases():
                 departure = datetime.fromtimestamp(state["now"] + 1_200, timezone.utc).isoformat()
-                review, *_ = measured(mixed, "otto_plan", lambda: submit(
-                    staff, nonce, dict(dispatch_body(ROUTE, frame, departure=departure), cargo_ids=[ids[8]]), commit=False))
+                request = dict(dispatch_body(ROUTE, frame, departure=departure), cargo_ids=[ids[8]])
+                if args.operational_mix:
+                    measured(mixed, "otto_opportunities", lambda: json_ok(staff.get(
+                        f"/api/staff/otto/schedules?dep={origin}&ready=1&opportunities=1")))
+                    measured(mixed, "otto_automatic", lambda: json_ok(staff.post("/api/staff/otto/loadsheet",
+                        headers={"X-Otto-Confirmation":nonce}, json=dict(request, cargo_ids=None))))
+                review, *_ = measured(mixed, "otto_plan", lambda: submit(staff, nonce, request, commit=False))
                 response = measured(mixed, "otto_queue", lambda: staff.post("/api/staff/otto/dispatch", json=review,
                                                                             headers={"X-Otto-Confirmation": nonce}))
                 if response.status_code != 202:
@@ -184,7 +204,6 @@ def run(args, data):
 
             def booking():
                 client = app.app.test_client()
-                from test_staff_schedules import PASSWORD
                 json_ok(client.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
                 for _ in range(2):
                     measured(mixed, "human_booking", lambda: json_ok(client.post("/api/booking", json=requested([ids[7]]))))
@@ -194,11 +213,15 @@ def run(args, data):
                 outcome = measured(mixed, "stock", lambda: app.stock_cargo_orders(background=True))
                 windows.append(outcome if outcome is not None else {"error": "stocking did not complete"})
 
-            with ThreadPoolExecutor(5) as pool:
-                tasks = (loads, live, releases, booking, stock_window)
+            with ThreadPoolExecutor(args.humans + 4) as pool:
+                tasks = (*(lambda client=client: loads(client) for client in humans), live, releases, booking, stock_window)
                 futures = [pool.submit(work, barrier, task) for task in tasks]
                 for future in futures:
-                    future.result()
+                    try:
+                        future.result()
+                    except (AssertionError, sqlite3.Error) as error:
+                        errors[type(error).__name__] += 1
+                        error_details.append(str(error))
             # A queued departure owns its aircraft and freight. The next
             # window uses another tail and another AWB.
             frame = stock(app, 1, now=state["now"], origin=origin, destination=final, aircraft=AIRCRAFT)[0]
@@ -206,7 +229,9 @@ def run(args, data):
     wall = time.perf_counter() - elapsed
     return dict(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip(),
                 samples=results, mixed={name: distribution(values) for name, values in mixed.items()},
-                windows=windows, errors=errors, sqlite=trace.result()["operations"],
+                windows=windows, errors=errors, error_details=error_details,
+                sqlite=trace.result()["operations"], humans=args.humans, journal="wal" if args.wal else "default",
+                raw_mixed_ms=dict(mixed),
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 cpu_percent=round(100 * (time.process_time() - cpu) / wall, 2))
 
@@ -217,6 +242,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=12)
     parser.add_argument("--mixed-only", action="store_true", help="Repeat the mixed workload at full fixture size.")
+    parser.add_argument("--humans", type=int, default=1, choices=(1, 5, 10), help="Concurrent authenticated planning users.")
+    parser.add_argument("--operational-mix", action="store_true", help="Include Human and Otto automatic allocation and Otto opportunity reads.")
+    parser.add_argument("--wal", action="store_true", help="Use WAL on the isolated benchmark logbook.")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()
     if args.repeats < 1 or args.output.exists():
