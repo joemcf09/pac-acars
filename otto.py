@@ -1152,26 +1152,33 @@ def schedules_for(con, context, network, args, now):
                 r["mission"], search["type"], context, estimate, fleet=fleet))
             and (not date or network == "legacy" or r.get("scheduling_model") == "basic" or datetime.fromtimestamp(r["out"], timezone.utc).date().isoformat() == date)]
     page, size = page_args(args)
-    default_sort = "freight_lbs" if network == "legacy" else "out"
-    sort = args.get("sort") or default_sort
+    sort = args.get("sort") or "freight_lbs"
     if sort not in ("flight", "dep", "arr", "out", "block_min", "aircraft_count", "freight_lbs"):
         sort = "flight"
     ready = args.get("ready") == "1"
     freight = args.get("freight") in ("1", "all")
     freight_field = "station_freight_lbs" if args.get("freight") == "all" else "freight_lbs"
-    all_availability = ready or freight or sort in ("aircraft_count", "freight_lbs")
+    opportunities = bool(departure) and args.get("opportunities") == "1"
+    all_availability = opportunities or ready or freight or sort in ("aircraft_count", "freight_lbs")
     if all_availability:
-        add_availability(con, context, rows, now, search["type"], estimate, fleet)
+        add_availability(con, context, rows, now, search["type"], estimate, fleet, ready_only=ready)
         rows = [r for r in rows if (not ready or r["aircraft_count"]) and (not freight or r[freight_field])]
     rows.sort(key=lambda r: (r["flight"], r["dep"], r["arr"], r["id"]))
     rows.sort(key=lambda r: r.get(sort) or 0, reverse=args.get("dir", "desc" if sort == "freight_lbs" else "asc") == "desc")
+    if sort == "freight_lbs":
+        rows.sort(key=lambda r: r.get("freight_lbs") is None)
     total = len(rows)
     page = min(page, max(1, math.ceil(total / size)))
+    snapshot = rows if opportunities and total <= 200 else None
+    maximum = max((r.get("freight_lbs") or 0 for r in rows), default=0) if opportunities else None
     rows = rows[(page - 1) * size:page * size]
     if not all_availability:
         add_availability(con, context, rows, now, search["type"], estimate, fleet)
-    for row in rows:
+    for row in snapshot if snapshot is not None else rows:
         row.pop("mission")
+        if opportunities:
+            airport = context["AIRPORTS"].get(row["arr"], {})
+            row["destination_name"] = airport.get("city") or airport.get("name")
     origin = None
     if search["dep"] in context["AIRPORTS"]:
         rules = context["settings"]()
@@ -1179,10 +1186,16 @@ def schedules_for(con, context, network, args, now):
         stock = warehouses.station_inventory(con, config, now=now, unified=cargo_orders.enabled(rules),
                                              stations=(search["dep"],))
         origin = dict(stock[search["dep"]], name=context["AIRPORTS"][search["dep"]].get("name"))
-    return dict(schedules=rows, page=page, size=size, total=total, origin=origin)
+    result = dict(schedules=rows, page=page, size=size, total=total, origin=origin)
+    if opportunities:
+        result.update(calculated_at=now, max_freight_lbs=maximum)
+        if snapshot is not None:
+            result.pop("schedules")
+            result["opportunities"] = snapshot
+    return result
 
 
-def add_availability(con, context, rows, now, code_filter, estimate, fleet):
+def add_availability(con, context, rows, now, code_filter, estimate, fleet, *, ready_only=False):
     if not rows:
         return
     origins = encode(sorted({r["dep"] for r in rows}))
@@ -1226,6 +1239,7 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     reach = {}
     station_stock = {}
     rules = context["settings"]()
+    connections = None
     for row in rows:
         eligible, upcoming = [], 0
         for frame in frames.get(row["dep"], ()):
@@ -1242,17 +1256,29 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
         row["aircraft_count"] = len(eligible)
         row["aircraft_upcoming"] = upcoming
         row["eligible_types"] = sorted(set(eligible))
+        if ready_only and not eligible:
+            continue
         mission, unified = scheduled_cargo_offer(context, row["mission"], rules)
         if unified:
+            if connections is None:
+                connections = cargo_network.sector_connections(routes, cargo_network.revised_dispatch())
             key = (row["dep"], row["arr"], cargo_network.service_customer(row["mission"]))
             if key not in reach:
                 if row["dep"] not in station_stock:
                     station_stock[row["dep"]] = otto_cargo.available_stock(con, row["dep"], now, (held_ids, held_awbs))
                 items = otto_cargo.shipments(con, row["dep"], row["arr"], routes, now,
-                                             otto_cargo.ALL_AVAILABLE, mission=mission, stock=station_stock[row["dep"]])
-                reach[key] = (sum(item["gross_weight_lbs"] for item in items),
-                              sum(item["gross_weight_lbs"] for item in items if item["routing"]["route_compatible"]))
-            row["station_freight_lbs"], row["freight_lbs"] = reach[key]
+                                             otto_cargo.ALL_AVAILABLE, mission=mission, stock=station_stock[row["dep"]],
+                                             connections=connections)
+                breakdown = {}
+                for item in items:
+                    routing = item["routing"]
+                    kind = routing["classification"] if routing["route_compatible"] else "consolidation"
+                    breakdown[kind] = breakdown.get(kind, 0) + item["gross_weight_lbs"]
+                reach[key] = breakdown
+            breakdown = reach[key]
+            row["freight_breakdown"] = breakdown
+            row["station_freight_lbs"] = sum(breakdown.values())
+            row["freight_lbs"] = sum(weight for kind, weight in breakdown.items() if kind != "consolidation")
             row["consolidation_lbs"] = row["station_freight_lbs"] - row["freight_lbs"]
             continue
         weight = 0
@@ -1625,7 +1651,8 @@ def register(app, context, clock=None):
             if not policy(con)["enabled"]:
                 return jsonify(error="Otto is disabled in Feature Management."), 409
             network = dated.mode(con)["mode"]
-            return jsonify(network=network, **schedules_for(con, context, network, request.args, clock()))
+            return (jsonify(network=network, **schedules_for(con, context, network, request.args, clock())),
+                    200, {"Cache-Control": "private, no-store"})
 
     def warehouse_planning(con, rules, origin, destination):
         config = cargo_management.runtime(con, rules, cargo_orders.policy(rules))[0]
@@ -1732,6 +1759,8 @@ def register(app, context, clock=None):
                                   if unified and request.args.get("automatic") == "1" else [])
                     return jsonify(automatic_cargo_ids=[item["id"] for item in suggestion],
                                    block_min=block, estimated_in=departure + block * 60,
+                                   planning_method=nav["method"], planning_source=nav.get("provenance"),
+                                   estimated_fallback=planning.get("planning_method") == "auto" and nav["method"] == "estimated",
                                    room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
                                    fuel=plan["fuel"], location=frame["location"],
                                    onboard_fuel_lbs=fob, fuel_reason=reason, zone=zone,

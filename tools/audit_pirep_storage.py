@@ -40,6 +40,9 @@ def summary(report):
     print(f'{totals.get("scanned", 0):,} of {report["total"]:,} PIREPs scanned')
     print(f'{pages["allocated_bytes"]:,} allocated bytes, {pages["reusable_bytes"]:,} reusable bytes')
     print(f'{totals.get("inline_bytes", 0):,} inline bytes, {totals.get("compressed_bytes", 0):,} compressed recorder bytes')
+    for component, data in sorted(report["evidence"].items()):
+        print(f'{component}: {data["documents"]:,} documents, {data["logical_bytes"]:,} logical bytes, '
+              f'{data["compressed_bytes"]:,} compressed payload bytes')
     print(f'{totals.get("compact_savings", 0):,} inline JSON whitespace bytes removable losslessly')
     for scope in ("top", "nested"):
         print(f"\n{scope.capitalize()} fields by logical value bytes")

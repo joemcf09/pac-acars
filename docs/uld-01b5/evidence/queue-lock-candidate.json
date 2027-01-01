@@ -1,0 +1,12 @@
+{
+  "revision": "70694d91f4a556e5d5abf28cc5208e2bbfb74fd0",
+  "busy_status": 503,
+  "busy_body": {
+    "error": "Otto queue is temporarily busy. Resubmit this request."
+  },
+  "retry_after": null,
+  "busy_ms": 1526.7,
+  "queued_once": true,
+  "released_once": true,
+  "reviewed_awbs": 1
+}

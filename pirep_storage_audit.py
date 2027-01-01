@@ -15,6 +15,7 @@ import time
 import zlib
 
 from backup_inventory import backup_inventory, size
+import pirep_documents as documents
 import pirep_telemetry as telemetry
 
 MAX_ROWS = 100_000
@@ -74,7 +75,7 @@ def measure_pages(con):
 
 def object_pages(con):
     objects = con.execute("""SELECT name,type,tbl_name FROM sqlite_schema
-        WHERE tbl_name IN ('pireps','pirep_telemetry') AND type IN ('table','index') ORDER BY name""").fetchall()
+        WHERE tbl_name IN ('pireps','pirep_telemetry','pirep_documents') AND type IN ('table','index') ORDER BY name""").fetchall()
     if not objects:
         return None
     params = ",".join("?" for _ in objects)
@@ -226,6 +227,7 @@ def audit(path, *, cuts=None, deadline=None, progress=lambda done, total: None, 
     top, nested = Fields(MAX_FIELDS), Fields(MAX_NESTED)
     duplicates = Duplicates()
     totals, errors, categories = Counter(), Counter(), Counter()
+    evidence = defaultdict(Counter)
     cohort_sizes = defaultdict(lambda: array("Q"))
     cohort_hours = Counter()
     largest = []
@@ -267,10 +269,19 @@ def audit(path, *, cuts=None, deadline=None, progress=lambda done, total: None, 
             totals["inline_bytes"] += inline_size
             for name, length in zip(columns, row[15:]):
                 column_bytes[name] += length
-            stored = sum(row[15:]) + (payload_size or 0)
+            documents_for_row = documents.rows(con, number) if "pirep_documents" in tables else []
+            document_bytes = 0
+            for evidence_row in documents_for_row:
+                component = evidence_row["component"]
+                kind = evidence[component if component in documents.COMPONENTS else "other"]
+                kind.update(documents=1, logical_bytes=evidence_row["raw_bytes"],
+                            compressed_bytes=evidence_row["stored_bytes"])
+                document_bytes += evidence_row["stored_bytes"]
+            compressed = (payload_size or 0) + document_bytes
+            stored = sum(row[15:]) + compressed
             totals["compressed_bytes"] += payload_size or 0
             totals["separated"] += version is not None
-            entry = (stored, record, inline_size, payload_size or 0, number if private_ids else record)
+            entry = (stored, record, inline_size, compressed, number if private_ids else record)
             if len(largest) < 20:
                 heapq.heappush(largest, entry)
             elif entry > largest[0]:
@@ -305,9 +316,18 @@ def audit(path, *, cuts=None, deadline=None, progress=lambda done, total: None, 
                     errors["malformed_" + label] += 1
                     totals["unclassified_bytes"] += len(raw)
                     continue
-                members.update(fields)
                 if label == "inline":
                     totals["compact_savings"] += len(raw) - len(compact_tokens(document).encode())
+                    if documents_for_row or documents.MARKER in fields:
+                        try:
+                            fields = documents.restore_fields(fields, documents_for_row)
+                        except documents.Unreadable:
+                            errors["unreadable_documents"] += 1
+                            fields.pop(documents.MARKER, None)
+                        else:
+                            raw = telemetry.document(fields).encode()
+                    totals["logical_inline_bytes"] += len(raw)
+                members.update(fields)
                 for key, token in fields.items():
                     value = token.encode()
                     field = key_label(key)
@@ -369,8 +389,11 @@ def audit(path, *, cuts=None, deadline=None, progress=lambda done, total: None, 
         if "pirep_telemetry" in tables:
             errors["orphan_recorder"] = con.execute("""SELECT COUNT(*) FROM pirep_telemetry t
                 WHERE NOT EXISTS(SELECT 1 FROM pireps p WHERE p.id=t.pirep_id)""").fetchone()[0]
+        if "pirep_documents" in tables:
+            errors["orphan_documents"] = con.execute("""SELECT COUNT(*) FROM pirep_documents d
+                WHERE NOT EXISTS(SELECT 1 FROM pireps p WHERE p.id=d.pirep_id)""").fetchone()[0]
     progress(totals["scanned"], total)
-    denominator = totals["inline_bytes"] + totals["decoded_bytes"]
+    denominator = totals["logical_inline_bytes"] + totals["decoded_bytes"]
     cohorts = {}
     for label, values in sorted(cohort_sizes.items()):
         row = distribution(values)
@@ -380,6 +403,7 @@ def audit(path, *, cuts=None, deadline=None, progress=lambda done, total: None, 
     return dict(captured_at=captured, total=total, complete=totals["scanned"] == total, cuts=cuts,
                 files=files, pages=pages, objects=objects, totals=dict(totals), columns=column_bytes,
                 errors=dict(+errors), categories=dict(categories.most_common()), top=top.rows(denominator),
+                evidence={kind: dict(counts) for kind, counts in evidence.items()},
                 nested=nested.rows(denominator), field_limits={"top": dict(top.unclassified), "nested": dict(nested.unclassified)},
                 duplicate_estimate=dict(duplicates.repeats) | {
                     "untracked": duplicates.untracked,

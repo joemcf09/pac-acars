@@ -1,0 +1,11 @@
+Running 7 test files (2 at a time, then 0 on their own)
+
+  ok   test_background_worker_health (8.4 s)
+  ok   test_cargo_background (32.3 s)
+  ok   test_otto_queue (41.1 s)
+  ok   test_planned_admission (72.5 s)
+  ok   test_stock_diagnostics (72.7 s)
+  ok   test_uld_01b2 (26.8 s)
+  ok   test_uld_01b2_trials (97.0 s)
+
+7 of 7 test files passed. All green.

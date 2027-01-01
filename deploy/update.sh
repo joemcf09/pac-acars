@@ -68,6 +68,7 @@ fi
 log "dependencies installed"
 
 step 4 "Switching to the new release"
+require_pirep_document_reader "$NEW" || die "PIREP document downgrade blocked. See docs/adm-03b/README.md."
 # remember where to fall back to, then flip atomically
 if [ -n "$PREV_AT_START" ]; then set_link "$PREVIOUS_LINK" "$PREV_AT_START"; fi
 set_link "$CURRENT_LINK" "$NEW"
@@ -103,6 +104,10 @@ if [ -z "$PREV_AT_START" ]; then
 fi
 
 printf '\n  The new release did not pass the health check. Rolling back automatically...\n' >&2
+if ! require_pirep_document_reader "$PREV_AT_START"; then
+  svc_stop || log "could not stop the service (it may already be down)"
+  die "The previous release cannot read the PIREP documents. Resolve recovery before switching releases."
+fi
 set_link "$CURRENT_LINK" "$PREV_AT_START"
 log "current -> $(basename "$PREV_AT_START") (rolled back)"
 svc_restart || log "the restart command reported failure; verifying health anyway"

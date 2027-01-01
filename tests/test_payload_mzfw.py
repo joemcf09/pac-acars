@@ -50,6 +50,7 @@ if route.get("payload_lbs", 0) > mzfw - 87400:
 # Rayman's PMDG 737-800BCF: about 4,500 lb heavier empty than SimBrief's generic 737-800. Once a pilot has 3 plans on
 # a type, the load sheet weighs the aircraft as their own SimBrief airframe does.
 import json, time  # noqa: E402
+from statistics import median  # noqa: E402
 A._DOW_CACHE.clear()
 with A.db() as con:
     for i in range(6):   # the fleet: generic airframes at 87,400 lb
@@ -67,6 +68,36 @@ z2 = next(x for x in r2["checks"] if x["code"] == "MZFW")
 check("the signed-in PMDG pilot's load sheet uses 91,900 lb and stays under MZFW", r2["loadsheet"]["dow"] == 91900 and z2["ok"] and r2["dow_source"].get("mine"), (r2["loadsheet"]["dow"], z2, r2["dow_source"]))
 if route.get("payload_lbs", 0) > mzfw - 91900:
     check("so the load is cut to what the PMDG can take", r2["weight_cap"]["lbs"] == (mzfw - 91900) // 100 * 100 and r2["weight_cap"]["mine"], r2.get("weight_cap"))
+
+with A.db() as con:
+    con.execute("SAVEPOINT dow_history")
+    con.execute("DELETE FROM pireps WHERE aircraft=?", (CODE,))
+    for index in range(70):
+        weight = 88000 + index * 50 if index < 45 else 0
+        con.execute("""INSERT INTO pireps (aircraft, filed_at, demo, review_status, detail) VALUES (?, ?, 0, ?, ?)""",
+                    (CODE, index, "Accepted" if index % 2 else "Pending",
+                     json.dumps({"ofp": {"zfw_lbs": weight, "payload_lbs": 0}})))
+    con.execute("INSERT INTO pireps (aircraft, filed_at, demo, detail) VALUES (?, 80, 1, 'legacy bad JSON')", (CODE,))
+
+    def legacy_weight():
+        rows = con.execute("""SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw
+            FROM pireps WHERE id IN (SELECT id FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL
+                ORDER BY filed_at DESC LIMIT 60) ORDER BY filed_at DESC""", (CODE,)).fetchall()
+        weights = [row["zfw"] for row in rows if row["zfw"]][:25]
+        return {"dow": round(median(weights)), "flights": len(weights), "mine": False}
+
+    for case in ("distinct dates", "cutoff tie", "tied valid weights", "null dates"):
+        if case == "cutoff tie":
+            con.execute("UPDATE pireps SET filed_at=10 WHERE aircraft=? AND filed_at IN (9,10)", (CODE,))
+        elif case == "tied valid weights":
+            con.execute("UPDATE pireps SET filed_at=30 WHERE aircraft=? AND filed_at BETWEEN 20 AND 34", (CODE,))
+        elif case == "null dates":
+            con.execute("UPDATE pireps SET filed_at=NULL WHERE aircraft=? AND filed_at>50", (CODE,))
+        expected = legacy_weight()
+        actual = A._learned_dow(CODE, "", con=con, fresh=True)
+        check(f"fleet DOW preserves its historical cutoff with {case}", actual == expected, (actual, expected))
+    con.execute("ROLLBACK TO dow_history")
+    con.execute("RELEASE dow_history")
 
 # the suggested cruise level comes down with weight (his FL370 at about 163,000 lb gave him the stick shaker)
 fl_heavy, why = A.suggest_cruise(CODE, 1305, 120, 162800)

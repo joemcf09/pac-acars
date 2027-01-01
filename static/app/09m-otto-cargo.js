@@ -23,12 +23,12 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   const options = (values) => values.map(([value, label]) =>
     `<option value="${esc(value)}">${esc(label)}</option>`).join("");
   const destinations = [...new Set(choices.cargo.map(item => item.destination))].sort();
-  host.innerHTML = `<div class="staff-page-bar otto-cargo-heading"><h4>Cargo Transfer</h4>
-    <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
-      <option value="all">All available cargo</option></select></label></div>
+  host.innerHTML = `<div class="staff-page-bar otto-cargo-heading"><h4>Cargo Selection</h4></div>
     <p class="muted" data-cargo-selection></p>
     <div data-cargo-exclusions>${cargoExclusionDetails(choices.cargo_manifest_exclusions)}</div>
     <div class="staff-filters ops-filters otto-cargo-primary-filters">
+      <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
+        <option value="all">All available cargo</option></select></label>
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>
     </div><details class="ops-details otto-cargo-secondary"><summary>More cargo filters</summary>
@@ -76,6 +76,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   const stationStock = totals(items);
   const compatible = items.filter(item => item.routing?.route_compatible);
   const eligible = {count:compatible.length, ...totals(compatible)};
+  get("[data-cargo-selection]").textContent =
+    `Route-compatible · ${fmt(eligible.count)} AWBs · ${ottoPounds(eligible.pounds)}. Eligible station inventory · ${fmt(items.length)} AWBs · ${ottoPounds(stationStock.pounds)}.`;
   const limitMessage = (count, pounds, cubic, limits) => count > 100 ? "Select at most 100 AWBs." :
     limits.room != null && pounds > limits.room ? "Selected freight exceeds the payload limit." :
     limits.volume && cubic > limits.volume + .01 ? "Selected freight exceeds the volume limit." : "";
@@ -83,7 +85,6 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   function update() {
     const load = selected(), limits = getLimits();
     const {pounds, cubic} = totals(load);
-    get("[data-cargo-selection]").textContent = `${fmt(load.length)} selected AWBs · ${ottoPounds(pounds)} selected · ${fmt(items.length)} eligible at station · ${ottoPounds(stationStock.pounds)}`;
     const matchingSelected = matches.reduce((sum, item) => sum + Number(picked.has(item.id)), 0);
     const hidden = load.length - matchingSelected;
     const hint = get("[data-cargo-hidden]");
@@ -266,24 +267,26 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
   const deckLabel = ({used,total}) => `${used} occupied / ${total-used} available`;
   const consolidation = sheet.consolidation;
   const formattedCube = available_volume_m3 != null && volume_m3 != null
-    ? `${ottoLoadDecimal.format(volume_m3)} / ${ottoLoadDecimal.format(available_volume_m3)} m³ · ${ottoLoadDecimal.format(volume_m3/available_volume_m3*100)}%` : "Unavailable";
+    ? `${ottoLoadDecimal.format(volume_m3)} / ${ottoLoadDecimal.format(available_volume_m3)} m³` : "Unavailable";
   return `<h5>Payload and loading capacity</h5>
-    ${ottoDefinition([["AWBs", fmt(sheet.shipments.length)], ["Pieces", totals.pieces == null ? "—" : fmt(totals.pieces)],
-      ["Net freight", ottoPounds(totals.weight_lbs)], ["ULD tare", totals.uld_tare_lbs == null ? null : ottoPounds(totals.uld_tare_lbs)],
-      ["Loaded payload", ottoPounds(totals.loaded_payload_lbs ?? totals.weight_lbs)], ["Maximum allowable payload", ottoPounds(room_lbs)],
+    ${ottoDefinition([["Pieces", totals.pieces == null ? "—" : fmt(totals.pieces)],
+      ["ULD tare", totals.uld_tare_lbs == null ? null : ottoPounds(totals.uld_tare_lbs)],
+      ...(!editable ? [["AWBs", fmt(sheet.shipments.length)], ["Net freight", ottoPounds(totals.weight_lbs)],
+        ["Loaded payload", ottoPounds(totals.loaded_payload_lbs ?? totals.weight_lbs)],
+        ["Maximum allowable payload", ottoPounds(room_lbs)], ["Unused weight allowance", ottoPounds(remaining)]] : []),
       ...(sheet.cargo_weights?.chargeable_kg == null ? [] : [["Commercial chargeable weight", preciseCube.format(sheet.cargo_weights.chargeable_kg) + " kg"]]),
-      ["Unused weight allowance", ottoPounds(remaining)], ["Cargo volume", formattedCube],
-      ["Main deck", main ? `${deckLabel(main)} · ${ottoPounds(totals.loaded_main_lbs ?? totals.main_lbs)}` : null],
-      ["Lower deck", lower ? `${deckLabel(lower)} · ${ottoPounds(totals.loaded_lower_lbs ?? totals.lower_lbs)}` : null],
-      ...(consolidation ? [["ULD positions", `${consolidation.occupied} occupied / ${consolidation.available} empty`],
+      ["Cargo volume", formattedCube],
+      ["Main deck", main ? `${editable ? "" : deckLabel(main) + " · "}${ottoPounds(totals.loaded_main_lbs ?? totals.main_lbs)}` : null],
+      ["Lower deck", lower ? `${editable ? "" : deckLabel(lower) + " · "}${ottoPounds(totals.loaded_lower_lbs ?? totals.lower_lbs)}` : null],
+      ...(!editable && consolidation ? [["ULD positions", `${consolidation.occupied} occupied / ${consolidation.available} empty`],
         ["Compatible space in occupied positions", `${preciseCube.format(consolidation.compatible_lbs)} lb · ${preciseCube.format(consolidation.compatible_m3)} m³`]] : []),
-      ...(note ? [["Position occupancy", note]] : []),
+      ...(!editable && note ? [["Position occupancy", note]] : []),
       ["Main deck structural limit", sheet.main_deck_limit_lbs == null ? null : ottoPounds(sheet.main_deck_limit_lbs)],
-      ...(constraint ? [["Limiting constraint", constraint]] : [])])}
-    <div class="otto-utilization-grid">
+      ...(!editable && constraint ? [["Limiting constraint", constraint]] : [])])}
+    ${editable ? "" : `<div class="otto-utilization-grid">
       ${ottoUtilization("Payload utilization", totals.loaded_payload_lbs ?? totals.weight_lbs, room_lbs)}
       ${ottoUtilization("Volume utilization", volume_m3, available_volume_m3)}
-    </div>
+    </div>`}
     ${cargoLoadingBrief(sheet.loading_brief)}
     ${deck ? `<div class="ls-deck otto-load-deck"><div class="ls-deck-scroll">
         ${deckRow(deck.main, byPos, deck.cap, "MAIN", limits, true)}
@@ -302,7 +305,7 @@ function ottoLoadDeck(sheet, selectedPos = "", editable = false) {
         ["Landing CG", figures.mac_ldw + "% MAC"], ["Take-off trim", figures.trim]]) +
         (balance.warnings?.length ? `<ul class="notice">${balance.warnings.map(warning => `<li>${esc(warning)}</li>`).join("")}</ul>` : "") :
         '<p class="muted">Aircraft balance is unavailable for this load.</p>'}
-      <p class="muted">PAC checks modeled position weights and cargo volume. Individual piece dimensions and door clearance are unavailable.</p>` :
+      <p class="muted">PAC checks modeled position weights, cargo volume and retained verified dimensions. Check the actual equipment envelope and restraint for individual pieces.</p>` :
       '<p class="muted">Structural and balance figures were not saved with this release.</p>'}`;
 }
 

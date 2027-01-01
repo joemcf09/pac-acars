@@ -13,6 +13,7 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 import database_maintenance as maintenance
+import pirep_documents as documents
 from maintenance_lock import Busy, hold, workspace
 
 
@@ -32,6 +33,8 @@ def validate(control, live, db):
     receipt = maintenance.fresh_backup(control, db)
     if maintenance.migration(live)["state"] in ("migrating", "restoring"):
         raise maintenance.Rejected("Complete the active telemetry operation first.")
+    if documents.conversion_pending(live):
+        raise maintenance.Rejected("Finish the PIREP document conversion or re-inline before compaction.")
     sizes = maintenance.storage(live, db)
     if not sizes["recoverable"]:
         raise maintenance.Rejected("SQLite no longer reports recoverable pages.")

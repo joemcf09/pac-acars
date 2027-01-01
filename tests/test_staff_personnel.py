@@ -23,6 +23,7 @@ import company
 import staff_capabilities
 import staff_roles
 import va
+import pirep_documents
 
 API = "/api/staff/personnel"
 PASSWORD = "Synthetic-Personnel-Audit"
@@ -40,15 +41,15 @@ with closing(A.db()) as con, con:
         if permission:
             company.assign(con, pid, permission)
     subjects = dict(con.execute("SELECT pilot_id,subject FROM shop_subject"))
-    detail = json.dumps({"v":2,"events":[{"t":now-100,"text":"Fictional ACARS event"}],
+    detail = {"v":2,"events":[{"t":now-100,"text":"Fictional ACARS event"}],
         "oooi":{"out":now-500,"off":now-450,"on":now-100,"in":now-55},"track":[[39,-85],[30,-82]],
-        "breakdown":[["Synthetic delay",-4]],"ofp":{"route":"SYNTHETIC ROUTE","secret":"private"},
+        "breakdown":[["Synthetic delay",-4]],"ofp":{"route":"SYNTHETIC ROUTE","secret":"private", "briefing":"Synthetic route advisory " * 130},
         "dispatch":{"shipments":[{"awb":"901-10000123","gross_weight_lbs":900,"description":"Synthetic boxes"}]},
-        "economics":{"fuel_cost":18,"revenue":1234,"costs":152},"reviewed_by":"PAC0001"})
+        "economics":{"fuel_cost":18,"revenue":1234,"costs":152},"reviewed_by":"PAC0001"}
     accepted = con.execute("""INSERT INTO pireps(pilot_id,filed_at,flight_number,dep,arr,aircraft,registration,review_status,
          block_min,payload_lbs,score,source,detail,demo,review_note,reviewed_at)
          VALUES('PAC0005',?,'PAC7400','KCVG','KMIA','A306F','PACMX1','Accepted',120,900,96,'X-Plane',?,0,'Synthetic private note',?)""",
-         (now, detail, now)).lastrowid
+         (now, json.dumps(detail), now)).lastrowid
     con.executemany("""INSERT INTO pireps(pilot_id,filed_at,flight_number,dep,arr,aircraft,review_status,block_min,score,source,detail,demo)
          VALUES('PAC0005',?,'PAC7500','KCVG','LEMD','B77LF',?,90,90,?,'{}',?)""",
          [(now-i*86400, "Pending" if i % 2 else "Rejected", "Manual" if i % 2 else "MSFS", int(i == 30))
@@ -119,9 +120,16 @@ assert get(owner, record + "/flights?status=Rejected&direction=asc&sort=filed_at
 get(owner, record + "/flights?start=invalid", 400)
 
 audit_path = record + f"/flights/{accepted}"
+inline_audit = get(owner, audit_path)
+with closing(A.db()) as con, con:
+    packed, payloads = pirep_documents.prepare_filing(detail)
+    assert "ofp" in payloads
+    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(detail | packed), accepted))
+    pirep_documents.store(con, accepted, payloads)
 with closing(A.db()) as con:
     before = [tuple(row) for row in con.execute("SELECT * FROM pireps WHERE id=?", (accepted,))]
 report = get(owner, audit_path)
+assert report == inline_audit
 assert report["review_note"] == "Synthetic private note" and report["reviewer"] == "PAC0001"
 assert report["financial"]["fuel_cost"] == 18 and report["compensation"][0]["amount"] == 48.5
 assert report["manifest"][0]["awb"] == "901-10000123"

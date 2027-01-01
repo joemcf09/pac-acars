@@ -78,6 +78,7 @@ CATEGORIES = (
     (("cargo_movements",), "Cargo movement history"),
     (("bookings", "manual_pirep_booking"), "Manifests"),
     (("pirep_telemetry",), "PIREP telemetry"),
+    (("pirep_document",), "PIREP documents"),
     (("pireps", "pirep_", "manual_pirep"), "Human flights and PIREPs"),
     (("acars_",), "ACARS tracking and checkpoints"),
     (("otto_",), "Otto operations"),

@@ -17,6 +17,7 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cargo_manifest
+import electronics_classification
 import uld_load
 from diagnostic_backups import TITLE
 from tools import cargo_capacity_baseline as baseline
@@ -34,6 +35,7 @@ def source_evidence(item, groups):
                      "shc": sorted(codes), "group_shc": group.get("shc"), "dg": group.get("dg_entry"),
                      "packaging_state": group.get("packaging_state"), "indivisible": group.get("indivisible"),
                      "verified_dimensions_cm": group.get("verified_piece_dimensions_cm"),
+                     "electronics_classification": group.get("electronics_classification"),
                      "consolidation_restriction": reason})
     return rows
 
@@ -49,6 +51,36 @@ def classification(codes, entries, commodity):
     if codes & (uld_load.DG_REVIEW_CODES | {"Other", "UNVERIFIED"}) or entries or not codes:
         return "classification_unverified"
     return "no_dg_evidence_in_export"
+
+
+def electronics_review(commodity, data, sources, codes, declarations, flags):
+    provenance = data.get("electronics_classification")
+    group_provenance = [s["electronics_classification"] for s in sources]
+    if (not provenance and commodity not in electronics_classification.ITEM_VARIANTS
+            and data.get("commodity_id") not in {"electronics", "telecom", "servers", "semis", "fab_tools", "batteries"}
+            and not any(group_provenance)):
+        return None
+    un = {entry.get("un") for entry in declarations}
+    section = {entry.get("section") for entry in declarations}
+    instructions = {str(entry.get("packing_instruction", "")).removeprefix("PI ") for entry in declarations}
+    if {"ELI", "RLI"} <= codes and "UN3481" in un:
+        finding = "legacy_broad_template_signature"
+    elif not provenance and codes & {"ELI", "RLI", "VAL"}:
+        finding = "historical_handling_review"
+    else:
+        finding = "recorded_classification"
+    candidate = None
+    # A contradictory waybill or an incomplete source group never clears itself.
+    if declarations and all(entry.get("net") for entry in declarations) and not flags["external"]:
+        if un == {"UN3481"} and instructions <= {"966", "967"} and section == {"II"}:
+            candidate = "ELI documented for owner review"
+        elif un == {"UN3481"} and instructions <= {"966", "967"} and section == {"I"}:
+            candidate = "RLI documented for owner review"
+        elif un == {"UN3480"} and instructions == {"965"} and section <= {"IA", "IB"}:
+            candidate = "RLI recorded for standalone batteries"
+    review_required = (finding != "recorded_classification" or not provenance
+                       or provenance.get("battery") not in {"none", "standalone_declared"})
+    return dict(finding=finding, provenance=provenance, candidate=candidate, owner_review_required=review_required)
 
 
 def route_evidence(published, station, unload, final, data):
@@ -130,6 +162,7 @@ def review(con, captured_at, network, station, destination):
                             chargeable_kg=row["chargeable_weight_kg"], illustrative_dimensions_cm=doc.get("dims"),
                             shipper_packaging=doc.get("packaging"), packaging_state=data.get("packaging_state"),
                             shc=sorted(codes), dg=data.get("dg_entry"), dg_evidence=classification(codes, entries, commodity),
+                            electronics_review=electronics_review(commodity, data, sources, codes, entries, flags),
                             consolidation=eligible, integrity=integrity, source_groups=sources))
     assert register["awbs"] == sum(statuses.values()) == sum(r["ledger_station"] == station for r in records)
     assert on_hand["awbs"] == sum(r["on_hand"] for r in records)

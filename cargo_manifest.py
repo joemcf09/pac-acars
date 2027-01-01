@@ -3,6 +3,7 @@
 from decimal import Decimal
 import math
 
+from electronics_classification import VARIANTS
 
 def weight(value):
     """Interpret stored JSON/SQLite quantities as decimal pounds, without per-unit rounding."""
@@ -22,7 +23,12 @@ def total(values):
 def handling_document(data):
     """Expose the operational handling fields from the retained AWB."""
     doc = data.get("awb_doc") or {}
-    return {name: doc[name] for name in ("temp", "handling_info") if isinstance(doc.get(name), str) and doc[name]}
+    result = {name: doc[name] for name in ("temp", "handling_info") if isinstance(doc.get(name), str) and doc[name]}
+    classification = data.get("electronics_classification")
+    if isinstance(classification, dict) and isinstance(classification.get("variant"), str):
+        if profile := VARIANTS.get(classification["variant"]):
+            result["electronics"] = profile[0]
+    return result
 
 
 def load_weights(manifest, commercial=None):

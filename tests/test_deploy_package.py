@@ -52,7 +52,8 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     with ZipFile(archive) as package:
         for rel in ("database_provider.py", "planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
                     "planning_projection.py", "planning_snapshots.py", "static/app/09-planning-api.js",
-                    "contracts/pac-planning/v1/openapi.json"):
+                    "contracts/pac-planning/v1/openapi.json", "pirep_documents.py", "tools/migrate_pirep_telemetry.py",
+                    "static/app/09-pirep-storage.js", "deploy/rollback.sh"):
             assert "pac-acars/" + rel in package.namelist()
         package.extractall(tmp_path)
     release = tmp_path / "pac-acars"
@@ -65,6 +66,8 @@ import hashlib
 import app, uld_load
 assert app.PUBLIC_MODE and uld_load.profile('MD11F')
 assert app.database_provider.BACKEND == 'sqlite'
+with app.db() as con:
+    assert not app.pirep_documents.enabled(con) and app.pirep_documents.verify(con) == 0
 assert app.app.test_client().get('/up', base_url='https://pac.invalid').status_code == 200
 assert hashlib.sha256(app.planning_api.CONTRACT_FILE.read_bytes()).hexdigest() == app.planning_api.CONTRACT_SHA256
 assert app.app.test_client().get('/api/planning/v1/manifest', base_url='https://pac.invalid').status_code == 401

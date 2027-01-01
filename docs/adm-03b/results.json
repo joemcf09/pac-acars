@@ -1,0 +1,2577 @@
+{
+  "alias_sample": {
+    "aliased_reports": 65,
+    "duplicate_complete_payload_bytes": 0,
+    "estimated_extra_alias_bytes": 2742115,
+    "identical_signed_current_ofp": 45,
+    "largest_signed_dispatch_bytes": 1907503,
+    "levels": {
+      "1": {
+        "compress_ms": {
+          "p50": 1.1,
+          "p95": 3.03
+        },
+        "stored": 6667099
+      },
+      "3": {
+        "compress_ms": {
+          "p50": 1.59,
+          "p95": 5.8
+        },
+        "stored": 5896708
+      },
+      "6": {
+        "compress_ms": {
+          "p50": 4.22,
+          "p95": 23.74
+        },
+        "stored": 5130157
+      },
+      "9": {
+        "compress_ms": {
+          "p50": 7.77,
+          "p95": 42.2
+        },
+        "stored": 4869004
+      }
+    },
+    "raw_bytes": 41565049,
+    "same_record_repeated_raw_bytes": 19699978
+  },
+  "matched_runs": [
+    {
+      "after_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 16384,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 77824,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 12288,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 34787328,
+            "name": "pirep_documents",
+            "overflow_bytes": 32145408,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 6361088,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 4976640,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 6963200,
+            "name": "pireps",
+            "overflow_bytes": 5246976,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 51081216,
+          "active_pages": 12471,
+          "allocated_bytes": 51081216,
+          "page_count": 12471,
+          "page_size": 4096,
+          "reusable_bytes": 0,
+          "reusable_pages": 0
+        },
+        "physical": 51085312
+      },
+      "backup_bytes": 41874914,
+      "backup_seconds": 3.89,
+      "baseline": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 16384,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 77824,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 12288,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pirep_documents",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 6361088,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 4976640,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 244719616,
+            "name": "pireps",
+            "overflow_bytes": 243093504,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 254042112,
+          "active_pages": 62022,
+          "allocated_bytes": 255922176,
+          "page_count": 62481,
+          "page_size": 4096,
+          "reusable_bytes": 1880064,
+          "reusable_pages": 459
+        },
+        "physical": 255926272
+      },
+      "before_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 16384,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 77824,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 12288,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 34787328,
+            "name": "pirep_documents",
+            "overflow_bytes": 32145408,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 6361088,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 4976640,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 7237632,
+            "name": "pireps",
+            "overflow_bytes": 5246976,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 20480,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 51363840,
+          "active_pages": 12540,
+          "allocated_bytes": 256917504,
+          "page_count": 62724,
+          "page_size": 4096,
+          "reusable_bytes": 205553664,
+          "reusable_pages": 50184
+        },
+        "physical": 256921600
+      },
+      "compact_seconds": 2.4,
+      "compression": [
+        {
+          "component": "dispatch",
+          "compressed_bytes": 21357631,
+          "documents": 521,
+          "logical_bytes": 151288145
+        },
+        {
+          "component": "ofp",
+          "compressed_bytes": 12639855,
+          "documents": 486,
+          "logical_bytes": 86310078
+        }
+      ],
+      "conversion_seconds": 6.73,
+      "cpu_seconds": 43.4,
+      "inline_bytes": 243957703,
+      "inline_timing": {
+        "detail_ms": {
+          "p50": 2.73,
+          "p95": 7.45
+        },
+        "file_ms": {
+          "p50": 3.52,
+          "p95": 8.6
+        },
+        "listing_ms": {
+          "p50": 0.03,
+          "p95": 0.08
+        }
+      },
+      "optimized_backup_bytes": 40544046,
+      "optimized_backup_seconds": 1.75,
+      "optimized_timing": {
+        "detail_ms": {
+          "p50": 7.84,
+          "p95": 16.44
+        },
+        "file_ms": {
+          "p50": 11.85,
+          "p95": 25.48
+        },
+        "listing_ms": {
+          "p50": 0.08,
+          "p95": 0.18
+        }
+      },
+      "peak_rss_kib": 202508,
+      "peak_wal_bytes": 6208872,
+      "reconciliation": "exact",
+      "rows": 608,
+      "sample_codecs": {
+        "duplicate_complete_payload_bytes": 0,
+        "estimated_extra_alias_bytes": 1607434,
+        "largest_signed_dispatch_bytes": 1907503,
+        "levels": {
+          "1": {
+            "compress_ms": {
+              "p50": 0.94,
+              "p95": 2.3
+            },
+            "stored": 6667099
+          },
+          "3": {
+            "compress_ms": {
+              "p50": 1.36,
+              "p95": 3.4
+            },
+            "stored": 5896708
+          },
+          "6": {
+            "compress_ms": {
+              "p50": 3.74,
+              "p95": 8.64
+            },
+            "stored": 5130157
+          },
+          "9": {
+            "compress_ms": {
+              "p50": 7.25,
+              "p95": 17.53
+            },
+            "stored": 4869004
+          }
+        },
+        "raw_bytes": 41565049,
+        "same_record_briefing_raw_bytes": 11725007
+      },
+      "stage": "passed",
+      "state": {
+        "after_bytes": 40210312,
+        "before_bytes": 243765886,
+        "end_id": 608,
+        "generation": 1,
+        "id": 1,
+        "last_id": 608,
+        "moved": 590,
+        "processed": 608,
+        "skipped": 0,
+        "state": "complete"
+      },
+      "target_mib": 250,
+      "wall_seconds": 44.37,
+      "writer_calls": 412,
+      "writer_errors": [],
+      "writer_ms": {
+        "p50": 1.01,
+        "p95": 9.35
+      }
+    },
+    {
+      "after_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 32768,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 155648,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 16384,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 32768,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 66961408,
+            "name": "pirep_documents",
+            "overflow_bytes": 61825024,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 12423168,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 9793536,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 13492224,
+            "name": "pireps",
+            "overflow_bytes": 10223616,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 32768,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 96296960,
+          "active_pages": 23510,
+          "allocated_bytes": 96296960,
+          "page_count": 23510,
+          "page_size": 4096,
+          "reusable_bytes": 0,
+          "reusable_pages": 0
+        },
+        "physical": 96301056
+      },
+      "backup_bytes": 80550846,
+      "backup_seconds": 7.22,
+      "baseline": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 49152,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 155648,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 49152,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 49152,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 16384,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 32768,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pirep_documents",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 12423168,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 9793536,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 470605824,
+            "name": "pireps",
+            "overflow_bytes": 467488768,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 486445056,
+          "active_pages": 118761,
+          "allocated_bytes": 488947712,
+          "page_count": 119372,
+          "page_size": 4096,
+          "reusable_bytes": 2502656,
+          "reusable_pages": 611
+        },
+        "physical": 488951808
+      },
+      "before_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 24576,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 49152,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 159744,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 49152,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 49152,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 16384,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 32768,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 66961408,
+            "name": "pirep_documents",
+            "overflow_bytes": 61825024,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 12423168,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 9793536,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 14036992,
+            "name": "pireps",
+            "overflow_bytes": 10223616,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 36864,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 96874496,
+          "active_pages": 23651,
+          "allocated_bytes": 489324544,
+          "page_count": 119464,
+          "page_size": 4096,
+          "reusable_bytes": 392450048,
+          "reusable_pages": 95813
+        },
+        "physical": 489328640
+      },
+      "compact_seconds": 3.15,
+      "compression": [
+        {
+          "component": "dispatch",
+          "compressed_bytes": 41009608,
+          "documents": 1014,
+          "logical_bytes": 290124223
+        },
+        {
+          "component": "ofp",
+          "compressed_bytes": 24432838,
+          "documents": 947,
+          "logical_bytes": 166667898
+        }
+      ],
+      "conversion_seconds": 14.12,
+      "cpu_seconds": 72.58,
+      "inline_bytes": 469128136,
+      "inline_timing": {
+        "detail_ms": {
+          "p50": 2.55,
+          "p95": 4.8
+        },
+        "file_ms": {
+          "p50": 3.13,
+          "p95": 7.64
+        },
+        "listing_ms": {
+          "p50": 0.03,
+          "p95": 0.09
+        }
+      },
+      "optimized_backup_bytes": 78120151,
+      "optimized_backup_seconds": 3.02,
+      "optimized_timing": {
+        "detail_ms": {
+          "p50": 6.36,
+          "p95": 12.72
+        },
+        "file_ms": {
+          "p50": 9.37,
+          "p95": 17.9
+        },
+        "listing_ms": {
+          "p50": 0.06,
+          "p95": 0.14
+        }
+      },
+      "peak_rss_kib": 258640,
+      "peak_wal_bytes": 6258312,
+      "reconciliation": "exact",
+      "rows": 1184,
+      "sample_codecs": {
+        "duplicate_complete_payload_bytes": 0,
+        "estimated_extra_alias_bytes": 1607434,
+        "largest_signed_dispatch_bytes": 1907503,
+        "levels": {
+          "1": {
+            "compress_ms": {
+              "p50": 0.88,
+              "p95": 2.24
+            },
+            "stored": 6667099
+          },
+          "3": {
+            "compress_ms": {
+              "p50": 1.32,
+              "p95": 3.1
+            },
+            "stored": 5896708
+          },
+          "6": {
+            "compress_ms": {
+              "p50": 3.5,
+              "p95": 8.12
+            },
+            "stored": 5130157
+          },
+          "9": {
+            "compress_ms": {
+              "p50": 6.91,
+              "p95": 16.76
+            },
+            "stored": 4869004
+          }
+        },
+        "raw_bytes": 41565049,
+        "same_record_briefing_raw_bytes": 11725007
+      },
+      "stage": "passed",
+      "state": {
+        "after_bytes": 77502395,
+        "before_bytes": 468764073,
+        "end_id": 1184,
+        "generation": 1,
+        "id": 1,
+        "last_id": 1184,
+        "moved": 1150,
+        "processed": 1184,
+        "skipped": 0,
+        "state": "complete"
+      },
+      "target_mib": 500,
+      "wall_seconds": 73.89,
+      "writer_calls": 820,
+      "writer_errors": [],
+      "writer_ms": {
+        "p50": 1.05,
+        "p95": 11.02
+      }
+    },
+    {
+      "after_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 40960,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 61440,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 81920,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 90112,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 69632,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 307200,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 90112,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 77824,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 90112,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 61440,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 137818112,
+            "name": "pirep_documents",
+            "overflow_bytes": 127332352,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 25710592,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 20262912,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 27770880,
+            "name": "pireps",
+            "overflow_bytes": 21102592,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 61440,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 73728,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 195694592,
+          "active_pages": 47777,
+          "allocated_bytes": 195694592,
+          "page_count": 47777,
+          "page_size": 4096,
+          "reusable_bytes": 0,
+          "reusable_pages": 0
+        },
+        "physical": 195698688
+      },
+      "backup_bytes": 165258125,
+      "backup_seconds": 15.74,
+      "baseline": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 90112,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 98304,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 69632,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 73728,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 311296,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 98304,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 81920,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 98304,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pirep_documents",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 25710592,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 20262912,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 969039872,
+            "name": "pireps",
+            "overflow_bytes": 962461696,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 999153664,
+          "active_pages": 243934,
+          "allocated_bytes": 1000607744,
+          "page_count": 244289,
+          "page_size": 4096,
+          "reusable_bytes": 1454080,
+          "reusable_pages": 355
+        },
+        "physical": 1000611840
+      },
+      "before_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 45056,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 90112,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 98304,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 69632,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 73728,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 319488,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 98304,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 81920,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 98304,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 28672,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 137818112,
+            "name": "pirep_documents",
+            "overflow_bytes": 127332352,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 25710592,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 20262912,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 29044736,
+            "name": "pireps",
+            "overflow_bytes": 21102592,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 65536,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 81920,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 197058560,
+          "active_pages": 48110,
+          "allocated_bytes": 1002033152,
+          "page_count": 244637,
+          "page_size": 4096,
+          "reusable_bytes": 804974592,
+          "reusable_pages": 196527
+        },
+        "physical": 1002037248
+      },
+      "compact_seconds": 6.1,
+      "compression": [
+        {
+          "component": "dispatch",
+          "compressed_bytes": 84482400,
+          "documents": 2084,
+          "logical_bytes": 597769532
+        },
+        {
+          "component": "ofp",
+          "compressed_bytes": 50246028,
+          "documents": 1945,
+          "logical_bytes": 342782642
+        }
+      ],
+      "conversion_seconds": 27.92,
+      "cpu_seconds": 143.84,
+      "inline_bytes": 965920165,
+      "inline_timing": {
+        "detail_ms": {
+          "p50": 3.27,
+          "p95": 6.85
+        },
+        "file_ms": {
+          "p50": 3.77,
+          "p95": 18.51
+        },
+        "listing_ms": {
+          "p50": 0.06,
+          "p95": 0.26
+        }
+      },
+      "optimized_backup_bytes": 160737341,
+      "optimized_backup_seconds": 6.64,
+      "optimized_timing": {
+        "detail_ms": {
+          "p50": 7.6,
+          "p95": 13.06
+        },
+        "file_ms": {
+          "p50": 10.89,
+          "p95": 20.08
+        },
+        "listing_ms": {
+          "p50": 0.1,
+          "p95": 0.16
+        }
+      },
+      "peak_rss_kib": 404060,
+      "peak_wal_bytes": 6208872,
+      "reconciliation": "exact",
+      "rows": 2432,
+      "sample_codecs": {
+        "duplicate_complete_payload_bytes": 0,
+        "estimated_extra_alias_bytes": 1607434,
+        "largest_signed_dispatch_bytes": 1907503,
+        "levels": {
+          "1": {
+            "compress_ms": {
+              "p50": 0.89,
+              "p95": 2.1
+            },
+            "stored": 6667099
+          },
+          "3": {
+            "compress_ms": {
+              "p50": 1.29,
+              "p95": 3.36
+            },
+            "stored": 5896708
+          },
+          "6": {
+            "compress_ms": {
+              "p50": 3.47,
+              "p95": 8.21
+            },
+            "stored": 5130157
+          },
+          "9": {
+            "compress_ms": {
+              "p50": 6.5,
+              "p95": 17.23
+            },
+            "stored": 4869004
+          }
+        },
+        "raw_bytes": 41565049,
+        "same_record_briefing_raw_bytes": 11725007
+      },
+      "stage": "passed",
+      "state": {
+        "after_bytes": 159544905,
+        "before_bytes": 965187898,
+        "end_id": 2432,
+        "generation": 1,
+        "id": 1,
+        "last_id": 2432,
+        "moved": 2362,
+        "processed": 2432,
+        "skipped": 0,
+        "state": "complete"
+      },
+      "target_mib": 1024,
+      "wall_seconds": 150.46,
+      "writer_calls": 1637,
+      "writer_errors": [],
+      "writer_ms": {
+        "p50": 0.89,
+        "p95": 9.23
+      }
+    },
+    {
+      "after_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 73728,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 118784,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 155648,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 172032,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 131072,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 606208,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 176128,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 147456,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 172032,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 53248,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 118784,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 275611648,
+            "name": "pirep_documents",
+            "overflow_bytes": 254566400,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 51572736,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 40718336,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 55480320,
+            "name": "pireps",
+            "overflow_bytes": 42360832,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 118784,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 139264,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 388931584,
+          "active_pages": 94954,
+          "allocated_bytes": 388931584,
+          "page_count": 94954,
+          "page_size": 4096,
+          "reusable_bytes": 0,
+          "reusable_pages": 0
+        },
+        "physical": 388935680
+      },
+      "backup_bytes": 330296208,
+      "backup_seconds": 40.21,
+      "baseline": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 81920,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 176128,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 184320,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 139264,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 147456,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 618496,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 192512,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 155648,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 184320,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 53248,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pirep_documents",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 51572736,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 40718336,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 1937657856,
+            "name": "pireps",
+            "overflow_bytes": 1924550656,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 1995575296,
+          "active_pages": 487201,
+          "allocated_bytes": 1997115392,
+          "page_count": 487577,
+          "page_size": 4096,
+          "reusable_bytes": 1540096,
+          "reusable_pages": 376
+        },
+        "physical": 1997115392
+      },
+      "before_compaction": {
+        "objects": [
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_acmi_pending_manual_asset",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 81920,
+            "name": "idx_acmi_pirep_flight",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "idx_acmi_pirep_mission",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 176128,
+            "name": "idx_cargo_campaign_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 184320,
+            "name": "idx_cargo_pilot_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 139264,
+            "name": "idx_pireps_asset_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_pireps_booking_key",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 147456,
+            "name": "idx_pireps_feed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 630784,
+            "name": "idx_pireps_finance_summary",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 192512,
+            "name": "idx_pireps_home_totals",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 155648,
+            "name": "idx_pireps_personnel",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 184320,
+            "name": "idx_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 53248,
+            "name": "idx_pireps_report_reference",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "idx_pireps_tail_filed",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_event",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "idx_relief_pireps_pilot",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 4096,
+            "name": "pending_manual_booking_pirep",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 275611648,
+            "name": "pirep_documents",
+            "overflow_bytes": 254566400,
+            "table": "pirep_documents",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 51572736,
+            "name": "pirep_telemetry",
+            "overflow_bytes": 40718336,
+            "table": "pirep_telemetry",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 58163200,
+            "name": "pireps",
+            "overflow_bytes": 42360832,
+            "table": "pireps",
+            "type": "table"
+          },
+          {
+            "allocated_bytes": 126976,
+            "name": "soc_sector_reports",
+            "overflow_bytes": 0,
+            "table": "pireps",
+            "type": "index"
+          },
+          {
+            "allocated_bytes": 155648,
+            "name": "sqlite_autoindex_pirep_documents_1",
+            "overflow_bytes": 0,
+            "table": "pirep_documents",
+            "type": "index"
+          }
+        ],
+        "pages": {
+          "active_bytes": 391852032,
+          "active_pages": 95667,
+          "allocated_bytes": 1998454784,
+          "page_count": 487904,
+          "page_size": 4096,
+          "reusable_bytes": 1606602752,
+          "reusable_pages": 392237
+        },
+        "physical": 1998454784
+      },
+      "compact_seconds": 15.24,
+      "compression": [
+        {
+          "component": "dispatch",
+          "compressed_bytes": 168988705,
+          "documents": 4169,
+          "logical_bytes": 1195651633
+        },
+        {
+          "component": "ofp",
+          "compressed_bytes": 100427536,
+          "documents": 3891,
+          "logical_bytes": 685015468
+        }
+      ],
+      "conversion_seconds": 68.64,
+      "cpu_seconds": 340.11,
+      "inline_bytes": 1931441122,
+      "inline_timing": {
+        "detail_ms": {
+          "p50": 3.89,
+          "p95": 8.09
+        },
+        "file_ms": {
+          "p50": 4.64,
+          "p95": 11.15
+        },
+        "listing_ms": {
+          "p50": 0.12,
+          "p95": 0.28
+        }
+      },
+      "optimized_backup_bytes": 321443790,
+      "optimized_backup_seconds": 12.06,
+      "optimized_timing": {
+        "detail_ms": {
+          "p50": 9.62,
+          "p95": 40.17
+        },
+        "file_ms": {
+          "p50": 17.32,
+          "p95": 46.73
+        },
+        "listing_ms": {
+          "p50": 0.16,
+          "p95": 0.42
+        }
+      },
+      "peak_rss_kib": 687436,
+      "peak_wal_bytes": 6208872,
+      "reconciliation": "exact",
+      "rows": 4864,
+      "sample_codecs": {
+        "duplicate_complete_payload_bytes": 0,
+        "estimated_extra_alias_bytes": 1607434,
+        "largest_signed_dispatch_bytes": 1907503,
+        "levels": {
+          "1": {
+            "compress_ms": {
+              "p50": 1.14,
+              "p95": 2.52
+            },
+            "stored": 6667099
+          },
+          "3": {
+            "compress_ms": {
+              "p50": 1.59,
+              "p95": 4.44
+            },
+            "stored": 5896708
+          },
+          "6": {
+            "compress_ms": {
+              "p50": 4.13,
+              "p95": 16.0
+            },
+            "stored": 5130157
+          },
+          "9": {
+            "compress_ms": {
+              "p50": 7.84,
+              "p95": 27.37
+            },
+            "stored": 4869004
+          }
+        },
+        "raw_bytes": 41565049,
+        "same_record_briefing_raw_bytes": 11725007
+      },
+      "stage": "passed",
+      "state": {
+        "after_bytes": 319089742,
+        "before_bytes": 1929979010,
+        "end_id": 4864,
+        "generation": 1,
+        "id": 1,
+        "last_id": 4864,
+        "moved": 4725,
+        "processed": 4864,
+        "skipped": 0,
+        "state": "complete"
+      },
+      "target_mib": 2048,
+      "wall_seconds": 356.59,
+      "writer_calls": 3707,
+      "writer_errors": [
+        "SQLITE_BUSY"
+      ],
+      "writer_ms": {
+        "p50": 1.18,
+        "p95": 12.91
+      }
+    }
+  ],
+  "release": {
+    "baseline_archive": {
+      "bytes": 40507595,
+      "provider_in_archive": true,
+      "sha256": "2cdffa2d758e44af2bcb779094549bf667273c7fd00399e05c3edf5858833702"
+    },
+    "baseline_install": {
+      "app_launch_to_up_seconds": 4.298,
+      "wall_seconds": 23.45
+    },
+    "candidate_archive": {
+      "bytes": 40525188,
+      "provider_in_archive": true,
+      "sha256": "578339e0212f37298c3c74671562fde290abe1106571b0b145b85aba0bd8ca63"
+    },
+    "compressed_downgrade_guard": "blocked with new writes enabled and with payloads after disable",
+    "compressed_restart_seconds": 3.061,
+    "default_off_rollback": {
+      "app_launch_to_up_seconds": 4.299,
+      "wall_seconds": 8.885
+    },
+    "fresh": {
+      "app_launch_to_up_seconds": 4.429,
+      "http": {
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200,
+        "/up": 200
+      },
+      "restart_seconds": 3.155,
+      "wall_seconds": 24.123,
+      "workers": {
+        "cargo-worker-health.json": "live",
+        "otto-worker-health.json": "live"
+      }
+    },
+    "isolated_enable": true,
+    "nightly": {
+      "archive_bytes": 163398,
+      "verified_reports": 1
+    },
+    "personnel_audit": "identical before compression and after packaged restart",
+    "reinline_rollback": {
+      "app_launch_to_up_seconds": 4.296,
+      "http": {
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200,
+        "/up": 200
+      },
+      "wall_seconds": 9.48
+    },
+    "upgrade": {
+      "app_launch_to_up_seconds": 4.389,
+      "http": {
+        "/api/pilot/dashboard": 200,
+        "/api/staff/operations-health": 200,
+        "/up": 200
+      },
+      "wall_seconds": 27.748
+    }
+  }
+}

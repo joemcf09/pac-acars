@@ -1,0 +1,24 @@
+{
+  "revision": "d3b86349b593985dad47cb62617361259c3f5088",
+  "journal": "WAL",
+  "test_busy_timeout_ms": null,
+  "observations": [
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "writer",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 5115.1,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "insert",
+          "site": "acars_checkpoints.py:56:save",
+          "error": "SQLITE_BUSY",
+          "ms": 5070.467
+        }
+      ]
+    }
+  ]
+}

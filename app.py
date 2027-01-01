@@ -16,7 +16,7 @@ import os
 import re
 import unicodedata
 from collections import OrderedDict, defaultdict
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from functools import lru_cache
@@ -94,6 +94,7 @@ import schedule_operations as dated
 import worker_health
 import booking_expiration
 import pirep_telemetry
+import pirep_documents
 import database_maintenance
 import database_provider
 from maintenance_lock import Busy as MaintenanceBusy, hold as hold_maintenance
@@ -567,6 +568,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
         pirep_telemetry.migrate(con)
+        pirep_documents.migrate(con)
         airspace_policy.migrate(con, conflict_zones.legacy_zones(settings(strict=True)),
                                 conflict_zones.legacy_geometry(str(RESOURCE_DATA)))
         legacy_partner.migrate(con)
@@ -593,6 +595,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         # keep queries bounded on logbooks whose recorder data has been separated.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_feed ON pireps(demo, review_status, filed_at)")
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_dow_recent ON pireps(aircraft, filed_at DESC)
+            WHERE demo=0 AND detail IS NOT NULL AND typeof(aircraft)='text'""")
         # Cover retained-history aggregates without reading each flight's recorder payload.
         con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_home_totals
             ON pireps(filed_at,id,block_min,payload_lbs,distance_nm,status)
@@ -3135,7 +3139,27 @@ class BookingConflict(ValueError):
 
 
 class BookingStorageBusy(RuntimeError):
-    """The reservation writer could not start, so this attempt saved no booking."""
+    """The reservation write failed and has been rolled back."""
+
+
+@contextmanager
+def booking_writer():
+    """Translate contention only after the transaction has been unwound."""
+    try:
+        with closing(db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            yield con
+    except sqlite3.OperationalError as exc:
+        if not otto.busy_error(exc):
+            raise
+        app.logger.warning("Booking writer rolled back sqlite=%s", getattr(exc, "sqlite_errorname", "busy"))
+        raise BookingStorageBusy() from exc
+
+
+@app.errorhandler(BookingStorageBusy)
+def booking_storage_busy(error):
+    return jsonify(error="The logbook is busy. No booking change was saved. Try again shortly.",
+                   state="database_busy"), 503, {"Retry-After": "1"}
 
 
 @app.errorhandler(BookingConflict)
@@ -3877,9 +3901,8 @@ def create_booking():
             commit_booking(booking, frame, rules, offer, supplement=True, selected=transfer_rows)
         else:
             commit_booking(booking, frame, rules, offer)
-    except BookingStorageBusy:
-        return jsonify(error="Booking could not start because the logbook is busy. Try again shortly.",
-                       state="database_busy"), 503, {"Retry-After": "1"}
+    except BookingStorageBusy as error:
+        return booking_storage_busy(error)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     start_ofp_watch(booking)
@@ -4951,9 +4974,13 @@ def staff_hoppie_save():
 
 @app.get("/api/dispatch/pirep/<int:pid>")
 def dispatch_pirep(pid):
-    with db() as con:
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
         r = con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()
-    d = json.loads(r["detail"] or "{}") if r else {}
+        try:
+            d = pirep_documents.hydrate(con, pid, json.loads(r["detail"] or "{}"), r["detail"]) if r else {}
+        except (TypeError, ValueError, RecursionError):
+            return jsonify(error="Historical dispatch evidence failed integrity verification."), 503
     if not d.get("dispatch"):
         return jsonify({"error": "This flight was filed before dispatch paperwork existed."}), 404
     return jsonify(archived_release(d))
@@ -5136,14 +5163,7 @@ def commit_booking(booking, frame, rules, offer=None, *, supplement=False, selec
     mission = booking["mission"]
     if (booking.get("dispatch") or {}).get("shipments"):
         shipments.enrich(booking["dispatch"])
-    with closing(db()) as con, con:
-        try:
-            con.execute("BEGIN IMMEDIATE")
-        except sqlite3.OperationalError as exc:
-            if not otto.busy_error(exc):
-                raise
-            app.logger.warning("Booking writer not acquired sqlite=%s", getattr(exc, "sqlite_errorname", "busy"))
-            raise BookingStorageBusy() from exc
+    with booking_writer() as con:
         if legacy_partner.offer(mission):
             raise BookingConflict(legacy_partner.RETIRED)
         rotation = mission.get("soc_rotation")
@@ -5519,8 +5539,7 @@ def notify_booking_cleared(pid):
 
 def cancel_saved_booking(pid=None, *, expected=None):
     pid = _booking_pid(pid)
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
+    with booking_writer() as con:
         row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
         if expected is not None and (not row or row["requested_at"] != expected):
             return False
@@ -5849,9 +5868,10 @@ def _backup_restore(actor):
                         ok = con.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
                     if ok:
                         prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
+                        pirep_documents.verify(con)
                         if not staff_roles.has_administrator(con):
                             return jsonify(error="The backup needs an eligible CEO with Site Administrator authority."), 400
-            except _sq.Error:
+            except (_sq.Error, pirep_documents.Unreadable):
                 app.logger.exception("Backup database validation or migration failed")
                 ok = False
             if not ok:
@@ -6316,13 +6336,28 @@ def _learned_dow(code, pilot_id, *, con=None, profile=None, fresh=False):
     vals = []
     try:
         with (closing(db()) if con is None else nullcontext(con)) as source:
-            # The 60-row cutoff applies before recorder JSON decoding. Sort
-            # identifiers first so older tracks never enter the SQL sorter.
-            rows = source.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
-                               "FROM pireps WHERE id IN (SELECT id FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL"
-                               + (" AND pilot_id=?" if pilot_id else "")
-                               + " ORDER BY filed_at DESC LIMIT 60) ORDER BY filed_at DESC",
-                               (code, pilot_id) if pilot_id else (code,)).fetchall()
+            eligible = "aircraft=:aircraft AND demo=0 AND detail IS NOT NULL"
+            recent = f"SELECT id FROM pireps WHERE {eligible} AND pilot_id=:pilot ORDER BY filed_at DESC LIMIT 60"
+            history = ""
+            # Fetch the latest identifiers through the recency index. Use the original
+            # lookup for tied or missing dates, including a tie across the 60-row cutoff.
+            # The text predicate limits the new index to the opt-in recency lookup.
+            if not pilot_id:
+                history = f"""WITH latest AS MATERIALIZED (
+                        SELECT id, filed_at FROM pireps WHERE {eligible} AND typeof(aircraft)='text'
+                        ORDER BY filed_at DESC LIMIT 61
+                    ), distinct_dates AS (SELECT COUNT(*)=COUNT(DISTINCT filed_at) FROM latest)"""
+                recent = f"""SELECT id FROM (
+                        SELECT id FROM latest WHERE (SELECT * FROM distinct_dates) ORDER BY filed_at DESC LIMIT 60
+                    ) UNION ALL SELECT id FROM (
+                        SELECT id FROM pireps WHERE {eligible} AND NOT (SELECT * FROM distinct_dates)
+                        ORDER BY filed_at DESC LIMIT 60
+                    )"""
+            rows = source.execute(f"""{history}
+                SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw,
+                       json_extract(detail, '$.ofp.payload_lbs') AS pl
+                FROM pireps WHERE id IN ({recent}) ORDER BY filed_at DESC""",
+                {"aircraft": code, "pilot": pilot_id}).fetchall()
         for r in rows:
             try:
                 zfw, pl = float(r["zfw"] or 0), float(r["pl"] or 0)
@@ -6520,6 +6555,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     packing = dict(positions=len(slots), max_unit_lbs=max((slot[2] for slot in slots), default=0),
                    physically_available_lbs=sum(slot[2] for slot in slots))
     buildup = dispatch.uses_buildup(booking)
+    allocation = uld_load.AllocationTrials() if buildup and uld_load.mode.get() == "combined" else None
+    source_problem = allocation.problem if allocation is not None else cargo_manifest.problem
     occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
     selected, remaining = list(initial), cargo_manifest.weight(room)
     if selected:
@@ -6541,7 +6578,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             continue
         if not cargo_network.automatic_progress(item, origin, unload):
             continue
-        if cargo_manifest.problem(item) or not uld_load.open_space_allows(item, packing):
+        if source_problem(item) or not uld_load.open_space_allows(item, packing):
             continue
         units = item["data"]["unit_details"]
         if not buildup and (len(units) > packing["positions"] or any(
@@ -6552,8 +6589,10 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             continue
         try:
             trial = {}
+            if allocation is not None:
+                allocation.begin()
             manifest = build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
-                                                     captain=captain, packing_state=trial)
+                                                     captain=captain, packing_state=trial, allocation=allocation)
             if check_manifest:
                 check_manifest(manifest)
         except ValueError as exc:
@@ -6562,6 +6601,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                 diagnostics[reason] = diagnostics.get(reason, 0) + 1
             continue
         selected.append(item)
+        if allocation is not None:
+            allocation.accept(item)
         # A later trial may recover equipment tare by reusing or repacking positions.
         used = manifest["totals"]["weight_lbs"] if trial.get("can_repack") else manifest["weights"]["payload_lbs"]
         remaining = cargo_manifest.weight(room) - cargo_manifest.weight(used)
@@ -6641,14 +6682,17 @@ def check_planning_load_revision(expected, booking, manifest):
         raise ValueError("The reviewed load sheet changed. Reopen the load sheet, review the cargo, and generate or import a matching OFP.")
 
 
-def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None):
+def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None,
+                                  allocation=None):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
+    source_problem = allocation.problem if allocation is not None else cargo_manifest.problem
     for item in selected:
-        if problem := cargo_manifest.problem(item):
+        if problem := source_problem(item):
             raise ValueError(problem)
     booking["cargo_transfer_weight_lbs"] = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
-    booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
     unified = booking["mission"].get(cargo_orders.SETTING) is True
+    if allocation is None:
+        booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
     if room_lbs is None:
         room_lbs = booking.get("cargo_room_lbs") if booking.get("performance_plan") else None
     if unified or selected:
@@ -6665,7 +6709,15 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         preview = planning_cargo_preview(booking)
         previous = build_dispatch_with_transfers(preview, selected, preliminary=True, captain=captain)
         check_planning_load_revision(reviewed, preview, previous)
-    manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
+    pilot = dispatch_pilot() if captain is None else captain
+    if allocation is None:
+        manifest = dispatch.generate(booking, FLEET, pilot)
+    else:
+        # Unified trials generate no flight-owned cargo. Their flight fields
+        # are invariant once the technical rotation seed has been resolved.
+        if allocation.empty_sheet is None:
+            allocation.empty_sheet = dispatch.generate(booking, FLEET, pilot)
+        manifest = dispatch.copy_empty_transfer_sheet(allocation.empty_sheet)
     if previous:
         # Fuel and route amendments preserve the reviewed cargo and its recorded equipment and DG evidence.
         gross = previous["weights"]["payload_lbs"]
@@ -6681,7 +6733,7 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     else:
         if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
             shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
-        dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
+        dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state, allocation=allocation)
         dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
     if unified:
@@ -7919,17 +7971,24 @@ def acars_app_checkpoint_save():
         return jsonify({"ok": True})
     checkpoint = {"requested_at": booking["requested_at"], "flight": booking["flight_number"], "phase": rec.get("phase"),
                   "saved_at": time.time(), "source": str(b.get("source") or "")[:20], "record": rec}
-    with closing(db()) as con, con:
-        if has_dated_departure(booking):
-            con.execute("BEGIN IMMEDIATE")
-            row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
-                              (pid,booking["requested_at"])).fetchone()
-            if not row:
-                return jsonify(error="This flight record belongs to a different booking."), 409
-            if error := track_dated_operation(con, pid, BookingSnapshot(row), rec):
-                return jsonify(error=error), 409
-        if not acars_checkpoints.save(con, pid, checkpoint):
-            return jsonify({"error": "This flight's booking or tracking state changed. Start tracking again."}), 409
+    try:
+        with closing(db()) as con, con:
+            if has_dated_departure(booking):
+                con.execute("BEGIN IMMEDIATE")
+                row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
+                                  (pid, booking["requested_at"])).fetchone()
+                if not row:
+                    return jsonify(error="This flight record belongs to a different booking."), 409
+                if error := track_dated_operation(con, pid, BookingSnapshot(row), rec):
+                    return jsonify(error=error), 409
+            if not acars_checkpoints.save(con, pid, checkpoint):
+                return jsonify(error="This flight's booking or tracking state changed. Start tracking again."), 409
+    except sqlite3.OperationalError as exc:
+        if not otto.busy_error(exc):
+            raise
+        app.logger.warning("ACARS checkpoint contention sqlite=%s", getattr(exc, "sqlite_errorname", "busy"))
+        return jsonify(error="The logbook is busy. Try saving the flight checkpoint again shortly.",
+                       state="database_busy"), 503, {"Retry-After": "1"}
     return jsonify({"ok": True})
 
 
@@ -8149,6 +8208,12 @@ def file_pirep():
               "heritage": p.get("heritage"), "soc": booking["mission"].get("soc"),
               "soc_basic": booking["mission"].get("soc_basic")}
     telemetry = pirep_telemetry.split_filing(detail)
+    projected, documents = {}, {}
+    with closing(db()) as source:
+        if pirep_documents.enabled(source) and not source.execute(
+            "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid_, booking_key)
+        ).fetchone():
+            projected, documents = pirep_documents.prepare_filing(detail)
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
@@ -8198,6 +8263,12 @@ def file_pirep():
                     p["pay"]["profit_share"] = after["profit_share"]
                     p["pay"]["total"] = round(p["pay"]["total"] - before["total"] + after["total"], 2)
                 detail.update(economics=p["economics"], pay=p["pay"])
+        # Recheck the durable switch under the writer. A downgrade drain can
+        # disable packing while the flight is being prepared outside this lock.
+        if documents and not existing and pirep_documents.enabled(con):
+            detail.update(projected)
+        else:
+            documents = {}
         inserted = con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
             registration, dep, arr, planned_arr, block_min, flight_min, distance_nm, fuel_used_lbs, payload_lbs,
             landing_rate, landing_g, score, grade, status, points, demo, source, remarks, detail,
@@ -8217,6 +8288,7 @@ def file_pirep():
         pid = filed["id"]
         if inserted.rowcount:
             pirep_telemetry.store(con, pid, telemetry)
+            pirep_documents.store(con, pid, documents)
         else:
             # A previous attempt committed before booking cleanup. Return its actual charges
             # even if fuel prices or the airline policy changed before this retry.
@@ -9816,17 +9888,22 @@ def staff_delete_cargo_note(nid):
 
 @app.get("/api/logbook/<int:pid>")
 def logbook_entry(pid):
-    with db() as con:
-        r = con.execute(f"""SELECT p.*,{pirep_telemetry.COLUMNS}
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        row = con.execute(f"""SELECT p.*,{pirep_telemetry.COLUMNS}
             FROM pireps p {pirep_telemetry.JOIN} WHERE p.id=?""", (pid,)).fetchone()
-    if not r:
-        return jsonify({"error": "PIREP not found."}), 404
-    r = dict(r)
-    if r.get("source") == "Manual":
-        import auth
-        if r["pilot_id"] != va.current_pilot_id() and not auth.is_staff():
-            return jsonify({"error": "Not found."}), 404
-    r["detail"] = pirep_telemetry.full_detail(r)
+        if not row:
+            return jsonify({"error": "PIREP not found."}), 404
+        r = dict(row)
+        if r.get("source") == "Manual":
+            import auth
+            if r["pilot_id"] != va.current_pilot_id() and not auth.is_staff():
+                return jsonify({"error": "Not found."}), 404
+        try:
+            core = pirep_telemetry.full_detail(row)
+            r["detail"] = pirep_documents.hydrate(con, pid, core, row["detail"])
+        except (TypeError, ValueError, RecursionError):
+            return jsonify(error="Historical PIREP detail failed integrity verification."), 503
     for field in ("version", "encoding", "raw_bytes", "digest", "payload"):
         del r[field]
     # who flew it, for the landing and takeoff cards (not whoever happens to be looking at it)

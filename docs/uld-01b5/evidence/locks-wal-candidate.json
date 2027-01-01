@@ -1,0 +1,89 @@
+{
+  "revision": "70694d91f4a556e5d5abf28cc5208e2bbfb74fd0",
+  "journal": "WAL",
+  "test_busy_timeout_ms": 65,
+  "observations": [
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "writer",
+      "status": 503,
+      "state": "database_busy",
+      "retry_after": "1",
+      "wall_ms": 621.09,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "insert",
+          "site": "acars_checkpoints.py:56:save",
+          "error": "SQLITE_BUSY",
+          "ms": 154.742
+        }
+      ]
+    },
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "reader",
+      "status": 200,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 176.37,
+      "state_unchanged": false,
+      "sqlite": []
+    },
+    {
+      "request": "booking_create",
+      "blocker": "writer",
+      "status": 503,
+      "state": "database_busy",
+      "retry_after": "1",
+      "wall_ms": 1067.09,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "writer_acquire",
+          "site": "app.py:3145:booking_writer",
+          "error": "SQLITE_BUSY",
+          "ms": 79.312
+        }
+      ]
+    },
+    {
+      "request": "booking_create",
+      "blocker": "reader",
+      "status": 200,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 1833.87,
+      "state_unchanged": false,
+      "sqlite": []
+    },
+    {
+      "request": "booking_cancel",
+      "blocker": "writer",
+      "status": 503,
+      "state": "database_busy",
+      "retry_after": "1",
+      "wall_ms": 146.72,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "writer_acquire",
+          "site": "app.py:3145:booking_writer",
+          "error": "SQLITE_BUSY",
+          "ms": 85.862
+        }
+      ]
+    },
+    {
+      "request": "booking_cancel",
+      "blocker": "reader",
+      "status": 200,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 460.0,
+      "state_unchanged": false,
+      "sqlite": []
+    }
+  ],
+  "stock": null
+}

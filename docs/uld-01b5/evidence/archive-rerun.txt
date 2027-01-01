@@ -1,0 +1,5 @@
+Running 1 test files (1 at a time, then 0 on their own)
+
+  ok   test_deploy_package (10.1 s)
+
+1 of 1 test files passed. All green.
