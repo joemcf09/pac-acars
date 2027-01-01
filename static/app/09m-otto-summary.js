@@ -51,11 +51,11 @@ function ottoFinancialRows(finance, prefix = "Estimated") {
 }
 
 function ottoReleaseSummary(host, info = {}) {
-  const {route, aircraft, count, pounds, eligible, cubic, room, volume, fuel, fob, uplift, block, arrival,
+  const {route, aircraft, count, pounds, eligible, room, fuel, fob, uplift, block, arrival,
     review, stale, load, loadState, loadError} = info;
   const expanded = host.querySelector("[data-release-extra]")?.open;
   const capacity = load ? ottoLoadCapacity(load) : null;
-  const loaded = load?.totals.loaded_payload_lbs ?? pounds;
+  const loaded = load?.totals.loaded_payload_lbs ?? load?.totals.weight_lbs;
   const moneyState = review ? (review.finance?.incomplete ? "Current release review · commercial entitlement incomplete" : "Current release review") :
     stale ? "Inputs changed. Review the release again." : "Awaiting release review";
   host.innerHTML = `<h3>Release summary</h3>
@@ -67,10 +67,10 @@ function ottoReleaseSummary(host, info = {}) {
       ...(loaded == null || loaded === pounds ? [] : [["Gross loaded payload", ottoPounds(loaded)]]),
       ["Maximum allowable payload", room == null ? "Awaiting plan" : ottoPounds(room)],
       ["Unused weight allowance", room == null || loaded == null ? "Awaiting plan" : ottoPounds(Math.max(0,room-loaded))],
-      ["Preliminary loadsheet", {valid:"Valid", invalid:"Needs review", pending:"Packing…"}[loadState] || "Awaiting inputs"],
+      ["Preliminary loadsheet", {valid:"Valid", invalid:"Needs review", pending:"Packing…", stale:"Stale"}[loadState] || "Awaiting inputs"],
       ["Financial estimate", moneyState]])}
     <div class="otto-utilization-grid">${ottoUtilization("Payload utilization", loaded, room)}
-      ${ottoUtilization("Volume utilization", cubic, volume)}</div>
+      ${ottoUtilization("Volume utilization", load?.volume_m3, load?.available_volume_m3)}</div>
     <details class="ops-details" data-release-extra ${expanded ? "open" : ""}><summary>Fuel, timing and financial details</summary>
       ${ottoDefinition([
         ["Fuel onboard", fob == null ? "Unavailable" : ottoPounds(fob)],

@@ -3592,3 +3592,29 @@ html[data-theme="dark"] .fleet-route-link { color: #ff8f8f; }
 .cargo-excluded-table { max-height: none; overflow-x: auto; }
 .cargo-excluded-table table { min-width: 33rem; }
 .cargo-excluded-table td small { display: block; }
+
+/* Cargo selection scrolls with the page below the live load summary. */
+.otto-cargo-selection { min-width: 0; }
+.otto-cargo-selection .otto-cargo-table { min-width: 0; width: 100%; }
+.otto-cargo-selection .otto-cargo-table :is(th,td) { position: static; }
+.otto-cargo-selection .otto-cargo-table th:nth-child(5) { width: 16%; }
+.otto-cargo-selection .otto-cargo-table th:nth-child(6) { width: 14%; }
+.otto-cargo-selection .cargo-bulk-label { display: none; }
+
+@container otto (max-width: 680px) {
+  .otto-cargo-selection .otto-cargo-table,
+  .otto-cargo-selection .otto-cargo-table :is(thead,tbody) { display: block; }
+  .otto-cargo-selection .otto-cargo-table tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .otto-cargo-selection .otto-cargo-table thead tr { display: block; }
+  .otto-cargo-selection .otto-cargo-table thead th:first-child { display: block; width: auto; }
+  .otto-cargo-selection .otto-cargo-table thead th:not(:first-child) {
+    position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); padding: 0; overflow: hidden;
+  }
+  .otto-cargo-selection .cargo-bulk-label { display: inline; margin-inline-start: .4rem; }
+  .otto-cargo-selection .otto-cargo-table tbody tr { position: relative; border: 1px solid var(--line); margin-block: .4rem; }
+  .otto-cargo-selection .otto-cargo-table tbody td { min-width: 0; text-align: start; border: 0; }
+  .otto-cargo-selection .otto-cargo-table tbody tr:has(> td:nth-child(2)) > td:first-child { position: absolute; inset: .35rem auto auto .15rem; }
+  .otto-cargo-selection .otto-cargo-table tbody td:nth-child(2) { grid-column: 1/-1; padding-inline-start: 2rem; }
+  .otto-cargo-selection .otto-cargo-table tbody td:empty { display: none; }
+  .otto-cargo-selection td[data-cargo-label]::before { content: attr(data-cargo-label); display: block; color: var(--steel); font-size: .7rem; }
+}

@@ -6767,6 +6767,8 @@ def plan_loadsheet():
                                       "shipper": item["shipper"], "consignee": item["consignee"],
                                       "commodity": item["commodity"], "pieces": item["pieces"],
                                       "gross_weight_lbs": item["gross_weight_lbs"],
+                                      "shc": uld_load.handling_codes(item),
+                                      "handling_document": cargo_manifest.handling_document(item["data"]),
                                       "recovery_for": (item.get("data") or {}).get("recovery_for"),
                                       "recovery_prepaid_lbs": (item.get("data") or {}).get("recovery_prepaid_lbs"),
                                       "truck_nm": round(_airport_nm(m["destination"]["icao"], item["destination"]) or 0) if item.get("truck") else None,

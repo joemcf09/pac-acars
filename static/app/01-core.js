@@ -209,9 +209,10 @@ document.addEventListener('click',e=>{if(!e.target.closest('.pac-nav-v2'))closeN
 function fitNav() {
  document.querySelectorAll('#mainNav .nav-group').forEach(g=>g.hidden=![...g.querySelectorAll('[data-view]')].some(b=>!b.classList.contains('auth-hidden')));
  if(!S.me) { closeNavigation(); }
- if (document.documentElement.dataset.design === "classic") {
-   $("#staffRoot").style.setProperty("--staff-header-height", $("body > header").offsetHeight + "px");
- }
+ const header = $("body > header");
+ const height = getComputedStyle(header).position === "sticky" ? header.offsetHeight : 0;
+ document.documentElement.style.setProperty("--dispatch-nav-height", height + "px");
+ $("#staffRoot").style.setProperty("--staff-header-height", height + "px");
 }
 // The management dropdown (role sections + Staff) collapses the CEO's long menu. A holder of just one
 // section sees a direct button instead of a one-item dropdown, so ordinary pilots keep it simple.
