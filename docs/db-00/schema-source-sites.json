@@ -1,0 +1,4335 @@
+[
+  {
+    "name": "academy_content",
+    "file": "academy_content.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "CREATE TABLE IF NOT EXISTS academy_content"
+  },
+  {
+    "name": "idx_academy_list",
+    "file": "academy_content.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_academy_list"
+  },
+  {
+    "name": "academy_attachments",
+    "file": "academy_content.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE TABLE IF NOT EXISTS academy_attachments"
+  },
+  {
+    "name": "idx_academy_attachments",
+    "file": "academy_content.py",
+    "symbol": "migrate",
+    "line": 32,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_academy_attachments"
+  },
+  {
+    "name": "acars_checkpoints",
+    "file": "acars_checkpoints.py",
+    "symbol": "migrate",
+    "line": 15,
+    "operation": "CREATE TABLE acars_checkpoints"
+  },
+  {
+    "name": "acars_checkpoint_booking_deleted",
+    "file": "acars_checkpoints.py",
+    "symbol": "migrate",
+    "line": 18,
+    "operation": "CREATE TRIGGER acars_checkpoint_booking_deleted"
+  },
+  {
+    "name": "acars_checkpoint_booking_replaced",
+    "file": "acars_checkpoints.py",
+    "symbol": "migrate",
+    "line": 20,
+    "operation": "CREATE TRIGGER acars_checkpoint_booking_replaced"
+  },
+  {
+    "name": "acars_checkpoint_pilot_deleted",
+    "file": "acars_checkpoints.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE TRIGGER acars_checkpoint_pilot_deleted"
+  },
+  {
+    "name": "acmi_customers",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_customers"
+  },
+  {
+    "name": "acmi_contracts",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 60,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_contracts"
+  },
+  {
+    "name": "idx_acmi_contract_customer",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 75,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_contract_customer"
+  },
+  {
+    "name": "acmi_contract_terms",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 76,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_contract_terms"
+  },
+  {
+    "name": "acmi_tier_routes",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 89,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_tier_routes"
+  },
+  {
+    "name": "acmi_history",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 101,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_history"
+  },
+  {
+    "name": "idx_acmi_history_contract",
+    "file": "acmi.py",
+    "symbol": "migrate",
+    "line": 111,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_history_contract"
+  },
+  {
+    "name": "acmi_old_routes",
+    "file": "acmi.py",
+    "symbol": "_migrate_routes",
+    "line": 124,
+    "operation": "CREATE TEMP TABLE acmi_old_routes"
+  },
+  {
+    "name": "acmi_routes",
+    "file": "acmi.py",
+    "symbol": "_migrate_routes",
+    "line": 126,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_routes"
+  },
+  {
+    "name": "acmi_",
+    "file": "acmi.py",
+    "symbol": "_admin_schema",
+    "line": 147,
+    "operation": "ALTER TABLE acmi_"
+  },
+  {
+    "name": "acmi_customers",
+    "file": "acmi.py",
+    "symbol": "_admin_schema",
+    "line": 151,
+    "operation": "ALTER TABLE acmi_customers"
+  },
+  {
+    "name": "acmi_customers",
+    "file": "acmi.py",
+    "symbol": "_admin_schema",
+    "line": 152,
+    "operation": "ALTER TABLE acmi_customers"
+  },
+  {
+    "name": "acmi_draft_revisions",
+    "file": "acmi.py",
+    "symbol": "_admin_schema",
+    "line": 153,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_draft_revisions"
+  },
+  {
+    "name": "acmi_terms_models",
+    "file": "acmi.py",
+    "symbol": "_admin_schema",
+    "line": 159,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_terms_models"
+  },
+  {
+    "name": "acmi_old_tiers",
+    "file": "acmi.py",
+    "symbol": "_migrate_tiers",
+    "line": 189,
+    "operation": "CREATE TEMP TABLE acmi_old_tiers"
+  },
+  {
+    "name": "acmi_tiers",
+    "file": "acmi.py",
+    "symbol": "_migrate_tiers",
+    "line": 193,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_tiers"
+  },
+  {
+    "name": "acmi_",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 224,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_"
+  },
+  {
+    "name": "acmi_",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 227,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_"
+  },
+  {
+    "name": "acmi_customers_retain",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 231,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_customers_retain"
+  },
+  {
+    "name": "acmi_no_return_to_draft",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 233,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_no_return_to_draft"
+  },
+  {
+    "name": "acmi_contracts_retain",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 236,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_contracts_retain"
+  },
+  {
+    "name": "acmi_",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 242,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_"
+  },
+  {
+    "name": "acmi_discard_draft",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 246,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_discard_draft"
+  },
+  {
+    "name": "acmi_contract_parent",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 249,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_contract_parent"
+  },
+  {
+    "name": "acmi_contract_header",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 252,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_contract_header"
+  },
+  {
+    "name": "acmi_draft_revision_insert",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 256,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_draft_revision_insert"
+  },
+  {
+    "name": "acmi_contract_dates",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 261,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_contract_dates"
+  },
+  {
+    "name": "acmi_terms_models_parent",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 264,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_terms_models_parent"
+  },
+  {
+    "name": "acmi_current_tier",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 267,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_current_tier"
+  },
+  {
+    "name": "acmi_",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 279,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_"
+  },
+  {
+    "name": "acmi_next_terms",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 283,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_next_terms"
+  },
+  {
+    "name": "acmi_tier_parent",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 290,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_tier_parent"
+  },
+  {
+    "name": "acmi_entitlement_parents",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 293,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_entitlement_parents"
+  },
+  {
+    "name": "acmi_",
+    "file": "acmi.py",
+    "symbol": "_integrity",
+    "line": 299,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_"
+  },
+  {
+    "name": "acmi_aircraft_identities",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 49,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_aircraft_identities"
+  },
+  {
+    "name": "acmi_aircraft_commitments",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 52,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_aircraft_commitments"
+  },
+  {
+    "name": "idx_acmi_active_asset",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 74,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS idx_acmi_active_asset"
+  },
+  {
+    "name": "idx_acmi_commitments_contract",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 76,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_commitments_contract"
+  },
+  {
+    "name": "idx_acmi_live_asset_fk",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 78,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_live_asset_fk"
+  },
+  {
+    "name": "idx_acmi_pending_manual_asset",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 79,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_pending_manual_asset"
+  },
+  {
+    "name": "acmi_commitment_validate",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 83,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_commitment_validate"
+  },
+  {
+    "name": "acmi_commitment_close_only",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 94,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_commitment_close_only"
+  },
+  {
+    "name": "acmi_aircraft_",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 102,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_aircraft_"
+  },
+  {
+    "name": "acmi_aircraft_identity_no_update",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 105,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_aircraft_identity_no_update"
+  },
+  {
+    "name": "acmi_airframe_no_disposal",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 107,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_airframe_no_disposal"
+  },
+  {
+    "name": "acmi_airframe_no_replacement",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 110,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_airframe_no_replacement"
+  },
+  {
+    "name": "acmi_airframe_no_retype",
+    "file": "acmi_fleet.py",
+    "symbol": "migrate",
+    "line": 114,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_airframe_no_retype"
+  },
+  {
+    "name": "acmi_successor",
+    "file": "acmi_lifecycle.py",
+    "symbol": "migrate",
+    "line": 20,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_successor"
+  },
+  {
+    "name": "idx_acmi_successor_predecessor",
+    "file": "acmi_lifecycle.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_successor_predecessor"
+  },
+  {
+    "name": "idx_acmi_pirep_flight",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 14,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_pirep_flight"
+  },
+  {
+    "name": "idx_acmi_pirep_mission",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 15,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_pirep_mission"
+  },
+  {
+    "name": "soc_acmi_block",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 16,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_acmi_block"
+  },
+  {
+    "name": "idx_soc_acmi_live_range",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 25,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_soc_acmi_live_range"
+  },
+  {
+    "name": "idx_soc_acmi_contract_range",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_soc_acmi_contract_range"
+  },
+  {
+    "name": "soc_acmi_block_collision",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_acmi_block_collision"
+  },
+  {
+    "name": "soc_acmi_block_immutable",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_acmi_block_immutable"
+  },
+  {
+    "name": "soc_acmi_block_no_delete",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_acmi_block_no_delete"
+  },
+  {
+    "name": "soc_acmi_programme_guard",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_acmi_programme_guard"
+  },
+  {
+    "name": "soc_acmi_ordinary_number_guard",
+    "file": "acmi_numbers.py",
+    "symbol": "migrate",
+    "line": 47,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_acmi_ordinary_number_guard"
+  },
+  {
+    "name": "acmi_operational_plan",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 18,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_operational_plan"
+  },
+  {
+    "name": "acmi_plan_approval",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_plan_approval"
+  },
+  {
+    "name": "acmi_prepared_sector",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_prepared_sector"
+  },
+  {
+    "name": "acmi_plan_withdrawal",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "CREATE TABLE IF NOT EXISTS acmi_plan_withdrawal"
+  },
+  {
+    "name": "idx_acmi_plan_window",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 47,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_plan_window"
+  },
+  {
+    "name": "idx_acmi_plan_recent",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 48,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_plan_recent"
+  },
+  {
+    "name": "idx_acmi_prepared_block",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 49,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_acmi_prepared_block"
+  },
+  {
+    "name": "idx_soc_draft_contract",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 50,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_soc_draft_contract"
+  },
+  {
+    "name": "IF",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 60,
+    "operation": "CREATE TRIGGER IF"
+  },
+  {
+    "name": "IF",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 62,
+    "operation": "CREATE TRIGGER IF"
+  },
+  {
+    "name": "acmi_prepared_sector_parent",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 65,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_prepared_sector_parent"
+  },
+  {
+    "name": "acmi_plan_approval_parent",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 72,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_plan_approval_parent"
+  },
+  {
+    "name": "acmi_plan_commercial_identity",
+    "file": "acmi_operations.py",
+    "symbol": "migrate",
+    "line": 75,
+    "operation": "CREATE TRIGGER IF NOT EXISTS acmi_plan_commercial_identity"
+  },
+  {
+    "name": "airframes",
+    "file": "aircraft_fuel.py",
+    "symbol": "migrate",
+    "line": 24,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "clear_fuel_continuity",
+    "file": "aircraft_fuel.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE TRIGGER IF NOT EXISTS clear_fuel_continuity"
+  },
+  {
+    "name": "airspace_revisions",
+    "file": "airspace_policy.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "CREATE TABLE IF NOT EXISTS airspace_revisions"
+  },
+  {
+    "name": "airspace_revision_lookup",
+    "file": "airspace_policy.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE INDEX IF NOT EXISTS airspace_revision_lookup"
+  },
+  {
+    "name": "airspace_audit",
+    "file": "airspace_policy.py",
+    "symbol": "migrate",
+    "line": 25,
+    "operation": "CREATE TABLE IF NOT EXISTS airspace_audit"
+  },
+  {
+    "name": "airspace_audit_action",
+    "file": "airspace_policy.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE INDEX IF NOT EXISTS airspace_audit_action"
+  },
+  {
+    "name": "airspace_boundaries",
+    "file": "airspace_policy.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "CREATE TABLE IF NOT EXISTS airspace_boundaries"
+  },
+  {
+    "name": "aog_cases",
+    "file": "aog.py",
+    "symbol": "init",
+    "line": 75,
+    "operation": "CREATE TABLE IF NOT EXISTS aog_cases"
+  },
+  {
+    "name": "pireps",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 559,
+    "operation": "CREATE TABLE IF NOT EXISTS pireps"
+  },
+  {
+    "name": "idx_pireps_pilot",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 591,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_pilot"
+  },
+  {
+    "name": "idx_pireps_feed",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 592,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_feed"
+  },
+  {
+    "name": "idx_pireps_home_totals",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 594,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_home_totals"
+  },
+  {
+    "name": "idx_pireps_personnel",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 597,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_personnel"
+  },
+  {
+    "name": "staff_role_audit_by_action",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 627,
+    "operation": "CREATE INDEX IF NOT EXISTS staff_role_audit_by_action"
+  },
+  {
+    "name": "idx_staff_cargo_configuration",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 639,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_staff_cargo_configuration"
+  },
+  {
+    "name": "idx_cargo_shipments_created",
+    "file": "app.py",
+    "symbol": "prepare_database",
+    "line": 641,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_shipments_created"
+  },
+  {
+    "name": "hoppie_inbox",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4563,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_inbox"
+  },
+  {
+    "name": "hoppie_inbox",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4571,
+    "operation": "ALTER TABLE hoppie_inbox"
+  },
+  {
+    "name": "hoppie_inbox",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4573,
+    "operation": "ALTER TABLE hoppie_inbox"
+  },
+  {
+    "name": "hoppie_inbox_status_id",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4576,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_inbox_status_id"
+  },
+  {
+    "name": "hoppie_inbox_status_time",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4577,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_inbox_status_time"
+  },
+  {
+    "name": "hoppie_station",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4578,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_station"
+  },
+  {
+    "name": "hoppie_oooi",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4579,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_oooi"
+  },
+  {
+    "name": "hoppie_oooi_status_time",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4583,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_oooi_status_time"
+  },
+  {
+    "name": "hoppie_oooi_uplink",
+    "file": "app.py",
+    "symbol": "_hoppie_inbox_init",
+    "line": 4584,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_oooi_uplink"
+  },
+  {
+    "name": "acars_aborts",
+    "file": "app.py",
+    "symbol": "log_abort",
+    "line": 7910,
+    "operation": "CREATE TABLE IF NOT EXISTS acars_aborts"
+  },
+  {
+    "name": "pilots",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 56,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "pilots",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 58,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "invites",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 59,
+    "operation": "CREATE TABLE IF NOT EXISTS invites"
+  },
+  {
+    "name": "badge_tokens",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 61,
+    "operation": "CREATE TABLE IF NOT EXISTS badge_tokens"
+  },
+  {
+    "name": "badge_tokens",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 64,
+    "operation": "ALTER TABLE badge_tokens"
+  },
+  {
+    "name": "auth_revoke_badges_on_pilot_delete",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 65,
+    "operation": "CREATE TRIGGER IF NOT EXISTS auth_revoke_badges_on_pilot_delete"
+  },
+  {
+    "name": "api_keys",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 67,
+    "operation": "CREATE TABLE IF NOT EXISTS api_keys"
+  },
+  {
+    "name": "auth_revoke_invites_on_pilot_delete",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 72,
+    "operation": "CREATE TRIGGER IF NOT EXISTS auth_revoke_invites_on_pilot_delete"
+  },
+  {
+    "name": "auth_revoke_api_keys_on_pilot_delete",
+    "file": "auth.py",
+    "symbol": "migrate",
+    "line": 74,
+    "operation": "CREATE TRIGGER IF NOT EXISTS auth_revoke_api_keys_on_pilot_delete"
+  },
+  {
+    "name": "bot_events",
+    "file": "botlink.py",
+    "symbol": "init",
+    "line": 28,
+    "operation": "CREATE TABLE IF NOT EXISTS bot_events"
+  },
+  {
+    "name": "discord_codes",
+    "file": "botlink.py",
+    "symbol": "init",
+    "line": 30,
+    "operation": "CREATE TABLE IF NOT EXISTS discord_codes"
+  },
+  {
+    "name": "pilots",
+    "file": "botlink.py",
+    "symbol": "init",
+    "line": 33,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "pilots",
+    "file": "botlink.py",
+    "symbol": "init",
+    "line": 34,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "pilots",
+    "file": "botlink.py",
+    "symbol": "init",
+    "line": 36,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "bridge_inbound",
+    "file": "bridge.py",
+    "symbol": "migrate",
+    "line": 70,
+    "operation": "CREATE TABLE IF NOT EXISTS bridge_inbound"
+  },
+  {
+    "name": "bridge_meta",
+    "file": "bridge.py",
+    "symbol": "migrate",
+    "line": 75,
+    "operation": "CREATE TABLE IF NOT EXISTS bridge_meta"
+  },
+  {
+    "name": "bridge_pieces",
+    "file": "bridge.py",
+    "symbol": "migrate",
+    "line": 76,
+    "operation": "CREATE TABLE IF NOT EXISTS bridge_pieces"
+  },
+  {
+    "name": "idx_bridge_inbound_shipment",
+    "file": "bridge.py",
+    "symbol": "migrate",
+    "line": 81,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_bridge_inbound_shipment"
+  },
+  {
+    "name": "bridge_intake",
+    "file": "bridge.py",
+    "symbol": "migrate",
+    "line": 82,
+    "operation": "CREATE TABLE IF NOT EXISTS bridge_intake"
+  },
+  {
+    "name": "cargo_stock_batches",
+    "file": "cargo_admission.py",
+    "symbol": "migrate",
+    "line": 194,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_stock_batches"
+  },
+  {
+    "name": "cargo_daily_markets",
+    "file": "cargo_daily.py",
+    "symbol": "migrate",
+    "line": 59,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_daily_markets"
+  },
+  {
+    "name": "cargo_daily_origin",
+    "file": "cargo_daily.py",
+    "symbol": "migrate",
+    "line": 67,
+    "operation": "CREATE INDEX IF NOT EXISTS cargo_daily_origin"
+  },
+  {
+    "name": "cargo_daily_markets",
+    "file": "cargo_daily.py",
+    "symbol": "migrate",
+    "line": 70,
+    "operation": "ALTER TABLE cargo_daily_markets"
+  },
+  {
+    "name": "cargo_departure_opportunities",
+    "file": "cargo_departures.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_departure_opportunities"
+  },
+  {
+    "name": "cargo_departure_opportunities",
+    "file": "cargo_departures.py",
+    "symbol": "migrate",
+    "line": 47,
+    "operation": "ALTER TABLE cargo_departure_opportunities"
+  },
+  {
+    "name": "cargo_departure_recent",
+    "file": "cargo_departures.py",
+    "symbol": "migrate",
+    "line": 48,
+    "operation": "CREATE INDEX IF NOT EXISTS cargo_departure_recent"
+  },
+  {
+    "name": "cargo_departure_market_awards",
+    "file": "cargo_departures.py",
+    "symbol": "migrate",
+    "line": 50,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_departure_market_awards"
+  },
+  {
+    "name": "cargo_departure_market_recent",
+    "file": "cargo_departures.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE INDEX IF NOT EXISTS cargo_departure_market_recent"
+  },
+  {
+    "name": "cargo_features",
+    "file": "cargo_experience.py",
+    "symbol": "migrate",
+    "line": 15,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_features"
+  },
+  {
+    "name": "cargo_bulk_operations",
+    "file": "cargo_integrity_bulk.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_bulk_operations"
+  },
+  {
+    "name": "cargo_bulk_records",
+    "file": "cargo_integrity_bulk.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_bulk_records"
+  },
+  {
+    "name": "cargo_bulk_active_shipment",
+    "file": "cargo_integrity_bulk.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS cargo_bulk_active_shipment"
+  },
+  {
+    "name": "cargo_bulk_queue",
+    "file": "cargo_integrity_bulk.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE INDEX IF NOT EXISTS cargo_bulk_queue"
+  },
+  {
+    "name": "cargo_bulk_history",
+    "file": "cargo_integrity_bulk.py",
+    "symbol": "migrate",
+    "line": 45,
+    "operation": "CREATE INDEX IF NOT EXISTS cargo_bulk_history"
+  },
+  {
+    "name": "cargo_shipments",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 24,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_shipments"
+  },
+  {
+    "name": "cargo_movements",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 49,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_movements"
+  },
+  {
+    "name": "idx_cargo_shipments_station",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 64,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_shipments_station"
+  },
+  {
+    "name": "idx_cargo_station_market_stock",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 65,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_station_market_stock"
+  },
+  {
+    "name": "idx_cargo_movements_shipment",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 68,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_movements_shipment"
+  },
+  {
+    "name": "idx_cargo_movements_time",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 69,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_movements_time"
+  },
+  {
+    "name": "idx_cargo_movement_pirep_arrival",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 70,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_movement_pirep_arrival"
+  },
+  {
+    "name": "idx_cargo_latest_arrival",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 72,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_latest_arrival"
+  },
+  {
+    "name": "idx_cargo_receipt_report_period",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 74,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_receipt_report_period"
+  },
+  {
+    "name": "idx_cargo_receipt_first",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 76,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_receipt_first"
+  },
+  {
+    "name": "idx_cargo_delivery_report_period",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 78,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_delivery_report_period"
+  },
+  {
+    "name": "cargo_shipments",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 83,
+    "operation": "ALTER TABLE cargo_shipments"
+  },
+  {
+    "name": "cargo_shipments",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 85,
+    "operation": "ALTER TABLE cargo_shipments"
+  },
+  {
+    "name": "cargo_shipments",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 87,
+    "operation": "ALTER TABLE cargo_shipments"
+  },
+  {
+    "name": "cargo_shipments",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 89,
+    "operation": "ALTER TABLE cargo_shipments"
+  },
+  {
+    "name": "idx_cargo_reservation",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 90,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_reservation"
+  },
+  {
+    "name": "idx_cargo_booked_origin",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 92,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_booked_origin"
+  },
+  {
+    "name": "idx_cargo_status_updated",
+    "file": "cargo_network.py",
+    "symbol": "migrate",
+    "line": 94,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_status_updated"
+  },
+  {
+    "name": "cargo_awb_sequence",
+    "file": "cargo_network.py",
+    "symbol": "_next_awb",
+    "line": 548,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_awb_sequence"
+  },
+  {
+    "name": "cargo_awb_sequence",
+    "file": "cargo_network.py",
+    "symbol": "reserve_awbs",
+    "line": 565,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_awb_sequence"
+  },
+  {
+    "name": "cargo_notes",
+    "file": "cargo_network.py",
+    "symbol": "_notes_table",
+    "line": 1414,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_notes"
+  },
+  {
+    "name": "idx_cargo_notes_shipment",
+    "file": "cargo_network.py",
+    "symbol": "_notes_table",
+    "line": 1416,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_notes_shipment"
+  },
+  {
+    "name": "cargo_orders_state",
+    "file": "cargo_orders.py",
+    "symbol": "_record_stock",
+    "line": 908,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_orders_state"
+  },
+  {
+    "name": "cargo_orders_state",
+    "file": "cargo_orders.py",
+    "symbol": "_record_stock",
+    "line": 913,
+    "operation": "ALTER TABLE cargo_orders_state"
+  },
+  {
+    "name": "cargo_orders_state",
+    "file": "cargo_orders.py",
+    "symbol": "_record_stock",
+    "line": 915,
+    "operation": "ALTER TABLE cargo_orders_state"
+  },
+  {
+    "name": "cargo_seasons_announced",
+    "file": "cargo_orders.py",
+    "symbol": "announce",
+    "line": 1078,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_seasons_announced"
+  },
+  {
+    "name": "cargo_orders_route",
+    "file": "cargo_orders.py",
+    "symbol": "ensure_route",
+    "line": 1120,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_orders_route"
+  },
+  {
+    "name": "cargo_campaigns",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 21,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_campaigns"
+  },
+  {
+    "name": "cargo_campaigns",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "ALTER TABLE cargo_campaigns"
+  },
+  {
+    "name": "cargo_campaign_wrapups",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_campaign_wrapups"
+  },
+  {
+    "name": "cargo_campaign_wrapups",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 32,
+    "operation": "ALTER TABLE cargo_campaign_wrapups"
+  },
+  {
+    "name": "cargo_campaign_deliveries",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_campaign_deliveries"
+  },
+  {
+    "name": "idx_campaign_delivery_report",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_campaign_delivery_report"
+  },
+  {
+    "name": "idx_campaign_deliveries_pilot",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 38,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_campaign_deliveries_pilot"
+  },
+  {
+    "name": "idx_cargo_pilot_reports",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 39,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_pilot_reports"
+  },
+  {
+    "name": "idx_cargo_campaign_reports",
+    "file": "cargo_programs.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_campaign_reports"
+  },
+  {
+    "name": "cargo_integrity_snapshot",
+    "file": "cargo_reconciliation.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_integrity_snapshot"
+  },
+  {
+    "name": "cargo_integrity_findings",
+    "file": "cargo_reconciliation.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_integrity_findings"
+  },
+  {
+    "name": "cargo_manifest_repairs",
+    "file": "cargo_reconciliation.py",
+    "symbol": "migrate",
+    "line": 31,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_manifest_repairs"
+  },
+  {
+    "name": "cargo_unused_native_daily",
+    "file": "cargo_retention.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_unused_native_daily"
+  },
+  {
+    "name": "cargo_retention_state",
+    "file": "cargo_retention.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_retention_state"
+  },
+  {
+    "name": "cargo_retention_terminal",
+    "file": "cargo_retention.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "CREATE INDEX IF NOT EXISTS cargo_retention_terminal"
+  },
+  {
+    "name": "cargo_commercial_terms",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 22,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_commercial_terms"
+  },
+  {
+    "name": "idx_cargo_commercial_root",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_commercial_root"
+  },
+  {
+    "name": "cargo_commercial_effects",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_commercial_effects"
+  },
+  {
+    "name": "idx_cargo_commercial_coverage",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_commercial_coverage"
+  },
+  {
+    "name": "idx_cargo_commercial_operation",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_cargo_commercial_operation"
+  },
+  {
+    "name": "cargo_commercial_operations",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 38,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_commercial_operations"
+  },
+  {
+    "name": "cargo_commercial_reviews",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_commercial_reviews"
+  },
+  {
+    "name": "cargo_commercial_review_decisions",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE TABLE IF NOT EXISTS cargo_commercial_review_decisions"
+  },
+  {
+    "name": "idx_commercial_decision_awb",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 48,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_commercial_decision_awb"
+  },
+  {
+    "name": "cargo_effective_commercial_reviews",
+    "file": "cargo_revenue.py",
+    "symbol": "migrate",
+    "line": 50,
+    "operation": "CREATE VIEW IF NOT EXISTS cargo_effective_commercial_reviews"
+  },
+  {
+    "name": "ceo_visits",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE TABLE IF NOT EXISTS ceo_visits"
+  },
+  {
+    "name": "account_adjust",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TABLE IF NOT EXISTS account_adjust"
+  },
+  {
+    "name": "complaints",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "CREATE TABLE IF NOT EXISTS complaints"
+  },
+  {
+    "name": "complaints_open",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 31,
+    "operation": "CREATE INDEX IF NOT EXISTS complaints_open"
+  },
+  {
+    "name": "awards",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 32,
+    "operation": "CREATE TABLE IF NOT EXISTS awards"
+  },
+  {
+    "name": "ceo_letters",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "CREATE TABLE IF NOT EXISTS ceo_letters"
+  },
+  {
+    "name": "ceo_letters",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "ALTER TABLE ceo_letters"
+  },
+  {
+    "name": "fleet_recs",
+    "file": "ceo.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS fleet_recs"
+  },
+  {
+    "name": "native_communications",
+    "file": "communications.py",
+    "symbol": "migrate",
+    "line": 59,
+    "operation": "CREATE TABLE IF NOT EXISTS native_communications"
+  },
+  {
+    "name": "native_communications",
+    "file": "communications.py",
+    "symbol": "migrate",
+    "line": 70,
+    "operation": "ALTER TABLE native_communications"
+  },
+  {
+    "name": "company_message_templates",
+    "file": "communications.py",
+    "symbol": "migrate",
+    "line": 71,
+    "operation": "CREATE TABLE IF NOT EXISTS company_message_templates"
+  },
+  {
+    "name": "native_comms_time",
+    "file": "communications.py",
+    "symbol": "migrate",
+    "line": 75,
+    "operation": "CREATE INDEX IF NOT EXISTS native_comms_time"
+  },
+  {
+    "name": "native_comms_flight",
+    "file": "communications.py",
+    "symbol": "migrate",
+    "line": 76,
+    "operation": "CREATE INDEX IF NOT EXISTS native_comms_flight"
+  },
+  {
+    "name": "native_comms_actor",
+    "file": "communications.py",
+    "symbol": "migrate",
+    "line": 77,
+    "operation": "CREATE INDEX IF NOT EXISTS native_comms_actor"
+  },
+  {
+    "name": "roles",
+    "file": "company.py",
+    "symbol": "migrate",
+    "line": 87,
+    "operation": "CREATE TABLE IF NOT EXISTS roles"
+  },
+  {
+    "name": "company_revoke_roles_on_pilot_delete",
+    "file": "company.py",
+    "symbol": "migrate",
+    "line": 89,
+    "operation": "CREATE TRIGGER IF NOT EXISTS company_revoke_roles_on_pilot_delete"
+  },
+  {
+    "name": "company_ledger",
+    "file": "company.py",
+    "symbol": "migrate",
+    "line": 91,
+    "operation": "CREATE TABLE IF NOT EXISTS company_ledger"
+  },
+  {
+    "name": "crew_plans",
+    "file": "crew_planning.py",
+    "symbol": "register",
+    "line": 10,
+    "operation": "CREATE TABLE IF NOT EXISTS crew_plans"
+  },
+  {
+    "name": "crew_plan_members",
+    "file": "crew_planning.py",
+    "symbol": "register",
+    "line": 11,
+    "operation": "CREATE TABLE IF NOT EXISTS crew_plan_members"
+  },
+  {
+    "name": "jobs",
+    "file": "database_maintenance.py",
+    "symbol": "control",
+    "line": 44,
+    "operation": "CREATE TABLE IF NOT EXISTS jobs"
+  },
+  {
+    "name": "audit",
+    "file": "database_maintenance.py",
+    "symbol": "control",
+    "line": 48,
+    "operation": "CREATE TABLE IF NOT EXISTS audit"
+  },
+  {
+    "name": "cargo_effective_commercial_reviews",
+    "file": "diagnostic_backups.py",
+    "symbol": "<module>",
+    "line": 58,
+    "operation": "CREATE VIEW cargo_effective_commercial_reviews"
+  },
+  {
+    "name": "idx_pireps_asset_filed",
+    "file": "diagnostic_backups.py",
+    "symbol": "project_database",
+    "line": 229,
+    "operation": "CREATE INDEX idx_pireps_asset_filed"
+  },
+  {
+    "name": "idx_pireps_feed",
+    "file": "diagnostic_backups.py",
+    "symbol": "project_database",
+    "line": 230,
+    "operation": "CREATE INDEX idx_pireps_feed"
+  },
+  {
+    "name": "soc_sector_reports",
+    "file": "diagnostic_backups.py",
+    "symbol": "project_database",
+    "line": 231,
+    "operation": "CREATE INDEX soc_sector_reports"
+  },
+  {
+    "name": "idx_system_flight_time",
+    "file": "diagnostic_backups.py",
+    "symbol": "project_database",
+    "line": 232,
+    "operation": "CREATE INDEX idx_system_flight_time"
+  },
+  {
+    "name": "otto_history",
+    "file": "diagnostic_backups.py",
+    "symbol": "project_database",
+    "line": 233,
+    "operation": "CREATE INDEX otto_history"
+  },
+  {
+    "name": "diagnostic_snapshot",
+    "file": "diagnostic_backups.py",
+    "symbol": "project_database",
+    "line": 236,
+    "operation": "CREATE TABLE diagnostic_snapshot"
+  },
+  {
+    "name": "engagement_nudges",
+    "file": "engagement.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE TABLE IF NOT EXISTS engagement_nudges"
+  },
+  {
+    "name": "engagement_meta",
+    "file": "engagement.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS engagement_meta"
+  },
+  {
+    "name": "idx_pireps_finance_summary",
+    "file": "finance_reporting.py",
+    "symbol": "migrate",
+    "line": 90,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_finance_summary"
+  },
+  {
+    "name": "idx_pireps_report_reference",
+    "file": "finance_reporting.py",
+    "symbol": "migrate",
+    "line": 96,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_report_reference"
+  },
+  {
+    "name": "idx_finance_otto_cash",
+    "file": "finance_reporting.py",
+    "symbol": "migrate",
+    "line": 99,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_finance_otto_cash"
+  },
+  {
+    "name": "idx_finance_wallet_time",
+    "file": "finance_reporting.py",
+    "symbol": "migrate",
+    "line": 101,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_finance_wallet_time"
+  },
+  {
+    "name": "idx_finance_company_time",
+    "file": "finance_reporting.py",
+    "symbol": "migrate",
+    "line": 103,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_finance_company_time"
+  },
+  {
+    "name": "airframes",
+    "file": "fleet_market.py",
+    "symbol": "migrate",
+    "line": 78,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "fuel_market",
+    "file": "fuel_market.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE TABLE IF NOT EXISTS fuel_market"
+  },
+  {
+    "name": "pilots",
+    "file": "group.py",
+    "symbol": "migrate",
+    "line": 160,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "group_flight_config",
+    "file": "group_flight.py",
+    "symbol": "register",
+    "line": 40,
+    "operation": "CREATE TABLE IF NOT EXISTS group_flight_config"
+  },
+  {
+    "name": "group_flight_signups",
+    "file": "group_flight.py",
+    "symbol": "register",
+    "line": 41,
+    "operation": "CREATE TABLE IF NOT EXISTS group_flight_signups"
+  },
+  {
+    "name": "route_proposals",
+    "file": "growth.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE TABLE IF NOT EXISTS route_proposals"
+  },
+  {
+    "name": "ramp_checks",
+    "file": "growth.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS ramp_checks"
+  },
+  {
+    "name": "press",
+    "file": "growth.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE TABLE IF NOT EXISTS press"
+  },
+  {
+    "name": "mentorships",
+    "file": "growth.py",
+    "symbol": "migrate",
+    "line": 38,
+    "operation": "CREATE TABLE IF NOT EXISTS mentorships"
+  },
+  {
+    "name": "airframes",
+    "file": "heavy_check.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "airframes",
+    "file": "heavy_check.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "holiday_logos",
+    "file": "holiday_logos.py",
+    "symbol": "migrate",
+    "line": 15,
+    "operation": "CREATE TABLE IF NOT EXISTS holiday_logos"
+  },
+  {
+    "name": "holiday_schedule",
+    "file": "holiday_logos.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "CREATE TABLE IF NOT EXISTS holiday_schedule"
+  },
+  {
+    "name": "hoppie_inbox_warning",
+    "file": "hoppie_retention.py",
+    "symbol": "migrate",
+    "line": 18,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_inbox_warning"
+  },
+  {
+    "name": "crew_rest",
+    "file": "hotels.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS crew_rest"
+  },
+  {
+    "name": "hubs_opened",
+    "file": "hubs.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "CREATE TABLE IF NOT EXISTS hubs_opened"
+  },
+  {
+    "name": "insurance_bills",
+    "file": "insurance.py",
+    "symbol": "tick",
+    "line": 76,
+    "operation": "CREATE TABLE IF NOT EXISTS insurance_bills"
+  },
+  {
+    "name": "insurance_checked",
+    "file": "insurance.py",
+    "symbol": "settle_past",
+    "line": 123,
+    "operation": "CREATE TABLE IF NOT EXISTS insurance_checked"
+  },
+  {
+    "name": "bridge_handoffs",
+    "file": "interline_handoffs.py",
+    "symbol": "migrate",
+    "line": 13,
+    "operation": "CREATE TABLE IF NOT EXISTS bridge_handoffs"
+  },
+  {
+    "name": "idx_bridge_handoffs_pending",
+    "file": "interline_handoffs.py",
+    "symbol": "migrate",
+    "line": 18,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_bridge_handoffs_pending"
+  },
+  {
+    "name": "legacy_partner_withdrawal",
+    "file": "legacy_partner.py",
+    "symbol": "migrate",
+    "line": 14,
+    "operation": "CREATE TABLE IF NOT EXISTS legacy_partner_withdrawal"
+  },
+  {
+    "name": "legacy_partner_withdraw",
+    "file": "legacy_partner.py",
+    "symbol": "migrate",
+    "line": 17,
+    "operation": "CREATE TRIGGER IF NOT EXISTS legacy_partner_withdraw"
+  },
+  {
+    "name": "legacy_partner_no_offer",
+    "file": "legacy_partner.py",
+    "symbol": "migrate",
+    "line": 25,
+    "operation": "CREATE TRIGGER IF NOT EXISTS legacy_partner_no_offer"
+  },
+  {
+    "name": "legacy_partner_no_reopen",
+    "file": "legacy_partner.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TRIGGER IF NOT EXISTS legacy_partner_no_reopen"
+  },
+  {
+    "name": "airframes",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "mx_control",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 43,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_control"
+  },
+  {
+    "name": "mx_programs",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 46,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_programs"
+  },
+  {
+    "name": "mx_baselines",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 49,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_baselines"
+  },
+  {
+    "name": "mx_events",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_events"
+  },
+  {
+    "name": "mx_events_asset",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 56,
+    "operation": "CREATE INDEX IF NOT EXISTS mx_events_asset"
+  },
+  {
+    "name": "mx_movements",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 57,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_movements"
+  },
+  {
+    "name": "mx_movements_recent",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 61,
+    "operation": "CREATE INDEX IF NOT EXISTS mx_movements_recent"
+  },
+  {
+    "name": "mx_providers",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 62,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_providers"
+  },
+  {
+    "name": "mx_facilities",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 64,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_facilities"
+  },
+  {
+    "name": "mx_orders",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 67,
+    "operation": "CREATE TABLE IF NOT EXISTS mx_orders"
+  },
+  {
+    "name": "mx_orders_asset",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 71,
+    "operation": "CREATE INDEX IF NOT EXISTS mx_orders_asset"
+  },
+  {
+    "name": "mx_orders_slots",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 72,
+    "operation": "CREATE INDEX IF NOT EXISTS mx_orders_slots"
+  },
+  {
+    "name": "mx_orders_occupied",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 73,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS mx_orders_occupied"
+  },
+  {
+    "name": "mx_orders_open_check",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 75,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS mx_orders_open_check"
+  },
+  {
+    "name": "mx_initialize_",
+    "file": "maintenance.py",
+    "symbol": "migrate",
+    "line": 83,
+    "operation": "CREATE TRIGGER IF NOT EXISTS mx_initialize_"
+  },
+  {
+    "name": "manual_pirep_evidence",
+    "file": "manual_pireps.py",
+    "symbol": "migrate",
+    "line": 18,
+    "operation": "CREATE TABLE IF NOT EXISTS manual_pirep_evidence"
+  },
+  {
+    "name": "manual_pirep_booking_snapshots",
+    "file": "manual_pireps.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "CREATE TABLE IF NOT EXISTS manual_pirep_booking_snapshots"
+  },
+  {
+    "name": "idx_manual_booking_recent",
+    "file": "manual_pireps.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_manual_booking_recent"
+  },
+  {
+    "name": "messages",
+    "file": "messaging.py",
+    "symbol": "migrate",
+    "line": 11,
+    "operation": "CREATE TABLE IF NOT EXISTS messages"
+  },
+  {
+    "name": "ix_msg_recipient",
+    "file": "messaging.py",
+    "symbol": "migrate",
+    "line": 13,
+    "operation": "CREATE INDEX IF NOT EXISTS ix_msg_recipient"
+  },
+  {
+    "name": "ix_msg_sender",
+    "file": "messaging.py",
+    "symbol": "migrate",
+    "line": 14,
+    "operation": "CREATE INDEX IF NOT EXISTS ix_msg_sender"
+  },
+  {
+    "name": "monthly_reports",
+    "file": "monthly_report.py",
+    "symbol": "migrate",
+    "line": 22,
+    "operation": "CREATE TABLE IF NOT EXISTS monthly_reports"
+  },
+  {
+    "name": "metadata",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 21,
+    "operation": "CREATE TABLE metadata"
+  },
+  {
+    "name": "point",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 22,
+    "operation": "CREATE TABLE point"
+  },
+  {
+    "name": "point_identifier",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 25,
+    "operation": "CREATE INDEX point_identifier"
+  },
+  {
+    "name": "edge",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 26,
+    "operation": "CREATE TABLE edge"
+  },
+  {
+    "name": "edge_name",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 29,
+    "operation": "CREATE INDEX edge_name"
+  },
+  {
+    "name": "spatial_point",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 30,
+    "operation": "CREATE VIRTUAL TABLE spatial_point"
+  },
+  {
+    "name": "spatial_edge",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 31,
+    "operation": "CREATE VIRTUAL TABLE spatial_edge"
+  },
+  {
+    "name": "edge_window",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 32,
+    "operation": "CREATE TABLE edge_window"
+  },
+  {
+    "name": "fir",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 33,
+    "operation": "CREATE TABLE fir"
+  },
+  {
+    "name": "spatial_fir",
+    "file": "nav_import.py",
+    "symbol": "<module>",
+    "line": 34,
+    "operation": "CREATE VIRTUAL TABLE spatial_fir"
+  },
+  {
+    "name": "state",
+    "file": "nav_store.py",
+    "symbol": "Store.control",
+    "line": 74,
+    "operation": "CREATE TABLE IF NOT EXISTS state"
+  },
+  {
+    "name": "audit",
+    "file": "nav_store.py",
+    "symbol": "Store.control",
+    "line": 77,
+    "operation": "CREATE TABLE IF NOT EXISTS audit"
+  },
+  {
+    "name": "nav_airport",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 7,
+    "operation": "CREATE TABLE nav_airport"
+  },
+  {
+    "name": "nav_airport_ident",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 11,
+    "operation": "CREATE INDEX nav_airport_ident"
+  },
+  {
+    "name": "nav_runway",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 12,
+    "operation": "CREATE TABLE nav_runway"
+  },
+  {
+    "name": "nav_runway_airport",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 16,
+    "operation": "CREATE INDEX nav_runway_airport"
+  },
+  {
+    "name": "nav_frequency",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 17,
+    "operation": "CREATE TABLE nav_frequency"
+  },
+  {
+    "name": "nav_frequency_airport",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 20,
+    "operation": "CREATE INDEX nav_frequency_airport"
+  },
+  {
+    "name": "nav_sector_altitude",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 21,
+    "operation": "CREATE TABLE nav_sector_altitude"
+  },
+  {
+    "name": "nav_sector_reference",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 25,
+    "operation": "CREATE INDEX nav_sector_reference"
+  },
+  {
+    "name": "nav_procedure",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 26,
+    "operation": "CREATE TABLE nav_procedure"
+  },
+  {
+    "name": "nav_procedure_airport",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 30,
+    "operation": "CREATE INDEX nav_procedure_airport"
+  },
+  {
+    "name": "nav_procedure_leg",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 31,
+    "operation": "CREATE TABLE nav_procedure_leg"
+  },
+  {
+    "name": "fsbuild_edge_sequence",
+    "file": "nav_terminal.py",
+    "symbol": "<module>",
+    "line": 36,
+    "operation": "CREATE TABLE fsbuild_edge_sequence"
+  },
+  {
+    "name": "ops_exception_actions",
+    "file": "ops_exception_desk.py",
+    "symbol": "migrate",
+    "line": 22,
+    "operation": "CREATE TABLE IF NOT EXISTS ops_exception_actions"
+  },
+  {
+    "name": "ix_ops_exception_case",
+    "file": "ops_exception_desk.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE INDEX IF NOT EXISTS ix_ops_exception_case"
+  },
+  {
+    "name": "otto_dispatch_queue",
+    "file": "otto_queue.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_dispatch_queue"
+  },
+  {
+    "name": "otto_queue_occurrence",
+    "file": "otto_queue.py",
+    "symbol": "migrate",
+    "line": 54,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS otto_queue_occurrence"
+  },
+  {
+    "name": "otto_queue_pending",
+    "file": "otto_queue.py",
+    "symbol": "migrate",
+    "line": 56,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_queue_pending"
+  },
+  {
+    "name": "otto_queue_occurrence_history",
+    "file": "otto_queue.py",
+    "symbol": "migrate",
+    "line": 58,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_queue_occurrence_history"
+  },
+  {
+    "name": "otto_queue_recent",
+    "file": "otto_queue.py",
+    "symbol": "migrate",
+    "line": 60,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_queue_recent"
+  },
+  {
+    "name": "otto_queue_control",
+    "file": "otto_queue.py",
+    "symbol": "migrate",
+    "line": 62,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_queue_control"
+  },
+  {
+    "name": "otto_flights",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 11,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_flights"
+  },
+  {
+    "name": "otto_held_tail",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 25,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS otto_held_tail"
+  },
+  {
+    "name": "otto_held_sector",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS otto_held_sector"
+  },
+  {
+    "name": "otto_due",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_due"
+  },
+  {
+    "name": "otto_live_order",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 30,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_live_order"
+  },
+  {
+    "name": "otto_history",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 31,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_history"
+  },
+  {
+    "name": "otto_history_period",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_history_period"
+  },
+  {
+    "name": "otto_recent",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_recent"
+  },
+  {
+    "name": "otto_policy",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_policy"
+  },
+  {
+    "name": "otto_flights",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 48,
+    "operation": "ALTER TABLE otto_flights"
+  },
+  {
+    "name": "otto_simbrief_clock",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 49,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_simbrief_clock"
+  },
+  {
+    "name": "otto_audit",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 54,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_audit"
+  },
+  {
+    "name": "otto_audit_flight",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 58,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_audit_flight"
+  },
+  {
+    "name": "otto_rotation_dispatch",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 59,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_rotation_dispatch"
+  },
+  {
+    "name": "otto_rotation_due",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 65,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_rotation_due"
+  },
+  {
+    "name": "otto_live_ground_order",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 67,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_live_ground_order"
+  },
+  {
+    "name": "otto_preferred_route",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 69,
+    "operation": "CREATE TABLE IF NOT EXISTS otto_preferred_route"
+  },
+  {
+    "name": "otto_preferred_pair",
+    "file": "otto_state.py",
+    "symbol": "migrate",
+    "line": 75,
+    "operation": "CREATE INDEX IF NOT EXISTS otto_preferred_pair"
+  },
+  {
+    "name": "payroll_runs",
+    "file": "payroll.py",
+    "symbol": "migrate",
+    "line": 50,
+    "operation": "CREATE TABLE IF NOT EXISTS payroll_runs"
+  },
+  {
+    "name": "payroll_runs",
+    "file": "payroll.py",
+    "symbol": "migrate",
+    "line": 54,
+    "operation": "ALTER TABLE payroll_runs"
+  },
+  {
+    "name": "payroll_runs",
+    "file": "payroll.py",
+    "symbol": "migrate",
+    "line": 56,
+    "operation": "ALTER TABLE payroll_runs"
+  },
+  {
+    "name": "role_pay_runs",
+    "file": "payroll.py",
+    "symbol": "migrate",
+    "line": 57,
+    "operation": "CREATE TABLE IF NOT EXISTS role_pay_runs"
+  },
+  {
+    "name": "pirep_telemetry",
+    "file": "pirep_telemetry.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE TABLE IF NOT EXISTS pirep_telemetry"
+  },
+  {
+    "name": "pirep_telemetry_cleanup",
+    "file": "pirep_telemetry.py",
+    "symbol": "migrate",
+    "line": 32,
+    "operation": "CREATE TRIGGER IF NOT EXISTS pirep_telemetry_cleanup"
+  },
+  {
+    "name": "pirep_telemetry_migration",
+    "file": "pirep_telemetry.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS pirep_telemetry_migration"
+  },
+  {
+    "name": "pirep_telemetry_migration",
+    "file": "pirep_telemetry.py",
+    "symbol": "migrate",
+    "line": 43,
+    "operation": "ALTER TABLE pirep_telemetry_migration"
+  },
+  {
+    "name": "pirep_telemetry_skips",
+    "file": "pirep_telemetry.py",
+    "symbol": "migrate",
+    "line": 46,
+    "operation": "CREATE TABLE IF NOT EXISTS pirep_telemetry_skips"
+  },
+  {
+    "name": "planning_api_config",
+    "file": "planning_credentials.py",
+    "symbol": "migrate",
+    "line": 30,
+    "operation": "CREATE TABLE IF NOT EXISTS planning_api_config"
+  },
+  {
+    "name": "planning_api_keys",
+    "file": "planning_credentials.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "CREATE TABLE IF NOT EXISTS planning_api_keys"
+  },
+  {
+    "name": "planning_api_audit",
+    "file": "planning_credentials.py",
+    "symbol": "migrate",
+    "line": 39,
+    "operation": "CREATE TABLE IF NOT EXISTS planning_api_audit"
+  },
+  {
+    "name": "reports",
+    "file": "problem_reports.py",
+    "symbol": "register",
+    "line": 42,
+    "operation": "CREATE TABLE IF NOT EXISTS reports"
+  },
+  {
+    "name": "report_pilot_time",
+    "file": "problem_reports.py",
+    "symbol": "register",
+    "line": 43,
+    "operation": "CREATE INDEX IF NOT EXISTS report_pilot_time"
+  },
+  {
+    "name": "report_status",
+    "file": "problem_reports.py",
+    "symbol": "register",
+    "line": 44,
+    "operation": "CREATE INDEX IF NOT EXISTS report_status"
+  },
+  {
+    "name": "operational_programme_schema",
+    "file": "programme_catalogue.py",
+    "symbol": "migrate",
+    "line": 20,
+    "operation": "CREATE TABLE IF NOT EXISTS operational_programme_schema"
+  },
+  {
+    "name": "operational_programme_cache",
+    "file": "programme_catalogue.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE TABLE operational_programme_cache"
+  },
+  {
+    "name": "programme_generation",
+    "file": "programme_catalogue.py",
+    "symbol": "migrate",
+    "line": 31,
+    "operation": "CREATE TRIGGER programme_generation"
+  },
+  {
+    "name": "operational_programme",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 38,
+    "operation": "CREATE TABLE IF NOT EXISTS operational_programme"
+  },
+  {
+    "name": "operational_programme_revision",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 42,
+    "operation": "CREATE TABLE IF NOT EXISTS operational_programme_revision"
+  },
+  {
+    "name": "operational_programme",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 50,
+    "operation": "ALTER TABLE operational_programme"
+  },
+  {
+    "name": "operational_programme_audit",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 53,
+    "operation": "CREATE TABLE IF NOT EXISTS operational_programme_audit"
+  },
+  {
+    "name": "operational_programme_state",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 56,
+    "operation": "CREATE INDEX IF NOT EXISTS operational_programme_state"
+  },
+  {
+    "name": "programme_revision_immutable_update",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 57,
+    "operation": "CREATE TRIGGER IF NOT EXISTS programme_revision_immutable_update"
+  },
+  {
+    "name": "programme_revision_immutable_delete",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 60,
+    "operation": "CREATE TRIGGER IF NOT EXISTS programme_revision_immutable_delete"
+  },
+  {
+    "name": "programme_identity_immutable",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 64,
+    "operation": "CREATE TRIGGER programme_identity_immutable"
+  },
+  {
+    "name": "programme_audit_immutable_update",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 67,
+    "operation": "CREATE TRIGGER IF NOT EXISTS programme_audit_immutable_update"
+  },
+  {
+    "name": "programme_audit_immutable_delete",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 70,
+    "operation": "CREATE TRIGGER IF NOT EXISTS programme_audit_immutable_delete"
+  },
+  {
+    "name": "operational_programme_leg",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 73,
+    "operation": "CREATE TABLE operational_programme_leg"
+  },
+  {
+    "name": "programme_leg_no_",
+    "file": "programme_catalogue.py",
+    "symbol": "_migrate_catalogue",
+    "line": 79,
+    "operation": "CREATE TRIGGER programme_leg_no_"
+  },
+  {
+    "name": "relief_drafts",
+    "file": "relief.py",
+    "symbol": "migrate",
+    "line": 74,
+    "operation": "CREATE TABLE IF NOT EXISTS relief_drafts"
+  },
+  {
+    "name": "relief_meta",
+    "file": "relief.py",
+    "symbol": "migrate",
+    "line": 77,
+    "operation": "CREATE TABLE IF NOT EXISTS relief_meta"
+  },
+  {
+    "name": "relief_events",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 82,
+    "operation": "CREATE TABLE IF NOT EXISTS relief_events"
+  },
+  {
+    "name": "relief_patch_earned",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 85,
+    "operation": "CREATE TABLE IF NOT EXISTS relief_patch_earned"
+  },
+  {
+    "name": "idx_relief_earned_event",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 88,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_relief_earned_event"
+  },
+  {
+    "name": "pireps",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 90,
+    "operation": "ALTER TABLE pireps"
+  },
+  {
+    "name": "idx_relief_pireps_event",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 91,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_relief_pireps_event"
+  },
+  {
+    "name": "idx_relief_pireps_pilot",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 93,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_relief_pireps_pilot"
+  },
+  {
+    "name": "relief_qualifying_flights",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 95,
+    "operation": "CREATE VIEW IF NOT EXISTS relief_qualifying_flights"
+  },
+  {
+    "name": "relief_grant_",
+    "file": "relief.py",
+    "symbol": "migrate_recognition",
+    "line": 107,
+    "operation": "CREATE TRIGGER IF NOT EXISTS relief_grant_"
+  },
+  {
+    "name": "pilot_rotation_plans",
+    "file": "rotation_planner.py",
+    "symbol": "migrate",
+    "line": 15,
+    "operation": "CREATE TABLE IF NOT EXISTS pilot_rotation_plans"
+  },
+  {
+    "name": "pilots",
+    "file": "sayintentions.py",
+    "symbol": "init",
+    "line": 37,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "soc_operating_mode",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 148,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_operating_mode"
+  },
+  {
+    "name": "soc_operating_mode",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 153,
+    "operation": "ALTER TABLE soc_operating_mode"
+  },
+  {
+    "name": "soc_held_sector",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 155,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS soc_held_sector"
+  },
+  {
+    "name": "soc_held_departure",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 156,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_held_departure"
+  },
+  {
+    "name": "soc_held_route",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 157,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_held_route"
+  },
+  {
+    "name": "soc_sector_reports",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 158,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_sector_reports"
+  },
+  {
+    "name": "manual_pirep_booking_snapshots",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 160,
+    "operation": "ALTER TABLE manual_pirep_booking_snapshots"
+  },
+  {
+    "name": "soc_booked_history",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 161,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_booked_history"
+  },
+  {
+    "name": "soc_retention",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 163,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_retention"
+  },
+  {
+    "name": "soc_sector_recurrence",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 166,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_sector_recurrence"
+  },
+  {
+    "name": "soc_sector_protected_delete",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 169,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_sector_protected_delete"
+  },
+  {
+    "name": "soc_otto_protected_update",
+    "file": "schedule_operations.py",
+    "symbol": "migrate",
+    "line": 179,
+    "operation": "CREATE TRIGGER IF NOT EXISTS soc_otto_protected_update"
+  },
+  {
+    "name": "soc_rotation_instance",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_rotation_instance"
+  },
+  {
+    "name": "soc_rotation_instance_source",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 30,
+    "operation": "CREATE TABLE soc_rotation_instance_source"
+  },
+  {
+    "name": "soc_rotation_instance_source",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "ALTER TABLE soc_rotation_instance_source"
+  },
+  {
+    "name": "legacy_rotation_instance_source",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE INDEX IF NOT EXISTS legacy_rotation_instance_source"
+  },
+  {
+    "name": "legacy_rotation_review",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE TABLE IF NOT EXISTS legacy_rotation_review"
+  },
+  {
+    "name": "soc_rotation_live_asset",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS soc_rotation_live_asset"
+  },
+  {
+    "name": "soc_rotation_execution",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_rotation_execution"
+  },
+  {
+    "name": "soc_rotation_completed_arrival",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 47,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_rotation_completed_arrival"
+  },
+  {
+    "name": "soc_rotation_automated_execution",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 49,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_rotation_automated_execution"
+  },
+  {
+    "name": "soc_rotation_accounted_sector",
+    "file": "schedule_rotations.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_rotation_accounted_sector"
+  },
+  {
+    "name": "soc_schema",
+    "file": "schedules.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_schema"
+  },
+  {
+    "name": "soc_legacy_migration",
+    "file": "schedules.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_legacy_migration"
+  },
+  {
+    "name": "soc_model_policy",
+    "file": "schedules.py",
+    "symbol": "migrate",
+    "line": 56,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_model_policy"
+  },
+  {
+    "name": "soc_legacy_migration",
+    "file": "schedules.py",
+    "symbol": "migrate",
+    "line": 61,
+    "operation": "ALTER TABLE soc_legacy_migration"
+  },
+  {
+    "name": "soc_cancellation",
+    "file": "schedules.py",
+    "symbol": "_migrate_v3",
+    "line": 74,
+    "operation": "CREATE TABLE soc_cancellation"
+  },
+  {
+    "name": "soc_cancellation_departure",
+    "file": "schedules.py",
+    "symbol": "_migrate_v3",
+    "line": 79,
+    "operation": "CREATE INDEX soc_cancellation_departure"
+  },
+  {
+    "name": "soc_cancellation_service",
+    "file": "schedules.py",
+    "symbol": "_migrate_v3",
+    "line": 80,
+    "operation": "CREATE INDEX soc_cancellation_service"
+  },
+  {
+    "name": "soc_import_source",
+    "file": "schedules.py",
+    "symbol": "_migrate_v2",
+    "line": 85,
+    "operation": "CREATE TABLE soc_import_source"
+  },
+  {
+    "name": "soc_import_service",
+    "file": "schedules.py",
+    "symbol": "_migrate_v2",
+    "line": 88,
+    "operation": "CREATE INDEX soc_import_service"
+  },
+  {
+    "name": "soc_draft_generation",
+    "file": "schedules.py",
+    "symbol": "_migrate_v2",
+    "line": 89,
+    "operation": "CREATE TABLE soc_draft_generation"
+  },
+  {
+    "name": "soc_draft_generation_",
+    "file": "schedules.py",
+    "symbol": "_migrate_v2",
+    "line": 93,
+    "operation": "CREATE TRIGGER soc_draft_generation_"
+  },
+  {
+    "name": "soc_generation",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 100,
+    "operation": "CREATE TABLE soc_generation"
+  },
+  {
+    "name": "soc_airport_zone",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 102,
+    "operation": "CREATE TABLE soc_airport_zone"
+  },
+  {
+    "name": "soc_number_block",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 104,
+    "operation": "CREATE TABLE soc_number_block"
+  },
+  {
+    "name": "soc_number_policy",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 109,
+    "operation": "CREATE INDEX soc_number_policy"
+  },
+  {
+    "name": "soc_service",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 110,
+    "operation": "CREATE TABLE soc_service"
+  },
+  {
+    "name": "soc_revision",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 113,
+    "operation": "CREATE TABLE soc_revision"
+  },
+  {
+    "name": "soc_revision_dates",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 120,
+    "operation": "CREATE INDEX soc_revision_dates"
+  },
+  {
+    "name": "soc_revision_number",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 121,
+    "operation": "CREATE TABLE soc_revision_number"
+  },
+  {
+    "name": "soc_sector",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 125,
+    "operation": "CREATE TABLE soc_sector"
+  },
+  {
+    "name": "soc_sector_departures",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 133,
+    "operation": "CREATE INDEX soc_sector_departures"
+  },
+  {
+    "name": "soc_sector_origin",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 134,
+    "operation": "CREATE INDEX soc_sector_origin"
+  },
+  {
+    "name": "soc_sector_destination",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 135,
+    "operation": "CREATE INDEX soc_sector_destination"
+  },
+  {
+    "name": "soc_sector_number",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 136,
+    "operation": "CREATE INDEX soc_sector_number"
+  },
+  {
+    "name": "soc_rotation",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 137,
+    "operation": "CREATE TABLE soc_rotation"
+  },
+  {
+    "name": "soc_audit",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 140,
+    "operation": "CREATE TABLE soc_audit"
+  },
+  {
+    "name": "soc_audit_service",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 143,
+    "operation": "CREATE INDEX soc_audit_service"
+  },
+  {
+    "name": "soc_command",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 144,
+    "operation": "CREATE TABLE soc_command"
+  },
+  {
+    "name": "soc_revision_parent",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 147,
+    "operation": "CREATE TRIGGER soc_revision_parent"
+  },
+  {
+    "name": "soc_number_parent",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 150,
+    "operation": "CREATE TRIGGER soc_number_parent"
+  },
+  {
+    "name": "soc_sector_parent",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 153,
+    "operation": "CREATE TRIGGER soc_sector_parent"
+  },
+  {
+    "name": "soc_sector_identity",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 156,
+    "operation": "CREATE TRIGGER soc_sector_identity"
+  },
+  {
+    "name": "soc_service_keep",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 160,
+    "operation": "CREATE TRIGGER soc_service_keep"
+  },
+  {
+    "name": "soc_sector_retain",
+    "file": "schedules.py",
+    "symbol": "_migrate_v1",
+    "line": 170,
+    "operation": "CREATE TRIGGER soc_sector_retain"
+  },
+  {
+    "name": "shop_owned",
+    "file": "shop.py",
+    "symbol": "init_db",
+    "line": 116,
+    "operation": "CREATE TABLE IF NOT EXISTS shop_owned"
+  },
+  {
+    "name": "shop_owned",
+    "file": "shop.py",
+    "symbol": "init_db",
+    "line": 119,
+    "operation": "ALTER TABLE shop_owned"
+  },
+  {
+    "name": "airframes",
+    "file": "shop.py",
+    "symbol": "init_db",
+    "line": 122,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "airframes",
+    "file": "shop.py",
+    "symbol": "init_db",
+    "line": 123,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "shop_admin_audit",
+    "file": "shop_admin.py",
+    "symbol": "migrate",
+    "line": 31,
+    "operation": "CREATE TABLE IF NOT EXISTS shop_admin_audit"
+  },
+  {
+    "name": "shop_audit_item",
+    "file": "shop_admin.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "CREATE INDEX IF NOT EXISTS shop_audit_item"
+  },
+  {
+    "name": "shop_audit_no_",
+    "file": "shop_admin.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE TRIGGER IF NOT EXISTS shop_audit_no_"
+  },
+  {
+    "name": "shop_asset",
+    "file": "shop_art.py",
+    "symbol": "migrate",
+    "line": 27,
+    "operation": "CREATE TABLE IF NOT EXISTS shop_asset"
+  },
+  {
+    "name": "achievement_artwork",
+    "file": "shop_art.py",
+    "symbol": "migrate",
+    "line": 30,
+    "operation": "CREATE TABLE IF NOT EXISTS achievement_artwork"
+  },
+  {
+    "name": "achievement_artwork_asset",
+    "file": "shop_art.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "CREATE INDEX IF NOT EXISTS achievement_artwork_asset"
+  },
+  {
+    "name": "achievement_artwork_history",
+    "file": "shop_art.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE TABLE IF NOT EXISTS achievement_artwork_history"
+  },
+  {
+    "name": "shop_asset_ref_",
+    "file": "shop_art.py",
+    "symbol": "migrate",
+    "line": 38,
+    "operation": "CREATE INDEX IF NOT EXISTS shop_asset_ref_"
+  },
+  {
+    "name": "shop_schema",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE TABLE IF NOT EXISTS shop_schema"
+  },
+  {
+    "name": "shop_former_pilot",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 26,
+    "operation": "CREATE INDEX IF NOT EXISTS shop_former_pilot"
+  },
+  {
+    "name": "shop_product",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 32,
+    "operation": "CREATE TABLE shop_product"
+  },
+  {
+    "name": "shop_revision",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE TABLE shop_revision"
+  },
+  {
+    "name": "shop_subject",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "CREATE TABLE shop_subject"
+  },
+  {
+    "name": "shop_purchase",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE TABLE shop_purchase"
+  },
+  {
+    "name": "shop_intervals",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 51,
+    "operation": "CREATE INDEX shop_intervals"
+  },
+  {
+    "name": "shop_purchase_reference",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 56,
+    "operation": "CREATE TRIGGER shop_purchase_reference"
+  },
+  {
+    "name": "shop_wallet_link",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 65,
+    "operation": "CREATE UNIQUE INDEX shop_wallet_link"
+  },
+  {
+    "name": "shop_unresolved",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 66,
+    "operation": "CREATE TABLE shop_unresolved"
+  },
+  {
+    "name": "shop_reserve_id",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 68,
+    "operation": "CREATE TRIGGER shop_reserve_id"
+  },
+  {
+    "name": "shop_fixed_identity",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 72,
+    "operation": "CREATE TRIGGER shop_fixed_identity"
+  },
+  {
+    "name": "shop_keep_identity",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 74,
+    "operation": "CREATE TRIGGER shop_keep_identity"
+  },
+  {
+    "name": "shop_valid_revision",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 76,
+    "operation": "CREATE TRIGGER shop_valid_revision"
+  },
+  {
+    "name": "shop_archived_names",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 92,
+    "operation": "CREATE TABLE shop_archived_names"
+  },
+  {
+    "name": "shop_enrol",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 94,
+    "operation": "CREATE TRIGGER shop_enrol"
+  },
+  {
+    "name": "shop_archive",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 96,
+    "operation": "CREATE TRIGGER shop_archive"
+  },
+  {
+    "name": "shop_former_pilot",
+    "file": "shop_catalogue.py",
+    "symbol": "migrate",
+    "line": 141,
+    "operation": "CREATE INDEX shop_former_pilot"
+  },
+  {
+    "name": "soc_positioning_number",
+    "file": "soc_positioning_numbers.py",
+    "symbol": "migrate",
+    "line": 14,
+    "operation": "CREATE TABLE IF NOT EXISTS soc_positioning_number"
+  },
+  {
+    "name": "soc_positioning_owner",
+    "file": "soc_positioning_numbers.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "CREATE INDEX IF NOT EXISTS soc_positioning_owner"
+  },
+  {
+    "name": "flight_interventions",
+    "file": "staff_flight_ops.py",
+    "symbol": "migrate",
+    "line": 12,
+    "operation": "CREATE TABLE IF NOT EXISTS flight_interventions"
+  },
+  {
+    "name": "flight_incidents",
+    "file": "staff_flight_ops.py",
+    "symbol": "migrate",
+    "line": 15,
+    "operation": "CREATE TABLE IF NOT EXISTS flight_incidents"
+  },
+  {
+    "name": "native_comms_inbox",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 36,
+    "operation": "CREATE INDEX IF NOT EXISTS native_comms_inbox"
+  },
+  {
+    "name": "hoppie_inbox",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "ALTER TABLE hoppie_inbox"
+  },
+  {
+    "name": "hoppie_inbox",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 42,
+    "operation": "ALTER TABLE hoppie_inbox"
+  },
+  {
+    "name": "hoppie_station_policy",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_station_policy"
+  },
+  {
+    "name": "hoppie_inbox_station_status",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 51,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_inbox_station_status"
+  },
+  {
+    "name": "hoppie_inbox_review",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 52,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_inbox_review"
+  },
+  {
+    "name": "hoppie_outbound",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_outbound"
+  },
+  {
+    "name": "hoppie_outbound_station_status",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 58,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_outbound_station_status"
+  },
+  {
+    "name": "hoppie_outbound_actor_time",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 59,
+    "operation": "CREATE INDEX IF NOT EXISTS hoppie_outbound_actor_time"
+  },
+  {
+    "name": "hoppie_review",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 60,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_review"
+  },
+  {
+    "name": "hoppie_flight_context",
+    "file": "staff_hoppie.py",
+    "symbol": "migrate",
+    "line": 65,
+    "operation": "CREATE TABLE IF NOT EXISTS hoppie_flight_context"
+  },
+  {
+    "name": "staff_role_migrations",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 25,
+    "operation": "CREATE TABLE IF NOT EXISTS staff_role_migrations"
+  },
+  {
+    "name": "staff_role_definitions",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TABLE staff_role_definitions"
+  },
+  {
+    "name": "staff_role_permissions",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 35,
+    "operation": "CREATE TABLE staff_role_permissions"
+  },
+  {
+    "name": "staff_role_rates",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 37,
+    "operation": "CREATE TABLE staff_role_rates"
+  },
+  {
+    "name": "staff_role_tombstones",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 39,
+    "operation": "CREATE TABLE staff_role_tombstones"
+  },
+  {
+    "name": "staff_role_audit",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 40,
+    "operation": "CREATE TABLE staff_role_audit"
+  },
+  {
+    "name": "staff_role_assignments_by_role",
+    "file": "staff_roles.py",
+    "symbol": "migrate",
+    "line": 43,
+    "operation": "CREATE INDEX staff_role_assignments_by_role"
+  },
+  {
+    "name": "airframes",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 19,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "airframes",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 21,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "idx_airframes_asset",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS idx_airframes_asset"
+  },
+  {
+    "name": "assign_airframe_asset",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 24,
+    "operation": "CREATE TRIGGER IF NOT EXISTS assign_airframe_asset"
+  },
+  {
+    "name": "pireps",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 29,
+    "operation": "ALTER TABLE pireps"
+  },
+  {
+    "name": "idx_pireps_asset_filed",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 30,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_asset_filed"
+  },
+  {
+    "name": "idx_pireps_tail_filed",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 31,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_pireps_tail_filed"
+  },
+  {
+    "name": "maint",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 33,
+    "operation": "ALTER TABLE maint"
+  },
+  {
+    "name": "system_flights",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 34,
+    "operation": "CREATE TABLE IF NOT EXISTS system_flights"
+  },
+  {
+    "name": "maint",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 47,
+    "operation": "ALTER TABLE maint"
+  },
+  {
+    "name": "idx_maint_asset_status",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 52,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_maint_asset_status"
+  },
+  {
+    "name": "idx_maint_open",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 53,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_maint_open"
+  },
+  {
+    "name": "assign_maintenance_asset",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 54,
+    "operation": "CREATE TRIGGER IF NOT EXISTS assign_maintenance_asset"
+  },
+  {
+    "name": "idx_system_flight_asset",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 58,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_system_flight_asset"
+  },
+  {
+    "name": "idx_system_flight_time",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 59,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_system_flight_time"
+  },
+  {
+    "name": "system_flight_operations",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 60,
+    "operation": "CREATE TABLE IF NOT EXISTS system_flight_operations"
+  },
+  {
+    "name": "system_flights",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 69,
+    "operation": "ALTER TABLE system_flights"
+  },
+  {
+    "name": "system_flights",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 71,
+    "operation": "ALTER TABLE system_flights"
+  },
+  {
+    "name": "idx_system_flight_leg",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 72,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS idx_system_flight_leg"
+  },
+  {
+    "name": "flight_operations",
+    "file": "system_flights.py",
+    "symbol": "migrate",
+    "line": 78,
+    "operation": "CREATE VIEW IF NOT EXISTS flight_operations"
+  },
+  {
+    "name": "tablet_keys",
+    "file": "tablet.py",
+    "symbol": "migrate",
+    "line": 41,
+    "operation": "CREATE TABLE IF NOT EXISTS tablet_keys"
+  },
+  {
+    "name": "tablet_keys_pilot",
+    "file": "tablet.py",
+    "symbol": "migrate",
+    "line": 43,
+    "operation": "CREATE INDEX IF NOT EXISTS tablet_keys_pilot"
+  },
+  {
+    "name": "tablet_keys_revoke_on_pilot_delete",
+    "file": "tablet.py",
+    "symbol": "migrate",
+    "line": 44,
+    "operation": "CREATE TRIGGER IF NOT EXISTS tablet_keys_revoke_on_pilot_delete"
+  },
+  {
+    "name": "bookings",
+    "file": "tests/deploy/datatool.py",
+    "symbol": "seed",
+    "line": 33,
+    "operation": "CREATE TABLE IF NOT EXISTS bookings"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/deploy/datatool.py",
+    "symbol": "add_col",
+    "line": 80,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "test_acmi_abort_award",
+    "file": "tests/test_acmi_admin.py",
+    "symbol": "exercise",
+    "line": 243,
+    "operation": "CREATE TRIGGER test_acmi_abort_award"
+  },
+  {
+    "name": "inject_commitment_failure",
+    "file": "tests/test_acmi_aircraft.py",
+    "symbol": "lifecycle",
+    "line": 188,
+    "operation": "CREATE TRIGGER inject_commitment_failure"
+  },
+  {
+    "name": "fail_cleanup",
+    "file": "tests/test_acmi_schema.py",
+    "symbol": "deletion",
+    "line": 287,
+    "operation": "CREATE TEMP TRIGGER fail_cleanup"
+  },
+  {
+    "name": "acmi_tiers",
+    "file": "tests/test_acmi_schema.py",
+    "symbol": "development_upgrade",
+    "line": 347,
+    "operation": "CREATE TABLE acmi_tiers"
+  },
+  {
+    "name": "airframes",
+    "file": "tests/test_aircraft_fuel.py",
+    "symbol": "run",
+    "line": 35,
+    "operation": "CREATE TABLE airframes"
+  },
+  {
+    "name": "block_shadow_update",
+    "file": "tests/test_aircraft_fuel.py",
+    "symbol": "verify_planning",
+    "line": 246,
+    "operation": "CREATE TEMP TRIGGER block_shadow_update"
+  },
+  {
+    "name": "reject_inventory",
+    "file": "tests/test_aircraft_fuel.py",
+    "symbol": "flight_for_renamed_fixture",
+    "line": 317,
+    "operation": "CREATE TEMP TRIGGER reject_inventory"
+  },
+  {
+    "name": "fixture_abort",
+    "file": "tests/test_cargo_bulk_reconciliation.py",
+    "symbol": "test_bulk_preview_retry_partial_cancel_and_preservation",
+    "line": 120,
+    "operation": "CREATE TRIGGER fixture_abort"
+  },
+  {
+    "name": "diagnostic_snapshot",
+    "file": "tests/test_cargo_bulk_reconciliation.py",
+    "symbol": "test_administrative_legacy_withdrawal_requires_signed_cohort_and_rechecks_custody",
+    "line": 268,
+    "operation": "CREATE TABLE diagnostic_snapshot"
+  },
+  {
+    "name": "bookings",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 43,
+    "operation": "CREATE TABLE bookings"
+  },
+  {
+    "name": "acars_checkpoints",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 44,
+    "operation": "CREATE TABLE acars_checkpoints"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 45,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "bridge_inbound",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 47,
+    "operation": "CREATE TABLE bridge_inbound"
+  },
+  {
+    "name": "soc_sector",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 48,
+    "operation": "CREATE TABLE soc_sector"
+  },
+  {
+    "name": "soc_revision",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 50,
+    "operation": "CREATE TABLE soc_revision"
+  },
+  {
+    "name": "soc_operating_mode",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 51,
+    "operation": "CREATE TABLE soc_operating_mode"
+  },
+  {
+    "name": "soc_cancellation",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 53,
+    "operation": "CREATE TABLE soc_cancellation"
+  },
+  {
+    "name": "news",
+    "file": "tests/test_cargo_capacity.py",
+    "symbol": "fixture",
+    "line": 54,
+    "operation": "CREATE TABLE news"
+  },
+  {
+    "name": "bookings",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 25,
+    "operation": "CREATE TABLE bookings"
+  },
+  {
+    "name": "acars_checkpoints",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 26,
+    "operation": "CREATE TABLE acars_checkpoints"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 27,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "bridge_inbound",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 29,
+    "operation": "CREATE TABLE bridge_inbound"
+  },
+  {
+    "name": "soc_sector",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 30,
+    "operation": "CREATE TABLE soc_sector"
+  },
+  {
+    "name": "soc_cancellation",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 31,
+    "operation": "CREATE TABLE soc_cancellation"
+  },
+  {
+    "name": "fake_credentials",
+    "file": "tests/test_cargo_health.py",
+    "symbol": "fixture",
+    "line": 32,
+    "operation": "CREATE TABLE fake_credentials"
+  },
+  {
+    "name": "fixture_abort_release",
+    "file": "tests/test_cargo_integrity.py",
+    "symbol": "exercise",
+    "line": 91,
+    "operation": "CREATE TRIGGER fixture_abort_release"
+  },
+  {
+    "name": "fixture_abort",
+    "file": "tests/test_cargo_legacy_reconciliation.py",
+    "symbol": "test_recovery_requires_custody_evidence_and_signed_approval",
+    "line": 90,
+    "operation": "CREATE TRIGGER fixture_abort"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_cargo_revenue.py",
+    "symbol": "test_historical_report_uses_readonly_snapshot",
+    "line": 86,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "cargo_shipments",
+    "file": "tests/test_cargo_supply_calibration.py",
+    "symbol": "test_native_queue_groups_by_next_sector",
+    "line": 130,
+    "operation": "CREATE TABLE cargo_shipments"
+  },
+  {
+    "name": "space_fixture",
+    "file": "tests/test_database_maintenance.py",
+    "symbol": "test_offline_compaction_and_recovery",
+    "line": 131,
+    "operation": "CREATE TABLE space_fixture"
+  },
+  {
+    "name": "evidence",
+    "file": "tests/test_database_maintenance.py",
+    "symbol": "test_nightly_backup_verifies_and_preserves_preupgrade_archives",
+    "line": 187,
+    "operation": "CREATE TABLE evidence"
+  },
+  {
+    "name": "synthetic_repair_abort",
+    "file": "tests/test_dc03b_manifest.py",
+    "symbol": "test_audit_manifest_repair_atomic_and_reversible",
+    "line": 148,
+    "operation": "CREATE TRIGGER synthetic_repair_abort"
+  },
+  {
+    "name": "pirep_telemetry",
+    "file": "tests/test_deploy_package.py",
+    "symbol": "test_legacy_rollback_keeps_release_links_until_pirep_telemetry_is_reinlined",
+    "line": 117,
+    "operation": "CREATE TABLE pirep_telemetry"
+  },
+  {
+    "name": "old_recovery",
+    "file": "tests/test_diagnostic_backups.py",
+    "symbol": "test_projected_download_omits_auth_and_preserves_operational_joins",
+    "line": 150,
+    "operation": "CREATE TABLE old_recovery"
+  },
+  {
+    "name": "unused_large",
+    "file": "tests/test_diagnostic_backups.py",
+    "symbol": "test_wal_storage_and_fail_closed_schema_and_disk",
+    "line": 325,
+    "operation": "CREATE TABLE unused_large"
+  },
+  {
+    "name": "cargo_movements",
+    "file": "tests/test_diagnostic_backups.py",
+    "symbol": "test_wal_storage_and_fail_closed_schema_and_disk",
+    "line": 338,
+    "operation": "ALTER TABLE cargo_movements"
+  },
+  {
+    "name": "fail_inbox",
+    "file": "tests/test_hoppie_reliability.py",
+    "symbol": "StationTests.test_atomic_insert_failure_closes_db_and_creates_no_replies",
+    "line": 388,
+    "operation": "CREATE TRIGGER fail_inbox"
+  },
+  {
+    "name": "hoppie_inbox",
+    "file": "tests/test_hoppie_reliability.py",
+    "symbol": "StationTests.test_atomic_claims_and_conservative_legacy_migration",
+    "line": 406,
+    "operation": "CREATE TABLE hoppie_inbox"
+  },
+  {
+    "name": "fail_event",
+    "file": "tests/test_hoppie_reliability.py",
+    "symbol": "StationTests.test_oooi_write_failure_does_not_interrupt_legacy_acars_telemetry",
+    "line": 510,
+    "operation": "CREATE TRIGGER fail_event"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 7,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 8,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "trips",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 9,
+    "operation": "CREATE TABLE trips"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 34,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 35,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "trips",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 36,
+    "operation": "CREATE TABLE trips"
+  },
+  {
+    "name": "wallet",
+    "file": "tests/test_hotels.py",
+    "symbol": "<module>",
+    "line": 37,
+    "operation": "CREATE TABLE wallet"
+  },
+  {
+    "name": "soc_rotation",
+    "file": "tests/test_legacy_otto_rotations.py",
+    "symbol": "test_instance_upgrade_preserves_existing_execution",
+    "line": 281,
+    "operation": "CREATE TABLE soc_rotation"
+  },
+  {
+    "name": "operational_programme",
+    "file": "tests/test_legacy_otto_rotations.py",
+    "symbol": "test_instance_upgrade_preserves_existing_execution",
+    "line": 282,
+    "operation": "CREATE TABLE operational_programme"
+  },
+  {
+    "name": "soc_rotation_instance",
+    "file": "tests/test_legacy_otto_rotations.py",
+    "symbol": "test_instance_upgrade_preserves_existing_execution",
+    "line": 283,
+    "operation": "CREATE TABLE soc_rotation_instance"
+  },
+  {
+    "name": "soc_rotation_execution",
+    "file": "tests/test_legacy_otto_rotations.py",
+    "symbol": "test_instance_upgrade_preserves_existing_execution",
+    "line": 287,
+    "operation": "CREATE TABLE soc_rotation_execution"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_messaging.py",
+    "symbol": "<module>",
+    "line": 13,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "otto_flights",
+    "file": "tests/test_otto_01a.py",
+    "symbol": "verify_upgrade",
+    "line": 24,
+    "operation": "ALTER TABLE otto_flights"
+  },
+  {
+    "name": "otto_expedite_policy",
+    "file": "tests/test_otto_01a.py",
+    "symbol": "test_expedited_cargo_and_positioning",
+    "line": 96,
+    "operation": "CREATE TABLE otto_expedite_policy"
+  },
+  {
+    "name": "tracked",
+    "file": "tests/test_pac_opt_01.py",
+    "symbol": "test_inventory_is_read_only_and_accounts_for_indexes",
+    "line": 20,
+    "operation": "CREATE INDEX tracked"
+  },
+  {
+    "name": "retained",
+    "file": "tests/test_pac_opt_01a.py",
+    "symbol": "test_complete_recovery_is_private_and_validates_all_files",
+    "line": 30,
+    "operation": "CREATE TABLE retained"
+  },
+  {
+    "name": "opt_01a_version_probe",
+    "file": "tests/test_pac_opt_01a.py",
+    "symbol": "test_read_snapshot_is_recomputed_when_concurrent_writer_changes_stock_basis",
+    "line": 102,
+    "operation": "CREATE TABLE IF NOT EXISTS opt_01a_version_probe"
+  },
+  {
+    "name": "retained",
+    "file": "tests/test_pac_opt_01b.py",
+    "symbol": "test_recovery_includes_committed_wal_pages_after_process_exit",
+    "line": 211,
+    "operation": "CREATE TABLE retained"
+  },
+  {
+    "name": "retained",
+    "file": "tests/test_pac_opt_01b.py",
+    "symbol": "test_wal_cli_requires_fixed_runtime",
+    "line": 233,
+    "operation": "CREATE TABLE retained"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_payroll.py",
+    "symbol": "<module>",
+    "line": 13,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "wallet",
+    "file": "tests/test_payroll.py",
+    "symbol": "<module>",
+    "line": 14,
+    "operation": "CREATE TABLE wallet"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_payroll_coalesce.py",
+    "symbol": "<module>",
+    "line": 14,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "wallet",
+    "file": "tests/test_payroll_coalesce.py",
+    "symbol": "<module>",
+    "line": 15,
+    "operation": "CREATE TABLE wallet"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_payroll_coalesce.py",
+    "symbol": "<module>",
+    "line": 16,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_paystub.py",
+    "symbol": "<module>",
+    "line": 14,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "wallet",
+    "file": "tests/test_paystub.py",
+    "symbol": "<module>",
+    "line": 15,
+    "operation": "CREATE TABLE wallet"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_paystub.py",
+    "symbol": "<module>",
+    "line": 16,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_pirep_storage_audit.py",
+    "symbol": "fixture",
+    "line": 27,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "diagnostic_snapshot",
+    "file": "tests/test_pirep_storage_audit.py",
+    "symbol": "test_cli_exports_and_rejects_adm02_projection",
+    "line": 89,
+    "operation": "CREATE TABLE diagnostic_snapshot"
+  },
+  {
+    "name": "impossible",
+    "file": "tests/test_planning_sources.py",
+    "symbol": "test_all_projections_keep_operational_state.take",
+    "line": 49,
+    "operation": "CREATE TABLE impossible"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_role_stipend.py",
+    "symbol": "<module>",
+    "line": 14,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "wallet",
+    "file": "tests/test_role_stipend.py",
+    "symbol": "<module>",
+    "line": 15,
+    "operation": "CREATE TABLE wallet"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_role_stipend.py",
+    "symbol": "<module>",
+    "line": 16,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "roles",
+    "file": "tests/test_role_stipend.py",
+    "symbol": "<module>",
+    "line": 17,
+    "operation": "CREATE TABLE roles"
+  },
+  {
+    "name": "news",
+    "file": "tests/test_rolled_freight.py",
+    "symbol": "<module>",
+    "line": 19,
+    "operation": "CREATE TABLE news"
+  },
+  {
+    "name": "pilots",
+    "file": "tests/test_scoped_access.py",
+    "symbol": "<module>",
+    "line": 11,
+    "operation": "CREATE TABLE pilots"
+  },
+  {
+    "name": "simulate_audit_error",
+    "file": "tests/test_staff_role_management.py",
+    "symbol": "<module>",
+    "line": 538,
+    "operation": "CREATE TEMP TRIGGER simulate_audit_error"
+  },
+  {
+    "name": "f",
+    "file": "tests/test_staging_mode.py",
+    "symbol": "<module>",
+    "line": 94,
+    "operation": "CREATE TABLE f"
+  },
+  {
+    "name": "airframes",
+    "file": "tests/test_system_flight_schema.py",
+    "symbol": "<module>",
+    "line": 12,
+    "operation": "CREATE TABLE airframes"
+  },
+  {
+    "name": "pireps",
+    "file": "tests/test_system_flight_schema.py",
+    "symbol": "<module>",
+    "line": 13,
+    "operation": "CREATE TABLE pireps"
+  },
+  {
+    "name": "maint",
+    "file": "tests/test_system_flight_schema.py",
+    "symbol": "<module>",
+    "line": 14,
+    "operation": "CREATE TABLE maint"
+  },
+  {
+    "name": "airframes",
+    "file": "tests/test_system_flight_schema.py",
+    "symbol": "<module>",
+    "line": 20,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "benchmark_ordinary_activity",
+    "file": "tools/benchmark_planning_api.py",
+    "symbol": "execute",
+    "line": 52,
+    "operation": "CREATE TABLE benchmark_ordinary_activity"
+  },
+  {
+    "name": "fixture_writer",
+    "file": "tools/diagnostic_snapshot_benchmark.py",
+    "symbol": "main",
+    "line": 34,
+    "operation": "CREATE TABLE fixture_writer"
+  },
+  {
+    "name": "transfer_requests",
+    "file": "transfers.py",
+    "symbol": "migrate",
+    "line": 48,
+    "operation": "CREATE TABLE IF NOT EXISTS transfer_requests"
+  },
+  {
+    "name": "transfer_req_pilot",
+    "file": "transfers.py",
+    "symbol": "migrate",
+    "line": 51,
+    "operation": "CREATE INDEX IF NOT EXISTS transfer_req_pilot"
+  },
+  {
+    "name": "transfer_req_pending",
+    "file": "transfers.py",
+    "symbol": "migrate",
+    "line": 52,
+    "operation": "CREATE INDEX IF NOT EXISTS transfer_req_pending"
+  },
+  {
+    "name": "trips",
+    "file": "trips.py",
+    "symbol": "migrate",
+    "line": 28,
+    "operation": "CREATE TABLE IF NOT EXISTS trips"
+  },
+  {
+    "name": "views",
+    "file": "usage.py",
+    "symbol": "init",
+    "line": 40,
+    "operation": "CREATE TABLE IF NOT EXISTS views"
+  },
+  {
+    "name": "seen",
+    "file": "usage.py",
+    "symbol": "init",
+    "line": 42,
+    "operation": "CREATE TABLE IF NOT EXISTS seen"
+  },
+  {
+    "name": "day_keys",
+    "file": "usage.py",
+    "symbol": "init",
+    "line": 43,
+    "operation": "CREATE TABLE IF NOT EXISTS day_keys"
+  },
+  {
+    "name": "visitors",
+    "file": "usage.py",
+    "symbol": "init",
+    "line": 44,
+    "operation": "CREATE TABLE IF NOT EXISTS visitors"
+  },
+  {
+    "name": "loads",
+    "file": "usage.py",
+    "symbol": "init",
+    "line": 45,
+    "operation": "CREATE TABLE IF NOT EXISTS loads"
+  },
+  {
+    "name": "errors",
+    "file": "usage.py",
+    "symbol": "init",
+    "line": 47,
+    "operation": "CREATE TABLE IF NOT EXISTS errors"
+  },
+  {
+    "name": "pireps",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 232,
+    "operation": "ALTER TABLE pireps"
+  },
+  {
+    "name": "idx_pireps_booking_key",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 233,
+    "operation": "CREATE UNIQUE INDEX IF NOT EXISTS idx_pireps_booking_key"
+  },
+  {
+    "name": "pirep_effects",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 234,
+    "operation": "CREATE TABLE IF NOT EXISTS pirep_effects"
+  },
+  {
+    "name": "pilots",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 235,
+    "operation": "CREATE TABLE IF NOT EXISTS pilots"
+  },
+  {
+    "name": "pilots",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 240,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "pilots",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 242,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "applications",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 245,
+    "operation": "CREATE TABLE IF NOT EXISTS applications"
+  },
+  {
+    "name": "idx_applications_pending",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 247,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_applications_pending"
+  },
+  {
+    "name": "applications",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 249,
+    "operation": "ALTER TABLE applications"
+  },
+  {
+    "name": "airframes",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 250,
+    "operation": "CREATE TABLE IF NOT EXISTS airframes"
+  },
+  {
+    "name": "pilots",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 254,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "pilots",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 256,
+    "operation": "ALTER TABLE pilots"
+  },
+  {
+    "name": "airframes",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 258,
+    "operation": "ALTER TABLE airframes"
+  },
+  {
+    "name": "events",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 261,
+    "operation": "CREATE TABLE IF NOT EXISTS events"
+  },
+  {
+    "name": "maint",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 262,
+    "operation": "CREATE TABLE IF NOT EXISTS maint"
+  },
+  {
+    "name": "news",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 265,
+    "operation": "CREATE TABLE IF NOT EXISTS news"
+  },
+  {
+    "name": "gallery",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 276,
+    "operation": "CREATE TABLE IF NOT EXISTS gallery"
+  },
+  {
+    "name": "downloads",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 278,
+    "operation": "CREATE TABLE IF NOT EXISTS downloads"
+  },
+  {
+    "name": "bookings",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 280,
+    "operation": "CREATE TABLE IF NOT EXISTS bookings"
+  },
+  {
+    "name": "live_missions",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 281,
+    "operation": "CREATE TABLE IF NOT EXISTS live_missions"
+  },
+  {
+    "name": "goals",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 283,
+    "operation": "CREATE TABLE IF NOT EXISTS goals"
+  },
+  {
+    "name": "type_ratings",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 285,
+    "operation": "CREATE TABLE IF NOT EXISTS type_ratings"
+  },
+  {
+    "name": "wallet",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 287,
+    "operation": "CREATE TABLE IF NOT EXISTS wallet"
+  },
+  {
+    "name": "idx_wallet_flight_pay_by_pirep",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 290,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_wallet_flight_pay_by_pirep"
+  },
+  {
+    "name": "jobs",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 292,
+    "operation": "CREATE TABLE IF NOT EXISTS jobs"
+  },
+  {
+    "name": "urgent",
+    "file": "va.py",
+    "symbol": "migrate",
+    "line": 293,
+    "operation": "CREATE TABLE IF NOT EXISTS urgent"
+  },
+  {
+    "name": "idx_warehouse_physical_stock",
+    "file": "warehouses.py",
+    "symbol": "migrate",
+    "line": 23,
+    "operation": "CREATE INDEX IF NOT EXISTS idx_warehouse_physical_stock"
+  }
+]
