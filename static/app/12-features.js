@@ -1148,6 +1148,7 @@ function pacParkedInit() {
   if (document.getElementById('parkedControls')) return;
   const root=document.getElementById('liveRoot'), live=S.live;
   live.parkedLayer=L.layerGroup().addTo(live.base.map);live.airportCache={};
+  live.parkedCopies=worldCopyLayer(live.base.map,live.parkedLayer);
   const el=document.createElement('section');el.id='parkedControls';el.innerHTML=`<div class="row"><label><input id="pmFlying" type="checkbox" checked> Live flights</label><label><input id="pmAutomated" type="checkbox" checked> Automated flights</label><label><input id="pmParked" type="checkbox" checked> Parked fleet</label><label>Aircraft <select id="pmType"><option value="">All types</option>${Object.keys(S.fleet||{}).filter(k=>!S.fleet[k].retired).map(k=>`<option value="${esc(k)}">${esc(S.fleet[k].name||k)}</option>`).join('')}</select></label><label><input id="pmQualified" type="checkbox"> My qualifications</label><label><input id="pmAvailable" type="checkbox"> Available only</label><button class="btn ghost small" id="pmFit">Fit parked fleet</button></div><p class="muted" id="pmStatus" role="status">Loading parked fleet…</p><p class="muted">Numbered circles show aircraft at their recorded airport, not a specific parking stand. Human flights use red aircraft markers. Otto flights use charcoal aircraft markers.</p><div id="pmStations"></div>`;
   root.querySelector('.live-wrap').before(el);
   for(const id of ['pmType','pmQualified','pmAvailable','pmParked'])document.getElementById(id).onchange=()=>pacParkedRender();
@@ -1184,15 +1185,18 @@ function pacParkedGroups(frames,flights,type,qualified,available) {
 function pacParkedRender() {
   const live=S.live;if(!live?.parkedLayer)return;
   const visible=document.getElementById('pmParked').checked;
-  live.parkedLayer.clearLayers();live.parkedPoints=[];
+  live.parkedPoints=[];const items=[];
   const groups=pacParkedGroups(live.parkedFrames,[...(live.humanFlights||[]),...(live.automated||[]),...(live.recentOtto||[])],document.getElementById('pmType').value,document.getElementById('pmQualified').checked,document.getElementById('pmAvailable').checked);
   live.parkedGroups=groups;const codes=Object.keys(groups).sort();let missing=0;
   const list=document.getElementById('pmStations');list.hidden=!visible;
   list.innerHTML=visible?codes.map(code=>`<button class="btn ghost small" data-parked-station="${esc(code)}">${esc(code)} · ${groups[code].length}</button>`).join(''):'';
   for(const code of codes){const a=live.airportCache[code];if(!a){missing++;continue;}live.parkedPoints.push([a.lat,a.lon]);if(!visible)continue;
-    const marker=L.marker([a.lat,a.lon],{icon:L.divIcon({className:'pm-marker',html:`<span>${groups[code].length}</span>`,iconSize:[34,34],iconAnchor:[17,17]})}).addTo(live.parkedLayer);
-    marker.bindTooltip(`${esc(code)} · ${groups[code].length} aircraft`);marker.on('click',()=>pacParkedStation(code,groups[code]));
+    items.push(worldPoint(a.lat,a.lon,position=>{
+      const marker=L.marker(position,{icon:L.divIcon({className:'pm-marker',html:`<span>${groups[code].length}</span>`,iconSize:[34,34],iconAnchor:[17,17]})});
+      marker.bindTooltip(`${esc(code)} · ${groups[code].length} aircraft`);marker.on('click',()=>pacParkedStation(code,groups[code]));return marker;
+    }));
   }
+  live.parkedCopies.replace(items);
   list.querySelectorAll('[data-parked-station]').forEach(b=>b.onclick=()=>{const a=live.airportCache[b.dataset.parkedStation];if(a)liveFocus(a.lat,a.lon,6);pacParkedStation(b.dataset.parkedStation,groups[b.dataset.parkedStation]);});
   document.getElementById('pmStatus').textContent=live.parkedError || `${Object.values(groups).reduce((n,a)=>n+a.length,0)} aircraft at ${codes.length} airports${live.parkedAt?' · Updated '+new Date(live.parkedAt).toLocaleTimeString():''}${missing?' · '+missing+' airports lack map coordinates; use their buttons above.':''}${!codes.length?' · No aircraft match these filters.':''}`;
   globeSync();
@@ -1571,21 +1575,49 @@ function liveFocus(lat, lon, zoom = 6, { animate } = {}) {
     const target = { center: [lon, lat], zoom: Math.max(g.map.getZoom(), Math.min(zoom - 1, 5)) };
     if (animate === false) g.map.jumpTo(target);
     else g.map.flyTo({ ...target, duration: 1600, essential: true });
-  } else S.live?.base.map.setView([lat, lon], Math.max(S.live.base.map.getZoom(), zoom), { animate });
+  } else if (S.live) {
+    const map = S.live.base.map;
+    map.setView([lat, worldNearest(lon, map.getCenter().lng)], Math.max(map.getZoom(), zoom), { animate });
+  }
 }
-function liveFit(pts, { animate } = {}) {
+function liveFit(pts, { animate, padding = [40,40], maxZoom = 6 } = {}) {
   if (!pts?.length) return;
   const g = S.live?.globe;
   if (g && S.live.view === "globe") {
     const lons = pts.map(p => p[1]), lats = pts.map(p => p[0]);
     g.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 5, duration: animate === false ? 0 : 1400 });
-  } else S.live?.base.map.fitBounds(pts, { padding: [40, 40], maxZoom: 6, animate });
+  } else if (S.live) {
+    const map = S.live.base.map;
+    map.fitBounds(worldFitBounds(pts, map.getCenter().lng), { padding, maxZoom, animate });
+  }
+}
+function restoreLiveMapView(live) {
+  const map = live.base.map, key = "pac.liveMap.viewport." + (S.me?.id || "guest");
+  try {
+    const view = JSON.parse(localStorage.getItem(key));
+    if (view?.center?.length === 2 && view.center.every(Number.isFinite) && Number.isFinite(view.zoom) && Math.abs(view.center[0]) <= 85) {
+      map.setView(view.center, Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), view.zoom)), { animate: false });
+      live.fitted = true;
+    }
+  } catch (_) { /* An outdated or unavailable preference must not prevent loading. */ }
+  map.on("moveend", () => {
+    if (live.resettingView || live.view !== "flat") return;
+    const c = map.getCenter();
+    try { localStorage.setItem(key, JSON.stringify({center:[c.lat,worldLongitude(c.lng)],zoom:map.getZoom()})); } catch (_) {}
+  });
+  live.resetView = () => {
+    live.resettingView = true;
+    try { localStorage.removeItem(key); } catch (_) {}
+    try { map.setView([39.05,-84.66],3,{animate:false}); live.fitted = false; }
+    finally { live.resettingView = false; }
+  };
 }
 async function setLiveView(v) {
   const live = S.live; if (!live) return;
   live.view = v; setLiveViewPref(v);
   document.querySelectorAll("[data-liveview]").forEach(b => b.setAttribute("aria-pressed", b.dataset.liveview === v));
   $("#liveMap").hidden = v === "globe"; $("#liveGlobe").hidden = v !== "globe";
+  $("#liveMapCenter").hidden = v === "globe";
   const current = currentView("live"), showMode = () => current() && live.view === v;
   if (v === "flat") { resizeMapSoon(live.base.map, 30, showMode); return; }
   if (!live.globe) {
@@ -1695,6 +1727,22 @@ function liveViewSwitch() {
   bar.insertAdjacentHTML("beforeend", `<div class="seg-switch" id="liveViewSwitch" role="group" aria-label="Map view"><button type="button" data-liveview="flat" aria-pressed="true">Flat map</button><button type="button" data-liveview="globe" aria-pressed="false">Globe</button></div>`);
   $(".live-wrap").insertAdjacentHTML("afterbegin", `<div id="liveGlobe" class="live-map live-globe" hidden></div>`);
   document.querySelectorAll("[data-liveview]").forEach(b => b.onclick = () => setLiveView(b.dataset.liveview));
+  bar.insertAdjacentHTML("beforeend", `<select id="liveMapCenter" aria-label="Center map"><option value="">Center map</option><option value="pacific">Pacific-centered world</option><option value="atlantic">Atlantic-centered world</option><option value="flights">Fit active flights</option><option value="reset">Reset view</option></select>`);
+  $("#liveMapCenter").onchange = e => {
+    const mode = e.target.value, live = S.live, map = live.base.map;
+    e.target.value = "";
+    if (mode === "reset") { live.resetView(); return; }
+    if (mode === "flights") {
+      const pts = (live.flights || []).map(f => [f.lat,f.lon]);
+      if (pts.length) { live.fitted = true; liveFit(pts, {animate:false}); }
+      return;
+    }
+    if (mode === "pacific" || mode === "atlantic") {
+      live.fitted = true;
+      const center = worldNearest(mode === "pacific" ? 180 : -30, map.getCenter().lng);
+      map.fitBounds([[-72,center-180],[82,center+180]],{padding:[12,20],animate:false});
+    }
+  };
   bar.insertAdjacentHTML("beforeend", `<button type="button" class="btn ghost small daynight-btn" id="dayNightBtn" aria-pressed="${dayNightPref()}" title="Show where it's day and night right now">☀︎ Day / night</button>`);
   $("#dayNightBtn").onclick = () => { const on = !dayNightPref(); setDayNightPref(on); $("#dayNightBtn").setAttribute("aria-pressed", on); dayNightSync(); };
   dayNightSync();
@@ -1739,16 +1787,12 @@ function dayNightSync() {
   // flat map (Leaflet)
   const m = live.base?.map;
   if (m) {
-    // one canvas with a wide margin, kept between updates: panning and zooming don't redraw it from scratch (no blinking)
+    // Keep one canvas with a wide margin; only add/remove copies as the viewport changes.
     live.nightRenderer ||= new MapCanvas({ padding: 1.5, pane: "overlayPane" });
-    live.nightLayers ||= [];
-    rings.forEach((r, i) => {
-      const ll = r.map(([x, y]) => [y, x]);
-      if (live.nightLayers[i]) live.nightLayers[i].setLatLngs(ll);
-      else live.nightLayers[i] = L.polygon(ll, { renderer: live.nightRenderer, stroke: false, fillColor: "#00081a", fillOpacity: dark ? 0.22 : 0.14, interactive: false, smoothFactor: 2 });
-      if (!m.hasLayer(live.nightLayers[i])) live.nightLayers[i].addTo(m);
-    });
-    if (!on) live.nightLayers.forEach(l => m.hasLayer(l) && m.removeLayer(l));
+    live.nightCopies ||= worldCopyLayer(m, L.layerGroup().addTo(m));
+    live.nightCopies.replace(rings.map(r => ({west:-180,east:180,create:offset=>
+      L.polygon(r.map(([lon,lat])=>[lat,lon+offset]), { renderer: live.nightRenderer, stroke:false,
+        fillColor:"#00081a",fillOpacity:dark ? .22 : .14,interactive:false,smoothFactor:2 })})));
   }
   // globe (MapLibre)
   const g = live.globe;

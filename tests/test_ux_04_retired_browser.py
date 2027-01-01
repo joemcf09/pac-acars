@@ -43,7 +43,12 @@ def test_retired_parked_aircraft_browser():
                     map.fitBounds = (points, options) => { window.fitPoints = points; return original(points, options); };
                 }""")
                 page.get_by_role("button", name="Fit parked fleet").click()
-                assert page.evaluate("window.fitPoints") == expected_points
+                # The wrapped map fits the shortest circular longitude interval,
+                # not the original list of canonical airport coordinates.
+                bounds = page.evaluate("window.fitPoints")
+                assert bounds[0][0] == min(p[0] for p in expected_points)
+                assert bounds[1][0] == max(p[0] for p in expected_points)
+                assert abs(bounds[1][1] - bounds[0][1] - abs(expected_points[0][1] - expected_points[1][1])) < 1e-6
 
                 cvg.click()
                 dialog = page.locator("#pmDialog")
