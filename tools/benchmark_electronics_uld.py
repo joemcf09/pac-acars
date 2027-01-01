@@ -176,6 +176,8 @@ def main():
     parser.add_argument("--windows", type=int, default=2)
     parser.add_argument("--queue-automatic", action="store_true", help="Review and release automatically selected Otto cargo.")
     parser.add_argument("--otto-worker-process", action="store_true", help="Run the supervised Otto worker loop in a separate process.")
+    parser.add_argument("--stock-worker-process", action="store_true", help="Run the existing dedicated stock worker against the disposable database.")
+    parser.add_argument("--planned-stock", action="store_true", help="Use the existing planned admission policy for the isolated topology probe.")
     parser.add_argument("--seconds-per-window", type=float, default=0, help="Minimum wall time of each workload window.")
     parser.add_argument("--pace-seconds", type=float, default=0, help="Pause between recurring Human and ACARS requests.")
     parser.add_argument("--scenario", choices=("human", "manual-auto", "otto-auto", "queued", "acars", "stock", "stock-only", "stock-human"),
@@ -185,6 +187,7 @@ def main():
     if (min(args.repeats, args.stress_repeats, args.humans, args.windows, *args.sizes) < 1
             or min(args.seconds_per_window, args.pace_seconds, args.active, args.terminal_awbs) < 0 or args.output.exists()
             or args.single_only and args.mixed_only
+            or args.planned_stock and not args.stock_worker_process or args.profile_stock and args.stock_worker_process
             or (args.profile_http or args.manual_http) and not (args.http_matrix and args.single_only)):
         parser.error("Use a positive sample count and a fresh output file.")
     workload = None

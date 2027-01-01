@@ -183,7 +183,7 @@ def test_authoritative_validation_and_admission_share_the_writer(stock_fixture, 
         assert count == distinct
 
 
-@pytest.mark.parametrize("phase", ["receipt", "published_batch", "checkpoint"])
+@pytest.mark.parametrize("phase", ["planning", "receipt", "published_batch", "checkpoint"])
 def test_crashed_child_rolls_back_and_next_process_owns_the_window(stock_fixture, phase):
     app = stock_fixture
     initial = ledger(app)
@@ -203,12 +203,16 @@ if phase == "published_batch":
             os._exit(127)
     cargo_worker.save_health = terminate
 else:
-    name = "receive_order" if phase == "receipt" else "_record_stock"
-    original = getattr(app.cargo_orders, name)
+    module, name = {
+        "planning": (app.cargo_daily, "build"),
+        "receipt": (app.cargo_orders, "receive_order"),
+        "checkpoint": (app.cargo_orders, "_record_stock"),
+    }[phase]
+    original = getattr(module, name)
     def terminate(*args, **kwargs):
         original(*args, **kwargs)
         os._exit(127)
-    setattr(app.cargo_orders, name, terminate)
+    setattr(module, name, terminate)
 raise SystemExit(cargo_worker.main())
 """
     env = os.environ | {"PAC_CARGO_WORKER": "dedicated", "PAC_DATA_DIR": str(app.DATA)}
@@ -217,8 +221,10 @@ raise SystemExit(cargo_worker.main())
                             env=env, cwd=cwd, text=True, timeout=40)
     assert failed.returncode == 127, failed.stderr
     interrupted = ledger(app)
-    if phase == "receipt":
+    if phase in ("planning", "receipt"):
         assert interrupted == initial
+        with closing(app.db()) as con:
+            assert con.execute("SELECT COUNT(*) FROM cargo_stock_batches").fetchone()[0] == 0
     else:
         assert len(interrupted) > len(initial)
         with closing(app.db()) as con:

@@ -35,9 +35,11 @@ class Recorder:
         self.lock = Lock()
         self.totals = defaultdict(Counter)
         self.events = []
+        self.error_events = []
         self.sequence = 0
         self.event_limit = event_limit
         self.omitted = 0
+        self.errors_omitted = 0
         self.transaction_limit = transaction_limit
         self.transactions = []
         self.transactions_omitted = 0
@@ -73,19 +75,26 @@ class Recorder:
             if error:
                 totals[error] += 1
             if action in ("http", "request", "worker_attempt") or error or duration >= 35:
-                if len(self.events) == self.event_limit:
+                failures = error and self.transaction_limit
+                events = self.error_events if failures else self.events
+                limit = min(self.event_limit, 500) if failures else self.event_limit
+                if len(events) == limit:
+                    if failures:
+                        self.errors_omitted += 1
+                        return
                     self.omitted += 1
                 else:
-                    self.events.append({"at_ms": round((started-self.start)*1000, 3), "ms": duration,
-                                        "actor": label, "phase": action, "connection": connection,
-                                        "site": site, "error": error,
-                                        **({"correlation": _operation.get(), "pid": os.getpid(), "thread": get_ident()}
-                                           if self.transaction_limit else {}), **fields})
+                    events.append({"at_ms": round((started-self.start)*1000, 3), "ms": duration,
+                                   "actor": label, "phase": action, "connection": connection,
+                                   "site": site, "error": error,
+                                   **({"correlation": _operation.get(), "pid": os.getpid(), "thread": get_ident()}
+                                      if self.transaction_limit else {}), **fields})
 
     def result(self):
         return {"operations": [{"actor": actor, "phase": phase, **{k: round(v, 3) for k, v in row.items()}}
                                for (actor, phase), row in sorted(self.totals.items())],
-                "timeline": sorted(self.events, key=lambda row: row["at_ms"]), "omitted": self.omitted,
+                "timeline": sorted(self.events + self.error_events, key=lambda row: row["at_ms"]),
+                "omitted": self.omitted, "errors_omitted": self.errors_omitted,
                 "clock_start_monotonic": self.start,
                 "transactions": sorted(self.transactions, key=lambda row: row["transaction_start_ms"]),
                 "transactions_omitted": self.transactions_omitted}

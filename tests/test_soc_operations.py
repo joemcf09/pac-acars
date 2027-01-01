@@ -162,17 +162,37 @@ def exercise(app, data, clock):
     assert "can start tracking from" in json_ok(winner.post("/api/acars/app/start",json=start),409)["error"]
     clock.time.return_value = sector["dep"]-10*3600
     json_ok(winner.post("/api/acars/app/start",json=start))
-    json_ok(winner.post("/api/acars/app/checkpoint",json=dict(requested_at=booking["requested_at"],
-                                                            record=dict(phase="CRUISE",oooi=dict(out=clock.time())))))
+    pilot = "PAC0002" if winner is first else "PAC0003"
+    checkpoint_url = "/api/acars/app/checkpoint"
+    checkpoint = dict(requested_at=booking["requested_at"], record=dict(phase="CRUISE", oooi=dict(out=clock.time())))
+    db = app.db
+    started = app.load_booking(pilot).get("soc_started_at")
+
+    def short_wait_for_fixture():
+        con = db()
+        con.execute("PRAGMA busy_timeout=60")
+        return con
+
+    with closing(db()) as blocker, patch.object(app, "db", short_wait_for_fixture):
+        blocker.execute("BEGIN")
+        blocker.execute("SELECT count(*) FROM bookings").fetchone()
+        try:
+            response = winner.post(checkpoint_url, json=checkpoint)
+            assert json_ok(response, 503)["state"] == "database_busy"
+            assert winner.get(checkpoint_url).status_code == 404
+            assert app.load_booking(pilot).get("soc_started_at") == started
+        finally:
+            blocker.rollback()
+    json_ok(winner.post(checkpoint_url, json=checkpoint))
+    assert app.load_booking(pilot)["soc_started_at"] == checkpoint["record"]["oooi"]["out"]
     clock.time.return_value = sector["dep"]+12*3600+5
     app.maintain_dated_bookings()
-    assert json_ok(winner.get("/api/acars/app/checkpoint"))["record"]["phase"] == "CRUISE"
+    assert json_ok(winner.get(checkpoint_url))["record"]["phase"] == "CRUISE"
 
     assert app.schedules.maintain_timetable(app.db,clock.time)
     switch(staff,"soc", source=("PAC1022",))
     from flightgen import fly
     from tracker import FlightRecorder
-    pilot = "PAC0002" if winner is first else "PAC0003"
     recorder = FlightRecorder(booking)
     runways = app.analysis.runways(app.RESOURCE_DATA)
     for sample in fly("KCVG",runways["KCVG"][0][0],"KCLT",runways["KCLT"][0][0],t0=sector["dep"]-10*3600):

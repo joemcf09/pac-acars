@@ -5,10 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 import cProfile
 from datetime import datetime, timezone
+from hashlib import sha256
 from itertools import count as sequence
 import json
 import os
 from pathlib import Path
+import platform
 import random
 import resource
 import shutil
@@ -81,6 +83,23 @@ def resident_kib():
     return None
 
 
+def file_size(path):
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+def stock_accounting(con):
+    markets = [tuple(row) for row in con.execute("""SELECT period,origin,destination,target_lbs,allowance_lbs,
+            generated_lbs,generated_awbs FROM cargo_daily_markets ORDER BY period,origin,destination""")]
+    pending = con.execute("SELECT COUNT(*) FROM cargo_stock_batches").fetchone()[0]
+    return dict(market_count=len(markets), market_digest=sha256(json.dumps(markets).encode()).hexdigest(),
+                target_lbs=sum(row[3] for row in markets), allowance_lbs=sum(row[4] for row in markets),
+                generated_lbs=sum(row[5] for row in markets), generated_awbs=sum(row[6] for row in markets),
+                pending_batches=pending)
+
+
 def preview(client, ids=None, *, fill=False):
     response = client.post("/api/plan/loadsheet", json={
         "mission_id": ROUTE, "aircraft": AIRCRAFT, "cargo_transfer_ids": ids, "fill_available": fill,
@@ -121,6 +140,27 @@ def airborne_checkpoints(app, booking):
 
 
 @contextmanager
+def worker_process(checkout, program, *arguments, read_results=False):
+    process = subprocess.Popen([sys.executable, "-c", program, *map(str, arguments)], cwd=checkout,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE if read_results else None,
+                               text=read_results)
+    try:
+        yield process
+    finally:
+        process.stdin.close()
+        try:
+            code = process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        finally:
+            if process.stdout is not None:
+                process.stdout.close()
+        if code:
+            raise RuntimeError(f"Isolated benchmark worker exited with status {code}.")
+
+
 def release_worker(checkout, clock_file, report_file, detailed=False):
     child = """
 from contextlib import ExitStack, redirect_stdout
@@ -197,25 +237,51 @@ report_file.write_text(json.dumps(dict(sqlite=trace.result()['operations'], cpu_
                                       transaction_profile=trace.result() if detailed else None,
                                       peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)))
 """
-    process = subprocess.Popen([sys.executable, "-c", child, str(clock_file), str(report_file),
-                                str(Path(__file__).resolve().parent), str(int(detailed))], cwd=checkout, stdin=subprocess.PIPE)
-    try:
-        yield process
-    finally:
-        process.stdin.close()
-        try:
-            code = process.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-            raise
-        if code:
-            raise RuntimeError(f"Otto benchmark worker exited with status {code}.")
+    return worker_process(checkout, child, clock_file, report_file, Path(__file__).resolve().parent, int(detailed))
+
+
+def dedicated_stock_worker(checkout, report_file, detailed=False):
+    child = """
+from contextlib import redirect_stdout
+import json
+import os
+from pathlib import Path
+import resource
+import sqlite3
+import sys
+from threading import Event
+import time
+from unittest.mock import patch
+
+report, tools_dir = map(Path, sys.argv[1:3])
+sys.path.append(str(tools_dir))
+from pac_sqlite_trace import Recorder, actor
+if hasattr(os, 'nice'):
+    os.nice(5)
+with redirect_stdout(sys.stderr):
+    import app
+    import cargo_worker
+    app.db().close()
+
+detailed = sys.argv[3] == '1'
+trace = Recorder(transaction_limit=500 if detailed else 0)
+with patch.object(sqlite3, 'connect', trace.connect), actor('stock'):
+    cargo_worker.serve(app, Event(), clocked=True)
+report.write_text(json.dumps(dict(sqlite=trace.result()['operations'], cpu_s=time.process_time(),
+                                  transaction_profile=trace.result() if detailed else None,
+                                  peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)))
+"""
+    return worker_process(checkout, child, report_file, Path(__file__).resolve().parent, int(detailed), read_results=True)
 
 
 def run(args, data):
     sys.path[:0] = [str(args.checkout), str(args.checkout / "tests")]
     os.environ.update(PAC_DATA_DIR=str(data), PAC_STAGING="1", PAC_PUBLIC="0", PAC_OTTO_EXECUTION="queued")
+    use_stock_process = getattr(args, "stock_worker_process", False)
+    if use_stock_process:
+        os.environ["PAC_CARGO_WORKER"] = "dedicated"
+    if getattr(args, "planned_stock", False):
+        os.environ["PAC_CARGO_ADMISSION"] = "planned"
     shutil.copyfile(args.checkout / "data/runways.json", data / "runways.json")
     import app
     import auth
@@ -228,6 +294,9 @@ def run(args, data):
     from test_soc_operations import setup
     from test_staff_schedules import PASSWORD, json_ok
 
+    if Path(app.__file__).resolve().parent != args.checkout.resolve():
+        raise RuntimeError("The benchmark imported an application outside its selected checkout.")
+
     with closing(app.db()) as con:
         journal = getattr(args, "journal", None)
         journal_mode = con.execute("PRAGMA journal_mode=" + journal if journal else "PRAGMA journal_mode").fetchone()[0]
@@ -237,6 +306,14 @@ def run(args, data):
                             for name in ("journal_mode", "synchronous", "busy_timeout", "wal_autocheckpoint", "page_size")}
     staff, pilot, acars, _, narrow_frames = setup(app)
     enable_unified_cargo(staff)
+    if getattr(args, "planned_stock", False):
+        features = json_ok(staff.get("/api/staff/features"))
+        flag = next(item for item in features["features"] if item["id"] == "simplified_daily_cargo")
+        json_ok(staff.post("/api/staff/features", headers={"X-Staff-Feature-Confirmation": features["confirmation"]},
+                           json=dict(id=flag["id"], revision=flag["revision"], enabled=True, confirmed=True,
+                                     reason="Isolated planned stock benchmark")))
+        if not cargo_admission.enabled(app.settings()):
+            raise RuntimeError("The isolated fixture did not enable planned stock admission.")
     route = app.ROUTES[ROUTE]
     origin, final = (route[key]["icao"] for key in ("origin", "destination"))
     queue_automatic = getattr(args, "queue_automatic", False)
@@ -364,6 +441,7 @@ def run(args, data):
     positions_seen = set()
     use_process = getattr(args, "otto_worker_process", False)
     clock_file, worker_report = data / "benchmark-clock", data / "benchmark-otto.json"
+    stock_worker_report = data / "benchmark-stock.json"
 
     def set_clock(at):
         temporary = clock_file.with_suffix(".new")
@@ -376,6 +454,9 @@ def run(args, data):
 
     with ExitStack() as stack:
         worker = None
+        stock_process = None
+        if use_stock_process:
+            stock_process = stack.enter_context(dedicated_stock_worker(args.checkout, stock_worker_report, detailed))
         if use_process:
             set_clock(state["now"])
             worker = stack.enter_context(release_worker(args.checkout, clock_file, worker_report, detailed=detailed))
@@ -483,6 +564,10 @@ def run(args, data):
                 engine = cProfile.Profile() if getattr(args, "profile_stock", False) else None
 
                 def stock():
+                    if stock_process is not None:
+                        stock_process.stdin.write(f"{state['now']}\n")
+                        stock_process.stdin.flush()
+                        return json.loads(stock_process.stdout.readline())
                     if engine is None:
                         return app.stock_cargo_orders(background=True)
                     return engine.runcall(app.stock_cargo_orders, background=True)
@@ -523,8 +608,7 @@ def run(args, data):
                     errors["missing_otto_reservation"] += 1
                 window_results.append(dict(clock=state["now"], otto_reserved=reserved, release=release, rss_kib=resident_kib(),
                                            reviewed_awbs=len(expected), reserved_awbs=len(owned),
-                                           wal_bytes=Path(str(app.DB_PATH) + "-wal").stat().st_size
-                                           if Path(str(app.DB_PATH) + "-wal").exists() else 0,
+                                           wal_bytes=file_size(Path(str(app.DB_PATH) + "-wal")),
                                            attempts={name: len(values) for name, values in mixed.items()}))
     wall = time.perf_counter() - elapsed
     with closing(app.db()) as con:
@@ -538,7 +622,12 @@ def run(args, data):
                           "missing_fixture_awbs": len(ids) - original_route_awbs, "unresolved_queue": pending}.items() if count})
         integrity = dict(inventory_final=remaining, original_route_awbs=original_route_awbs,
                          duplicate_awbs=duplicates, unresolved_queue=pending)
+        if getattr(args, "planned_stock", False):
+            integrity["stock_accounting"] = stock_accounting(con)
     return dict(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip(),
+                environment=dict(python=platform.python_version(), sqlite=sqlite3.sqlite_version,
+                                 linux=platform.release(), affinity=sorted(os.sched_getaffinity(0))
+                                 if hasattr(os, "sched_getaffinity") else None),
                 inventory=inventory, terminal_awbs=terminal, journal=journal_mode,
                 database_profile=database_profile, planned_stock=cargo_admission.enabled(app.settings()),
                 transaction_profile=trace.result() if detailed else None, stock_profiles=stock_profiles,
@@ -547,6 +636,7 @@ def run(args, data):
                 raw_ms=dict(mixed), mixed_cpu_ms=dict(request_cpu), acars_positions_seen=len(positions_seen),
                 window_results=window_results, integrity=integrity, wall_s=wall,
                 otto_worker=json.loads(worker_report.read_text()) if use_process else None,
+                stock_worker=json.loads(stock_worker_report.read_text()) if use_stock_process else None,
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 cpu_percent=round(100 * (time.process_time() - cpu) / wall, 2))
 

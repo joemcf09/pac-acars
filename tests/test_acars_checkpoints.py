@@ -156,9 +156,28 @@ def verify_checkpoint_contention(pilot, saved, update):
             finally:
                 blocker.rollback()
 
+    crashed = subprocess.run([sys.executable, __file__, "--interrupted-save"], text=True, capture_output=True,
+                             input=json.dumps({"pilot": pilot.pid, "record": update}), timeout=35)
+    assert crashed.returncode == 77, crashed.stderr
+    pilot.check(saved)
     ok(pilot.save(update))
     pilot.check(update)
-    print("ok  checkpoint acquire and commit contention preserve the last saved record and allow another save")
+    print("ok  checkpoint contention and process exit preserve the last saved record and allow another save")
+
+
+def interrupt_checkpoint_save():
+    case = json.load(sys.stdin)
+    pilot = Pilot(case["pilot"])
+    pilot.at = A.load_booking(pilot.pid)["requested_at"]
+    save = A.acars_checkpoints.save
+
+    def exit_before_commit(*args, **kwargs):
+        assert save(*args, **kwargs)
+        os._exit(77)
+
+    with patch.object(A.acars_checkpoints, "save", exit_before_commit):
+        pilot.save(case["record"])
+    raise AssertionError("The checkpoint never reached its write transaction.")
 
 
 def verify_restart_and_web_resume(expected):
@@ -351,5 +370,7 @@ def main():
 
 if sys.argv[-1] == "--restarted":
     verify_restart_and_web_resume(json.load(sys.stdin))
+elif sys.argv[-1] == "--interrupted-save":
+    interrupt_checkpoint_save()
 else:
     main()
