@@ -185,12 +185,13 @@ def snapshot(con, context, now, *, code=None, staff=False, scheduled=False):
             stations[icao] = dict(icao=icao, name=airport["name"], city=airport["city"],
                                   iata=context["AIRPORTS"][icao].get("iata"))
         row = dict(reg=reg, type=frame["type"], location=airport["icao"] if airport else None,
-                   position=position, availability=availability,
-                   ready_at=turn["ready_at"] if turn else None,
-                   time_zone=(zone_overrides.get(station) or zones.get(station)) if turn else None)
+                   position=position, availability=availability)
+        if turn:
+            row.update(ready_at=turn["ready_at"], time_zone=zone_overrides.get(station) or zones.get(station))
         if staff:
             row.update(status=status, dispatchable=dispatchable, restriction=reason, assignment=assignment,
-                       eligible_later=eligible_later, turnaround_flight=turn["flight_id"] if turn else None)
+                       eligible_later=eligible_later, turnaround_flight=turn["flight_id"] if turn else None,
+                       ready_at=row.get("ready_at"))
         rows.append(row)
 
     return dict(aircraft=rows, airports=stations, refreshed_at=now)

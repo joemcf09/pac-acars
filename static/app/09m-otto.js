@@ -406,8 +406,9 @@ async function staffOtto() {
     const {summary, config, count} = data;
     const values = [["Slots available", config.enabled ? Math.max(0, config.maximum-count) : 0],
       ["Awaiting departure", summary.Committed || 0], ["Enroute", summary.Enroute || 0],
-      ["Pending settlement", summary.Settling || 0], ["Ground Turnaround", summary.Turnaround || 0],
-      ["Available aircraft", summary.Available || 0], ["Recovery required", summary.Recovery || 0]];
+      ["Pending settlement", summary.Settling || 0],
+      ...(summary.Turnaround == null ? [] : [["Ground Turnaround", summary.Turnaround], ["Available aircraft", summary.Available]]),
+      ["Recovery required", summary.Recovery || 0]];
     const signature = JSON.stringify([values, config, count, data.network]);
     if (policy.dataset.signature === signature) return;
     policy.dataset.signature = signature;

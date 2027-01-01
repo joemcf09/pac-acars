@@ -28,11 +28,11 @@ def exercise(app, url, clock):
     assert app.otto.advance(app.db, app.app.logger, clock=clock) == (2, 0)
     target = os.environ.get("PAC_TURNAROUND_SCREENSHOTS")
 
-    def capture(page, label):
+    def capture(surface, label):
         if target:
             dest = Path(target)
             dest.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=dest / (label + ".jpg"), type="jpeg", quality=84, animations="disabled")
+            surface.screenshot(path=dest / (label + ".jpg"), type="jpeg", quality=84, animations="disabled")
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.environ.get("PAC_CHROMIUM_EXECUTABLE"),
@@ -49,7 +49,7 @@ def exercise(app, url, clock):
         page.get_by_role("button", name="Settings", exact=True).click()
         expect(page.get_by_role("heading", name="Ground Turnaround", exact=True)).to_be_visible()
         expect(page.get_by_role("spinbutton", name="B748F commercial")).to_have_value("60")
-        capture(page, "staff-configuration")
+        capture(page.locator("[data-turn-settings]"), "staff-configuration")
         page.get_by_label("Enable Ground Turnaround").uncheck()
         page.get_by_label("Confirm Ground Turnaround changes").check()
         page.get_by_role("button", name="Save Ground Turnaround").click()

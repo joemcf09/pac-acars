@@ -131,7 +131,7 @@ def test_otto_ofp_release_and_map():
     with patch.object(otto.time, "time", return_value=review["planned_in"]+60):
         policy(client, True, 20)
         assert "ground turnaround" in json_ok(client.get(onward), 409)["error"]
-    ready = json_ok(client.get(f"/api/staff/otto/{normal_id}"))["turnaround"]["ready_at"]
+        ready = json_ok(client.get(f"/api/staff/otto/{normal_id}"))["turnaround"]["ready_at"]
     with patch.object(otto.time, "time", return_value=ready):
         inventory = json_ok(client.get(onward))
         assert inventory["onboard_fuel_lbs"] == review["fuel"]["block"] - review["fuel_used_lbs"]
