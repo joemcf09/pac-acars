@@ -181,6 +181,11 @@ def run(args, data):
     from test_soc_operations import setup
     from test_staff_schedules import PASSWORD, json_ok
 
+    with closing(app.db()) as con:
+        journal = getattr(args, "journal", None)
+        journal_mode = con.execute("PRAGMA journal_mode=" + journal if journal else "PRAGMA journal_mode").fetchone()[0]
+        if journal and journal_mode != journal:
+            raise ValueError(f"The disposable database did not switch to {journal}.")
     staff, pilot, acars, _, narrow_frames = setup(app)
     enable_unified_cargo(staff)
     route = app.ROUTES[ROUTE]
@@ -223,11 +228,6 @@ def run(args, data):
     at = acars_book["requested_at"]
     json_ok(acars.post("/api/acars/app/start", json={"requested_at": at, "source": "X-Plane"}))
     checkpoints = airborne_checkpoints(app, acars_book)
-    with closing(app.db()) as con:
-        journal = getattr(args, "journal", None)
-        journal_mode = con.execute("PRAGMA journal_mode=" + journal if journal else "PRAGMA journal_mode").fetchone()[0]
-        if journal and journal_mode != journal:
-            raise ValueError(f"The disposable database did not switch to {journal}.")
 
     results = []
     cpu, elapsed = time.process_time(), time.perf_counter()
@@ -236,6 +236,7 @@ def run(args, data):
     builds = 0
     build_dispatch = app.build_dispatch_with_transfers
     count_packing = getattr(args, "http_matrix", False)
+    manual_only = getattr(args, "manual_http", False)
     profilers = defaultdict(cProfile.Profile) if getattr(args, "profile_http", False) else None
 
     def count_build(*args, **kwargs):
@@ -271,20 +272,24 @@ def run(args, data):
                 if count_packing:
                     measure(samples, "initial", lambda: preview(pilot, []))
                 for selected in (ids[:4], ids[:5], ids[:6]):
-                    measure(samples, "manual_increment", lambda: preview(pilot, selected))
+                    sheet = measure(samples, "manual_increment", lambda: preview(pilot, selected))
                 if count_packing:
                     measure(samples, "deselection", lambda: preview(pilot, ids[:4]))
-                    measure(samples, "fill", lambda: preview(pilot, ids[:4], fill=True))
-                    for label, chosen in (("otto_manual", ids[:5]), ("otto_auto", None)):
+                    otto_cases = [("otto_manual", ids[:5])]
+                    if not manual_only:
+                        measure(samples, "fill", lambda: preview(pilot, ids[:4], fill=True))
+                        otto_cases.append(("otto_auto", None))
+                    for label, chosen in otto_cases:
                         measure(samples, label, lambda: json_ok(staff.post("/api/staff/otto/loadsheet",
                             json=dict(dispatch_body(ROUTE, frame), cargo_ids=chosen),
                             headers={"X-Otto-Confirmation": nonce})))
                     measure(samples, "booking", lambda: json_ok(pilot.post("/api/booking", json=requested(ids[:5]))))
                     json_ok(pilot.delete("/api/booking"))
-                automatic = measure(samples, "automatic", lambda: preview(pilot))
+                if not manual_only:
+                    sheet = measure(samples, "automatic", lambda: preview(pilot))
         results.append(dict(inventory=count, timing={name: distribution(values) for name, values in samples.items()},
                             raw_ms=dict(samples), cpu_ms=dict(request_cpu), packing_calls=dict(packing_calls),
-                            sqlite=single_trace.result()["operations"], rss_kib=resident_kib(), allocation=load_metrics(automatic),
+                            sqlite=single_trace.result()["operations"], rss_kib=resident_kib(), allocation=load_metrics(sheet),
                             profiles={name: profile_functions(p) for name, p in (profilers or {}).items()}))
         print(f"Completed {AIRCRAFT} HTTP probes for {count:,} candidates", file=sys.stderr, flush=True)
 

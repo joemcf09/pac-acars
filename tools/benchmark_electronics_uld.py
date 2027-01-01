@@ -166,6 +166,7 @@ def main():
     parser.add_argument("--single-only", action="store_true", help="Skip concurrent requests after the isolated HTTP probes.")
     parser.add_argument("--http-matrix", action="store_true", help="Include manual, auto, fill and booking HTTP probes.")
     parser.add_argument("--profile-http", action="store_true", help="Record cProfile output per isolated HTTP operation.")
+    parser.add_argument("--manual-http", action="store_true", help="Run the isolated manual HTTP operations without automatic fill.")
     parser.add_argument("--humans", type=int, default=1)
     parser.add_argument("--active", type=int, default=0, help="Add distributed on-hand PAC-PERF AWBs up to this size.")
     parser.add_argument("--terminal-awbs", type=int, default=0, help="Include this many delivered PAC-PERF fixture records.")
@@ -182,7 +183,7 @@ def main():
     if (min(args.repeats, args.stress_repeats, args.humans, args.windows, *args.sizes) < 1
             or min(args.seconds_per_window, args.pace_seconds, args.active, args.terminal_awbs) < 0 or args.output.exists()
             or args.single_only and args.mixed_only
-            or args.profile_http and not (args.http_matrix and args.single_only)):
+            or (args.profile_http or args.manual_http) and not (args.http_matrix and args.single_only)):
         parser.error("Use a positive sample count and a fresh output file.")
     workload = None
     if args.warehouse_fixture:
@@ -216,6 +217,7 @@ def main():
             args.output.write_text(json.dumps(uld.run(args, Path(folder)) | {
                 "case": args.mix, "input": source, "counter": "calls only", "active_target": args.active, "scenario": args.scenario,
                 "humans": args.humans, "queue_automatic": args.queue_automatic, "profiled_http": args.profile_http,
+                "manual_http": args.manual_http,
                 "minimum_window_s": args.seconds_per_window, "pace_s": args.pace_seconds,
                 "generation": generation_probes(args.repeats)}, indent=2, sort_keys=True) + "\n")
 

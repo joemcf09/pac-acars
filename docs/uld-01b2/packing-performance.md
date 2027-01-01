@@ -72,6 +72,7 @@ python tools/benchmark_electronics_uld.py --checkout /path/to/checkout --mix ele
   --sizes 50 100 250 640 1000 --repeats 12 --stress-repeats 6 \
   --release-probes-only --output /tmp/packing-direct.json
 python tools/benchmark_electronics_uld.py --checkout /path/to/checkout --mix electronics \
+  --warehouse-fixture docs/uld-01b2/evidence/packing-addendum/warehouse.json.gz --journal wal \
   --sizes 50 100 250 640 1000 --repeats 12 --stress-repeats 6 \
   --http-matrix --single-only --output /tmp/packing-http.json
 python tools/benchmark_electronics_uld.py --checkout /path/to/checkout --mix mixed \
@@ -85,17 +86,33 @@ The HTTP fixture uses distinct booking and queued-release contexts. It exercises
 
 ## Matched automatic allocation
 
-These isolated request probes compare the same corrected stored AWBs in each arm. The upstream arm imports the frozen warehouse file. The native oracle and optimized fixture generators produce that same file byte-for-byte. The table shows wall p95 / CPU p95 in seconds, using 20 rounds for the first three sizes, 12 at 640 and six at 1,000. Host contention inflated some wall times, especially during the upstream and oracle runs. The CPU measurements and the separate fresh-process probes provide a comparison independent of the wait for CPU.
+These isolated request probes compare the same corrected stored AWBs in each arm. The upstream arm imports the frozen warehouse file. The native oracle and optimized fixture generators produce that same file byte-for-byte. The table shows wall p95 / CPU p95 in seconds, using 12 rounds per standard size and six at 1,000. Each arm used the same call counter without retaining trial arguments. Host contention inflated some wall times, especially during the upstream and oracle runs. The CPU measurements and the separate fresh-process probes provide a comparison independent of the wait for CPU.
 
 | Electronics-heavy candidates | Upstream | Corrected | Optimized |
 | --- | ---: | ---: | ---: |
-| 50 | 2.03 / 0.69 | 0.72 / 0.58 | 0.41 / 0.28 |
-| 100 | 7.09 / 2.50 | 4.86 / 1.99 | 0.68 / 0.52 |
-| 250 | 17.93 / 6.50 | 18.93 / 7.66 | 1.19 / 0.64 |
-| 640 | 56.51 / 20.87 | 65.33 / 21.93 | 1.39 / 0.89 |
-| 1,000 stress | 74.17 / 27.31 | 80.87 / 34.07 | 3.14 / 1.39 |
+| 50 | 2.09 / 0.84 | 1.20 / 0.93 | 0.65 / 0.27 |
+| 100 | 6.73 / 2.77 | 3.15 / 2.57 | 1.49 / 0.60 |
+| 250 | 17.10 / 6.96 | 10.03 / 8.04 | 1.40 / 0.57 |
+| 640 | 24.79 / 19.90 | 23.31 / 18.93 | 3.08 / 1.25 |
+| 1,000 stress | 37.24 / 29.81 | 26.17 / 25.66 | 3.86 / 1.57 |
+
+| Mixed candidates | Upstream | Corrected | Optimized |
+| --- | ---: | ---: | ---: |
+| 50 | 3.13 / 0.86 | 1.04 / 0.87 | 1.20 / 0.33 |
+| 100 | 8.29 / 2.29 | 2.70 / 2.20 | 2.15 / 0.58 |
+| 250 | 25.27 / 6.93 | 8.84 / 7.19 | 2.72 / 0.75 |
+| 640 | 25.41 / 20.61 | 23.94 / 19.30 | 4.79 / 1.30 |
+| 1,000 stress | 36.98 / 30.05 | 25.89 / 25.38 | 6.93 / 1.88 |
 
 The historical 3.14 s upstream figure used the upstream generation policy. The same-input comparison above exercises what happens to upstream when it packs the corrected, more widely shareable stock. Separate native-classification samples retain the historical comparison, including conditions where small upstream populations are inexpensive to pack and host variance affects the p95. [Raw request and profile samples](evidence/packing-addendum/measurements.json.gz)
+
+The focused repeats use 100 identical stored mixed candidates and 12 samples per aircraft. Values are wall p95 / CPU p95 in milliseconds. The B748F comparisons are in the main matrix above.
+
+| Focused aircraft | Upstream | Corrected | Optimized |
+| --- | ---: | ---: | ---: |
+| B744F | 914 / 914 | 1001 / 1001 | 383 / 382 |
+| B77F | 2029 / 2029 | 1908 / 1907 | 621 / 614 |
+| B763F | 247 / 247 | 208 / 208 | 138 / 138 |
 
 ## Cold and warm allocation
 
@@ -123,6 +140,35 @@ The isolated HTTP profile uses the same 250 stored electronics candidates in all
 
 The profiles show `build_up` dominating automatic paths. Manual requests also retrieve and validate every available AWB for the selection view, prepare handling details, and serialize the response. The incremental manual profile called `build_up` six times in every arm and validated the same 1,626 source records. Further work on Human tails should focus on measured option projection and contention. The controlled profiles do not indicate a need to change manual cargo placement. The repeat counters record calls without retaining mock arguments and whole trial manifests.
 
+## Matched HTTP automatic cases
+
+The HTTP matrix uses the same stored warehouse in all three arms with WAL. Values are wall p95 in seconds in upstream / corrected / optimized order. The archive contains initial loadsheet, incremental selection, deselection, booking, full validation and Otto manual samples, along with request CPU, process memory, SQLite statements and build counts. Several manual or booking tails grew in this interleaved sequence. The manual-only repeat exercises those endpoints under quieter conditions.
+
+| Mix | Candidates | Human automatic | Human fill | Otto automatic |
+| --- | ---: | ---: | ---: | ---: |
+| Electronics | 50 | 3.88 / 0.66 / 1.22 | 5.24 / 0.73 / 1.10 | 3.12 / 0.57 / 1.18 |
+| Electronics | 100 | 9.19 / 1.93 / 1.26 | 9.92 / 1.84 / 1.14 | 8.33 / 1.94 / 1.10 |
+| Electronics | 250 | 20.46 / 6.79 / 3.65 | 14.37 / 5.39 / 3.50 | 23.38 / 5.94 / 2.81 |
+| Electronics | 640 | 37.92 / 17.82 / 5.91 | 37.89 / 15.53 / 3.02 | 40.91 / 17.16 / 4.63 |
+| Electronics | 1,000 | 36.47 / 25.59 / 6.51 | 42.99 / 22.34 / 5.11 | 34.23 / 25.01 / 6.82 |
+| Mixed | 50 | 2.49 / 0.84 / 1.95 | 3.02 / 0.75 / 2.02 | 2.83 / 0.73 / 1.74 |
+| Mixed | 100 | 9.05 / 2.16 / 2.84 | 9.39 / 2.00 / 3.11 | 8.86 / 2.02 / 2.70 |
+| Mixed | 250 | 20.81 / 6.77 / 4.25 | 15.55 / 5.50 / 3.31 | 16.99 / 6.00 / 3.56 |
+| Mixed | 640 | 43.51 / 17.41 / 5.40 | 38.31 / 15.83 / 3.88 | 46.63 / 17.35 / 4.76 |
+| Mixed | 1,000 | 24.89 / 25.32 / 7.65 | 33.31 / 23.39 / 4.77 | 25.91 / 25.21 / 6.22 |
+
+## Manual HTTP repeats
+
+The manual-only repeat excludes automatic background work within the request sequence. It runs twenty iterations per standard size and twelve at 1,000, with three incremental selections per iteration. The table shows wall p95 in milliseconds at 640 candidates on the identical stored fixture. Smaller pools still show outliers in the raw samples. In the main mixed HTTP workload and the concurrent stock tests, several manual and ACARS tails exceeded the approved margin.
+
+| Manual operation at 640 | Electronics upstream / corrected / optimized | Mixed upstream / corrected / optimized |
+| --- | ---: | ---: |
+| Initial Human loadsheet | 97 / 105 / 103 | 142 / 151 / 74 |
+| Human incremental selection | 181 / 177 / 172 | 164 / 157 / 168 |
+| Human deselection | 104 / 112 / 100 | 131 / 113 / 89 |
+| Otto manual loadsheet | 18 / 18 / 19 | 19 / 17 / 15 |
+| Human booking and validation | 84 / 85 / 80 | 77 / 69 / 85 |
+
 ## Initial operational observations
 
 Concurrent timings depend on the SQLite journal, worker placement, stock activity, and other users of the development host. The tests below use Flask request dispatch, independent sessions, and the existing SQLite worker code. Hosted browser jobs exercise the UI separately. The first development passes were useful for identifying which limits needed a controlled repeat.
@@ -144,11 +190,46 @@ The first matched subprocess runs used 100 corrected candidates per station, thr
 
 The 20-Human stress run used WAL, 100,000 active and 50,000 terminal synthetic AWBs, and a separate Otto worker. In the optimized arm, stock completed all three windows and created 27, 16 and 46 AWBs. The maximum stock writer hold was 78.18 s, above the 8.56 s fixture limit. Three Human booking attempts returned database-busy and three ACARS checkpoint requests failed with locked-database responses. Two queue requests were still pending at the observation cutoff and the third reserved its reviewed AWB. The inventory retained all 640 original lane AWBs and contained zero duplicate AWBs. The CPU profile isolates the improvement in packing. The long writer interval and worker admission retries show a separate operational bottleneck under this fixture.
 
-## Deployment and Roadmap
+The five-user retry runs released and reserved all three reviewed Otto AWBs in each arm. Queue admission returned four retryable responses upstream and five optimized. Both arms completed all three stock windows and created the same two, one and one AWBs. Human automatic p95 dropped from 136.80 s to 15.97 s under the burst. The optimized arm still recorded a Human booking 503, and the preview, ACARS live and checkpoint p95 measurements exceeded the 10% margin. Recovery establishes that the reviewed releases can commit without duplicate or missing AWBs. The service-impacting waits and errors remain an acceptance blocker.
+
+At ten concurrent users with WAL, optimized Human automatic p95 was 26.97 s versus 281.58 s upstream in the first burst. Each of the three optimized releases completed with the reviewed cargo reserved and all three stock jobs completed. The upstream queue returned a retryable admission response in each window. The optimized arm recorded seven SQLite busy events in its web or worker traces and surfaced no HTTP assertion. Live retrieval p95 increased from 0.82 s to 1.62 s. The synthetic burst measured service latency on the development host while multiple benchmark processes shared its CPU quota.
+
+With resubmission enabled at ten users, both arms finished all three reviewed reservations with zero duplicate AWBs, missing lane AWBs or pending queue entries. Both recorded two request failures. Human automatic p95 reduced from 248.27 s to 13.16 s and live map p95 from 470 to 385 ms. Checkpoint p95 increased from 3.63 s to 4.62 s. Stock admissions were identical, with two, one and one AWB created across the three windows.
+
+A second optimized run with the original single-attempt admission behavior reduced the maximum stock writer hold to 31.47 s. Two Otto releases committed and one queue admission returned 503. The two committed manifests reconciled with their reviewed AWBs and no pending queue entry remained. The writer limit still failed.
+
+The matched upstream stress run produced the same 89 new AWBs and retained the same 150,094 inventory rows. Its peak stock writer hold was 62.08 s and it completed all three Otto releases. The five HTTP failures and the writer hold keep upstream above the same operational gate. Across the two runs, Human automatic p95 improved from 1,197.82 s to 128.84 s and live retrieval improved from 2.60 s to 1.31 s. ACARS checkpoint p95 worsened from 5.72 s to 8.02 s. Web process peak RSS was 518,048 KiB upstream and 568,824 KiB optimized. The worker's peak stayed near 156,000 KiB. These are short, intentionally synchronized overload probes with other benchmark traffic on the shared development host.
+
+| Burst workload | Human automatic p95 A → C | Human preview p95 | Live ingestion p95 | Live retrieval p95 | Checkpoint p95 | Otto completed, A → C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One Human + Otto automatic, 100 corrected candidates | 8.75 → 4.16 s | 0.49 → 0.62 s | 0.17 → 0.14 s | 0.12 → 0.13 s | 0.23 → 0.33 s | 3 → 3 |
+| Five Humans + queued Otto + stock, 10,000 AWBs | 136.80 → 15.97 s | 1.96 → 2.66 s | 1.04 → 1.30 s | 0.69 → 0.95 s | 2.69 → 4.08 s | 3 → 3 |
+| Ten Humans + queued Otto + stock, 10,000 AWBs | 248.27 → 13.16 s | 4.27 → 2.95 s | 2.05 → 0.70 s | 0.47 → 0.38 s | 3.63 → 4.62 s | 3 → 3 |
+| Twenty Humans + queued Otto + stock, 100,000 active and 50,000 terminal AWBs | 1,197.82 → 57.36 s | 9.60 → 4.95 s | 3.35 → 3.60 s | 2.60 → 3.13 s | 5.72 → 6.40 s | 3 → 2 |
+
+The two stock stress runs at twenty users use single-attempt admission in this table. The extra optimized repeat with admission resubmission is reported separately above. Durations reflect the test's full shared CPU and SQLite load, including waits behind stock and other request actors.
+
+## Sustained workload
+
+The in-process worker run lasted 5,400.13 seconds against 10,000 active synthetic AWBs. It completed all three normal stocking windows and created two, one and one AWBs. It returned four distinct live coordinates and accepted 358 live and checkpoint requests apiece. Position retrieval and checkpoint p95 were 102 and 123 ms. Human preview p95 was 1.14 s and Human automatic p95 was 7.65 s. Two queue submissions returned retryable 503s. The third release completed with its inventory reservation. At shutdown all 640 original lane AWBs were present, with zero duplicate AWBs and no pending queue item. Web RSS at the three checkpoints was 193,584, 210,644 and 221,740 KiB. The increase warrants a longer representative-host check. The packer keeps its accepted-prefix state within each request.
+
+The separate-worker WAL run lasted 5,402.54 seconds. It completed three stock windows with two, one and one AWB created. It recorded 339 Human previews, 86 Human automatic requests and 358 each of ACARS submissions, position reads and checkpoints. Four distinct live positions appeared. The SQLite web and worker traces recorded zero busy or locked events. Maximum stock writer hold was 4.29 s. Web RSS at the three checkpoints was 193,072, 216,356 and 206,428 KiB. The run ended with 10,650 AWB records, including all original lane AWBs, zero duplicate AWBs and no pending queue item.
+
+| Paced WAL window | Otto reviewed / reserved AWBs | Worker retries | Acknowledgment to terminal state |
+| --- | ---: | ---: | ---: |
+| First | 33 / 33 | 3 | 53.08 s |
+| Second | 31 / 0 | 6 | 150.73 s |
+| Third | 31 / 31 | 0 | 1.43 s |
+
+The second release exhausted the worker's stale-plan retry budget. Its planning attempts consumed 115.27 s in total against an existing ten-second freshness guard for an individual attempt. The worker failed the release without reserving cargo. No queue or worker timing setting was changed. The existing reservation-conflict and worker interruption tests also passed, including recovery across planning and the SQLite commit boundary.
+
+## Verification and deployment
 
 The isolated versioned release check started f475046, upgraded to the optimized application, and rolled back to f475046. All three builds returned HTTP 200 at `/up`. The shared reservation, flight state, uploaded file, and sentinel survived, and the historical and newly generated AWBs retained their serialized declarations byte-for-byte. This change adds no schema migration or cross-request cache. If owner testing approves deployment, use the existing application update and rollback commands and keep the current worker, warehouse and SQLite settings.
 
-The private PAC Roadmap was inaccessible to the available GitHub integration. Proposed entry: **ULD-01B.2 Packing performance**. Preserve the corrected Hong Kong, Shanghai and Narita loadsheets. Reuse accepted packing prefixes within each allocation. Keep operational acceptance open until the measured Human and ACARS tails, SQLite contention, and normal stocking cadence meet the existing limits on a representative host.
+The full backend and Chromium suites and the Arch Linux and Windows package jobs ran in hosted CI. The local backend rerun passed the one initial ACARS site failure with the loopback proxy removed. Local Chromium passed the ULD, unified freight and Otto loadsheet browser tests. The local full suite had five browser/window failures, and the retry passed one of those. Hosted CI passed the full suite on the preceding pushed head. [Hosted checks](https://github.com/joemcf09/pac-acars/pull/279/checks)
+
+The private PAC Roadmap was inaccessible to the available GitHub integration. The proposed entry is **ULD-01B.2 Packing performance**. Preserve the corrected Hong Kong, Shanghai and Narita loadsheets. Reuse accepted packing prefixes within each allocation. Keep operational acceptance open until the measured Human and ACARS tails, SQLite contention, and normal stocking cadence meet the existing limits on a representative host.
 
 | Decision | Recommendation |
 | --- | --- |
