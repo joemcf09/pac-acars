@@ -1,17 +1,16 @@
 """The failed-attempt indicator must clear after successful planned recovery."""
 from contextlib import closing
-from unittest.mock import patch
-import time
-
-from test_planned_admission import NOW, stock_fixture  # pytest fixture
-
 import sqlite3
+import time
+from unittest.mock import patch
 
 import pytest
 
 from otto_fixtures import stock
 import stock_diagnostics
-
+from test_cargo_station_admin import station  # pytest fixture
+from test_planned_admission import NOW, stock_fixture  # pytest fixture
+from test_staff_schedules import json_ok
 
 def test_recovered_planned_window_updates_attempt_status(stock_fixture):
     app = stock_fixture
@@ -149,3 +148,82 @@ def test_committed_work_survives_midnight(stock_fixture):
         assert count == unique
         assert con.execute("SELECT COUNT(*) FROM cargo_daily_markets WHERE generated_lbs>allowance_lbs").fetchone()[0] == 0
         assert not con.execute("SELECT 1 FROM cargo_stock_batches").fetchall()
+
+
+def test_rjaa_station_stock_and_automatic_stock_use_their_own_paths(station, tmp_path, monkeypatch):
+    """Both paths see the same inventory, including a retained strategic itinerary."""
+    app, owner, _, profile = station
+    from test_daily_cargo import switch
+
+    now = int(time.time()) + 1
+    monkeypatch.delenv("PAC_STAGING", raising=False)
+    monkeypatch.delenv("PAC_WAREHOUSE_EXPERIMENT", raising=False)
+    monkeypatch.delenv("PAC_CARGO_WORKER", raising=False)
+    monkeypatch.setenv("PAC_CARGO_ADMISSION", "planned")
+    # Match the incident's feature choices. Capacity and distribution are fixture values.
+    options = app.settings() | {"cargo_revised_allocation_enabled": True, "cargo_revised_dispatch_enabled": True,
+                                "cargo_orders_enabled": True, "directional_cargo_demand": True}
+    app.save_json(app.SETTINGS_PATH, options)
+    switch(owner.client, "simplified_daily_cargo", True)
+    switch(owner.client, "soft_warehouse_capacity", True)
+    shares = dict.fromkeys(profile["organic_export_distribution"], 0) | {"NA": 100}
+    owner.save({"RJAA": profile | {"organic_export_distribution": shares}})
+    saved = app.SETTINGS_PATH.read_bytes()
+
+    _, export, _ = stock(app, 1, now=now - 900, origin="RJAA", destination="PANC", weight_lbs=4_000)[0]
+    _, protected, _ = stock(app, 1, now=now - 900, origin="RJAA", destination="PANC", weight_lbs=3_000)[0]
+    with closing(app.db()) as con, con:
+        con.execute("""UPDATE cargo_shipments SET data=json_set(data,'$.strategic_export_path',json('["PANC"]'),
+                       '$.unified_persistent_cargo',json('true')) WHERE id=?""", (export,))
+        con.execute("""UPDATE cargo_shipments SET reserved_booking_key='FIXTURE-RESERVATION',status='BOOKED',
+                       data=json_set(data,'$.unified_persistent_cargo',json('true')) WHERE id=?""", (protected,))
+        app.cargo_orders._record_stock(con, now - 2680, True, {})
+    query = """SELECT id,awb,origin,destination,gross_weight_lbs,status,reserved_booking_key,data
+               FROM cargo_shipments ORDER BY id"""
+    manual = tmp_path / "manual.sqlite"
+    automatic = tmp_path / "automatic.sqlite"
+    with closing(app.db()) as source:
+        opening = [tuple(row) for row in source.execute(query)]
+        for path in (manual, automatic):
+            with closing(sqlite3.connect(path)) as copy:
+                source.backup(copy)
+
+    reviewed_stations = []
+    existing_stock = app.cargo_daily.stock
+
+    def inspect_credit(con, origin, routes, now, **options):
+        reviewed_stations.append(origin)
+        return existing_stock(con, origin, routes, now, **options)
+
+    monkeypatch.setattr(app.cargo_daily, "stock", inspect_credit)
+    for path in (manual, automatic):
+        monkeypatch.setattr(app, "DB_PATH", path)
+        assert app.SETTINGS_PATH.read_bytes() == saved
+        with closing(app.db()) as con:
+            assert [tuple(row) for row in con.execute(query)] == opening
+        with patch.object(time, "time", return_value=now):
+            if path == manual:
+                review = owner.preview("RJAA", action="stock", mode="pounds", target=45_000)
+                receipt = json_ok(owner.execute("RJAA", review))["result"]
+                assert receipt["awbs"] > 0
+                assert not reviewed_stations
+            else:
+                result = app.stock_cargo_orders(background=True)
+                assert result is not None and result["created"] > 0
+                assert result["daily_markets_visited"] > 1
+                assert {"RJAA", "PANC"} <= set(reviewed_stations)
+        with closing(app.db()) as con:
+            closed = [tuple(row) for row in con.execute(query)]
+            assert set(opening) <= set(closed)
+            assert len(closed) == len({row[1] for row in closed})
+            if path == manual:
+                assert {row[2] for row in closed if row not in opening} == {"RJAA"}
+                assert not con.execute("SELECT 1 FROM cargo_daily_markets").fetchall()
+                assert app.cargo_orders._stock_clock(con)[0] == now - 2680
+            else:
+                market = app.cargo_daily.market_state(con, "RJAA", "PANC", now)
+                assert market["diagnostics"]["initial_ready_lbs"] == 4_000
+                assert market["diagnostics"]["initial_committed_lbs"] == 3_000
+                assert market["allowance_lbs"] == market["target_lbs"] - 7_000
+                assert result["cycle"] == app.cargo_orders._stock_clock(con)[0]
+                assert not con.execute("SELECT 1 FROM cargo_stock_batches").fetchall()
