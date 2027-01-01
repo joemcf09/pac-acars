@@ -200,6 +200,9 @@ def restriction(item, source, codes=None):
     if (source.get("dg_entry") or source.get("dg") or data.get("dg") or data.get("dg_entry")
             or codes & DG_CODES):
         return "dangerous_goods"
+    electronics = source.get("electronics_classification") or data.get("electronics_classification")
+    if electronics is not None and (not isinstance(electronics, dict) or electronics.get("battery") != "none"):
+        return "unverified_handling"
     if codes & DG_REVIEW_CODES or codes - (ORDINARY_CODES | SPECIAL_HANDLING_CODES):
         return "unverified_handling"
     if codes & SPECIAL_HANDLING_CODES:
@@ -233,7 +236,8 @@ def selection_handling(item, *, assess=True):
     reasons = [restriction(item, source, codes) for source, codes in entries]
     restricted = sorted({RESTRICTIONS[reason] for reason in reasons if reason})
     return dict(shc=codes, consolidation=dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons),
-                                               reasons=restricted))
+                                               reasons=restricted, **({"classification_review": True}
+                                                                      if "unverified_handling" in reasons else {})))
 
 
 def shared_key(item, source, across_awbs, unload=None):

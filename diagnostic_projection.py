@@ -15,6 +15,7 @@ import cargo_management
 import cargo_markets
 import cargo_themes
 import commodity_catalog
+import electronics_classification
 from dispatch import SHC_NAMES
 from uld_load import LOCKED_PACKAGING, REFERENCE, RESTRICTIONS
 from finance_reporting import COST_KEYS, INCIDENT_KEYS, INVESTING, MISSION_CATEGORIES, MONTHLY_MEMOS, OPERATING_LEDGER, TREASURY_PAY
@@ -61,9 +62,11 @@ AIRPORT = obj("icao:airport")
 # and free-text descriptions remain outside the allowlist.
 DG_ENTRY = obj("awb:awb pos:uld_position un:dg_id cls:hazard sub:subsidiary_hazard imp:shc "
                "pieces net:dg_quantity cao packing_instruction:packing_instruction section:dg_section")
+ELECTRONICS = obj("version:catalogue_version variant:electronics_variant battery:electronics_battery "
+                  "security:electronics_security source:electronics_source")
 UNIT = obj("awb:awb weight_lbs pieces unit:key pos:uld_position indivisible volume_m3 "
            "uld:uld_type packaging_state:packaging dg:shc contents:cargo_label",
-           shc=["shc"], dg_entry=DG_ENTRY, verified_piece_dimensions_cm=[[NUMBER]])
+           shc=["shc"], dg_entry=DG_ENTRY, verified_piece_dimensions_cm=[[NUMBER]], electronics_classification=ELECTRONICS)
 MANUAL_STOCK = obj("operation:key strategic")
 ALLOCATION = obj("awb:awb weight_lbs pieces volume_m3 indivisible dg:shc", shc=["shc"])
 POSITION = UNIT | obj("tare_lbs loaded_weight_lbs gross_limit_lbs volume_limit_m3 protected_equipment "
@@ -79,7 +82,7 @@ MANIFEST_LINE = obj(
     "commodity_catalogue_version:catalogue_version packaging_state:packaging dg:shc indivisible",
     origin=AIRPORT, destination=AIRPORT, unit_details=[UNIT], recovery_source_awbs=["awb"],
     awb_doc=obj("vol_m3 chg_kg packaging:shipper_packaging", dims=[obj("n l w h")]),
-    shc=["shc"], handling=["shc"], dg_entry=DG_ENTRY,
+    shc=["shc"], handling=["shc"], dg_entry=DG_ENTRY, electronics_classification=ELECTRONICS,
     organic_export_path=["airport"], strategic_export_path=["airport"],
     interline=obj("bridge_id:key original_pieces"), acmi=obj("contract_id:key"), recovery=obj("shipment_id:key"),
     manual_stock=MANUAL_STOCK, units=["uld_position"])
@@ -276,6 +279,10 @@ CARGO_LABELS = {
                           | {item[6] for item in THEMED_ITEMS}),
     "commodity_id": frozenset(commodity_catalog.PROFILES),
     "dg_section": {"I", "IA", "IB", "II"},
+    "electronics_variant": frozenset(electronics_classification.VARIANTS),
+    "electronics_battery": {battery for _, battery in electronics_classification.VARIANTS.values()},
+    "electronics_security": {"standard", "controlled"},
+    "electronics_source": {"generated_catalogue", "authored_catalogue"},
 }
 CARGO_PATTERNS = {
     "uld_position": r"(?:[ML][0-9]{1,2}|FWD(?: BULK)?|MID|AFT(?: BULK)?|BULK)",

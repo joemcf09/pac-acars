@@ -22,7 +22,7 @@ def test_prospective_tenders_consolidate_without_loosening_protection(origin, de
     offers = [("Automotive components", {}, ("GEN",), None),
               ("E-commerce parcels", {}, ("ECC",), None),
               ("Wet lead-acid batteries", {}, ("GEN", "RCM"), "UN2794"),
-              ("Power banks", {}, ("DGR", "VAL"), None),
+              ("Power banks", {}, ("DGR",), None),
               ("E-commerce parcels", {"job_type": "Peak"}, ("ECC",), None)]
     items = []
     for index, (cargo, extra, codes, un) in enumerate(offers):
