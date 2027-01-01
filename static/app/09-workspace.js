@@ -126,7 +126,6 @@ function syncStaffNavigation(layout, mobileOpen = false) {
   const open = mobile ? mobileOpen : layout.dataset.desktopCompact !== "true";
   if (!open && nav.contains(document.activeElement)) toggle.focus({preventScroll: true});
   layout.dataset.mobile = String(mobile);
-  layout.dataset.compact = String(mobile || !open);
   toggle.setAttribute("aria-expanded", String(open));
   nav.hidden = !open;
 }
@@ -320,6 +319,7 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   </div>`;
   const layout = host.firstElementChild;
   const toggle = layout.querySelector(".staff-menu-toggle");
+  const navigation = layout.querySelector("#staffNav");
   syncStaffNavigation(layout);
   toggle.onclick = () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";
@@ -329,8 +329,26 @@ function renderStaffWorkspace(host, entries, selected, focus) {
     }
     syncStaffNavigation(layout, open);
   };
-  layout.querySelector("#staffNav").onkeydown = event => {
-    if (event.key === "Escape" && staffMobileNavigation.matches) { toggle.click(); toggle.focus(); }
+  const dismissCompactNavigation = event => {
+    if (staffMobileNavigation.matches && !navigation.hidden && !navigation.contains(event.target) &&
+        !toggle.contains(event.target)) syncStaffNavigation(layout);
+  };
+  layout.addEventListener("focusin", dismissCompactNavigation);
+  layout.addEventListener("pointerdown", dismissCompactNavigation);
+  navigation.addEventListener("click", event => {
+    const destination = event.target.closest("a[data-st]");
+    if (!destination || !staffMobileNavigation.matches || event.defaultPrevented ||
+        event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    syncStaffNavigation(layout);
+    if (destination.hash === location.hash) {
+      layout.querySelector(".staff-heading h1").focus({preventScroll: true});
+    }
+  });
+  layout.onkeydown = event => {
+    if (event.key === "Escape" && staffMobileNavigation.matches && !navigation.hidden) {
+      syncStaffNavigation(layout);
+      toggle.focus({preventScroll:true});
+    }
   };
   layout.querySelectorAll("[data-staff-group]").forEach(button => {
     button.onclick = () => {

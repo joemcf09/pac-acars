@@ -2755,31 +2755,42 @@ html[data-design="loadsheet"] main:has(#view-staff:not([hidden])) {
   --staff-sticky-top: var(--staff-header-height, 64px);
   --staff-nav-button-height: 36px;
   display: grid; align-items: start;
-  grid-template-columns: 196px minmax(0, 1fr);
-  grid-template-areas: "toggle breadcrumb" "sidebar content";
+  grid-template: "toolbar" auto "content" 1fr / minmax(0, 1fr);
   column-gap: clamp(12px, 1.5vw, 24px); row-gap: 8px;
 }
 html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 @media (max-width: 960px) {
   .staff-workspace { --staff-sticky-top: 0px; }
 }
-.staff-toolbar { display: contents; }
-.staff-menu-toggle { grid-area: toggle; position: sticky; top: var(--staff-sticky-top); z-index: 5;
-  justify-self: start; min-height: var(--staff-nav-button-height); background: var(--card); }
-.staff-menu-toggle[aria-expanded="true"] .staff-nav-chevron { transform: rotate(180deg); }
-.staff-sidebar { grid-area: sidebar; position: sticky; top: calc(var(--staff-sticky-top) + var(--staff-sidebar-offset, var(--staff-nav-button-height)) + 8px);
-  z-index: 4; min-width: 0; display: block; height: auto;
-  max-height: calc(100dvh - var(--staff-sticky-top) - var(--staff-sidebar-offset, var(--staff-nav-button-height)) - 20px);
-  overflow: auto; margin: 0;
-  scrollbar-width: thin; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-.staff-workspace[data-compact="true"] { grid-template: "toolbar" auto "content" 1fr / minmax(0, 1fr); }
-.staff-workspace[data-compact="true"] .staff-toolbar {
+.staff-toolbar {
   grid-area: toolbar; position: sticky; top: var(--staff-sticky-top); z-index: 5;
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
   padding-block: 6px; background: var(--paper);
 }
-.staff-workspace[data-compact="true"] :is(.staff-menu-toggle, .staff-sidebar) { position: static; }
-.staff-workspace[data-mobile="true"] .staff-sidebar { order: 1; flex-basis: 100%; max-height: 48dvh; }
+.staff-navigation-column { display: contents; }
+.staff-menu-toggle { position: static; z-index: 5;
+  justify-self: start; min-height: var(--staff-nav-button-height); background: var(--card); }
+.staff-menu-toggle[aria-expanded="true"] .staff-nav-chevron { transform: rotate(180deg); }
+.staff-sidebar { position: static; z-index: 4; min-width: 0; display: block; height: auto; overflow: auto; margin: 0;
+  scrollbar-width: thin; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+@media (max-width: 840px) {
+  .staff-sidebar { position: absolute; inset: 100% 0 auto; max-height: 48dvh; }
+}
+@media (width > 840px) {
+  .staff-workspace[data-desktop-compact="false"] {
+    grid-template:
+      "navigation breadcrumb" minmax(calc(var(--staff-nav-button-height) + 12px), max-content)
+      "navigation content" minmax(0, 1fr) / 196px minmax(0, 1fr);
+  }
+  .staff-workspace[data-desktop-compact="false"] .staff-toolbar { display: contents; }
+  .staff-workspace[data-desktop-compact="false"] .staff-navigation-column {
+    grid-area: navigation; position: sticky; top: var(--staff-sticky-top); z-index: 5;
+    display: flex; flex-direction: column; align-self: start; gap: 8px;
+    min-width: 0; max-height: calc(100dvh - var(--staff-sticky-top) - 12px);
+  }
+  .staff-workspace[data-desktop-compact="false"] .staff-menu-toggle { flex: none; align-self: start; }
+  .staff-workspace[data-desktop-compact="false"] .staff-sidebar { min-height: 0; }
+}
 .staff-nav-group + .staff-nav-group { border-top: 1px solid var(--line); }
 .staff-nav-group h2 { margin: 0; font-size: inherit; }
 .staff-nav-group h2 button { display: flex; align-items: center; justify-content: space-between; gap: 7px; width: 100%; height: auto;
@@ -3471,18 +3482,7 @@ html[data-theme="dark"] .fleet-route-link { color: #ff8f8f; }
   .fleet-location-dialog .staff-table thead th:nth-child(2) { width: 43%; }
 }
 
-/* Staff workspace and Otto flight operations */
-.staff-workspace:not([data-compact="true"]) {
-  grid-template-areas: "navigation breadcrumb" "navigation content";
-}
-.staff-navigation-column { grid-area: navigation; min-width: 0; }
-.staff-workspace:not([data-compact="true"]) .staff-navigation-column {
-  position: sticky; top: var(--staff-sticky-top); z-index: 5; display: flex; flex-direction: column;
-  align-self: start; gap: 8px; max-height: calc(100dvh - var(--staff-sticky-top) - 12px);
-}
-.staff-workspace:not([data-compact="true"]) .staff-menu-toggle { position: static; flex: none; align-self: start; }
-.staff-workspace:not([data-compact="true"]) .staff-sidebar { position: static; min-height: 0; max-height: none; }
-.staff-workspace[data-compact="true"] .staff-navigation-column { display: contents; }
+/* Otto flight operations */
 .otto-operations-tools { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .otto-operation-scroll, .otto-workspace .otto-cargo-scroll { max-height: none; overflow: auto; }
 .otto-operation-table th { position: static; }

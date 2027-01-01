@@ -1,0 +1,9 @@
+Running 5 test files (5 at a time, then 5 on their own)
+
+  ok   test_booking_expiration_browser (19.5 s)
+  ok   test_network_dashboard_browser (22.6 s)
+  ok   test_otto_loadsheet_browser (21.5 s)
+  ok   test_staff_observer_browser (49.2 s)
+  ok   test_uld_01b4_staff_browser (36.0 s)
+
+5 of 5 test files passed. All green.

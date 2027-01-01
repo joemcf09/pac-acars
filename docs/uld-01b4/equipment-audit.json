@@ -1,0 +1,387 @@
+{
+  "catalogue_version": "2026.12.1",
+  "source": "IATA ULDR; PAC ULD and aircraft configuration references",
+  "equipment": {
+    "PMC": {
+      "reference": {
+        "iata": "PMC",
+        "classification": "pallet",
+        "base_in": [
+          125,
+          96
+        ],
+        "height_in": null,
+        "usable_m3": null,
+        "max_gross_kg": 6804,
+        "tare_kg": 120,
+        "restraint": "Included in the published combined pallet and net tare; separate net weight unavailable for this reference.",
+        "decks": [
+          "main",
+          "lower"
+        ],
+        "variant": "General-purpose pallet with net",
+        "contour": "Aircraft-position contour; published lower reference 64 in and 11.5 m³",
+        "sources": [
+          "vna"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "PAG": {
+      "reference": {
+        "iata": "PAG",
+        "classification": "pallet",
+        "base_in": [
+          125,
+          88
+        ],
+        "height_in": null,
+        "usable_m3": null,
+        "max_gross_kg": 6804,
+        "tare_kg": 115,
+        "restraint": "Included in the published combined pallet and net tare; separate net weight unavailable for this reference.",
+        "decks": [
+          "main",
+          "lower"
+        ],
+        "variant": "General-purpose pallet with net",
+        "contour": "Aircraft-position contour; published lower reference 64 in and 10.5 m³",
+        "sources": [
+          "vna"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "AAY": {
+      "reference": {
+        "iata": "AAY",
+        "classification": "container",
+        "base_in": [
+          125,
+          88
+        ],
+        "height_in": 79.9,
+        "usable_m3": 13.9,
+        "max_gross_kg": 6804,
+        "tare_kg": 227,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "main"
+        ],
+        "variant": "VRR fire-resistant; similar 82-inch AAY/LAY usable cube",
+        "contour": "Narrowbody contour; 13.9 m³ from comparable AAY/LAY, capped by actual position",
+        "sources": [
+          "vrr",
+          "aay_cube"
+        ],
+        "confidence": "mixed",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "AKE": {
+      "reference": {
+        "iata": "AKE",
+        "classification": "container",
+        "base_in": [
+          61.5,
+          60.4
+        ],
+        "height_in": 64,
+        "usable_m3": 4.5,
+        "max_gross_kg": 1588,
+        "tare_kg": 65,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "LD3",
+        "contour": "Single angled side",
+        "sources": [
+          "vna"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "AKC": {
+      "reference": {
+        "iata": "AKC",
+        "classification": "container",
+        "base_in": [
+          61.5,
+          60.4
+        ],
+        "height_in": 64,
+        "usable_m3": 5,
+        "max_gross_kg": 1588,
+        "tare_kg": 91,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "LD1",
+        "contour": "747-8F planning reference volume and nominal 200 lb tare",
+        "sources": [
+          "akc",
+          "boeing748"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "AMA": {
+      "reference": {
+        "iata": "AMA",
+        "classification": "container",
+        "base_in": [
+          125,
+          96
+        ],
+        "height_in": 96,
+        "usable_m3": 17,
+        "max_gross_kg": 6804,
+        "tare_kg": 410,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "main"
+        ],
+        "variant": "M1",
+        "contour": "Main-deck center or declared M1 contour only; volume from comparable Air China equipment",
+        "sources": [
+          "korean",
+          "air_china"
+        ],
+        "confidence": "mixed",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "ALF": {
+      "reference": {
+        "iata": "ALF",
+        "classification": "container",
+        "base_in": [
+          125,
+          60.4
+        ],
+        "height_in": 64,
+        "usable_m3": 8.9,
+        "max_gross_kg": 3175,
+        "tare_kg": 153,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "LD6",
+        "contour": "Double angled sides",
+        "sources": [
+          "air_india",
+          "korean"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "AAP": {
+      "reference": {
+        "iata": "AAP",
+        "classification": "container",
+        "base_in": [
+          125,
+          88
+        ],
+        "height_in": 64,
+        "usable_m3": 10.34,
+        "max_gross_kg": 6033,
+        "tare_kg": 211,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "LD9",
+        "contour": "Rectangular full-width lower hold",
+        "sources": [
+          "air_india",
+          "korean"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "AMP": {
+      "reference": {
+        "iata": "AMP",
+        "classification": "container",
+        "base_in": [
+          125,
+          96
+        ],
+        "height_in": 63.5,
+        "usable_m3": 11.5,
+        "max_gross_kg": 6804,
+        "tare_kg": 303,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "LD9 extended base",
+        "contour": "Full-width lower hold",
+        "sources": [
+          "vna"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "PGA": {
+      "reference": {
+        "iata": "PGA",
+        "classification": "pallet",
+        "base_in": [
+          238.5,
+          96
+        ],
+        "height_in": null,
+        "usable_m3": null,
+        "max_gross_kg": 13608,
+        "tare_kg": 535,
+        "restraint": "equipment case-specific; no automatic dispatch",
+        "decks": [
+          "main"
+        ],
+        "variant": "20-ft oversized pallet",
+        "contour": "Alternate oversize layout requiring multiple standard positions, engineering review, and powered restraint; no automatic fit",
+        "sources": [
+          "pga",
+          "qantas"
+        ],
+        "confidence": "mixed",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "RKN": {
+      "reference": {
+        "iata": "RKN",
+        "classification": "container",
+        "base_in": [
+          61.5,
+          60.4
+        ],
+        "height_in": 64,
+        "usable_m3": 2.3,
+        "max_gross_kg": 1588,
+        "tare_kg": 635,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "Envirotainer RKN e1 active temperature control",
+        "contour": "LD3-family base, external overhang; verify actual installation and operator handling",
+        "sources": [
+          "rkn"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Intentionally conservative restriction retained",
+      "review": "Require the declared equipment, compatible aircraft position and retained identity. Additional equipment approval and operating evidence is needed outside PAC's modeled configuration."
+    },
+    "RAP": {
+      "reference": {
+        "iata": "RAP",
+        "classification": "container",
+        "base_in": [
+          125,
+          96
+        ],
+        "height_in": 64,
+        "usable_m3": 6.38,
+        "max_gross_kg": 6033,
+        "tare_kg": 1100,
+        "restraint": "Representative assembled container tare. Installed aircraft locks stay in dry weight. Additional shipper lashings are not separately estimated.",
+        "decks": [
+          "lower"
+        ],
+        "variant": "Envirotainer RAP e2 active temperature control",
+        "contour": "LD9-family base; verify actual installation and operator handling",
+        "sources": [
+          "rap"
+        ],
+        "confidence": "published",
+        "restraint_weight_kg": null
+      },
+      "disposition": "Intentionally conservative restriction retained",
+      "review": "Require the declared equipment, compatible aircraft position and retained identity. Additional equipment approval and operating evidence is needed outside PAC's modeled configuration."
+    },
+    "BULK": {
+      "reference": {
+        "iata": null,
+        "classification": "position",
+        "base_in": null,
+        "height_in": null,
+        "usable_m3": null,
+        "max_gross_kg": null,
+        "tare_kg": null,
+        "restraint": "existing-model allowance",
+        "decks": [
+          "lower"
+        ],
+        "variant": "Aircraft bulk compartment",
+        "contour": "PAC position label, no IATA designation. Existing PAC allowance for restraint and floor equipment.",
+        "sources": [
+          "pac"
+        ],
+        "confidence": "provisional"
+      },
+      "disposition": "Verified appropriate",
+      "review": "Use configured position limits, tare and equipment identity as documented by PAC."
+    },
+    "COMPACT": {
+      "reference": {
+        "iata": null,
+        "classification": "position",
+        "base_in": [
+          61.5,
+          88
+        ],
+        "height_in": null,
+        "usable_m3": null,
+        "max_gross_kg": null,
+        "tare_kg": null,
+        "restraint": "existing-model allowance",
+        "decks": [
+          "main"
+        ],
+        "variant": "B738 configuration M compact P12",
+        "contour": "PAC position label, no IATA designation. Existing PAC allowance for restraint and floor equipment.",
+        "sources": [
+          "pac_wb"
+        ],
+        "confidence": "provisional"
+      },
+      "disposition": "Intentionally conservative restriction retained",
+      "review": "Require the declared equipment, compatible aircraft position and retained identity. Additional equipment approval and operating evidence is needed outside PAC's modeled configuration."
+    }
+  }
+}

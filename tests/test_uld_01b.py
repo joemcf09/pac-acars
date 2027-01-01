@@ -2,6 +2,7 @@
 from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timezone
+import json
 
 import pytest
 
@@ -74,17 +75,26 @@ def test_mixed_density_and_common_unload_on_every_aircraft(aircraft, origin, unl
     assert all(len(p["allocations"]) == 1 for p in loaded["positions"] if p["awb"] == special["awb"])
 
 
-def test_commercial_warehouse_custody_and_breakdown():
+@pytest.mark.parametrize(("origin", "source_route"), [("VHHH", "PAC7001"), ("ZSPD", "PAC7005")])
+def test_commercial_warehouse_custody_and_breakdown(origin, source_route, tmp_path, monkeypatch):
     import app
+    import cargo_revenue
+    import electronics_classification
 
+    monkeypatch.setattr(app, "DB_PATH", tmp_path / "intact-electronics.sqlite")
     now = datetime(2026, 12, 30, 12, tzinfo=timezone.utc).timestamp()
-    origin, hub, onward_hub, final = "VHHH", "PANC", "KCVG", "EDDP"
+    hub, onward_hub, final = "PANC", "KCVG", "EDDP"
     items = [parcel(n, 1_000, 2, origin=origin, destination=final) for n in range(3)]
     for item in items:
+        provenance, handling = electronics_classification.generated(
+            "Consumer electronics", "mains-powered televisions", item["awb"], ["GEN"], None)
+        item["data"].update(contents="Consumer electronics", electronics_classification=provenance, shc=handling)
         item["data"]["organic_export_path"] = [hub, onward_hub, final]
-    records, _, _ = stock_items(app, now, items, "B77F")
+        for group in item["data"]["unit_details"]:
+            group.update(contents="Consumer electronics", electronics_classification=provenance, shc=handling)
+    records, total_cents, chargeable = stock_items(app, now, items, "B77F")
     ids = [record[1] for record in records]
-    route = dict(app.ROUTES["PAC7001"], unified_persistent_cargo=True)
+    route = dict(app.ROUTES[source_route], unified_persistent_cargo=True)
     onward = dict(app.ROUTES["PAC7008"], unified_persistent_cargo=True)
     last = dict(app.ROUTES["PAC3023"], unified_persistent_cargo=True)
     route["payload_lbs"] = onward["payload_lbs"] = last["payload_lbs"] = 0
@@ -98,6 +108,24 @@ def test_commercial_warehouse_custody_and_breakdown():
             plan, selected, room_lbs=100_000, captain={"id": "PAC0001", "name": "PAC"})
         return plan["dispatch"]
 
+    def arrive(con, booking, stamp):
+        sheet = booking["dispatch"]
+        dep, arr = (booking["mission"][end]["icao"] for end in ("origin", "destination"))
+        booking["cargo_commercial"] = cargo_revenue.prepare(con, booking, app._airport_nm)
+        pid = con.execute("""INSERT INTO pireps(filed_at,pilot_id,status,review_status,dep,arr,payload_lbs,detail)
+                             VALUES (?,'PAC0001','Delivered','Accepted',?,?,3000,?)""",
+                          (stamp, dep, arr, json.dumps({"dispatch": sheet}))).lastrowid
+        operation = f"PIREP:{pid}"
+        key = cargo_network.booking_cargo_key(booking, "PAC0001")
+        cargo_network.record_arrival(con, booking, sheet["shipments"], {"arr": arr, "status": "Delivered"},
+                                     key, operation + ":arrival", stamp, pirep_id=pid)
+        arrivals = con.execute("""SELECT shipment_id,from_station,to_station,status,details FROM cargo_movements
+                                  WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'""", (pid,)).fetchall()
+        actual = cargo_revenue.actual(booking["cargo_commercial"], arrivals, app._airport_nm)
+        first = cargo_revenue.settle(con, operation, actual, payload_lbs=3000)
+        assert cargo_revenue.settle(con, operation, actual, payload_lbs=3000) == first
+        return operation
+
     with closing(app.db()) as con, con:
         routes = app.scheduled_connectivity(con)
         inbound = booking(route, now)
@@ -108,9 +136,7 @@ def test_commercial_warehouse_custody_and_breakdown():
         assert built["commercial_unload"] == hub
         assert built["warehouse_action"] == "built"
         cargo_network.register_booking(con, inbound, "PAC0001", now=now)
-        key = cargo_network.booking_cargo_key(inbound, "PAC0001")
-        cargo_network.record_arrival(con, inbound, inbound_load["shipments"], {"arr": hub, "status": "Delivered"},
-                                     key, "uld-test-inbound", now + 120)
+        inbound_operation = arrive(con, inbound, now + 120)
         assert all(tuple(r) == (hub, "AT_STATION", None) for r in con.execute(
             "SELECT current_station,status,reserved_booking_key FROM cargo_shipments"))
         assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL'").fetchone()[0] == 3
@@ -137,9 +163,7 @@ def test_commercial_warehouse_custody_and_breakdown():
         assert all(p["warehouse_action"] == "rebuilt" for p in pack(booking(onward, now + 160), conflicting)["positions"])
 
         cargo_network.register_booking(con, continued, "PAC0001", now=now + 160)
-        key = cargo_network.booking_cargo_key(continued, "PAC0001")
-        cargo_network.record_arrival(con, continued, loaded["shipments"], {"arr": onward_hub, "status": "Delivered"},
-                                     key, "uld-test-second-hub", now + 300)
+        second_operation = arrive(con, continued, now + 300)
         selected = cargo_network.selected_transfers(con, ids, onward_hub, final, routes, mission=last)
         delivery = booking(last, now + 500)
         final_load = pack(delivery, selected)
@@ -147,9 +171,15 @@ def test_commercial_warehouse_custody_and_breakdown():
         assert final_load["positions"][0]["warehouse_action"] == "intact_transfer"
         assert final_load["totals"] == inbound_load["totals"]
         cargo_network.register_booking(con, delivery, "PAC0001", now=now + 500)
-        key = cargo_network.booking_cargo_key(delivery, "PAC0001")
-        cargo_network.record_arrival(con, delivery, final_load["shipments"], {"arr": final, "status": "Delivered"},
-                                     key, "uld-test-outbound", now + 700)
+        final_operation = arrive(con, delivery, now + 700)
         assert all(tuple(r) == (final, "DELIVERED", None) for r in con.execute(
             "SELECT current_station,status,reserved_booking_key FROM cargo_shipments"))
         assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL'").fetchone()[0] == 9
+        entries = [cargo_revenue.diagnostic(con, sid) for sid in ids]
+        assert sum(line["recognized_cents"] for line in entries) == total_cents
+        assert sum(line["terms"]["chargeable_kg"] for line in entries) == pytest.approx(chargeable)
+        for line in entries:
+            assert line["remaining_cents"] == 0
+            operations = [effect["operation"] for effect in line["effects"]]
+            assert len(operations) == len(set(operations))
+            assert set(operations) <= {inbound_operation, second_operation, final_operation}

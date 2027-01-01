@@ -82,6 +82,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/roster.csv /api/staff/features /api/staff/booking-expiration
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id> /api/staff/cargo-demand/airport/<code>/inventory
+/api/staff/cargo-demand/integrity/classification
 /api/staff/acmi/settings
 /api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules /api/staff/otto/queue
 /api/staff/hoppie/flights /api/staff/hoppie/conversations /api/staff/hoppie/templates

@@ -136,6 +136,50 @@ def verify_start_contention(pilot):
     print("ok  real SQLite acquire and commit contention roll back; replay reuses the committed start")
 
 
+def verify_checkpoint_contention(pilot, saved, update):
+    db = A.db
+
+    def short_wait_for_fixture():
+        con = db()
+        con.execute("PRAGMA busy_timeout=60")
+        return con
+
+    with closing(db()) as blocker, patch.object(A, "db", short_wait_for_fixture):
+        for transaction in ("BEGIN IMMEDIATE", "BEGIN"):
+            blocker.execute(transaction)
+            blocker.execute("SELECT count(*) FROM acars_checkpoints").fetchone()
+            try:
+                response = pilot.save(update)
+                assert response.status_code == 503 and response.json["state"] == "database_busy", response.json
+                assert response.headers["Retry-After"] == "1"
+                pilot.check(saved)
+            finally:
+                blocker.rollback()
+
+    crashed = subprocess.run([sys.executable, __file__, "--interrupted-save"], text=True, capture_output=True,
+                             input=json.dumps({"pilot": pilot.pid, "record": update}), timeout=35)
+    assert crashed.returncode == 77, crashed.stderr
+    pilot.check(saved)
+    ok(pilot.save(update))
+    pilot.check(update)
+    print("ok  checkpoint contention and process exit preserve the last saved record and allow another save")
+
+
+def interrupt_checkpoint_save():
+    case = json.load(sys.stdin)
+    pilot = Pilot(case["pilot"])
+    pilot.at = A.load_booking(pilot.pid)["requested_at"]
+    save = A.acars_checkpoints.save
+
+    def exit_before_commit(*args, **kwargs):
+        assert save(*args, **kwargs)
+        os._exit(77)
+
+    with patch.object(A.acars_checkpoints, "save", exit_before_commit):
+        pilot.save(case["record"])
+    raise AssertionError("The checkpoint never reached its write transaction.")
+
+
 def verify_restart_and_web_resume(expected):
     # This fresh interpreter has no in-memory website session or local client save.
     import acars_client.client as client
@@ -222,6 +266,7 @@ def main():
     privacy = a.request("GET", CHECKPOINT).cache_control
     assert privacy.private and privacy.no_store
     print("ok  sequential saves and reads are scoped to the authenticated pilot and current booking")
+    verify_checkpoint_contention(a, ar[0], ar[1])
 
     for index in range(1, 4):
         gate = threading.Barrier(2)
@@ -325,5 +370,7 @@ def main():
 
 if sys.argv[-1] == "--restarted":
     verify_restart_and_web_resume(json.load(sys.stdin))
+elif sys.argv[-1] == "--interrupted-save":
+    interrupt_checkpoint_save()
 else:
     main()

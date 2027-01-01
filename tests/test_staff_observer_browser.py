@@ -357,6 +357,7 @@ try:
         context, page = signin(browser, "PAC0001")
         check_airframe_controls(page)
         page.set_viewport_size({"width": 1440, "height": 980})
+        expect(page.locator(".staff-workspace")).to_have_attribute("data-mobile", "false")
         open_staff_group(page, "Company")
         open_staff_page(page, "ceo")
         expect(page.locator("#ceoPost")).to_be_enabled()

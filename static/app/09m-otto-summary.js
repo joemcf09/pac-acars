@@ -50,6 +50,25 @@ function ottoFinancialRows(finance, prefix = "Estimated") {
   return rows;
 }
 
+function ottoFlightPlanningDetails(host, {plan, capacity, review, stale}) {
+  const pounds = value => value == null ? "Unavailable" : ottoPounds(value);
+  host.innerHTML = ottoDefinition([
+    ["Planning source", review?.plan?.provenance || plan?.planning_source || null],
+    ["Planning method", (review?.planning_method || plan?.planning_method) ?
+      ottoPlanningMethod(review?.planning_method || plan.planning_method) : null],
+    ["Fallback", plan?.estimated_fallback ? "Using PAC estimated planning" : null],
+    ["Estimated block", aviation.block(review?.block_min ?? plan?.block_min)],
+    ["Fuel onboard", pounds(review?.onboard_fuel_lbs ?? plan?.onboard_fuel_lbs)],
+    ["Estimated block fuel", pounds(review?.fuel?.block ?? plan?.fuel?.block)],
+    ["Estimated uplift", pounds(review?.uplift_lbs ?? plan?.uplift_lbs)],
+    ["Main deck", capacity?.main ? `${capacity.main.used} of ${capacity.main.total} occupied` : null],
+    ["Lower deck", capacity?.lower ? `${capacity.lower.used} of ${capacity.lower.total} occupied` : null],
+    ["Financial estimate", review ? "Current release review" : stale ?
+      "Inputs changed. Review the release again." : "Awaiting release review"]
+  ]) + (review?.finance ? `<div class="otto-summary-finance">${ottoEntitlementNotice(review)}
+    ${ottoFinanceBrief(review.finance, {positioning:review.loading_mode === "positioning", breakEven:review.break_even})}</div>` : "");
+}
+
 function ottoReleaseSummary(host, info = {}) {
   const {route, aircraft, count, pounds, eligible, room, fuel, fob, uplift, block, arrival,
     review, stale, load, loadState, loadError} = info;

@@ -14,6 +14,7 @@ import random
 import re
 
 import cargo_manifest
+import electronics_classification
 import commodity_catalog
 import uld_load
 
@@ -382,6 +383,8 @@ def generate(booking, fleet, pilot, now=None):
         for n, ((pos, uld, cap), w) in enumerate(zip(slots, wts)):
             item = pick(n == 0)
             desc, shc, dgkey = item[0], item[1], item[2]
+            electronics, shc = electronics_classification.generated(desc, m.get("cargo", ""), seed, shc, dgkey,
+                                                                     authored=themed)
             if empty_uld_lot or legacy_uld_stack:
                 pcs = 1 if empty_uld_lot else 2
             else:
@@ -395,6 +398,8 @@ def generate(booking, fleet, pilot, now=None):
                 unit_ids.add(unit_id)
             positions.append({"pos": pos, "uld": uld, "unit": unit_id, "awb": awb(rng), "contents": desc, "shc": list(shc),
                               "pieces": pcs, "weight_lbs": int(w), "dg": None})
+            if electronics:
+                positions[-1]["electronics_classification"] = electronics
             if dgkey:
                 spec = DG[dgkey]
                 qty = spec["qty"][0] if spec["qty"][0] == spec["qty"][1] else rng.randint(*spec["qty"])
@@ -486,12 +491,15 @@ def warehouse_commodity_pool(mission):
 
 def warehouse_tender(mission, code, aircraft, weight, seed, now):
     """Build a single warehouse consignment with the normal commodity and AWB inputs."""
+    import cargo_themes
     import shipments
 
     rng = random.Random(seed)
     pool = warehouse_commodity_pool(mission)
     contents, codes, dg, *_ = pool[0] if rng.random() < .65 else rng.choice(pool)
-    if dg or set(codes) - uld_load.LOOSE_CODES:
+    electronics, codes = electronics_classification.generated(contents, mission.get("cargo", ""), seed, codes, dg,
+                                                               authored=cargo_themes.theme_key(mission) is not None)
+    if dg or set(codes) - uld_load.LOOSE_CODES or contents in electronics_classification.SIZED_SEPARATELY:
         density = (mission.get("cargo_density") or {}).get("kg_m3") or shipments._goods(contents)[3]
         weight = min(weight, warehouse_dedicated_lbs(code, density))
     header = awb(rng)
@@ -499,6 +507,8 @@ def warehouse_tender(mission, code, aircraft, weight, seed, now):
     # Stored package units are unassigned. Dispatch chooses their aircraft positions.
     unit = dict(pos="W1", uld="BULK", unit="BULK", awb=header, contents=contents,
                 shc=list(codes), pieces=pieces, weight_lbs=weight, dg=None)
+    if electronics:
+        unit["electronics_classification"] = electronics
     declarations = []
     if dg:
         spec = DG[dg]
@@ -682,12 +692,13 @@ def copy_empty_transfer_sheet(template):
     return result
 
 
-def attach_transfers(d, shipments, booking, *, packing_state=None):
+def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=None):
     """Put previously manifested warehouse shipments into free positions on this flight."""
     if not shipments:
         return d
+    source_problem = allocation.problem if allocation is not None else cargo_manifest.problem
     for item in shipments:
-        if problem := cargo_manifest.problem(item):
+        if problem := source_problem(item):
             raise ValueError(problem)
     rotation = (booking.get("mission") or {}).get("soc_rotation") or {}
     technical = rotation.get("stop") == "technical"
@@ -702,7 +713,14 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             d["deck"] = dict(d["deck"], main=main, lower=lower, main_count=len(main))
             if d.get("load_control"):
                 d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
-        buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state)
+        buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state, allocation)
+        room = booking.get("cargo_room_lbs")
+        # An allocation trial that already exceeds gross payload cannot be
+        # recovered by moving its loaded ULDs to different positions.
+        if (packing_state is not None and booking["mission"].get("unified_persistent_cargo") is True
+                and room is not None and not booking.get("offload_units")
+                and cargo_manifest.total(uld_load.loaded_weight(p) for p in d["positions"]) > room):
+            raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
     if (buildup or retained) and technical:
         d["technical_stop"] = True
     deck = d["deck"]

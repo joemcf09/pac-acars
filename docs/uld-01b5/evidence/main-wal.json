@@ -1,0 +1,88 @@
+{
+  "revision": "d3b86349b593985dad47cb62617361259c3f5088",
+  "journal": "WAL",
+  "test_busy_timeout_ms": 65,
+  "observations": [
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "writer",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 171.01,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "insert",
+          "site": "acars_checkpoints.py:56:save",
+          "error": "SQLITE_BUSY",
+          "ms": 97.372
+        }
+      ]
+    },
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "reader",
+      "status": 200,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 43.49,
+      "state_unchanged": false,
+      "sqlite": []
+    },
+    {
+      "request": "booking_create",
+      "blocker": "writer",
+      "status": 503,
+      "state": "database_busy",
+      "retry_after": "1",
+      "wall_ms": 251.91,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "writer_acquire",
+          "site": "app.py:5138:commit_booking",
+          "error": "SQLITE_BUSY",
+          "ms": 66.972
+        }
+      ]
+    },
+    {
+      "request": "booking_create",
+      "blocker": "reader",
+      "status": 200,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 171.36,
+      "state_unchanged": false,
+      "sqlite": []
+    },
+    {
+      "request": "booking_cancel",
+      "blocker": "writer",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 83.13,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "writer_acquire",
+          "site": "app.py:5516:cancel_saved_booking",
+          "error": "SQLITE_BUSY",
+          "ms": 68.305
+        }
+      ]
+    },
+    {
+      "request": "booking_cancel",
+      "blocker": "reader",
+      "status": 200,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 26.17,
+      "state_unchanged": false,
+      "sqlite": []
+    }
+  ]
+}

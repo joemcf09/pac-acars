@@ -312,14 +312,15 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                and company.capability_for(path, method) is None for method, path in station_operations)
     staff_routes -= station_operations
     integrity = "/api/staff/cargo-demand/integrity"
-    integrity_operations = {("GET", integrity), ("POST", integrity + "/scan")}
+    integrity_operations = {("GET", integrity), ("POST", integrity + "/scan"), ("GET", integrity + "/classification")}
     integrity_admin = {("POST", integrity + "/repair"), ("GET", integrity + "/history"),
                        ("GET", integrity + "/bulk"), ("GET", integrity + "/bulk/<operation>"),
                        ("POST", integrity + "/bulk/verify"), ("POST", integrity + "/bulk/<operation>/<action>")}
     assert integrity_operations | integrity_admin <= staff_routes
     assert observer_access.observer_read_allowed(integrity, "GET")
     assert all(not observer_access.observer_read_allowed(path, method)
-               for method, path in integrity_admin | {("POST", integrity + "/scan")})
+               for method, path in integrity_admin | {("POST", integrity + "/scan"), ("GET", integrity + "/classification")})
+    assert observer_access.classification("GET", integrity + "/classification") == "privileged_read"
     assert all(company.capability_for(path, method) == "cargo.demand.manage" for method, path in integrity_operations)
     assert all(company.capability_for(path, method) is None for method, path in integrity_admin)
     staff_routes -= integrity_operations | integrity_admin

@@ -1,0 +1,22 @@
+{
+  "ordinary": {
+    "contents": "Laptops",
+    "codes": [
+      "DGR"
+    ],
+    "requested_lbs": 8314,
+    "tender_lbs": 5000,
+    "pieces": 15,
+    "passes_existing_admission": true
+  },
+  "uncapped_control": {
+    "contents": "Laptops",
+    "codes": [
+      "DGR"
+    ],
+    "requested_lbs": 8314,
+    "tender_lbs": 8314,
+    "pieces": 24,
+    "passes_existing_admission": false
+  }
+}

@@ -106,13 +106,15 @@ def exercise(app, url):
             page.screenshot(path=dest / "network-dashboard-mobile.png", full_page=True, animations="disabled")
 
         toggle = page.get_by_role("button", name="Staff navigation")
-        if toggle.is_visible():
-            if toggle.get_attribute("aria-expanded") == "true":
-                toggle.click()
-            expect(pane.get_by_role("heading", name="Network Dashboard")).to_be_visible()
+        expect(toggle).to_be_visible()
+        if toggle.get_attribute("aria-expanded") == "true":
             toggle.click()
+        expect(pane.get_by_role("heading", name="Network Dashboard")).to_be_visible()
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
         search = pane.get_by_label("Find a ranked station")
         search.fill("KMIA")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(pane.get_by_role("table", name="Station overview").locator("tbody tr")).to_have_count(1)
         expect(pane.get_by_role("table", name="Station overview")).to_contain_text("KMIA")
         search.clear()

@@ -1,0 +1,109 @@
+{
+  "revision": "d3b86349b593985dad47cb62617361259c3f5088",
+  "journal": "DELETE",
+  "test_busy_timeout_ms": 65,
+  "observations": [
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "writer",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 133.08,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "insert",
+          "site": "acars_checkpoints.py:56:save",
+          "error": "SQLITE_BUSY",
+          "ms": 95.823
+        }
+      ]
+    },
+    {
+      "request": "checkpoint_legacy",
+      "blocker": "reader",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 103.15,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "commit",
+          "site": "app.py:7910:acars_app_checkpoint_save",
+          "error": "SQLITE_BUSY",
+          "ms": 66.068
+        }
+      ]
+    },
+    {
+      "request": "booking_create",
+      "blocker": "writer",
+      "status": 503,
+      "state": "database_busy",
+      "retry_after": "1",
+      "wall_ms": 326.25,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "writer_acquire",
+          "site": "app.py:5138:commit_booking",
+          "error": "SQLITE_BUSY",
+          "ms": 77.144
+        }
+      ]
+    },
+    {
+      "request": "booking_create",
+      "blocker": "reader",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 272.12,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "commit",
+          "site": "app.py:5136:commit_booking",
+          "error": "SQLITE_BUSY",
+          "ms": 66.489
+        }
+      ]
+    },
+    {
+      "request": "booking_cancel",
+      "blocker": "writer",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 81.33,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "writer_acquire",
+          "site": "app.py:5516:cancel_saved_booking",
+          "error": "SQLITE_BUSY",
+          "ms": 67.514
+        }
+      ]
+    },
+    {
+      "request": "booking_cancel",
+      "blocker": "reader",
+      "status": 500,
+      "state": null,
+      "retry_after": null,
+      "wall_ms": 105.54,
+      "state_unchanged": true,
+      "sqlite": [
+        {
+          "phase": "commit",
+          "site": "app.py:5515:cancel_saved_booking",
+          "error": "SQLITE_BUSY",
+          "ms": 67.187
+        }
+      ]
+    }
+  ]
+}
