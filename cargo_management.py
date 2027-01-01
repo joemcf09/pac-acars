@@ -103,6 +103,11 @@ def current(con, settings, legacy):
     return state, "inherited-" + fingerprint, invalid
 
 
+def runtime(con, settings, legacy):
+    saved, revision, invalid = current(con, settings, legacy)
+    return warehouse_pressure.effective_config(saved, settings), revision, invalid
+
+
 def inherited(settings, legacy):
     participation, invalid = cargo_markets.configured(settings)
     fields = defaults() | {"hub_pct": legacy["hub_target"] * 100 / 6, "station_pct": legacy["station_target"] * 100 / 2}

@@ -405,12 +405,18 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
 def register(app, context):
     database, load = context["db"], context["settings"]
 
-    def read(con):
+    def read(con, *, effective=True):
         st = load()
-        version = management.current(con, st, cargo_orders.policy(st))
+        load_profile = management.runtime if effective else management.current
+        version = load_profile(con, st, cargo_orders.policy(st))
         return st, cargo_orders.policy(st, version[0]), version
 
     cargo_station_admin.register(app, context, BASE, read, PRIVATE)
+
+    def warehouse_mode(st, config):
+        active = cargo_orders.enabled(st) and warehouse_pressure.active_curve(config) is not None
+        configured = st.get(warehouse_pressure.SETTING) is True
+        return dict(configured=configured, active=active, experimental=active and not configured)
 
     def airport_metadata(con, config, codes, unified):
         capacities = warehouses.airport_capacities(con, config, codes, unified=unified,
@@ -433,18 +439,20 @@ def register(app, context):
             pilot = auth.session_pilot(con)
             if not pilot:
                 return jsonify(error="Sign in on the PAC website."), 403
-            st, legacy, (config, revision, invalid) = read(con)
+            st, legacy, (config, revision, invalid) = read(con, effective=False)
+            live = warehouse_pressure.effective_config(config, st)
             can_edit = can_manage(con, pilot)
             modes = dict(unified=cargo_orders.enabled(st), daily=cargo_daily.enabled(st),
                          ordinary=st.get(cargo_daily.ORDINARY, True), strategic=st.get(cargo_daily.STRATEGIC, True),
                          departure=cargo_departures.enabled(st), retention=st.get(cargo_retention.SETTING) is True, rollover=st.get("cargo_intermediate_rollover_enabled") is True)
-            airport_rows = airport_metadata(con, config, config["overrides"], modes["unified"]) if config["overrides"] else {}
+            airport_rows = airport_metadata(con, live, config["overrides"], modes["unified"]) if config["overrides"] else {}
             return jsonify(configuration=config, revision=revision, invalid_profile=invalid, can_edit=can_edit,
                            can_manage_features=auth.scheduling_administrator(con,pilot), can_edit_legacy=can_edit,
                            confirmation=auth.ensure_website_csrf_scope() if can_edit else None,
                            modes=modes, legacy=legacy, airports=airport_rows,
-                           warehouse_experiment={"available": warehouse_pressure.available(),
-                               "active": bool(warehouse_pressure.active_curve(config)),
+                           warehouse_mode=warehouse_mode(st, live),
+                           warehouse_experiment={"available": warehouse_pressure.experiment_available(st),
+                               "active": bool(warehouse_pressure.active_curve(config)) and warehouse_pressure.experiment_available(st),
                                "default_curve": warehouse_pressure.DEFAULT_CURVE}, **management.metadata(),
                            **stock_clock(con, time.time(), modes["unified"])), 200, PRIVATE
 
@@ -482,24 +490,29 @@ def register(app, context):
                 pilot = auth.session_pilot(con)
                 if not pilot or not can_manage(con, pilot):
                     return jsonify(error="Cargo demand management authority is required."), 403
-                st, _, (saved, revision, invalid) = read(con)
+                st, _, (saved, revision, invalid) = read(con, effective=False)
                 request_data = body()
                 if request_data.get("action") == "legacy" and cargo_orders.enabled(st):
                     return jsonify(error="Switch to Legacy stock mode to edit shipment-count targets."), 409
                 if request_data.get("revision") != revision:
                     return jsonify(error="Cargo demand changed. Reload the saved profile before applying changes."), 409
+                if (isinstance(request_data.get("edits"), dict) and warehouse_pressure.KEY in request_data["edits"]
+                        and not warehouse_pressure.experiment_available(st)):
+                    raise ValueError("Use Feature Management to change warehouse admission mode.")
                 updated, reason = management.change(saved, request_data, context["AIRPORTS"])
                 if not auth.scheduling_administrator(con, pilot) and management.export_activation_changed(saved, updated):
                     return jsonify(error="A Site Administrator or CEO must approve enabling or changing an active export strategy."), 403
                 if request_data.get("confirm_capacity") is not True:
-                    warnings = warehouses.capacity_reductions(con, saved, updated, unified=cargo_orders.enabled(st))
+                    live = warehouse_pressure.effective_config(updated, st)
+                    warnings = warehouses.capacity_reductions(con, saved, live, unified=cargo_orders.enabled(st))
                     if warnings:
                         return jsonify(error="Confirm the warehouse capacity reduction against current inventory.",
                                        capacity_warnings=warnings), 409
                 if saved != updated or invalid:
                     management.persist(con, pilot["id"], saved, updated, request_data["action"], reason)
-                _, legacy, (config, new_revision, _) = read(con)
+                _, legacy, (config, new_revision, _) = read(con, effective=False)
                 return jsonify(ok=True, configuration=config, revision=new_revision, legacy=legacy,
+                               warehouse_mode=warehouse_mode(st, warehouse_pressure.effective_config(config, st)),
                                participation=config["participation"]), 200, PRIVATE
         except ValueError as error:
             return jsonify(error=str(error)), 400
@@ -529,7 +542,9 @@ def register(app, context):
                     record = cargo_daily.market_state(con, origin, destination, now)
                     curve = warehouse_pressure.active_curve(config)
                     if record and not curve:
-                        record["diagnostics"].pop("warehouse_pressure_factor", None)
+                        for key in ("warehouse_pressure_factor", "effective_admission_remaining_lbs",
+                                    "warehouse_withheld_lbs"):
+                            record["diagnostics"].pop(key, None)
                     published = context["daily_stock_routes"](con, now, st, context["database_identity"](context["DB_PATH"]))
                     routes = [route for route in published
                               if (route["origin"]["icao"], route["destination"]["icao"]) == (origin, destination)]
@@ -565,9 +580,14 @@ def register(app, context):
                         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
                         WHERE m.event_type='ORDER_RECEIVED' AND m.event_time>=? AND s.origin=? AND s.destination=?
                         GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
+                    capacity = warehouses.capacity(origin, config)
+                    ceiling = warehouses.native_ceiling(origin, config, curve)
+                    warehouse = dict(mode="soft" if curve else "hard", capacity_lbs=capacity, admission_used_lbs=occupied,
+                                     overflow_lbs=max(0, ceiling - capacity), generation_factor=(
+                                         warehouses.native_pressure(origin, occupied, config, curve) if curve else None))
                     return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record, proposed=proposed,
                         available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
-                        admission_headroom_lbs=max(0, warehouses.native_ceiling(origin, config, curve) - occupied))), 200, PRIVATE
+                        admission_headroom_lbs=max(0, ceiling - occupied), warehouse=warehouse)), 200, PRIVATE
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
                 physical = warehouses.physical_inventory(con, conservative=occupied,

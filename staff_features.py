@@ -22,6 +22,7 @@ import cargo_tariffs
 import commodity_catalog
 import staff_roles
 import volume
+import warehouse_pressure
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class Feature:
     mode: str = "direct"
     page: str = ""
     requires: tuple = ()
+    activates_with: tuple = ()
 
 
 FEATURES = (
@@ -47,6 +49,11 @@ FEATURES = (
     Feature(cargo_daily.SETTING, "Simplified daily scheduled demand", "Cargo & Commercial",
             "Use stable daily freight targets for published markets. Existing cargo and flights keep their commitments.",
             cargo_daily.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(warehouse_pressure.SETTING, "Soft warehouse capacity", "Cargo & Commercial",
+            "Allows native cargo generation to taper progressively as warehouses exceed their normal modeled capacity. "
+            "Existing cargo commitments and maximum overflow safeguards remain protected.",
+            warehouse_pressure.enabled, page="cargostock", requires=(cargo_orders.SETTING,),
+            activates_with=(cargo_daily.SETTING,)),
     Feature(cargo_daily.ORDINARY, "Ordinary native freight generation", "Cargo & Commercial",
             "Allow the selected ordinary native generator to replenish warehouse freight.",
             lambda s: s.get(cargo_daily.ORDINARY, True) is True, page="cargostock"),
@@ -103,7 +110,7 @@ def validate_registry():
     for feature in FEATURES:
         if not re.fullmatch(r"[a-z][a-z0-9_]+", feature.id) or feature.id in ordered:
             raise ValueError(f"Invalid or duplicate feature ID: {feature.id}")
-        if not set(feature.requires) <= ordered:
+        if not set(feature.requires + feature.activates_with) <= ordered:
             raise ValueError(f"Dependencies for {feature.id} must be registered first")
         ordered.add(feature.id)
 
@@ -114,10 +121,11 @@ validate_registry()
 def audit_change(con, actor, before, after, keys, reason):
     for key in DIRECT.keys() & keys:
         feature = DIRECT[key]
-        if type(before[key]) is type(after[key]) and before[key] == after[key]:
+        prior = before.get(key)
+        if type(prior) is type(after[key]) and prior == after[key]:
             continue
         staff_roles.audit(con, actor, AUDIT_ACTION, key,
-                          {"configured": boolean(before[key]), "effective": feature.resolve(before)},
+                          {"configured": boolean(before.get(key, False)), "effective": feature.resolve(before)},
                           {"configured": boolean(after[key]), "effective": feature.resolve(after), "reason": reason,
                            "result": "applied"})
 
@@ -141,18 +149,19 @@ def register(app, db, settings, save, defaults):
             (AUDIT_ACTION, acmi_settings.AUDIT_ACTION))}
 
     def revision(feature, config, versions):
-        ids = (feature.id, *feature.requires)
-        return json.dumps([(key, boolean(config[key]), versions.get(key, 0)) for key in ids],
+        ids = (feature.id, *feature.requires, *feature.activates_with)
+        return json.dumps([(key, boolean(config.get(key)), versions.get(key, 0)) for key in ids],
                           separators=(",", ":"))
 
     def feature_state(feature, config, versions):
-        configured = boolean(config[feature.id])
+        configured = boolean(config.get(feature.id, defaults.get(feature.id, False)))
         effective = feature.resolve(config) if configured is not None or feature.id == acmi_settings.SETTING else None
         return {"id": feature.id, "label": feature.label, "group": feature.group,
                 "impact": feature.impact, "page": feature.page, "mode": feature.mode,
-                "requires": list(feature.requires), "restart": False,
+                "requires": list(feature.requires), "activates_with": list(feature.activates_with),
+                "restart": False,
                 "configured": configured, "effective": effective,
-                "default": defaults[feature.id], "revision": revision(feature, config, versions)}
+                "default": defaults.get(feature.id, False), "revision": revision(feature, config, versions)}
 
     @app.route("/api/staff/features", methods=["GET", "POST"])
     def staff_feature_management():
@@ -205,18 +214,21 @@ def register(app, db, settings, save, defaults):
                 updated = dict(config, **{feature.id: body["enabled"]})
                 if body["enabled"] and not all(BY_ID[key].resolve(updated) is True for key in feature.requires):
                     return jsonify(error="Enable the required features before applying this change."), 409
-                if not body["enabled"] and any(feature.id in f.requires and f.resolve(config) is True
+                if not body["enabled"] and any(feature.id in f.requires
+                                               and (f.resolve(config) is True
+                                                    or f.activates_with and config.get(f.id) is True)
                                                for f in FEATURES):
                     return jsonify(error="Disable dependent features before applying this change."), 409
                 audit_change(con, pilot["id"], config, updated, {feature.id}, body["reason"].strip())
                 published = False
                 try:
-                    if updated[feature.id] is not config[feature.id]:
+                    if updated[feature.id] is not config.get(feature.id):
                         save(updated)
                         published = True
                     persisted = settings()
-                    if (persisted[feature.id] is not body["enabled"]
-                            or feature.resolve(persisted) is not body["enabled"]):
+                    expected = body["enabled"] and all(BY_ID[key].resolve(updated) is True
+                                                       for key in feature.activates_with)
+                    if persisted.get(feature.id) is not body["enabled"] or feature.resolve(persisted) is not expected:
                         raise OSError("Feature settings could not be verified after saving")
                     state = feature_state(feature, persisted, revisions(con))
                     con.commit()

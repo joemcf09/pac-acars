@@ -192,6 +192,11 @@ def test_queue(monkeypatch):
         run_one(A, initial)
         first_sector = find(A, queued)
         assert first_sector["state"] == "released", first_sector
+        from test_daily_cargo import switch
+        from warehouse_pressure import SETTING as SOFT_WAREHOUSE
+
+        switch(staff, A.cargo_daily.SETTING, True)
+        assert switch(staff, SOFT_WAREHOUSE, True)["feature"]["effective"]
         assert A.otto.advance(A.db, A.app.logger, clock=clock) == (1, 0)
         with closing(A.db()) as con:
             flight = con.execute("""SELECT f.id,f.in_at FROM otto_rotation_dispatch j JOIN otto_flights f ON f.id=j.flight
@@ -206,6 +211,7 @@ def test_queue(monkeypatch):
         assert A.otto.advance(A.db, A.app.logger, clock=clock) == (1, 0)
         assert A.otto.advance(A.db, A.app.logger, clock=clock) == (0, 0)
         continuation = next(row for row in json_ok(staff.get(QUEUE))["rows"] if row["kind"] == "continuation")
+        assert not switch(staff, SOFT_WAREHOUSE, False)["feature"]["effective"]
         json_ok(staff.post(QUEUE, headers=headers, json=dict(cancelled, id=continuation["id"])))
         with closing(A.db()) as con:
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?",
