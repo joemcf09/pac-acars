@@ -53,10 +53,13 @@ DESCRIPTIONS = (
     ("wired_networking", r"\b(?:network switches?|wired network equipment|networking equipment)\b"),
 )
 DESCRIPTION_PATTERNS = tuple((variant, re.compile(pattern, re.IGNORECASE)) for variant, pattern in DESCRIPTIONS)
+SECURITY_SERVICE = re.compile(
+    r"\b(?:escorted electronics|security-sealed electronics|electronics under (?:a )?security escort)\b", re.IGNORECASE)
 
 ITEM_VARIANTS = {
     "Consumer electronics": "assorted_devices",
     "Consumer electronics restock": "mains_displays",
+    "Laptops": "portable_computers",
     "Game consoles in retail cartons": "gaming_devices",
     "Controllers and launch titles": "gaming_devices",
     "Team IT and timing systems": "assorted_devices",
@@ -83,6 +86,7 @@ ITEM_VARIANTS = {
     "Power banks": "standalone_battery_review",
     "Batteries requiring classification": "standalone_battery_review",
     "Lithium ion batteries": "standalone_declared",
+    "Grid battery modules (UN3480)": "standalone_declared",
 }
 
 # Preserve existing warehouse sizing envelopes for the formerly dedicated
@@ -119,6 +123,8 @@ def generated(contents, description, seed, codes, dg, *, authored=False):
     elif hint in ("installed_battery_review", "packed_battery_review", "standalone_battery_review") and contents != "Power banks":
         variant = hint
     product, battery = VARIANTS[variant]
+    if contents == "Consumer electronics" and SECURITY_SERVICE.search(description) and "VAL" not in codes:
+        codes = [code for code in codes if code != "GEN"] + ["VAL"]
     if battery not in ("none", "standalone_declared") and not dg and "DGR" not in codes:
         codes = [code for code in codes if code != "GEN"] + ["DGR"]
     return dict(version=VERSION, variant=variant, battery=battery, security="controlled" if "VAL" in codes else "standard",

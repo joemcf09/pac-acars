@@ -67,6 +67,17 @@ def test_commodity_market_selection_is_still_family_weighted():
     assert commodity_catalog.PROFILES["electronics"]["service"] == "HIGH VALUE"
 
 
+def test_declared_security_service_keeps_valuable_handling():
+    evidence, codes = electronics.generated("Consumer electronics",
+                                           "Mains-powered monitors, electronics under security escort",
+                                           "controlled", ["GEN"], None)
+    assert evidence["battery"] == "none" and evidence["security"] == "controlled"
+    assert codes == ["VAL"]
+    ordinary, codes = electronics.generated("Consumer electronics", "High value mains-powered monitors",
+                                           "standard", ["GEN"], None)
+    assert ordinary["security"] == "standard" and codes == ["GEN"]
+
+
 @pytest.mark.parametrize("origin,route", [("VHHH", "PAC7001"), ("ZSPD", "PAC7005")])
 def test_full_and_individual_generation_or_stock_uses_same_policy(tmp_path, monkeypatch, origin, route):
     import app
