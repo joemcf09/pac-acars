@@ -40,12 +40,15 @@ The allocation-only early rejection tests the same gross payload before paperwor
 
 The early check preserved the candidate’s accepted AWB identities, whole pieces, net and gross pounds, ULD occupancy, tare and NOTOC in the repeated cases. In the controlled 640-AWB case, prospectively corrected freight moved the last accepted AWB earlier in the existing priority order. The resulting load carries 467 lb less net freight using four fewer ULD positions. The raw files retain the shipment identities, cargo and equipment trade-off for review. The first-restriction microprobe median was 3.72 → 4.00 ms of CPU per 640 AWBs. Full diagnostic generation was 5.38 → 7.26 ms with independent reason reporting.
 
-The focus retests pass the sampled provisional threshold. Full post-guard repetition and the comparison with the integrated ULD-01B.2 oracle remain release gates.
+The focus retests pass the sampled provisional threshold. A full post-guard repetition at `afd4292` covered all 24 size and mix combinations using the same fixed physical inputs. Against main at `9783a4a`, 23 of 24 cases met the 110% wall p95 threshold. The 50-AWB special-handling case rose from 769 to 1,008 ms while loading 4,197 lb more net freight. The 640-AWB mixed case went from 6.04 to 4.53 s. Peak RSS was 135,240 KiB on main and 133,324 KiB on the candidate.
+
+A separate comparison with ULD-01B.2 draft head `ad2075c` met the 110% wall p95 threshold in 16 of 24 cases. For 640 AWBs the electronics case took 4.28 s versus 2.28 s on ULD-01B.2, with the same accepted AWBs and net pounds. The special-handling and mixed cases took 3.17 s versus 2.19 s and 4.53 s versus 3.10 s, respectively, and selected different sets of AWBs. The standalone branch lacks the accepted incremental implementation. Functional and performance checks against a combined integration remain a release gate.
 
 - [Upstream four-size sweep](evidence/packing-upstream.json)
 - [Candidate four-size sweep before the guard](evidence/packing-candidate-before-guard.json)
 - [Packing with original markings](evidence/packing-mixed-before.json), [classification only](evidence/packing-mixed-classification.json), and [classification plus compatibility before the guard](evidence/packing-mixed-after.json)
 - [Guard at 250 AWBs](evidence/packing-mixed-250-guard.json) and quiet guard comparison at 640 AWBs ([upstream](evidence/packing-mixed-640-quiet-upstream.json), [candidate](evidence/packing-mixed-640-quiet-candidate.json))
+- Full post-guard comparison against [main](evidence/packing-main-matched.json) and the [ULD-01B.2 standalone reference](evidence/packing-uld01b2-reference.json) ([candidate samples](evidence/packing-final-head.json))
 - [Restriction microprobe](evidence/policy-micro.jsonl)
 
 ## Concurrent workload
