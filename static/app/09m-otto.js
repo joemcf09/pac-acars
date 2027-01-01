@@ -1141,7 +1141,8 @@ async function staffOtto() {
           ? Date.parse(form.elements.departure.value + "Z") / 1000 : now();
         const out = quote?.planned_out ?? choices.scheduled_out ?? (Number.isFinite(depart) ? depart : null);
         const minutes = (method() === "simbrief" ? committedPlan?.plan : plan)?.block_min;
-        return {out, arrival:quote?.planned_in ?? (out != null && minutes != null ? out + minutes*60 : null)};
+        const estimatedArrival = out != null && minutes != null ? out + minutes*60 : choices.scheduled_in;
+        return {out, arrival:quote?.planned_in ?? estimatedArrival};
       };
       const updateTimes = () => ottoAirportTimes(airportTimes, {
         origin:source.dep, destination:source.arr, zones:quote?.airport_zones || choices.airport_zones || {},

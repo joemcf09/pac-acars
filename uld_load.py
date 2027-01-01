@@ -537,8 +537,7 @@ def build_up(dispatch, booking, items, unit_id, packing_state):
         if full_prefix or preferred.used_partial_space or preferred.reordered_at is not None or error:
             ordinary, ordinary_error = attempt(False, "first_fit")
             if ordinary_error is None and (error or ordinary.better_than(preferred, room)
-                    or not preferred.within_balance() and ordinary.within_balance()
-                    and (room is None or cargo_manifest.total(loaded_weight(p) for p in ordinary.d["positions"]) <= room)):
+                    or ordinary.within_payload(room) and not preferred.within_balance() and ordinary.within_balance()):
                 preferred, error = ordinary, None
     elif strategy == "first_fit" and preferred.reordered_at is not None and (error
             or len(preferred.d["positions"]) > preferred.reordered_at

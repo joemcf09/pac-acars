@@ -124,6 +124,19 @@ def main():
         for row in rows:
             writer.writerow({key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list, tuple)) else value
                              for key, value in row.items()})
+    equipment = {}
+    for key, definition in uld_load.REFERENCE["equipment"].items():
+        special = key in ("RKN", "RAP", "COMPACT")
+        equipment[key] = dict(reference=definition, disposition=(
+            "Intentionally conservative restriction retained" if special else "Verified appropriate"
+        ), review=(
+            "Require the declared equipment, compatible aircraft position and retained identity. "
+            "Additional equipment approval and operating evidence is needed outside PAC's modeled configuration."
+            if special else "Use configured position limits, tare and equipment identity as documented by PAC."
+        ))
+    path.with_name("equipment-audit.json").write_text(json.dumps(dict(
+        catalogue_version=uld_load.VERSION, source=SOURCES["equipment"], equipment=equipment
+    ), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -31,13 +31,15 @@ The [registry-driven geometry matrix](evidence/staff-layout.json) records 588 pa
 - [PHNL opportunities](evidence/otto-opportunities-phnl.png)
 - [Otto loadsheet desktop](evidence/otto-loadsheet-desktop.png)
 - [Otto loadsheet mobile](evidence/otto-loadsheet-mobile.png)
+- [Human cargo selection and handling controls](evidence/human-cargo-selection.png)
+- [Route search and concurrent performance](performance.md)
 
 The packing and opportunity probes use isolated test data. The regular Staff workspace test and scoped observer/role tests cover the existing authorization and browser navigation contracts. The Cargo Integrity review endpoint is a privileged read under the existing cargo-demand management capability. The opportunity window uses a bounded in-memory view per open Otto workspace, with explicit refresh and snapshot age. The planning and release endpoints continue to read live data.
 
 ## Release verification status
 
 - Linux package installation, upgrade, browser fallback and uninstall passed in the isolated Linux fixture. Hosted Linux and Windows packages passed on the initial draft revision. Final-head hosted jobs need to be checked independently.
-- The first full backend run and the hosted backend job found failures. The new Staff route classification issue was corrected and the targeted observer and role-management reruns passed. The warehouse custody test that failed during the first parallel run passed when rerun.
-- The existing ACARS site test also failed on the upstream checkout in the Cloud environment. The first browser run surfaced ACARS and application timeouts. Final-head browser verification and the isolated server health and rollback gates remain open.
+- The first full local backend run passed 276 of 283 test files. The Staff observer and role-inventory failures were corrected. Warehouse custody, stock diagnostics and warehouse infrastructure passed on targeted reruns. ACARS site discovery and the planning-contract failures reproduced on upstream.
+- Targeted Chromium loadsheet, planning handoff and Staff alignment reruns passed. The isolated archive startup and versioned deploy and rollback checks preserved fixture data. The standalone restart probe after adding a test column timed out at its two-second check on the shared host. See the draft PR checks for the exact-head hosted results.
 - Concurrent probes exposed SQLite writer contention. A clean run across the prescribed 1, 5 and 10 Human users, with successful ACARS checkpoints and queued releases, remains a merge gate. The classification fixture, packing preview and route board do not establish that gate.
 - The owner’s authorized production acceptance and Treasury reconciliation remain pending.

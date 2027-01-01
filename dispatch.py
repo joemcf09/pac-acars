@@ -703,6 +703,13 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             if d.get("load_control"):
                 d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
         buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state)
+        room = booking.get("cargo_room_lbs")
+        # An allocation trial that already exceeds gross payload cannot be
+        # recovered by moving its loaded ULDs to different positions.
+        if (packing_state is not None and booking["mission"].get("unified_persistent_cargo") is True
+                and room is not None and not booking.get("offload_units")
+                and cargo_manifest.total(uld_load.loaded_weight(p) for p in d["positions"]) > room):
+            raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
     if (buildup or retained) and technical:
         d["technical_stop"] = True
     deck = d["deck"]

@@ -17,6 +17,7 @@ ULD-01B.2 is a separate draft. Its electronics classifications, accepted placeme
 
 - [Commodity catalogue matrix](commodity-audit.csv) and [reproducible export](catalogue_audit.py)
 - [Handling and equipment review](handling-and-equipment.md)
+- [Versioned ULD equipment audit](equipment-audit.json)
 - [Before-and-after compatibility decisions](compatibility-audit.json)
 - [Verification results and raw evidence](verification.md)
 - [Synthetic verification and benchmark runner](measure.py)

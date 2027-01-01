@@ -320,6 +320,7 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   </div>`;
   const layout = host.firstElementChild;
   const toggle = layout.querySelector(".staff-menu-toggle");
+  const navigation = layout.querySelector("#staffNav");
   syncStaffNavigation(layout);
   toggle.onclick = () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";
@@ -329,8 +330,17 @@ function renderStaffWorkspace(host, entries, selected, focus) {
     }
     syncStaffNavigation(layout, open);
   };
-  layout.querySelector("#staffNav").onkeydown = event => {
-    if (event.key === "Escape" && staffMobileNavigation.matches) { toggle.click(); toggle.focus(); }
+  const dismissCompactNavigation = event => {
+    if (staffMobileNavigation.matches && !navigation.hidden && !navigation.contains(event.target) &&
+        !toggle.contains(event.target)) syncStaffNavigation(layout);
+  };
+  layout.addEventListener("focusin", dismissCompactNavigation);
+  layout.addEventListener("pointerdown", dismissCompactNavigation);
+  layout.onkeydown = event => {
+    if (event.key === "Escape" && staffMobileNavigation.matches && !navigation.hidden) {
+      syncStaffNavigation(layout);
+      toggle.focus({preventScroll:true});
+    }
   };
   layout.querySelectorAll("[data-staff-group]").forEach(button => {
     button.onclick = () => {

@@ -1,0 +1,2 @@
+{"checkout": "pac-uld-01b4-upstream", "batch_awbs": 640, "cpu_ms_per_batch": {"first_restriction": [5.807, 5.11, 3.683, 3.524, 3.358, 3.673, 3.75, 3.927, 3.949, 3.695], "selection_diagnostics": [6.092, 5.296, 5.972, 6.695, 5.363, 5.395, 5.512, 5.051, 5.29, 5.307]}}
+{"checkout": "pac-uld-01b4", "batch_awbs": 640, "cpu_ms_per_batch": {"first_restriction": [3.905, 3.933, 3.886, 4.082, 4.397, 5.708, 4.29, 3.974, 3.944, 4.029], "selection_diagnostics": [7.197, 7.935, 7.1, 7.54, 7.328, 7.588, 7.899, 6.882, 6.793, 7.043]}}

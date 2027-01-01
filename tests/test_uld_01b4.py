@@ -1,11 +1,13 @@
 """Prospective classification, independent restrictions and retained inventory."""
 from contextlib import closing
 from copy import deepcopy
+from unittest.mock import patch
 
 import pytest
 from werkzeug.datastructures import MultiDict
 
 import cargo_integrity_api
+import dispatch
 import otto
 import shipments
 import uld_load
@@ -34,9 +36,11 @@ def test_machinery_uses_modeled_piece_weight(weight, pieces, expected):
 def test_refrigerant_template_only_changes_prospective_records():
     original = consignment(1, "Pharmaceuticals, +2/+8 °C active containers", 560, 2,
                            shc=("COL", "PIL"), dg="ice", pieces=5)
+    original["data"]["story"] = "Sender is shipping pharmaceuticals, +2/+8 °C active containers from Milan."
     corrected = deepcopy(original)
     classify(corrected, cargo="Pharmaceuticals")
     assert corrected["data"]["contents"] == "Pharmaceuticals"
+    assert corrected["data"]["story"] == "Sender is shipping pharmaceuticals from Milan."
     assert corrected["data"]["temperature_review"]
     assert corrected["data"]["shc"] == ["COL", "DGR", "PIL"]
     assert corrected["data"]["unit_details"][0]["dg_entry"] is None
@@ -96,6 +100,26 @@ def test_historical_classification_review_is_read_only():
         assert rows[0]["codes"] == ("VAL",)
         assert rows[0]["reason_codes"] == ("security",)
         assert con.execute("SELECT handling FROM cargo_shipments WHERE id=?", (old["id"],)).fetchone()[0] == '["VAL"]'
+
+
+def test_overweight_trial_skips_rebalancing_but_keeps_manual_release_validation():
+    import app
+
+    cargo = [consignment(i, "Ordinary freight", 5000, 3, pieces=20) for i in range(2)]
+    mission = dict(id="ULD01B4", title="Synthetic gross-payload boundary", origin=app.airport_obj("RJAA"),
+                   destination=app.airport_obj("PANC"), category="Scheduled", payload_lbs=0,
+                   unified_persistent_cargo=True)
+    booking = dict(mission=mission, aircraft="B77F", flight_number=mission["id"], requested_at=1798800000,
+                   manifest_seed="ULD01B4 gross payload")
+    with patch.object(dispatch, "_rebalance", wraps=dispatch._rebalance) as balance:
+        with pytest.raises(ValueError, match="ULD equipment exceed the planned payload limit"):
+            app.build_dispatch_with_transfers(deepcopy(booking), cargo, room_lbs=10000, packing_state={},
+                                             captain={"id":"FIXTURE", "name":"Synthetic"})
+        balance.assert_not_called()
+        with pytest.raises(ValueError, match="ULD equipment exceed the planned payload limit"):
+            app.build_dispatch_with_transfers(deepcopy(booking), cargo, room_lbs=10000,
+                                             captain={"id":"FIXTURE", "name":"Synthetic"})
+        balance.assert_called_once()
 
 
 @pytest.mark.parametrize("network", ("legacy", "soc"))

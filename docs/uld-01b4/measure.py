@@ -238,6 +238,9 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--workload", choices=("fixtures", "packing", "routes"), required=True)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--mix", choices=MIXES, help="Limit the packing benchmark to this inventory mix.")
+    parser.add_argument("--size", type=int, choices=(50, 100, 250, 640), help="Limit the packing benchmark to this candidate count.")
+    parser.add_argument("--case", choices=("before", "classification", "after"), help="Use this inventory case in the packing benchmark.")
     args = parser.parse_args()
     checkout = args.checkout.resolve()
     sys.path[:0] = [str(checkout), str(checkout / "tests")]
@@ -268,8 +271,12 @@ def main():
                               for route in ROUTES for case in cases]
                 else:
                     routes = [("LIMC", "KJFK", "B77F", 224900, count, mix) for count in (50, 100, 250, 640)
-                              for mix in ("general", "electronics", "special", "partner", "external", "mixed")]
-                    report = [run_pack(app, con, route, cases[-1], args.repeats) for route in routes]
+                              for mix in ("general", "electronics", "special", "partner", "external", "mixed")
+                              if args.size in (None, count) and args.mix in (None, mix)]
+                    case = args.case or cases[-1]
+                    if case not in cases:
+                        parser.error("This checkout lacks the requested prospective classification case.")
+                    report = [run_pack(app, con, route, case, args.repeats) for route in routes]
     args.output.write_text(json.dumps(dict(workload=args.workload,
         revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip(),
         peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, results=report), indent=2) + "\n")

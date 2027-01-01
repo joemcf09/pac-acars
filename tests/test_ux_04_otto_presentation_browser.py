@@ -144,7 +144,8 @@ def inspect_dispatch(page, eggs, ordinary):
     form.locator(".staff-page-bar").first.scroll_into_view_if_needed()
     capture(page, "dispatch-configuration")
     if not BASELINE:
-        expect(form.get_by_text("Choose an aircraft", exact=True).last).to_be_visible()
+        expect(form.get_by_role("region", name="Load summary")).to_have_attribute("data-load-state", "awaiting")
+        expect(form.get_by_role("button", name="Review release")).to_be_disabled()
     aircraft.select_option(ordinary[0])
     expect(form.get_by_text("Maximum allowable payload", exact=True).last).to_be_visible()
     filter_cargo = form.get_by_label("Filter cargo")

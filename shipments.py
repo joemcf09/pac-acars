@@ -173,6 +173,10 @@ def classify_warehouse_order(shipment, units, mission, *, authored):
             and not mission.get("commodity_profile") and not DRY_ICE_WORDING.search(mission.get("cargo") or "")
             and all((u.get("dg_entry") or {}).get("un") == "UN1845" for u in units)):
         shipment["contents"], description = LEGACY_REFRIGERANT_TEMPLATES[contents]
+        if isinstance(shipment.get("story"), str) and shipment["contents"] != contents:
+            current = shipment["contents"]
+            shipment["story"] = shipment["story"].replace(contents[0].lower() + contents[1:],
+                                                           current[0].lower() + current[1:], 1)
         packaging = "Refrigeration and packaging to be confirmed"
         for unit in units:
             unit.update(contents=shipment["contents"], dg=None, dg_entry=None)

@@ -48,6 +48,8 @@ def run():
     enable_unified_cargo(client)
     policy(client, True, 4)
     stock(app, 1, now=time.time(), origin="PHNL", destination="KLAX", aircraft="B77F")
+    stock(app, 1, now=time.time(), origin="PANC", destination="KORD", aircraft="B77F")
+    stock(app, 1, now=time.time(), origin="PANC", destination="KORD", aircraft="B752F")
 
     with closing(app.db()) as con:
         before = con.execute("SELECT COUNT(*), COUNT(reserved_booking_key) FROM cargo_shipments").fetchone()
@@ -110,24 +112,54 @@ def run():
                 search = "/api/staff/otto/schedules?"
                 requests = []
                 page.on("request", lambda r: requests.append(r.url) if search in r.url else None)
+                timing = {}
+                start = time.perf_counter()
                 page.get_by_role("option").filter(has_text="PHNL —").click()
                 board = page.get_by_role("region", name="Scheduled flight results")
                 expect(board.locator('[aria-sort="descending"]')).to_contain_text("Route-compatible")
                 assert len(requests) == 1
+                timing["PHNL initial"] = (time.perf_counter() - start) * 1000
+                timing["PHNL after response"] = page.evaluate("""() => {
+                    const response = performance.getEntriesByType('resource')
+                      .findLast(r => r.name.includes('/api/staff/otto/schedules?'));
+                    return response ? performance.now() - response.responseEnd : null;
+                }""")
+                start = time.perf_counter()
                 board.get_by_role("button", name="Flight", exact=True).click()
                 expect(board.locator('[aria-sort="ascending"]')).to_contain_text("Flight")
+                timing["PHNL cached sort"] = (time.perf_counter() - start) * 1000
                 assert len(requests) == 1
                 if evidence:
                     page.screenshot(path=str(Path(evidence) / "otto-opportunities-phnl.png"))
-                action = board.get_by_role("button", name="Plan Flight").first
-                with page.expect_response(lambda response: "/options?" in response.url and "source_id" in response.url):
+                first_route = board.locator("tbody tr").first
+                flight = first_route.locator("td").first.inner_text()
+                action = first_route.get_by_role("button", name="Plan Flight")
+                with page.expect_response(lambda response: "/options?" in response.url and "source_id" in response.url) as planning:
                     action.click()
+                assert planning.value.json()["flight"] == flight
+                start = time.perf_counter()
                 page.get_by_role("button", name="Back to scheduled flights").click()
                 expect(board.locator('[aria-sort="ascending"]')).to_contain_text("Flight")
+                timing["PHNL return"] = (time.perf_counter() - start) * 1000
                 assert len(requests) == 1
                 page.get_by_role("button", name="Refresh opportunities").click()
                 expect(board.locator('[aria-sort="ascending"]')).to_contain_text("Flight")
                 assert len(requests) == 2
+                page.get_by_role("combobox", name="Origin airport").fill("PANC")
+                page.get_by_role("option").filter(has_text="PANC —").click()
+                expect(page.locator("[data-route-status]")).to_contain_text("matching flights from PANC")
+                assert len(requests) == 3
+                page.get_by_label("Results per page").select_option("10")
+                first_page = board.locator("tbody tr").all_text_contents()
+                start = time.perf_counter()
+                page.get_by_role("button", name="Next", exact=True).click()
+                expect(page.locator(".staff-table-pages")).to_contain_text("Page 2")
+                assert board.locator("tbody tr").all_text_contents() != first_page
+                assert len(requests) == 3
+                timing["PANC cached page"] = (time.perf_counter() - start) * 1000
+                if evidence:
+                    Path(evidence, "opportunities-browser.json").write_text(json.dumps(
+                        {phase:round(ms, 3) if ms is not None else None for phase, ms in timing.items()}, indent=2) + "\n")
     finally:
         if evidence:
             Path(evidence, "staff-layout.json").write_text(json.dumps(records, indent=2) + "\n")
