@@ -123,11 +123,7 @@ This pair repeats one synchronized stock window with 20 Human users, both 640-AW
 | Otto review latency | 760.08 | 5.85 |
 | Maximum stock writer hold | 118.93 | 18.01 |
 
-Main reported Otto **no completed release observed**, 0 reviewed AWBs reserved, 1 unresolved queue entries, 0 outstanding test bookings, and 0 duplicate AWBs. Recorded task errors were missing otto reservation 1, request assertion 2, unresolved queue 1.
-
-The candidate reported Otto **no completed release observed**, 0 reviewed AWBs reserved, 1 unresolved queue entries, 0 outstanding test bookings, and 0 duplicate AWBs. Recorded task errors were missing otto reservation 1, request assertion 3, unresolved queue 1.
-
-Both arms completed the stock window, admitted 27 new AWBs and retained the 640 original lane AWBs. Main returned one checkpoint HTTP 500. The candidate returned two retryable checkpoint 503s and recovered one queue admission 503. Both reviews were still pending at the four-minute observation cutoff. The shorter stock hold exceeds the absolute gate on both revisions. The increase in checkpoint failures keeps the incremental gate open despite the improvements in measured allocation, lookup and ingestion latency.
+Both arms completed the stock window, admitted 27 new AWBs and retained the 640 original lane AWBs. Each left one Otto review pending at the four-minute observation cutoff, with zero associated AWB reservations, zero outstanding Human test bookings and zero duplicate AWBs. Main returned one checkpoint HTTP 500. The candidate returned two retryable checkpoint 503s and recovered one queue admission 503. The stock hold exceeds the absolute gate on both revisions. The increase in checkpoint failures keeps the incremental gate open despite the improvements in measured allocation, lookup and ingestion latency.
 
 [Prior-scale main](evidence/concurrent-prior-stress640-main.json.gz) · [Prior-scale candidate](evidence/concurrent-prior-stress640-candidate.json.gz)
 
