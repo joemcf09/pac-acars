@@ -154,3 +154,33 @@ deploy_database_ready() {
       die "Resolve offline database recovery first."
   fi
 }
+
+# Releases predating ADM-03B can read inline evidence only. Check the durable
+# switch as well as the payloads so a live filing cannot race this decision.
+require_pirep_document_reader() {
+  local target="$1"
+  [ -f "$target/pirep_documents.py" ] && return 0
+  [ -f "$SHARED_DATA/logbook.db" ] || return 0
+  python3 - "$SHARED_DATA/logbook.db" <<'PYTHON_PIREP_DOCUMENTS'
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+try:
+    with closing(sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
+        con.execute("BEGIN")
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+        enabled = ("pirep_document_control" in tables and
+                   con.execute("SELECT enabled FROM pirep_document_control WHERE id=1").fetchone())
+        payload = "pirep_documents" in tables and con.execute("SELECT 1 FROM pirep_documents LIMIT 1").fetchone()
+        marker = "pirep_documents" in tables and con.execute("""SELECT 1 FROM pireps
+            WHERE CASE WHEN instr(detail, '"_pac_document_components"') THEN
+            CASE WHEN json_valid(detail) THEN json_type(detail,'$._pac_document_components') IS NOT NULL ELSE 1 END
+            ELSE 0 END LIMIT 1""").fetchone()
+        if (enabled and enabled[0]) or payload or marker:
+            sys.exit("Disable PIREP document compression and re-inline documents before using this release.")
+except sqlite3.Error:
+    sys.exit("Could not verify PIREP document compatibility.")
+PYTHON_PIREP_DOCUMENTS
+}

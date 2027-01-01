@@ -17,7 +17,9 @@ async function databaseMaintenance(root) {
     cancelled: "Cancelled", migrating: "Migration interrupted", restored: "Re-inlined",
     restoring: "Offline rollback in progress", "not started": "Not started"};
   const titles = {analyze: "Historical analysis", preview: "Migration preview", backup: "Verified backup",
-    migration: "Historical migration", compaction: "Compaction", pirep_audit: "PIREP storage analysis"};
+    migration: "Historical migration", compaction: "Compaction", pirep_audit: "PIREP storage analysis",
+    documents_enable: "Enable PIREP document compression", documents_disable: "Disable PIREP document compression",
+    documents_migrate: "Historical document conversion", "documents_restore-inline": "Re-inline PIREP documents"};
   const when = value => value ? new Date(value * 1000).toLocaleString() : "Unavailable";
   const bytes = backupBytes;
   const count = value => Number(value || 0).toLocaleString();
@@ -47,7 +49,7 @@ async function databaseMaintenance(root) {
   let report, action, timer, pending, cursor = 0;
 
   function draw() {
-    const {jobs, storage: s, migration: m, history} = report;
+    const {jobs, storage: s, migration: m, history, document_storage: documents} = report;
     const run = jobs.migration;
     const preview = jobs.preview;
     const plan = jobs.compaction;
@@ -58,6 +60,8 @@ async function databaseMaintenance(root) {
     const saving = preview?.state === "complete" ? preview.details.before_bytes - preview.details.after_bytes : null;
     const elapsed = run?.details.elapsed ?? (run ? run.updated - run.started : 0);
     const savings = (before, after) => before >= after ? bytes(before - after) : `+${bytes(after - before)} used`;
+    const conversion = documents?.conversion;
+    const documentPending = ["migrating", "restoring"].includes(conversion?.state);
     output.innerHTML = `
       ${cargoTable(["Storage or recovery metric", "Value"], [
         ["Database allocated", bytes(s.allocated)], ["Active storage", bytes(s.active)],
@@ -103,6 +107,15 @@ async function databaseMaintenance(root) {
         ${cargoTable(["PIREP", "Reason"], report.skipped.map(entry => [count(entry.pirep_id), esc(entry.reason)]))}
         ${cursor ? '<button type="button" class="btn ghost small" data-skip-first>First page</button>' : ""}
         ${report.next ? '<button type="button" class="btn ghost small" data-skip-next>Next page</button>' : ""}` : ""}
+      ${documents ? `<h4>PIREP evidence documents</h4>
+        <p>Compression for new filings is ${documents.enabled ? "enabled" : "disabled"}.
+          Historical conversion ${documentPending ? "has a saved cursor" : esc((states[conversion.state] || conversion.state).toLowerCase())}.
+          ${count(conversion.processed)} examined · ${count(conversion.moved)} changed · ${count(conversion.skipped)} skipped.</p>
+        ${documentPending ? `<p>Last committed PIREP ${count(conversion.last_id)} of upper bound ${count(conversion.end_id)}.
+          <button class="btn ghost small" type="button" data-document-refresh>Refresh progress</button></p>` : ""}
+        ${documents.components.length ? cargoTable(["Evidence", "Documents", "Logical bytes", "Stored payload bytes"],
+          documents.components.map(item => [item.component === "dispatch" ? "Signed dispatch snapshot" : "Operational flight plan",
+            count(item.documents), bytes(item.logical_bytes), bytes(item.compressed_bytes)])) : ""}` : ""}
       ${pirepStorageAnalysis(report.pirep_analysis, jobs.pirep_audit, button("pirep_audit", blocked))}
       <h4>SQLite compaction</h4>
       <p>Estimated recoverable disk space ${bytes(s.recoverable)} · Required free space ${bytes(s.compact_required)}.</p>
@@ -112,7 +125,7 @@ async function databaseMaintenance(root) {
       ${plan ? `<p>${esc(states[plan.state] || plan.state)} · ${esc(when(plan.details.starts))} to ${esc(when(plan.details.ends))}
         ${plan.state === "complete" ? " · " + bytes(plan.details.before) + " before and " + bytes(plan.details.after) + " after" : ""}</p>` : ""}
       ${plan?.state === "approved" ? button("cancel", blocked) : button("approve", blocked || !report.backup_ready ||
-        !s.recoverable || s.free < s.compact_required || ["migrating", "restoring"].includes(m.state))}
+        !s.recoverable || s.free < s.compact_required || documentPending || ["migrating", "restoring"].includes(m.state))}
       <h4>Maintenance audit history</h4>
       ${history.length ? cargoTable(["When", "Administrator", "Operation", "Result"], history.map(item =>
         [esc(when(item.at)), esc(item.actor), esc(titles[item.kind] || item.kind), esc(states[item.event] || item.event)]))
@@ -139,6 +152,10 @@ async function databaseMaintenance(root) {
   }
 
   output.onclick = event => {
+    if (event.target.closest("[data-document-refresh]")) {
+      refresh();
+      return;
+    }
     if (event.target.closest("[data-skip-first], [data-skip-next]")) {
       cursor = event.target.closest("[data-skip-next]") ? report.next : 0;
       refresh();

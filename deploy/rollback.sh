@@ -95,6 +95,8 @@ PYTHON_TELEMETRY
   fi
 fi
 
+require_pirep_document_reader "$TARGET" || die "PIREP document downgrade blocked. See docs/adm-03b/README.md."
+
 step 1 "Rolling back to $(basename "$TARGET")"
 # the release we are leaving becomes the new 'previous', so a rollback is itself undoable
 if [ -n "$CUR" ]; then set_link "$PREVIOUS_LINK" "$CUR"; fi

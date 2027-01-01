@@ -17,6 +17,7 @@ browser is the interface. Everything the airline knows lives in `data/`.
 | `economics.py` | Contract pricing and flight costs. PAC's revenue, costs and profit per flight and estimates. |
 | `dispatch.py` | Dispatch release, cargo manifest, loading plan and NOTOC, generated once at booking. |
 | `cargo_network.py` | Persistent shipment records and idempotent custody movements linked to bookings and filed PIREPs. |
+| `pirep_documents.py` | Optional, versioned compression for filed dispatch and OFP evidence. The operational manifest and summary fields stay inline. See [ADM-03B](docs/adm-03b/README.md). |
 | `weather.py` | METAR/TAF fetch (aviationweather.gov), cache and decoder; wind components. |
 | `online.py` | VATSIM/IVAO presence from the networks' public feeds. |
 

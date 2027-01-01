@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 
 import auth
 import company
+import pirep_documents
 import staff_capabilities
 import staff_roles
 import va
@@ -141,7 +142,7 @@ def recorded_audit(con, pilot_id, report_id, current_since, finance, private_not
         AND (NOT ? OR filed_at>=?)""", (pilot_id, report_id, current_since, current_since)).fetchone()
     if not row:
         return None
-    detail = as_object(row["detail"])
+    detail = pirep_documents.hydrate(con, report_id, as_object(row["detail"]), row["detail"])
     fields = BRIEF.replace("\n", "").replace(" ", "").split(",")
     fields += ["fuel_used_lbs", "distance_nm", "grade", "landing_rate", "landing_g", "reviewed_at"]
     if private_notes:
@@ -318,7 +319,10 @@ def register(app, db, secondary_base):
             WHERE {OPEN_ACCOUNT} AND s.subject=?""", (subject,)).fetchone()
         if not pilot or not PILOT_ID.fullmatch(pilot["id"]):
             return jsonify(error="Flight report unavailable."), 404
-        report = recorded_audit(con, pilot["id"], report_id, pilot["current_since"], admin, admin)
+        try:
+            report = recorded_audit(con, pilot["id"], report_id, pilot["current_since"], admin, admin)
+        except pirep_documents.Unreadable as exc:
+            return jsonify(error=str(exc)), 503
         return jsonify(report) if report else (jsonify(error="Flight report unavailable."), 404)
 
     app.register_blueprint(bp)

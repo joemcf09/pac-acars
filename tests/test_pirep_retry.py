@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import analysis  # noqa: E402
 import app as A  # noqa: E402
+import pirep_documents as documents  # noqa: E402
 import va  # noqa: E402
 from flightgen import fly  # noqa: E402
 from tracker import FlightRecorder  # noqa: E402
@@ -54,8 +55,11 @@ def main():
         try:
             with closing(A.db()) as con, con:
                 con.execute("INSERT INTO airframes (reg, type, location, status) VALUES ('NTESTPC', 'B733F', 'KCVG', 'Booked')")
+                con.execute("UPDATE pirep_document_control SET enabled=1")
             mission = A.ROUTES["PAC1022"]
-            booking = {"mission": mission, "aircraft": "B733F", "ofp": None,
+            briefing = {"remarks": "Synthetic signed release and original flight briefing. " * 160}
+            booking = {"mission": mission, "aircraft": "B733F", "ofp": {"briefing": briefing},
+                       "dispatch": {"shipments": [], "signed_snapshot": {"paper": {"briefing": briefing}}},
                        "flight_number": "PAC1022", "airframe": "NTESTPC", "requested_at": time.time()}
             recorder = FlightRecorder(booking)
             runways = analysis.runways(ROOT / "data")
@@ -85,6 +89,8 @@ def main():
             with closing(A.db()) as con:
                 check("the failed aircraft effect rolled back the PIREP insert",
                       con.execute("SELECT COUNT(*) FROM pireps WHERE booking_key=?", (str(booking["requested_at"]),)).fetchone()[0] == 0)
+                check("the failed filing leaves no compressed evidence rows",
+                      con.execute("SELECT COUNT(*) FROM pirep_documents").fetchone()[0] == 0)
                 check("the failed aircraft effect kept its reservation",
                       con.execute("SELECT status FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()[0] == "Booked")
             va.apply_pirep_effects = original_effects
@@ -153,6 +159,10 @@ def main():
                     "SELECT flight_min, detail FROM pireps WHERE pilot_id='PAC0001' AND booking_key=?",
                     (str(booking["requested_at"]),)).fetchone()
                 airframe = con.execute("SELECT hours, cycles, location FROM airframes WHERE reg='NTESTPC'").fetchone()
+                evidence_rows = documents.rows(con, response.get_json()["id"])
+                check("the retry reconstructs its original signed evidence and OFP once",
+                      {row["component"] for row in evidence_rows} == {"dispatch", "ofp"} and
+                      documents.hydrate(con, response.get_json()["id"], json.loads(report["detail"]), report["detail"])["dispatch"] == booking["dispatch"])
             saved_config = json.loads(report["detail"])["flight_configuration"]
             check("engine starts survive the handoff and filing",
                   [e["n"] for e in saved_config["eng_starts"]] == [2, 1])

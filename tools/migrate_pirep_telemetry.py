@@ -1,8 +1,9 @@
-"""Inspect, migrate or re-inline PIREP telemetry after an explicit operator decision."""
+"""Inspect, migrate or re-inline PIREP evidence after an explicit operator decision."""
 
 from argparse import ArgumentParser
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext, ExitStack
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -12,9 +13,14 @@ import time
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pirep_telemetry as telemetry
+import pirep_documents as documents
 from maintenance_lock import Busy, hold
 
 RESERVE = 64 * 1024 * 1024
+TABLES = {
+    False: ("pirep_telemetry", "pirep_telemetry_migration", "pirep_telemetry_skips"),
+    True: ("pirep_documents", "pirep_document_migration", "pirep_document_skips"),
+}
 
 
 def check_space(db, backup, estimate):
@@ -30,7 +36,6 @@ def verified_backup(con, db, backup, estimate, *, full_check=False, space_check=
     if space_check:
         check_space(db, backup, estimate)
     # Refuse existing paths and restrict access before SQLite opens the file.
-    import os
     descriptor = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(descriptor)
     deadline = time.monotonic() + 600
@@ -50,20 +55,21 @@ def verified_backup(con, db, backup, estimate, *, full_check=False, space_check=
         raise
 
 
-def begin(con, restore, *, end_id=None):
+def begin(con, restore, *, end_id=None, document_mode=False):
     state = "restoring" if restore else "migrating"
-    source = "pirep_telemetry" if restore else "pireps"
+    payload_table, state_table, _ = TABLES[document_mode]
+    source = payload_table if restore else "pireps"
     key = "pirep_id" if restore else "id"
     with con:
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT state,generation FROM pirep_telemetry_migration WHERE id=1").fetchone()
+        row = con.execute(f"SELECT state,generation FROM {state_table} WHERE id=1").fetchone()
         current = row["state"] if row else None
         if current == state:
             return
         if current in ("migrating", "restoring") and not restore:
             raise ValueError("Finish the rollback before starting another migration")
         last = con.execute(f"SELECT COALESCE(MAX({key}),0) FROM {source}").fetchone()[0]
-        con.execute("""INSERT OR REPLACE INTO pirep_telemetry_migration
+        con.execute(f"""INSERT OR REPLACE INTO {state_table}
             (id,state,last_id,end_id,moved,skipped,generation) VALUES(1,?,0,?,0,0,?)""",
             (state, min(end_id, last) if end_id is not None else last, row["generation"] + 1 if row else 1))
 
@@ -98,13 +104,16 @@ def prepare_restore(row):
 # An oversized row is represented by a sentinel and left intact.
 INLINE = """SELECT p.id, CASE WHEN length(CAST(p.detail AS BLOB))>? THEN 0 ELSE p.detail END AS detail
     FROM pireps p WHERE p.id>? AND p.id<=?
-    AND NOT EXISTS (SELECT 1 FROM pirep_telemetry t WHERE t.pirep_id=p.id)
+    {filter}
     ORDER BY p.id LIMIT ?"""
 
 
-def inline_rows(con, last, end, limit):
+def inline_rows(con, last, end, limit, *, document_mode=False):
     total = 0
-    cursor = con.execute(INLINE, (telemetry.MAX_BYTES, last, end, limit))
+    table = TABLES[document_mode][0]
+    present = not document_mode or con.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone()
+    filter = f"AND NOT EXISTS (SELECT 1 FROM {table} t WHERE t.pirep_id=p.id)" if present else ""
+    cursor = con.execute(INLINE.format(filter=filter), (telemetry.MAX_BYTES, last, end, limit))
     try:
         for row in cursor:
             size = len(row["detail"].encode("utf-8")) if isinstance(row["detail"], str) else 0
@@ -130,115 +139,272 @@ def document_sizes(row, change):
     return len(row["detail"].encode("utf-8")), len(core.encode("utf-8")) + len(encoded[-1])
 
 
-def step(con, batch_size, *, restore=False):
-    state = con.execute("SELECT state,last_id,end_id,generation FROM pirep_telemetry_migration WHERE id=1").fetchone()
+def inspect_documents(row):
+    raw = row["detail"]
+    if raw == 0:
+        return None, "Detail exceeds the supported size"
+    if raw is None or raw == "":
+        return None, None
+    if not isinstance(raw, str):
+        return None, "Unsupported inline detail"
+    try:
+        fields = telemetry.members(raw)
+        if documents.MARKER in fields:
+            return None, "PIREP has a document reference without a payload"
+        if any(field in fields and fields[field].startswith("{") and
+               len(fields[field]) >= documents.MIN_SAVING for field in documents.COMPONENTS):
+            for field in documents.COMPONENTS:
+                if fields.get(field, "").startswith("{"):
+                    telemetry.members(fields[field])
+        projected, payloads = documents.pack(fields)
+        return ((telemetry.document(projected), payloads) if payloads else None), None
+    except (ValueError, RecursionError):
+        return None, "Malformed or ambiguous document detail"
+
+
+def preview_documents(con, *, limit=4):
+    end = con.execute("SELECT COALESCE(MAX(id),0) FROM pireps").fetchone()[0]
+    cursor = processed = eligible = skipped = before = after = 0
+    while rows := list(inline_rows(con, cursor, end, limit, document_mode=True)):
+        for row in rows:
+            processed += 1
+            change, reason = inspect_documents(row)
+            skipped += bool(reason)
+            if change:
+                eligible += 1
+                core, packed = change
+                before += len(row["detail"].encode())
+                after += len(core.encode()) + sum(len(value[-1]) for value in packed.values())
+        cursor = rows[-1]["id"]
+    return dict(end_id=end, processed=processed, eligible=eligible, skipped=skipped,
+                before_bytes=before, after_bytes=after)
+
+
+def step(con, batch_size, *, restore=False, document_mode=False):
+    payload_table, state_table, skip_table = TABLES[document_mode]
+    state = con.execute(f"SELECT state,last_id,end_id,generation FROM {state_table} WHERE id=1").fetchone()
     expected = "restoring" if restore else "migrating"
     if not state or state["state"] != expected:
-        raise ValueError("Telemetry migration state changed")
-    bounds = (state["last_id"], state["end_id"], batch_size)
+        raise ValueError("PIREP evidence migration state changed")
+    bounds = (state["last_id"], state["end_id"], 1 if restore and document_mode else batch_size)
     if restore:
-        query = f"""SELECT p.id,p.detail,{telemetry.COLUMNS} FROM pirep_telemetry t
-            JOIN pireps p ON p.id=t.pirep_id WHERE t.pirep_id>? AND t.pirep_id<=?
-            ORDER BY t.pirep_id LIMIT ?"""
-        rows = con.execute(query, bounds).fetchall()
+        if document_mode:
+            rows = con.execute("""SELECT p.id, p.detail FROM pireps p
+                WHERE p.id>? AND p.id<=? AND EXISTS(SELECT 1 FROM pirep_documents d WHERE d.pirep_id=p.id)
+                ORDER BY p.id LIMIT ?""", bounds).fetchall()
+        else:
+            rows = con.execute(f"""SELECT p.id,p.detail,{telemetry.COLUMNS} FROM pirep_telemetry t
+                JOIN pireps p ON p.id=t.pirep_id WHERE t.pirep_id>? AND t.pirep_id<=?
+                ORDER BY t.pirep_id LIMIT ?""", bounds).fetchall()
     else:
-        rows = list(inline_rows(con, *bounds))
+        rows = list(inline_rows(con, *bounds, document_mode=document_mode))
     changes, skipped = [], []
     before_bytes = after_bytes = 0
     for row in rows:
-        if restore:
+        if restore and document_mode:
+            records = documents.rows(con, row["id"])
+            core = documents.restore_fields(telemetry.members(row["detail"]), records)
+            change = telemetry.document(core), records
+        elif restore:
             change = prepare_restore(row)
         else:
-            change, reason = inspect_inline(row)
+            change, reason = (inspect_documents if document_mode else inspect_inline)(row)
             if reason:
                 skipped.append((state["generation"], row["id"], reason))
             if change is not None:
-                before, after = document_sizes(row, change)
+                if document_mode:
+                    core, packed = change
+                    before = len(row["detail"].encode())
+                    after = len(core.encode()) + sum(len(value[-1]) for value in packed.values())
+                else:
+                    before, after = document_sizes(row, change)
                 before_bytes += before
                 after_bytes += after
         if change is not None:
             changes.append((row, *change))
     with con:
         con.execute("BEGIN IMMEDIATE")
-        if con.execute("""UPDATE pirep_telemetry_migration
+        if con.execute(f"""UPDATE {state_table}
             SET last_id=?,moved=moved+?,skipped=skipped+?,state=?,processed=processed+?,
                 before_bytes=before_bytes+?,after_bytes=after_bytes+?
             WHERE id=1 AND last_id=? AND end_id=? AND state=? AND generation=?""",
             (rows[-1]["id"] if rows else state["end_id"], len(changes), len(skipped),
              expected if rows else "restored" if restore else "complete",
              len(rows), before_bytes, after_bytes, state["last_id"], state["end_id"], expected, state["generation"])).rowcount != 1:
-            raise ValueError("Telemetry migration state changed")
-        con.executemany("INSERT OR REPLACE INTO pirep_telemetry_skips VALUES(?,?,?)", skipped)
+            raise ValueError("PIREP evidence migration state changed")
+        con.executemany(f"INSERT OR REPLACE INTO {skip_table} VALUES(?,?,?)", skipped)
         for row, core, encoded in changes:
-            if not restore:
-                telemetry.store(con, row["id"], encoded)
+            identity = row["id"]
+            if not restore and document_mode:
+                documents.store(con, identity, encoded)
+                # The compressor already round-tripped outside the writer lock.
+                persisted = {item["component"]: (item["version"], item["encoding"], item["raw_bytes"],
+                                                  item["digest"], item["payload"])
+                             for item in documents.rows(con, identity)}
+                if persisted != encoded:
+                    raise ValueError("Stored PIREP documents failed verification")
+            elif not restore:
+                telemetry.store(con, identity, encoded)
                 persisted = con.execute(f"SELECT {telemetry.COLUMNS} FROM pirep_telemetry t WHERE pirep_id=?",
-                                        (row["id"],)).fetchone()
+                                        (identity,)).fetchone()
                 telemetry.unpack(persisted)
                 if persisted["digest"] != encoded[3]:
                     raise ValueError("Stored PIREP telemetry failed verification")
             # A review or deletion could have committed since the batch was read.
-            # Roll back and leave the cursor unchanged if its source changed.
             if con.execute("UPDATE pireps SET detail=? WHERE id=? AND detail IS ?",
-                           (core, row["id"], row["detail"])).rowcount != 1:
+                           (core, identity, row["detail"])).rowcount != 1:
                 raise ValueError("A PIREP changed during preparation. Resume the migration.")
-            if restore:
+            if restore and document_mode:
+                for item in encoded:
+                    if con.execute("""DELETE FROM pirep_documents WHERE pirep_id=? AND component=? AND digest=?""",
+                                   (identity, item["component"], item["digest"])).rowcount != 1:
+                        raise ValueError("PIREP documents changed. Resume the rollback.")
+            elif restore:
                 if con.execute("DELETE FROM pirep_telemetry WHERE pirep_id=? AND digest=?",
-                               (row["id"], row["digest"])).rowcount != 1:
+                               (identity, row["digest"])).rowcount != 1:
                     raise ValueError("PIREP telemetry changed. Resume the rollback.")
     return bool(rows)
+
+
+@contextmanager
+def deployment_reader(db):
+    """Serialize owner document changes with versioned PAC deployments."""
+    configured = os.environ.get("PAC_DEPLOY_ROOT")
+    root = Path(configured).resolve() if configured else db.parent.parent.parent
+    current = root / "current"
+    if not configured and (db.parent.parent.name != "shared" or not current.is_symlink()):
+        yield
+        return
+    import fcntl
+    lock = root / ".deploy.lock"
+    if not lock.exists():
+        lock.touch(mode=0o644)
+    with lock.open("rb") as lease:
+        try:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Busy("Another deployment or offline maintenance operation is active.") from exc
+        if not (current / "pirep_documents.py").is_file():
+            raise ValueError("The current release does not support ADM-03B documents")
+        yield
+
+
+@contextmanager
+def document_operation(con, db, actor, action):
+    import auth
+    import database_maintenance as maintenance
+
+    if not auth.scheduling_administrator(con, auth.pilot_row(actor, con)):
+        raise ValueError("An active CEO or Site Administrator is required")
+    kind = "documents_" + action
+    with closing(maintenance.control(db)) as control:
+        with control:
+            maintenance.record(control, kind, "running", actor, start=True)
+        try:
+            yield
+        except BaseException:
+            with control:
+                maintenance.record(control, kind, "interrupted", actor)
+            raise
+        state = documents.progress(con)["state"]
+        result = "paused" if action in ("migrate", "restore-inline") and state in ("migrating", "restoring") else "complete"
+        with control:
+            maintenance.record(control, kind, result, actor)
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
-    parser.add_argument("--action", choices=("status", "migrate", "restore-inline"), default="status")
-    parser.add_argument("--backup", type=Path, help="New private SQLite backup file required for any write")
+    parser.add_argument("--documents", action="store_true", help="Select ADM-03B documents instead of FIN-03A recorder data")
+    parser.add_argument("--action", choices=("status", "preview", "verify", "enable", "disable", "migrate", "restore-inline"),
+                        default="status")
+    parser.add_argument("--backup", type=Path, help="New private SQLite backup file required for a conversion or activation")
+    parser.add_argument("--confirm", action="store_true", help="Explicitly authorize a document conversion or switch change")
+    parser.add_argument("--actor", help="Active CEO or Site Administrator pilot ID for an ADM-03B write")
     parser.add_argument("--batch", type=int, choices=range(1, 17), default=4, metavar="1..16")
-    parser.add_argument("--batches", type=int, help="Stop after this many committed batches")
+    parser.add_argument("--batches", type=int, help="Pause after this many committed batches")
     args = parser.parse_args()
     db = args.database.resolve(strict=True)
     identity = db.stat()
     if args.batches is not None and args.batches < 1:
         parser.error("--batches must be positive")
-    writing = args.action != "status"
-    if writing and not args.backup:
-        parser.error("--backup is required for any write")
+    if not args.documents and args.action in ("preview", "verify", "enable", "disable"):
+        parser.error("Use --documents with this action")
+    writing = args.action in ("enable", "disable", "migrate", "restore-inline")
+    if writing and args.action != "disable" and not args.backup:
+        parser.error("--backup is required for activation or conversion")
+    if writing and args.documents and not (args.confirm and args.actor):
+        parser.error("--confirm and --actor are required for document changes")
     mode = "rw" if writing else "ro"
-    with (hold(db) if writing else nullcontext()), closing(sqlite3.connect(db.as_uri() + f"?mode={mode}", uri=True, timeout=.5)) as con:
+    release = deployment_reader(db) if writing and args.documents else nullcontext()
+    with ExitStack() as contexts:
+        contexts.enter_context(release)
+        if writing:
+            contexts.enter_context(hold(db))
+        con = contexts.enter_context(closing(sqlite3.connect(db.as_uri() + f"?mode={mode}", uri=True, timeout=.5)))
         con.row_factory = sqlite3.Row
         if con.execute("SELECT 1 FROM sqlite_schema WHERE name='diagnostic_snapshot'").fetchone():
             parser.error("Open an operational database or an isolated full backup")
+        if args.action == "preview":
+            con.execute("BEGIN")
+            print(json.dumps(preview_documents(con, limit=args.batch)))
+            return
+        if args.action == "verify":
+            con.execute("BEGIN")
+            print(json.dumps({"verified_pireps": documents.verify(con)}))
+            return
         if writing:
             import database_maintenance as maintenance
-            maintenance.require_online(db)
-            with con:
-                telemetry.migrate(con)
-            backup = args.backup.absolute()
-            page_size = con.execute("PRAGMA page_size").fetchone()[0]
-            estimate = page_size * con.execute("PRAGMA page_count").fetchone()[0]
-            verified_backup(con, db, backup, estimate)
-            restore = args.action == "restore-inline"
-            if restore:
-                expanded = con.execute("SELECT COALESCE(SUM(raw_bytes+?),0) FROM pirep_telemetry",
-                                       (page_size,)).fetchone()[0]
-                if shutil.disk_usage(db.parent).free < 2 * expanded + RESERVE:
-                    raise OSError("Insufficient free space to restore inline telemetry")
-            current = db.stat()
-            if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
-                raise OSError("The database changed during backup")
-            begin(con, restore)
-            batches = 0
-            while args.batches is None or batches < args.batches:
+
+            maintenance.require_online(db, exclusive_change=True)
+            if args.documents:
+                contexts.enter_context(document_operation(con, db, args.actor, args.action))
+                with con:
+                    con.execute("BEGIN IMMEDIATE")
+                    documents.migrate(con)
+                if args.action == "restore-inline" and documents.enabled(con):
+                    raise ValueError("Disable new document compression before re-inlining archived documents")
+            else:
+                with con:
+                    telemetry.migrate(con)
+            if args.action != "disable":
+                backup = args.backup.absolute()
+                page_size = con.execute("PRAGMA page_size").fetchone()[0]
+                estimate = page_size * con.execute("PRAGMA page_count").fetchone()[0]
+                verified_backup(con, db, backup, estimate, full_check=args.documents)
+            if args.action in ("enable", "disable"):
+                if args.action == "enable" and documents.progress(con)["state"] == "restoring":
+                    raise ValueError("Complete the interrupted document rollback before enabling compression")
+                with con:
+                    con.execute("UPDATE pirep_document_control SET enabled=? WHERE id=1", (int(args.action == "enable"),))
+            else:
+                restore = args.action == "restore-inline"
+                if restore:
+                    source = TABLES[args.documents][0]
+                    expanded = con.execute(f"SELECT COALESCE(SUM(raw_bytes+?),0) FROM {source}", (page_size,)).fetchone()[0]
+                    if shutil.disk_usage(db.parent).free < 2 * expanded + RESERVE:
+                        raise OSError("Insufficient free space to restore inline PIREP evidence")
                 current = db.stat()
                 if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
-                    raise OSError("The database changed during migration")
-                if shutil.disk_usage(db.parent).free < RESERVE + args.batch * telemetry.MAX_BYTES:
-                    raise OSError("Migration paused to preserve its disk reserve")
-                if not step(con, args.batch, restore=restore):
-                    break
-                batches += 1
-        print(json.dumps(telemetry.status(con)))
+                    raise OSError("The database changed during backup")
+                begin(con, restore, document_mode=args.documents)
+                batches = 0
+                while args.batches is None or batches < args.batches:
+                    current = db.stat()
+                    if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+                        raise OSError("The database changed during migration")
+                    if shutil.disk_usage(db.parent).free < RESERVE + args.batch * telemetry.MAX_BYTES:
+                        raise OSError("Migration paused to preserve its disk reserve")
+                    if not step(con, args.batch, restore=restore, document_mode=args.documents):
+                        if restore and args.documents and documents.verify(con):
+                            raise ValueError("Compressed PIREP documents remain after re-inlining")
+                        break
+                    batches += 1
+        if args.documents:
+            result = documents.progress(con)
+            print(json.dumps(result | {"enabled": documents.enabled(con), "components": documents.metrics(con)}))
+        else:
+            print(json.dumps(telemetry.status(con)))
 
 
 if __name__ == "__main__":

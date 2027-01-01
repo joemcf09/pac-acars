@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 import app as A  # noqa: E402
 import dispatch  # noqa: E402
+import pirep_documents  # noqa: E402
 import release_view  # noqa: E402
 import tablet  # noqa: E402
 
@@ -222,6 +223,19 @@ sign = c1.post("/api/dispatch/sign", json={"requested_at": d1["requested_at"], "
 check("the captain signs the release", sign.status_code == 200, sign.json)
 signed = tab.get("/api/tablet/release/current", headers=bearer(key1)).json
 check("a signed release is still edition 1, with the same figures", signed["edition"] == 1 and signed["weights"] == j["weights"])
+with A.db() as con:
+    signed_booking = json.loads(con.execute("SELECT data FROM bookings WHERE pilot_id='PAC0001'").fetchone()["data"])
+    archived = {"dispatch": signed_booking["dispatch"], "ofp": signed_booking.get("ofp"), "pilot_rank": "Captain"}
+    projection, payloads = pirep_documents.prepare_filing(archived)
+    check("archived signed release is eligible for compression", "dispatch" in payloads)
+    report_id = con.execute("""INSERT INTO pireps(flight_number,detail,pilot_id,filed_at) VALUES('PAC7979',?,'PAC0001',2)""",
+                            (json.dumps(archived | projection),)).lastrowid
+    pirep_documents.store(con, report_id, payloads)
+historical = tab.get("/api/tablet/release/PAC7979", headers=bearer(key1))
+check("the archived compressed release retains the signed loadsheet and units", historical.status_code == 200
+      and historical.json["weights"] == signed["weights"] and historical.json["units"] == signed["units"])
+check("the website reconstructs the original frozen dispatch paperwork",
+      c1.get(f"/api/dispatch/pirep/{report_id}").json["paper"] == archived["dispatch"]["signed_snapshot"]["paper"])
 c1.post("/api/dispatch/reissue")
 again = tab.get("/api/tablet/release/current", headers=bearer(key1)).json
 check("Request new edition makes edition 2", again["edition"] == 2, again["edition"])

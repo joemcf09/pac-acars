@@ -183,7 +183,7 @@ def test_oversized_rows_count_toward_inline_storage(tmp_path, monkeypatch):
     assert result["totals"]["unclassified_bytes"] > 4096
 
 
-@pytest.mark.parametrize("layout", ("regular", "compact"))
+@pytest.mark.parametrize("layout", ("regular", "compact", "compressed documents"))
 def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from datetime import datetime, timezone
@@ -191,6 +191,7 @@ def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, mon
 
     import app as A
     import otto
+    import pirep_documents as documents
     from flightgen import fly
     from otto_fixtures import dispatch_body, policy, stock, submit
     from tracker import FlightRecorder
@@ -201,6 +202,8 @@ def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, mon
     with closing(A.db()) as con, con:
         assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
         con.execute("INSERT INTO airframes(reg,type,location,status) VALUES('NADM03A','B733F','KCVG','Booked')")
+        if layout == "compressed documents":
+            con.execute("UPDATE pirep_document_control SET enabled=1")
     now = int(time.time())
     frame, = stock(A, 1, now=now)
     confirmation = policy(owner, True, 5)
@@ -213,6 +216,10 @@ def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, mon
     mission = A.ROUTES["PAC1022"]
     booking = {"mission":mission, "aircraft":"B733F", "ofp":None, "flight_number":"PAC1022",
                "airframe":"NADM03A", "requested_at":time.time()}
+    if layout == "compressed documents":
+        briefing = {"remarks": "Retained operational flight plan and signed briefing. " * 180}
+        booking.update(ofp={"briefing": briefing, "zfw_lbs": 120000, "payload_lbs": 18000},
+                       dispatch={"signed_snapshot": {"paper": {"briefing": briefing}}, "shipments": []})
     recorder = FlightRecorder(booking)
     runways = A.analysis.runways(Path(A.__file__).parent / "data")
     for sample in fly("KCVG", runways["KCVG"][0][0], "KCLT", runways["KCLT"][0][0]):
@@ -236,10 +243,16 @@ def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, mon
     monkeypatch.setattr(A.va, "apply_pirep_effects", hold_filing)
     metrics = {}
     start = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         filed = pool.submit(owner.post, "/api/pirep", json={})
+        retry = None
         try:
             assert holding.wait(5)
+            if layout == "compressed documents":
+                other_client = A.app.test_client()
+                cookie_name = A.app.config["SESSION_COOKIE_NAME"]
+                other_client.set_cookie(cookie_name, owner.get_cookie(cookie_name).value)
+                retry = pool.submit(other_client.post, "/api/pirep", json={})
             arrived = pool.submit(otto.advance, observed_db, A.app.logger, clock=lambda: due+120, metrics=metrics)
             assert requesting.wait(5)
             time.sleep(.035)
@@ -249,11 +262,18 @@ def test_human_filing_and_otto_settlement_share_the_writer(layout, tmp_path, mon
         filing_ms = (time.perf_counter()-start)*1000
         assert response.status_code == 200, response.json
         assert arrived.result(timeout=10) == (2, 0)
+        if retry:
+            assert retry.result(timeout=10).status_code == 400
     assert metrics["writer_wait_ms"] >= 25 and metrics["interruption"] is None
     with closing(A.db()) as con:
         assert con.execute("SELECT COUNT(*) FROM pireps WHERE booking_key=?", (str(booking["requested_at"]),)).fetchone()[0] == 1
         assert con.execute("SELECT COUNT(*) FROM otto_audit WHERE flight_id=? AND event='completed'", (flight,)).fetchone()[0] == 1
         assert con.execute("SELECT COUNT(*) FROM mx_movements WHERE flight_id=?", (flight,)).fetchone()[0] == 1
         assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (frame[1],)).fetchone()[0] is None
+        if layout == "compressed documents":
+            key = con.execute("SELECT id FROM pireps WHERE booking_key=?", (str(booking["requested_at"]),)).fetchone()[0]
+            assert {row["component"] for row in documents.rows(con, key)} == {"dispatch", "ofp"}
+            detail = owner.get(f"/api/logbook/{key}").json["detail"]
+            assert detail["ofp"] == booking["ofp"] and detail["dispatch"] == booking["dispatch"]
     print(f"{layout}: filing {filing_ms:.1f} ms, Otto writer wait {metrics['writer_wait_ms']} ms, "
           f"Otto commit {metrics['commit_ms']} ms")

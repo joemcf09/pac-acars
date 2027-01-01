@@ -93,6 +93,7 @@ import schedule_operations as dated
 import worker_health
 import booking_expiration
 import pirep_telemetry
+import pirep_documents
 import database_maintenance
 import database_provider
 from maintenance_lock import Busy as MaintenanceBusy, hold as hold_maintenance
@@ -566,6 +567,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
         pirep_telemetry.migrate(con)
+        pirep_documents.migrate(con)
         airspace_policy.migrate(con, conflict_zones.legacy_zones(settings(strict=True)),
                                 conflict_zones.legacy_geometry(str(RESOURCE_DATA)))
         legacy_partner.migrate(con)
@@ -4948,9 +4950,13 @@ def staff_hoppie_save():
 
 @app.get("/api/dispatch/pirep/<int:pid>")
 def dispatch_pirep(pid):
-    with db() as con:
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
         r = con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()
-    d = json.loads(r["detail"] or "{}") if r else {}
+        try:
+            d = pirep_documents.hydrate(con, pid, json.loads(r["detail"] or "{}"), r["detail"]) if r else {}
+        except (TypeError, ValueError, RecursionError):
+            return jsonify(error="Historical dispatch evidence failed integrity verification."), 503
     if not d.get("dispatch"):
         return jsonify({"error": "This flight was filed before dispatch paperwork existed."}), 404
     return jsonify(archived_release(d))
@@ -5842,9 +5848,10 @@ def _backup_restore(actor):
                         ok = con.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
                     if ok:
                         prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
+                        pirep_documents.verify(con)
                         if not staff_roles.has_administrator(con):
                             return jsonify(error="The backup needs an eligible CEO with Site Administrator authority."), 400
-            except _sq.Error:
+            except (_sq.Error, pirep_documents.Unreadable):
                 app.logger.exception("Backup database validation or migration failed")
                 ok = False
             if not ok:
@@ -8137,6 +8144,12 @@ def file_pirep():
               "heritage": p.get("heritage"), "soc": booking["mission"].get("soc"),
               "soc_basic": booking["mission"].get("soc_basic")}
     telemetry = pirep_telemetry.split_filing(detail)
+    projected, documents = {}, {}
+    with closing(db()) as source:
+        if pirep_documents.enabled(source) and not source.execute(
+            "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid_, booking_key)
+        ).fetchone():
+            projected, documents = pirep_documents.prepare_filing(detail)
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
@@ -8186,6 +8199,12 @@ def file_pirep():
                     p["pay"]["profit_share"] = after["profit_share"]
                     p["pay"]["total"] = round(p["pay"]["total"] - before["total"] + after["total"], 2)
                 detail.update(economics=p["economics"], pay=p["pay"])
+        # Recheck the durable switch under the writer. A downgrade drain can
+        # disable packing while the flight is being prepared outside this lock.
+        if documents and not existing and pirep_documents.enabled(con):
+            detail.update(projected)
+        else:
+            documents = {}
         inserted = con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
             registration, dep, arr, planned_arr, block_min, flight_min, distance_nm, fuel_used_lbs, payload_lbs,
             landing_rate, landing_g, score, grade, status, points, demo, source, remarks, detail,
@@ -8205,6 +8224,7 @@ def file_pirep():
         pid = filed["id"]
         if inserted.rowcount:
             pirep_telemetry.store(con, pid, telemetry)
+            pirep_documents.store(con, pid, documents)
         else:
             # A previous attempt committed before booking cleanup. Return its actual charges
             # even if fuel prices or the airline policy changed before this retry.
@@ -9804,17 +9824,22 @@ def staff_delete_cargo_note(nid):
 
 @app.get("/api/logbook/<int:pid>")
 def logbook_entry(pid):
-    with db() as con:
-        r = con.execute(f"""SELECT p.*,{pirep_telemetry.COLUMNS}
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        row = con.execute(f"""SELECT p.*,{pirep_telemetry.COLUMNS}
             FROM pireps p {pirep_telemetry.JOIN} WHERE p.id=?""", (pid,)).fetchone()
-    if not r:
-        return jsonify({"error": "PIREP not found."}), 404
-    r = dict(r)
-    if r.get("source") == "Manual":
-        import auth
-        if r["pilot_id"] != va.current_pilot_id() and not auth.is_staff():
-            return jsonify({"error": "Not found."}), 404
-    r["detail"] = pirep_telemetry.full_detail(r)
+        if not row:
+            return jsonify({"error": "PIREP not found."}), 404
+        r = dict(row)
+        if r.get("source") == "Manual":
+            import auth
+            if r["pilot_id"] != va.current_pilot_id() and not auth.is_staff():
+                return jsonify({"error": "Not found."}), 404
+        try:
+            core = pirep_telemetry.full_detail(row)
+            r["detail"] = pirep_documents.hydrate(con, pid, core, row["detail"])
+        except (TypeError, ValueError, RecursionError):
+            return jsonify(error="Historical PIREP detail failed integrity verification."), 503
     for field in ("version", "encoding", "raw_bytes", "digest", "payload"):
         del r[field]
     # who flew it, for the landing and takeoff cards (not whoever happens to be looking at it)

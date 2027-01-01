@@ -88,19 +88,21 @@ def recorder(i):
 
 
 class Documents:
-    def __init__(self, count):
+    def __init__(self, count, factory=document, compact=False):
         self.count = count
+        self.factory = factory
+        self.serialize = telemetry.serialize_detail if compact else json.dumps
 
     def __len__(self):
         return self.count
 
     def __getitem__(self, i):
-        return json.dumps(document(i))
+        return self.serialize(self.factory(i))
 
 
-def initialize(app, db, count):
+def initialize(app, db, count, *, document_factory=document, compact=False):
     app.DB_PATH = db
-    seed(app, count, Documents(count))
+    seed(app, count, Documents(count, document_factory, compact))
     with closing(app.db()) as con:
         for first in range(1, count + 1, 128):
             encoded = [(i, telemetry.encode(telemetry.serialize_detail(recorder(i))))

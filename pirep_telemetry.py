@@ -79,11 +79,11 @@ def document(fields):
     return "{" + ",".join(f"{json.dumps(key)}:{value}" for key, value in fields.items()) + "}"
 
 
-def encode(text):
+def encode(text, *, level=3):
     raw = text.encode("utf-8")
     if len(raw) > MAX_BYTES:
         raise ValueError("PIREP telemetry exceeds the supported size")
-    return VERSION, "zlib", len(raw), sha256(raw).digest(), zlib.compress(raw, level=3)
+    return VERSION, "zlib", len(raw), sha256(raw).digest(), zlib.compress(raw, level=level)
 
 
 def decode(version, encoding, size, digest, payload):
