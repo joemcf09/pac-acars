@@ -171,12 +171,14 @@ def main():
     parser.add_argument("--active", type=int, default=0, help="Add distributed on-hand PAC-PERF AWBs up to this size.")
     parser.add_argument("--terminal-awbs", type=int, default=0, help="Include this many delivered PAC-PERF fixture records.")
     parser.add_argument("--journal", choices=("delete", "wal"), help="SQLite journal mode for the disposable benchmark database.")
+    parser.add_argument("--transaction-profile", action="store_true", help="Capture bounded, redacted transaction timelines.")
+    parser.add_argument("--profile-stock", action="store_true", help="Profile the stocking thread for attribution runs.")
     parser.add_argument("--windows", type=int, default=2)
     parser.add_argument("--queue-automatic", action="store_true", help="Review and release automatically selected Otto cargo.")
     parser.add_argument("--otto-worker-process", action="store_true", help="Run the supervised Otto worker loop in a separate process.")
     parser.add_argument("--seconds-per-window", type=float, default=0, help="Minimum wall time of each workload window.")
     parser.add_argument("--pace-seconds", type=float, default=0, help="Pause between recurring Human and ACARS requests.")
-    parser.add_argument("--scenario", choices=("human", "manual-auto", "otto-auto", "queued", "acars", "stock"),
+    parser.add_argument("--scenario", choices=("human", "manual-auto", "otto-auto", "queued", "acars", "stock", "stock-only", "stock-human"),
                         default="stock")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()

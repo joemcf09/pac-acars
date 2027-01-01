@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 import cProfile
 from datetime import datetime, timezone
+from itertools import count as sequence
 import json
 import os
 from pathlib import Path
@@ -56,13 +57,19 @@ def seed(con, origin, final, *, offset=0):
     return ids
 
 
-def measured(samples, name, call):
+def measured(samples, name, call, correlation=None, trace=None):
     started = time.perf_counter()
-    try:
-        with actor(name):
+    with actor(name, correlation):
+        error = None
+        try:
             return call()
-    finally:
-        samples[name].append((time.perf_counter() - started) * 1_000)
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            samples[name].append((time.perf_counter() - started) * 1_000)
+            if trace is not None:
+                trace.mark("request", started, error=error)
 
 
 def resident_kib():
@@ -114,9 +121,10 @@ def airborne_checkpoints(app, booking):
 
 
 @contextmanager
-def release_worker(checkout, clock_file, report_file):
+def release_worker(checkout, clock_file, report_file, detailed=False):
     child = """
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
+from functools import wraps
 import json
 import os
 from pathlib import Path
@@ -127,9 +135,9 @@ from threading import Event, Thread
 import time
 from unittest.mock import patch
 
-clock_file, report_file, tools_dir = map(Path, sys.argv[1:])
+clock_file, report_file, tools_dir = map(Path, sys.argv[1:4])
 sys.path.append(str(tools_dir))
-from pac_sqlite_trace import Recorder
+from pac_sqlite_trace import Recorder, actor
 import app
 import otto_worker
 
@@ -143,16 +151,54 @@ def stop_on_eof():
 
 if hasattr(os, 'nice'):
     os.nice(7)
-trace = Recorder(event_limit=0)
+detailed = sys.argv[4] == "1"
+trace = Recorder(event_limit=1500 if detailed else 0, transaction_limit=500 if detailed else 0)
 stop = Event()
 Thread(target=stop_on_eof, daemon=True).start()
-with redirect_stdout(sys.stderr), patch.object(sqlite3, 'connect', trace.connect), patch.object(time, 'time', clock):
+
+process = otto_worker.process
+def observe(con, row, *args, **kwargs):
+    started = time.monotonic()
+    cpu = time.thread_time()
+    with actor("otto_worker", row["id"]):
+        try:
+            return process(con, row, *args, **kwargs)
+        finally:
+            trace.mark("worker_attempt", started, attempt=row["attempts"] + 1,
+                       cpu_ms=(time.thread_time() - cpu) * 1000)
+
+def phase(name, operation):
+    @wraps(operation)
+    def call(*args, **kwargs):
+        started = time.monotonic()
+        cpu = time.thread_time()
+        error = None
+        try:
+            return operation(*args, **kwargs)
+        except Exception as exc:
+            error = getattr(exc, 'sqlite_errorname', type(exc).__name__)
+            raise
+        finally:
+            trace.mark(name, started, error=error, cpu_ms=(time.thread_time() - cpu) * 1000)
+    return call
+
+with ExitStack() as stack:
+    stack.enter_context(redirect_stdout(sys.stderr))
+    stack.enter_context(patch.object(sqlite3, 'connect', trace.connect))
+    stack.enter_context(patch.object(time, 'time', clock))
+    if detailed:
+        stack.enter_context(patch.object(otto_worker, 'process', observe))
+        for name in ('prepare', 'authoritative', 'record_failure'):
+            stack.enter_context(patch.object(otto_worker, name, phase('worker_' + name, getattr(otto_worker, name))))
+        stack.enter_context(patch.object(otto_worker.ObservedReads, 'current',
+                                        phase('worker_revalidation', otto_worker.ObservedReads.current)))
     otto_worker.serve(app, stop, clock=clock)
 report_file.write_text(json.dumps(dict(sqlite=trace.result()['operations'], cpu_s=time.process_time(),
+                                      transaction_profile=trace.result() if detailed else None,
                                       peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)))
 """
     process = subprocess.Popen([sys.executable, "-c", child, str(clock_file), str(report_file),
-                                str(Path(__file__).resolve().parent)], cwd=checkout, stdin=subprocess.PIPE)
+                                str(Path(__file__).resolve().parent), str(int(detailed))], cwd=checkout, stdin=subprocess.PIPE)
     try:
         yield process
     finally:
@@ -174,6 +220,7 @@ def run(args, data):
     import app
     import auth
     import cargo_orders
+    import cargo_admission
     import otto_queue
     from otto_fixtures import dispatch_body, policy, stock, submit
     from test_otto_loadsheet import enable_unified_cargo
@@ -186,6 +233,8 @@ def run(args, data):
         journal_mode = con.execute("PRAGMA journal_mode=" + journal if journal else "PRAGMA journal_mode").fetchone()[0]
         if journal and journal_mode != journal:
             raise ValueError(f"The disposable database did not switch to {journal}.")
+        database_profile = {name: con.execute(f"PRAGMA {name}").fetchone()[0]
+                            for name in ("journal_mode", "synchronous", "busy_timeout", "wal_autocheckpoint", "page_size")}
     staff, pilot, acars, _, narrow_frames = setup(app)
     enable_unified_cargo(staff)
     route = app.ROUTES[ROUTE]
@@ -238,6 +287,9 @@ def run(args, data):
     count_packing = getattr(args, "http_matrix", False)
     manual_only = getattr(args, "manual_http", False)
     profilers = defaultdict(cProfile.Profile) if getattr(args, "profile_http", False) else None
+    detailed = getattr(args, "transaction_profile", False)
+    correlation_ids = sequence(1)
+    active_trace = None
 
     def count_build(*args, **kwargs):
         nonlocal builds
@@ -247,12 +299,15 @@ def run(args, data):
     def measure(samples, name, action):
         starting_cpu = time.thread_time()
         starting_builds = builds
-        result = (profilers[name].runcall(measured, samples, name, action) if profilers is not None
-                  else measured(samples, name, action))
-        request_cpu[name].append((time.thread_time() - starting_cpu) * 1000)
-        if count_packing:
-            packing_calls[name].append(builds - starting_builds)
-        return result
+        correlation = next(correlation_ids) if detailed else None
+        try:
+            if profilers is not None:
+                return profilers[name].runcall(measured, samples, name, action, correlation, active_trace)
+            return measured(samples, name, action, correlation, active_trace)
+        finally:
+            request_cpu[name].append((time.thread_time() - starting_cpu) * 1000)
+            if count_packing:
+                packing_calls[name].append(builds - starting_builds)
 
     for count in (() if args.mixed_only else SIZES):
         with closing(app.db()) as con, con:
@@ -296,12 +351,14 @@ def run(args, data):
     count_packing = False
     mixed = defaultdict(list)
     request_cpu.clear()
-    trace = Recorder()
+    trace = Recorder(transaction_limit=1500 if detailed else 0)
+    active_trace = trace if detailed else None
     state = {"now": EPOCH}
     errors = Counter()
     request_errors = []
     windows = []
     window_results = []
+    stock_profiles = []
     scenario = getattr(args, "scenario", "stock")
     pace = getattr(args, "pace_seconds", 0)
     positions_seen = set()
@@ -321,7 +378,7 @@ def run(args, data):
         worker = None
         if use_process:
             set_clock(state["now"])
-            worker = stack.enter_context(release_worker(args.checkout, clock_file, worker_report))
+            worker = stack.enter_context(release_worker(args.checkout, clock_file, worker_report, detailed=detailed))
         stack.enter_context(patch.object(sqlite3, "connect", trace.connect))
         stack.enter_context(patch.object(time, "time", lambda: state["now"]))
         for index in range(0 if getattr(args, "single_only", False) else window_count):
@@ -388,6 +445,8 @@ def run(args, data):
                     return
                 queued = time.monotonic()
                 queue_id = response.json["queue_id"]
+                if detailed:
+                    release["queue_correlation"] = queue_id
                 while True:
                     job = find(app, queue_id)
                     if job["state"] in ("released", "failed", "cancelled"):
@@ -421,17 +480,26 @@ def run(args, data):
                     measure(mixed, "human_release", lambda: json_ok(client.delete("/api/booking")))
 
             def stock_window():
-                outcome = measure(mixed, "stock", lambda: app.stock_cargo_orders(background=True))
-                windows.append(outcome if outcome is not None else {"error": "stocking did not complete"})
+                engine = cProfile.Profile() if getattr(args, "profile_stock", False) else None
 
-            tasks = [lambda client=client: loads(client) for client in humans]
+                def stock():
+                    if engine is None:
+                        return app.stock_cargo_orders(background=True)
+                    return engine.runcall(app.stock_cargo_orders, background=True)
+
+                outcome = measure(mixed, "stock", stock)
+                windows.append(outcome if outcome is not None else {"error": "stocking did not complete"})
+                if engine is not None:
+                    stock_profiles.append(profile_functions(engine))
+
+            tasks = [] if scenario == "stock-only" else [lambda client=client: loads(client) for client in humans]
             if scenario == "otto-auto":
                 tasks.append(auto_preview)
             if scenario in ("queued", "acars", "stock"):
                 tasks.extend((releases, booking))
             if scenario in ("acars", "stock"):
                 tasks.append(live)
-            if scenario == "stock":
+            if scenario in ("stock", "stock-only", "stock-human"):
                 tasks.append(stock_window)
             barrier = Barrier(len(tasks))
             with ThreadPoolExecutor(len(tasks)) as pool:
@@ -455,6 +523,8 @@ def run(args, data):
                     errors["missing_otto_reservation"] += 1
                 window_results.append(dict(clock=state["now"], otto_reserved=reserved, release=release, rss_kib=resident_kib(),
                                            reviewed_awbs=len(expected), reserved_awbs=len(owned),
+                                           wal_bytes=Path(str(app.DB_PATH) + "-wal").stat().st_size
+                                           if Path(str(app.DB_PATH) + "-wal").exists() else 0,
                                            attempts={name: len(values) for name, values in mixed.items()}))
     wall = time.perf_counter() - elapsed
     with closing(app.db()) as con:
@@ -470,6 +540,8 @@ def run(args, data):
                          duplicate_awbs=duplicates, unresolved_queue=pending)
     return dict(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip(),
                 inventory=inventory, terminal_awbs=terminal, journal=journal_mode,
+                database_profile=database_profile, planned_stock=cargo_admission.enabled(app.settings()),
+                transaction_profile=trace.result() if detailed else None, stock_profiles=stock_profiles,
                 samples=results, mixed={name: distribution(values) for name, values in mixed.items()},
                 windows=windows, errors=errors, request_errors=request_errors, sqlite=trace.result()["operations"],
                 raw_ms=dict(mixed), mixed_cpu_ms=dict(request_cpu), acars_positions_seen=len(positions_seen),

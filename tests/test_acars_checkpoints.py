@@ -136,6 +136,31 @@ def verify_start_contention(pilot):
     print("ok  real SQLite acquire and commit contention roll back; replay reuses the committed start")
 
 
+def verify_checkpoint_contention(pilot, saved, update):
+    db = A.db
+
+    def short_wait_for_fixture():
+        con = db()
+        con.execute("PRAGMA busy_timeout=60")
+        return con
+
+    with closing(db()) as blocker, patch.object(A, "db", short_wait_for_fixture):
+        for transaction in ("BEGIN IMMEDIATE", "BEGIN"):
+            blocker.execute(transaction)
+            blocker.execute("SELECT count(*) FROM acars_checkpoints").fetchone()
+            try:
+                response = pilot.save(update)
+                assert response.status_code == 503 and response.json["state"] == "database_busy", response.json
+                assert response.headers["Retry-After"] == "1"
+                pilot.check(saved)
+            finally:
+                blocker.rollback()
+
+    ok(pilot.save(update))
+    pilot.check(update)
+    print("ok  checkpoint acquire and commit contention preserve the last saved record and allow another save")
+
+
 def verify_restart_and_web_resume(expected):
     # This fresh interpreter has no in-memory website session or local client save.
     import acars_client.client as client
@@ -222,6 +247,7 @@ def main():
     privacy = a.request("GET", CHECKPOINT).cache_control
     assert privacy.private and privacy.no_store
     print("ok  sequential saves and reads are scoped to the authenticated pilot and current booking")
+    verify_checkpoint_contention(a, ar[0], ar[1])
 
     for index in range(1, 4):
         gate = threading.Barrier(2)

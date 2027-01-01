@@ -590,6 +590,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         # keep queries bounded on logbooks whose recorder data has been separated.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_feed ON pireps(demo, review_status, filed_at)")
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_dow_recent ON pireps(aircraft, filed_at DESC)
+            WHERE demo=0 AND detail IS NOT NULL AND typeof(aircraft)='text'""")
         # Cover retained-history aggregates without reading each flight's recorder payload.
         con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_home_totals
             ON pireps(filed_at,id,block_min,payload_lbs,distance_nm,status)
@@ -6247,13 +6249,28 @@ def _learned_dow(code, pilot_id, *, con=None, profile=None, fresh=False):
     vals = []
     try:
         with (closing(db()) if con is None else nullcontext(con)) as source:
-            # The 60-row cutoff applies before recorder JSON decoding. Sort
-            # identifiers first so older tracks never enter the SQL sorter.
-            rows = source.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
-                               "FROM pireps WHERE id IN (SELECT id FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL"
-                               + (" AND pilot_id=?" if pilot_id else "")
-                               + " ORDER BY filed_at DESC LIMIT 60) ORDER BY filed_at DESC",
-                               (code, pilot_id) if pilot_id else (code,)).fetchall()
+            eligible = "aircraft=:aircraft AND demo=0 AND detail IS NOT NULL"
+            recent = f"SELECT id FROM pireps WHERE {eligible} AND pilot_id=:pilot ORDER BY filed_at DESC LIMIT 60"
+            history = ""
+            # Fetch the latest identifiers through the recency index. Use the original
+            # lookup for tied or missing dates, including a tie across the 60-row cutoff.
+            # The text predicate limits the new index to the opt-in recency lookup.
+            if not pilot_id:
+                history = f"""WITH latest AS MATERIALIZED (
+                        SELECT id, filed_at FROM pireps WHERE {eligible} AND typeof(aircraft)='text'
+                        ORDER BY filed_at DESC LIMIT 61
+                    ), distinct_dates AS (SELECT COUNT(*)=COUNT(DISTINCT filed_at) FROM latest)"""
+                recent = f"""SELECT id FROM (
+                        SELECT id FROM latest WHERE (SELECT * FROM distinct_dates) ORDER BY filed_at DESC LIMIT 60
+                    ) UNION ALL SELECT id FROM (
+                        SELECT id FROM pireps WHERE {eligible} AND NOT (SELECT * FROM distinct_dates)
+                        ORDER BY filed_at DESC LIMIT 60
+                    )"""
+            rows = source.execute(f"""{history}
+                SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw,
+                       json_extract(detail, '$.ofp.payload_lbs') AS pl
+                FROM pireps WHERE id IN ({recent}) ORDER BY filed_at DESC""",
+                {"aircraft": code, "pilot": pilot_id}).fetchall()
         for r in rows:
             try:
                 zfw, pl = float(r["zfw"] or 0), float(r["pl"] or 0)
@@ -7849,17 +7866,24 @@ def acars_app_checkpoint_save():
         return jsonify({"ok": True})
     checkpoint = {"requested_at": booking["requested_at"], "flight": booking["flight_number"], "phase": rec.get("phase"),
                   "saved_at": time.time(), "source": str(b.get("source") or "")[:20], "record": rec}
-    with closing(db()) as con, con:
-        if has_dated_departure(booking):
-            con.execute("BEGIN IMMEDIATE")
-            row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
-                              (pid,booking["requested_at"])).fetchone()
-            if not row:
-                return jsonify(error="This flight record belongs to a different booking."), 409
-            if error := track_dated_operation(con, pid, BookingSnapshot(row), rec):
-                return jsonify(error=error), 409
-        if not acars_checkpoints.save(con, pid, checkpoint):
-            return jsonify({"error": "This flight's booking or tracking state changed. Start tracking again."}), 409
+    try:
+        with closing(db()) as con, con:
+            if has_dated_departure(booking):
+                con.execute("BEGIN IMMEDIATE")
+                row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
+                                  (pid, booking["requested_at"])).fetchone()
+                if not row:
+                    return jsonify(error="This flight record belongs to a different booking."), 409
+                if error := track_dated_operation(con, pid, BookingSnapshot(row), rec):
+                    return jsonify(error=error), 409
+            if not acars_checkpoints.save(con, pid, checkpoint):
+                return jsonify(error="This flight's booking or tracking state changed. Start tracking again."), 409
+    except sqlite3.OperationalError as exc:
+        if not otto.busy_error(exc):
+            raise
+        app.logger.warning("ACARS checkpoint contention sqlite=%s", getattr(exc, "sqlite_errorname", "busy"))
+        return jsonify(error="The logbook is busy. Try saving the flight checkpoint again shortly.",
+                       state="database_busy"), 503, {"Retry-After": "1"}
     return jsonify({"ok": True})
 
 
