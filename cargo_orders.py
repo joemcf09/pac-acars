@@ -202,12 +202,12 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             route.update(cargo=item[0], commodity_profile=key,
                          cargo_density=dict(kg_m3=pack["kg_m3"], items={item[0]: pack}))
             if key == "empty_uld":
-                route.update(payload_lbs=420, empty_uld_stack=True)
+                route.update(payload_lbs=420, empty_uld_reposition=True)
     fake = {"mission": route, "aircraft": code, "ofp": None, "flight_number": route["id"], "requested_at": now,
             "airframe": None, "manifest_seed": seed, "cargo_room_lbs": capacities[code]}
     if individual:
         weight = math.floor(min(target_weight, maximum_lbs, capacities[code] / 2))
-        if weight <= 0 or route.get("empty_uld_stack"):
+        if weight <= 0 or route.get("empty_uld_reposition"):
             return []
         d = dispatch.warehouse_tender(route, code, fleet[code], weight, seed, now)
     else:

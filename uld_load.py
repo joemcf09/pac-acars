@@ -34,6 +34,8 @@ COMPARTMENT_LABELS = {
     "forward_bulk": "Forward bulk hold", "aft_bulk": "Aft bulk hold",
 }
 HANDLING_NOTES = (
+    ("dg_classification", frozenset(("DGR",)),
+     "Verify the dangerous-goods classification and any required declaration before departure."),
     ("cold_chain", frozenset(("PIL", "COL", "CRT", "PER", "PEF", "PES")),
      "Confirm the shipment’s temperature instructions before departure and at handover."),
     ("heavy_cargo", frozenset(("HEA", "BIG", "AOG")),

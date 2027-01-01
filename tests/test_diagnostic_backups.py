@@ -85,6 +85,7 @@ def test_full_backup_download_owns_and_closes_its_archive(tmp_path, monkeypatch)
 def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path, monkeypatch):
     import app as A
 
+    from tools.audit_station_uld import audit
     from tools.audit_uld_classification import prevalence
 
     combined, admin, ceo, fleet, pilot, observer = clients(A, tmp_path, monkeypatch)
@@ -127,6 +128,10 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
                     (json.dumps({"dispatch":{"shipments":[item]},
                         "cargo_manifest_exclusions":[route_exclusion, route_exclusion | {"reason": SECRET}], **SCRIPT}),))
         warehouse(con, "waiting-awb", "901-29148255", UNITS, gross=50_000)
+        con.execute("""UPDATE cargo_shipments SET commodity='Automotive components', handling='["GEN"]',
+            data=json_patch(data,?) WHERE id='waiting-awb'""", (json.dumps(
+                {"awb_doc": {"packaging": "RETURNABLE STEEL STILLAGES", "dims": [{"n": 381, "l": 61, "w": 58, "h": 49, "notes": SECRET}]},
+                 "contents": "Automotive components", "packaging_state": "repackable"}),))
         warehouse(con, "stale-awb", "901-29148256", UNITS, status="BOOKED", source="PAC0002:50")
         warehouse(con, "partner-awb", "901-29148257", UNITS, status="AWAITING_PARTNER")
         pirep, = con.execute("SELECT id FROM pireps").fetchone()
@@ -206,6 +211,22 @@ def test_projected_download_omits_auth_and_preserves_operational_joins(tmp_path,
     assert recorded_parcels["id8000"] == recorded_parcels["rmd"] == 1
     assert recorded_parcels["legacy_template_candidate"] == 0
     assert "E-commerce parcels" not in prevalence(db, waiting_only=True)["commodity"]
+    review_path = tmp_path / "cargo-audit.zip"
+    review_path.write_bytes(response.data)
+    station = audit(review_path, "KDFW", "PANC")
+    assert station["ledger"]["awbs"] == 4
+    assert station["observed_on_hand"]["awbs"] == 1
+    assert station["on_hand_handling_combinations"] == {"GEN": 1}
+    rows = {row["awb"]: row for row in station["records"]}
+    assert rows["901-29148254"]["dg_evidence"] == "historical_template_match_review_required"
+    assert rows["901-29148254"]["source_groups"][0]["consolidation_restriction"] == "dangerous_goods"
+    ordinary = rows["901-29148255"]
+    assert ordinary["available_at_station"] and ordinary["integrity"]
+    assert ordinary["commodity"] == "Automotive components"
+    assert ordinary["shipper_packaging"] == "RETURNABLE STEEL STILLAGES"
+    assert ordinary["illustrative_dimensions_cm"] == [{"n": 381, "l": 61, "w": 58, "h": 49}]
+    assert ordinary["source_groups"][0]["verified_dimensions_cm"] is None
+    assert rows["901-29148256"]["reserved"] and not rows["901-29148256"]["on_hand"]
     assert list((tmp_path / ".diagnostic-exports").iterdir()) == []
     for client in (ceo, admin):
         assert client.get("/api/staff/backup/download").status_code == 403
