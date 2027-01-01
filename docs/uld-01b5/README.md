@@ -1,5 +1,7 @@
 # ULD-01B.5 — consolidated integration and acceptance
 
+[Addendum 01 closeout and latest evidence](closeout.md)
+
 Target: existing draft PR #281. Upstream baseline `06582643d1cf9ec208a9e6d4c06361baf3479d1c`; ULD-01B.4 `f5596d0bb8c22370b1cf6177ec2b605c3739a305`; incorporated ULD-01B.2 head `4afac8604a0ae463da346915a09e5f65572d90b2`. No standalone published ULD-01B.3 branch was found, so its restricted native-custody consolidation rule is implemented here. The original branches, reports and evidence remain intact.
 
 ## Reconciliation
