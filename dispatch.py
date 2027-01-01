@@ -499,11 +499,7 @@ def warehouse_tender(mission, code, aircraft, weight, seed, now):
     contents, codes, dg, *_ = pool[0] if rng.random() < .65 else rng.choice(pool)
     electronics, codes = electronics_classification.generated(contents, mission.get("cargo", ""), seed, codes, dg,
                                                                authored=cargo_themes.theme_key(mission) is not None)
-    sizing_codes = set(codes) - uld_load.LOOSE_CODES
-    if contents == "Laptops":
-        # Battery review applies when loading the existing warehouse lot.
-        sizing_codes.discard("DGR")
-    if dg or sizing_codes or contents in electronics_classification.SIZED_SEPARATELY:
+    if dg or set(codes) - uld_load.LOOSE_CODES or contents in electronics_classification.SIZED_SEPARATELY:
         density = (mission.get("cargo_density") or {}).get("kg_m3") or shipments._goods(contents)[3]
         weight = min(weight, warehouse_dedicated_lbs(code, density))
     header = awb(rng)

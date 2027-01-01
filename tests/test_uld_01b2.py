@@ -67,25 +67,6 @@ def test_commodity_market_selection_is_still_family_weighted():
     assert commodity_catalog.PROFILES["electronics"]["service"] == "HIGH VALUE"
 
 
-def test_laptop_review_preserves_ordinary_warehouse_tender_size():
-    from shipments import _goods
-    from tools.uld_packing_comparison import FLEET
-
-    mission = dict(id="FIXTURE", title="Laptop warehouse tender", origin={"icao": "ZUCK"},
-                   destination={"icao": "ZSPD"}, category="Scheduled", cargo="Laptops")
-    code = "B738F"
-    weight = dispatch.warehouse_dedicated_lbs(code, _goods("Laptops")[3]) + 500
-    tender = dispatch.warehouse_tender(mission, code, FLEET[code], weight, "laptop sizing", NOW)
-    unit, = tender["positions"]
-    awb, = tender["shipments"]
-    assert unit["weight_lbs"] == awb["weight_lbs"] == weight
-    assert awb["shc"] == ["DGR"] and not tender["dg"]
-    assert awb["electronics_classification"]["battery"] == "unknown"
-    awb.update(order=True, packaging_state="repackable", awb_doc={"vol_m3": 5})
-    assert uld_load.restriction(dict(booking_key="ORDER:test", security_status="SPX", data=awb),
-                                unit) == "unverified_handling"
-
-
 def test_declared_security_service_keeps_valuable_handling():
     evidence, codes = electronics.generated("Consumer electronics",
                                            "Mains-powered monitors, electronics under security escort",
