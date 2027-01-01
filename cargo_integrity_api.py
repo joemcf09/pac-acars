@@ -1,9 +1,11 @@
 """Staff Cargo Demand Management integration for retained integrity findings."""
 
+from collections import defaultdict
 from contextlib import closing
 import io
 import sqlite3
 import json
+import re
 from hashlib import sha256
 from threading import Lock
 import time
@@ -13,11 +15,15 @@ from flask import Response, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
+import cargo_manifest
+import cargo_network
 import cargo_integrity_bulk as bulk
 import cargo_reconciliation as reconciliation
 from cargo_management_api import can_manage
 from finance_api import report_access
 from staff_roles import text as staff_text
+import shipments
+import uld_load
 
 AUDIT = Lock()
 PAGE_SIZE = 25
@@ -27,6 +33,48 @@ PRIVATE = {"Cache-Control": "private, no-store"}
 SNAPSHOT_SECONDS = 8
 SNAPSHOT_SINGLE_PASS_BYTES = 128 * 1024 * 1024
 PREVIEW_SECONDS = 300
+
+
+def classification_review(con, station):
+    """Aggregate retained AWB evidence without changing any recorded declaration."""
+    groups = defaultdict(lambda: [0, 0])
+    affected_profiles = {"luxury", "machinery", "medicines", "vaccines", "biologics", "reagents",
+                         "produce", "specialty_food", "beverages", "seafood", "meat", "dairy"}
+    affected_contents = {*shipments.LEGACY_REFRIGERANT_TEMPLATES, "Luxury goods",
+                         "Industrial machinery", "Fresh produce"}
+    for row in con.execute("""SELECT id,awb,booking_key,reserved_booking_key,claimed_by,commodity,data,handling,
+                                    security_status,status,gross_weight_lbs
+                               FROM cargo_shipments WHERE current_station=?""", (station,)):
+        item = dict(row)
+        data = item["data"] = cargo_network.shipment_data(row["data"])
+        if data.get("warehouse_classification") or (
+                str(data.get("commodity_id")) not in affected_profiles and row["commodity"] not in affected_contents):
+            continue
+        raw_units = data.get("unit_details")
+        sources = [u for u in raw_units if isinstance(u, dict)] if isinstance(raw_units, list) else []
+        custody = ("External" if cargo_network.external_custody(row["booking_key"], data) or data.get("acmi")
+                   or (row["booking_key"] or "").startswith("ACMI:") else
+                   "Committed or held" if row["reserved_booking_key"] or row["claimed_by"] or
+                   row["status"] not in ("AT_STATION", "HELD_AT_STATION") else "Station stock")
+        reason_codes, codes = ("unverified_handling",), sorted(uld_load.shipment_codes(item))
+        if sources:
+            assessed = uld_load.selection_handling(dict(item, data=dict(data, unit_details=sources),
+                                                       claimed_by_me=bool(row["claimed_by"])))
+            reason_codes, codes = assessed["consolidation"]["reason_codes"], assessed["shc"]
+        states = tuple(sorted({str(unit.get("packaging_state") or data.get("packaging_state") or "Unrecorded")
+                               for unit in sources or ({},)}))
+        declared = any(unit.get("dg_entry") for unit in sources) or data.get("dg_entry")
+        evidence = ("Incomplete unit evidence" if not sources or len(sources) != len(raw_units) else
+                    "Stored declaration" if declared else "Stored markings and package groups")
+        key = (str(data.get("commodity_id") or row["commodity"] or "Unknown"), str(data.get("commodity_version") or "Legacy"),
+               tuple(codes), states, custody, tuple(reason_codes), evidence)
+        groups[key][0] += 1
+        groups[key][1] += cargo_manifest.positive(row["gross_weight_lbs"]) or 0
+    return [dict(profile=profile, version=version, codes=codes, packaging=states, custody=custody,
+                 reason_codes=reasons, reasons=[uld_load.RESTRICTIONS[key] for key in reasons], evidence=evidence,
+                 awbs=count, pounds=float(pounds), disposition="Preserve records. Verify against original handling evidence.")
+            for (profile, version, codes, states, custody, reasons, evidence), (count, pounds) in
+            sorted(groups.items(), key=lambda entry: (-entry[1][0], entry[0]))]
 
 
 def comparison_digest(comparison):
@@ -83,6 +131,23 @@ def publish_snapshot(con, report, prepared):
 
 
 def register(app, database, endpoint, *, airports=None, station_inventory):
+    @app.get(endpoint + "/classification")
+    def cargo_integrity_classification():
+        station = request.args.get("station", "").strip().upper()
+        with closing(database()) as con, con:
+            con.execute("BEGIN")
+            pilot = auth.session_pilot(con)
+            if not pilot or not can_manage(con, pilot):
+                return jsonify(error="Cargo demand management is required."), 403, PRIVATE
+            if not re.fullmatch(r"[A-Z0-9]{4}", station):
+                return jsonify(error="Enter a four-character station code."), 400, PRIVATE
+            rows = classification_review(con, station)
+            pages = max(1, (len(rows) + PAGE_SIZE - 1) // PAGE_SIZE)
+            page = min(max(request.args.get("page", 1, type=int), 1), pages)
+            return jsonify(station=station, awbs=sum(row["awbs"] for row in rows),
+                           pounds=sum(row["pounds"] for row in rows), page=page, pages=pages,
+                           rows=rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]), 200, PRIVATE
+
     @app.get(endpoint)
     def cargo_integrity_findings():
         try:

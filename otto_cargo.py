@@ -49,12 +49,14 @@ def classifier(routes, origin, arrival):
     return classify
 
 
-def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None, exclusion=None):
+def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True,
+                   dispatch_policy=None, exclusion=None, connections=None):
     baseline = (classify or classifier(routes, origin, arrival))(final, allow_partner)
     if not data.get("unified_persistent_cargo"):
         return baseline
     compatible, truck = cargo_network.eligible_sector(routes, origin, arrival, final, data,
-                                                       dispatch_policy=dispatch_policy, exclusion=exclusion)
+                                                       dispatch_policy=dispatch_policy, exclusion=exclusion,
+                                                       connections=connections)
     if baseline.get("partner") and (not compatible or truck and data.get("truck_from") != arrival):
         return baseline
     kind = "direct" if final == arrival else "ground" if truck else "onward" if compatible else "consolidation"
@@ -69,11 +71,17 @@ def cargo_problem(con, item, held, mission, confirmed_custody):
 
 
 def available_stock(con, origin, now, held):
-    return (cargo_network.waiting_transfers(con, origin, now, release_fields=True), held,
-            cargo_network.station_bridge_custody(con, origin))
+    """Normalize one request's station inventory for nonbinding comparisons."""
+    items = []
+    for row in cargo_network.waiting_transfers(con, origin, now, release_fields=True):
+        item = dict(row, data=cargo_network.shipment_data(row["data"]))
+        if not cargo_manifest.problem(item):
+            items.append(item)
+    return items, held, cargo_network.station_bridge_custody(con, origin)
 
 
-def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None, stock=None):
+def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None,
+              stock=None, connections=None):
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
@@ -91,17 +99,21 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     dispatch_policy = cargo_network.revised_dispatch()
     for row in rows:
         item = dict(row)
-        data = item["data"] = cargo_network.shipment_data(item["data"])
-        if problem := cargo_manifest.problem(item):
-            if shipment_ids is not None:
-                raise ValueError(problem)
-            if blocked is not None:
-                blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
-            continue
+        if stock is None:
+            item["data"] = cargo_network.shipment_data(item["data"])
+            if problem := cargo_manifest.problem(item):
+                if shipment_ids is not None:
+                    raise ValueError(problem)
+                if blocked is not None:
+                    blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
+                continue
+        data = item["data"]
         exclusion = [] if blocked is not None else None
+        if connections is None and data.get("unified_persistent_cargo"):
+            connections = cargo_network.sector_connections(routes, dispatch_policy)
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data),
-                                 dispatch_policy=dispatch_policy, exclusion=exclusion)
+                                 dispatch_policy=dispatch_policy, exclusion=exclusion, connections=connections)
         incompatible = not routing["route_compatible"]
         route_exclusion = None
         if incompatible and blocked is not None:

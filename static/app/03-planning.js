@@ -320,7 +320,7 @@ function humanLoadSummary(el, m, state, ls) {
   renderDispatchLoadSummary(el.querySelector("[data-dispatch-load-summary]"), {
     aircraft:[code, tail].filter(Boolean).join(" · "),
     route:`${m.origin.icao} → ${m.destination.icao}`,
-    state, selected:ls?.cargo_transfer_ids.length ?? S.cargoTransferIds?.[m.id]?.length ?? 0,
+    state, selected:ls?.shipments?.length ?? S.cargoTransferIds?.[m.id]?.length ?? 0,
     totals:ls?.totals, room:ls?.cargo_room_lbs, cube:ls?.usable_cube?.occupied_m3,
     volume:ls?.usable_cube?.capacity_m3, deck:ls?.deck, positions:ls?.positions,
     consolidation:ls?.consolidation, retained:ls?.retained_buildup
@@ -449,7 +449,7 @@ function uldConsolidationDetails(unit, consolidation, committed = false, retaine
     ["Consolidation", committed ? "Restricted · committed release" : consolidation?.eligible ?
       "Permitted for compatible cargo" : consolidation ? "Restricted" : "No assessment saved"],
     ...(consolidation?.restriction ? [["Restriction", consolidation.restriction]] : []),
-    ...(consolidation?.limit ? [["Capacity limit", consolidation.limit]] : []),
+    ...(consolidation?.limit ? [["Capacity limit", (consolidation.capacity_reasons || [consolidation.limit]).join(" ")]] : []),
     ...(consolidation && !committed ? [["Usable weight for consolidation", preciseCube.format(consolidation.usable_lbs) + " lb"],
       ["Usable volume for consolidation", preciseCube.format(consolidation.usable_m3) + " m³"]] : []),
     ...(openingReason ? [["Why this position opened", openingReason]] : [])
@@ -574,18 +574,14 @@ function loadsheetHTML(ls, m) {
     return `<div class="ls-gauge ${c.ok ? (pct > 97 ? "tight" : "") : "over"}"><div class="ls-g-top"><span>${esc(c.name)}</span><b>${fmt(c.value)}</b><small>${esc(c.code)} ${fmt(c.limit)}</small></div><div class="ls-bar"><i style="width:${pct}%"></i></div><small class="ls-margin">${c.ok ? `${fmt(c.margin)} lb margin` : `${fmt(-c.margin)} lb OVER the limit`}</small></div>`; };
   const leftLbs = (ls.offloaded || []).reduce((t, x) => t + Number(x.weight_lbs || 0), 0), plannedLbs = (ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs) + leftLbs;   // before the pilot left units behind
   const partial = !ls.ferry && ls.payload_requested > plannedLbs + 50;
-  const units = (ls.positions || []).length, tail = ls.tail && ls.tail !== "—" ? ls.tail : "";
+  const units = (ls.positions || []).length;
   const transferWeight = Number(ls.cargo_transfer_weight_lbs || 0);
   const totalPayload = Number(ls.totals.loaded_payload_lbs ?? ls.totals.weight_lbs ?? 0);
   const uldTare = Number(ls.totals.uld_tare_lbs || 0), ownCargo = Math.max(0, totalPayload - transferWeight - uldTare);
-  const balanceIssue = ls.balance?.available && !ls.balance.within_envelope;
   const takeoffCheck = ls.checks.find(c => c.code === "MTOW" && !c.ok);
   const payloadAtLimit = ls.cargo_room_lbs != null && totalPayload >= ls.cargo_room_lbs;
-  const positionNote = cargoPositionOccupancy(ls.deck, ls.positions || [], ls.ok && !payloadAtLimit && !ls.retained_buildup).note;
   return `
-  <div class="ls-title"><div><span class="kicker">Preliminary load sheet</span><h3>${esc(ls.aircraft_name)}${tail ? ` · <span class="mono">${esc(tail)}</span>` : ""} · ${esc(ls.origin.icao)} → ${esc(ls.destination.icao)}</h3>
-    <p class="muted">${ls.ferry ? "Ferry flight: the hold is empty." : `${units} unit${units === 1 ? "" : "s"} · ${fmt(ls.totals.pieces)} pieces · ${fmt(ls.totals.weight_lbs)} lb cargo${ls.totals.uld_tare_lbs ? ` + ${fmt(ls.totals.uld_tare_lbs)} lb ULD tare` : ""} · ${(ls.shipments || []).length} shipment${(ls.shipments || []).length === 1 ? "" : "s"}`}</p></div>
-    <span class="ls-status ${ls.ok && !balanceIssue ? "ok" : "bad"}">${!ls.ok ? "Over a modeled limit" : balanceIssue ? "Balance needs review" : "Within modeled limits"}</span></div>
+  <div class="ls-title"><p class="muted">${ls.ferry ? "Ferry flight: the hold is empty." : `${fmt(ls.totals.pieces)} pieces`}</p></div>
   ${ls.usable_cube ? `<div class="notice"><b>Usable cargo volume</b> · ${ls.usable_cube.occupied_m3.toFixed(1)} / ${ls.usable_cube.capacity_m3.toFixed(1)} m³.${ls.usable_cube.ok ? "" : " Leave units or transfers behind before planning."}</div>` : ""}
   ${cargoLoadingBrief(ls.loading_brief)}
   ${ls.range_advisory ? `<div class="notice">${esc(ls.range_advisory)}</div>` : ""}
@@ -600,12 +596,6 @@ function loadsheetHTML(ls, m) {
     </div>
     <p class="ls-guide-foot">These are PAC planning estimates. The dispatch release uses the fuel and weights from your SimBrief OFP when you request the flight.</p>
   </details>
-  ${!ls.ferry ? `<div class="ls-payload-summary" aria-label="Payload breakdown">
-    ${ownCargo || !uldTare ? `<div><span>Other cargo</span><b>${fmt(ownCargo)} lb</b><small>Assigned to this flight</small></div>` : ""}
-    ${uldTare ? `<div><span>ULD equipment</span><b>${fmt(uldTare)} lb</b><small>Included in aircraft payload</small></div>` : ""}
-    <div><span>Transfer cargo</span><b>${fmt(transferWeight)} lb</b><small>${ls.cargo_transfer_ids.length} selected from this station</small></div>
-    <div class="ls-payload-total"><span>Total payload</span><b>${fmt(totalPayload)} lb</b><small>Used in the weight and limit checks below</small></div>
-  </div>` : ""}
   ${S.cargoChange ? `<p class="ls-change" role="status"><b>What changed?</b> ${esc(S.cargoChange)}</p>` : ""}
   ${cargoExclusionDetails(ls.cargo_manifest_exclusions)}
 
@@ -615,8 +605,7 @@ function loadsheetHTML(ls, m) {
   ${(ls.offloaded || []).length ? `<div class="notice">Leaving ${ls.offloaded.length} unit${ls.offloaded.length === 1 ? "" : "s"} (${fmt(ls.offloaded.reduce((t, x) => t + x.weight_lbs, 0))} lb) at ${esc(ls.origin?.icao || "the station")} for another flight. <button type="button" class="linkish" data-lstab-go="manifest">Change</button></div>` : ""}
   ${lsTabsHTML(ls, units)}
   <div class="ls-pane" data-lspane="load" ${(S.lsTab || "load") === "load" || !units ? "" : "hidden"}>
-  ${ls.ferry ? "" : `${positionNote ? `<p class="muted">${positionNote}</p>` : ""}
-    ${payloadAtLimit ? '<p class="muted">Planned payload limit reached.</p>' : ""}
+  ${ls.ferry ? "" : `${payloadAtLimit ? '<p class="muted">Planned payload limit reached.</p>' : ""}
     <div class="ls-deck" aria-label="Cargo positions, nose on the left">
     <div class="ls-nose" aria-hidden="true">NOSE</div>
     <div class="ls-decks">${deckRow(ls.deck.main, byPos, ls.deck.cap, ls.aircraft === "B738F" ? "Main deck · AAY bays + compact P12" : ls.uld_catalogue_version ? "Main deck" : `Main deck · ${esc(ls.deck.uld)}`, ls.position_limits)}${ls.deck.lower.length ? deckRow(ls.deck.lower, byPos, ls.deck.lcap, ls.uld_catalogue_version ? "Lower deck" : `Lower · ${esc(ls.deck.luld)}`, ls.position_limits) : ""}</div></div>
@@ -635,7 +624,7 @@ function loadsheetHTML(ls, m) {
         <tr class="under"><td>Smallest structural margin</td><td>${fmt(L.underload)}</td></tr></tbody></table>
       <p class="muted ls-fine">${ls.dow_source?.kind === "learned" ? (ls.dow_source.mine ? `Dry operating weight from your last ${ls.dow_source.flights} SimBrief plans on this type.` : `Dry operating weight estimated from ${ls.dow_source.flights} recent PAC SimBrief plans for this type; check your aircraft's own figures. After 3 flights on this type with an OFP, PAC uses your own SimBrief airframe's weight.`) : "Dry operating weight estimated from published limits. Recent PAC SimBrief plans may improve the estimate, but do not verify this airframe's actual weight."}</p>
     </section>
-    <section><h4>Against the limits</h4>${ls.checks.map(gauge).join("")}</section>
+    <section><h4>Against the limits</h4>${ls.checks.filter(check => check.code !== "MAX PL" || !check.ok).map(gauge).join("")}</section>
     <section><h4>Fuel estimate (lb)</h4>
       <table class="ls-calc"><tbody>
         <tr><td>Trip</td><td>${fmt(f.trip)}</td></tr><tr><td>Contingency 5%</td><td>${fmt(f.contingency)}</td></tr>

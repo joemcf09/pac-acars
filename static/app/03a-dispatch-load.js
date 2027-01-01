@@ -30,17 +30,18 @@ function cargoConsolidationDetails(status) {
   if (!status) return "";
   const label = status.eligible ? (status.partial ? "Some groups eligible" : "Eligible for compatible space")
     : "Separate position required";
-  return status.reasons?.length
-    ? `<details><summary>${esc(label)}</summary>${status.reasons.map(reason => `<small>${esc(reason)}</small>`).join("")}</details>`
+  const details = [...(status.reasons || []), status.compatible_with].filter(Boolean);
+  return details.length
+    ? `<details><summary>${esc(label)}</summary>${details.map(reason => `<small>${esc(reason)}</small>`).join("")}</details>`
     : `<small>${esc(label)}</small>`;
 }
 
 const DISPATCH_LOAD_STATES = {
-  awaiting:"Awaiting inputs", calculating:"Calculating", valid:"Valid", stale:"Stale", invalid:"Invalid"
+  awaiting:"Awaiting inputs", calculating:"Calculating", valid:"Valid", stale:"Stale", invalid:"Invalid", unavailable:"Unavailable"
 };
 
 function renderDispatchLoadSummary(host, {aircraft, route, state, selected, totals, room, cube, volume, deck, positions,
-  consolidation, retained = false} = {}) {
+  consolidation, constraint, retained = false} = {}) {
   const previous = host.dataset.loadState;
   host.dataset.loadState = state;
   if (previous !== state) host.querySelector("[data-summary-status]").textContent = DISPATCH_LOAD_STATES[state];
@@ -63,12 +64,14 @@ function renderDispatchLoadSummary(host, {aircraft, route, state, selected, tota
       ${figure("Selected AWBs", Number.isInteger(selected) ? fmt(selected) : "—", "awbs")}
       ${figure("Net revenue freight", lbs(totals?.weight_lbs), "net")}
       ${figure("Gross payload incl. tare", lbs(loaded), "gross")}
+      ${figure("Maximum allowable payload", lbs(room), "maximum")}
       ${figure("Payload remaining", lbs(margin), "remaining")}
       ${figure("ULD positions", occupied != null ? `${occupied} occupied · ${available} available` : "—", "positions")}
     </dl>
     ${state === "valid" && consolidation && occupied ? `<p class="dispatch-load-share">
       Compatible occupied space · ${lbs(consolidation.compatible_lbs)} · ${preciseCube.format(consolidation.compatible_m3)} m³</p>` : ""}
-    ${available === 0 && compatibleSpace ? '<p class="dispatch-load-share">Occupied ULDs may still have room for compatible cargo.</p>' : ""}`;
+    ${available === 0 && compatibleSpace ? '<p class="dispatch-load-share">Occupied ULDs may still have room for compatible cargo.</p>' : ""}
+    ${constraint ? `<p class="dispatch-load-share"><strong>Limiting constraint</strong> · ${esc(constraint)}</p>` : ""}`;
 }
 
 function dispatchLoadSummary() {

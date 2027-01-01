@@ -15,12 +15,14 @@ Everything is seeded from the release number, so reprints of the same release ma
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 import json
 import random
 import re
 from pathlib import Path
 from functools import lru_cache
 
+import cargo_manifest
 import commodity_catalog
 import companies
 
@@ -137,6 +139,68 @@ def service_for(sector, priority):
 
 def handler(icao, rng):
     return companies.handler(icao, (airports().get(icao) or {}).get("name"))
+
+
+WAREHOUSE_CLASSIFICATION = "uld-01b4"
+HEAVY_PIECE_KG = 150
+TEMPERATURE_REVIEW = "CONFIRM PRODUCT-SPECIFIC TEMPERATURE, PACKAGING AND EQUIPMENT BEFORE LOADING."
+LEGACY_REFRIGERANT_TEMPLATES = {
+    "Pharmaceuticals, +2/+8 °C active containers": ("Pharmaceuticals", "PHARMACEUTICAL PRODUCTS"),
+    "Test kits and reagents": ("Test kits and reagents", "TEST KITS AND REAGENTS"),
+    "Human plasma and blood products, frozen": ("Human plasma and blood products, frozen", None),
+    "Fresh seafood on ice": ("Fresh chilled seafood", None),
+    "Chilled meat and dairy": ("Chilled meat and dairy", None),
+}
+
+
+def classify_warehouse_order(shipment, units, mission, *, authored):
+    """Refine newly generated orders after physical assortment and sizing."""
+    contents = shipment["contents"]
+    codes = set(shipment["shc"])
+    review, packaging, description = False, None, None
+    reference = dict(version=WAREHOUSE_CLASSIFICATION, contents=contents, handling=shipment["shc"])
+    if contents in ("Luxury goods", "Luxury leather goods") and codes == {"VAL"} and not authored:
+        codes = {"GEN"}
+        packaging = "Retail cartons"
+    if contents == "Industrial machinery" and codes == {"HEA"} and not authored and all(
+            u["pieces"] > 0 and not (u.get("indivisible") or u.get("verified_piece_dimensions_cm"))
+            and cargo_manifest.weight(u["weight_lbs"]) * Decimal("0.45359237") < HEAVY_PIECE_KG * u["pieces"]
+            for u in units):
+        # Generated source groups use proportional, equally weighted pieces.
+        codes = {"GEN"}
+    if (not authored and contents in LEGACY_REFRIGERANT_TEMPLATES
+            and not mission.get("commodity_profile") and "dry ice" not in (mission.get("cargo") or "").casefold()
+            and all((u.get("dg_entry") or {}).get("un") == "UN1845" for u in units)):
+        shipment["contents"], description = LEGACY_REFRIGERANT_TEMPLATES[contents]
+        packaging = "Refrigeration and packaging to be confirmed"
+        for unit in units:
+            unit.update(contents=shipment["contents"], dg=None, dg_entry=None)
+            unit["shc"] = [code for code in unit["shc"] if code != "ICE"]
+        codes -= {"ICE"}
+        codes.add("DGR")
+        review = True
+    profile = commodity_catalog.PROFILES.get(shipment.get("commodity_id"))
+    if profile and profile["temperature"] == "Product specific":
+        review = True
+    if contents == "Fresh produce" and not authored:
+        review = True
+    packaged_food = mission.get("commodity_profile") in {"specialty_food", "beverages"} and not authored
+    if not (review or packaging or packaged_food or codes != set(reference["handling"])):
+        return
+    if codes != set(reference["handling"]):
+        if not review:
+            for unit in units:
+                unit["shc"] = sorted(codes)
+        else:
+            for unit in units:
+                unit["shc"] = sorted(set(unit["shc"]) | {"DGR"})
+    shipment.update(shc=sorted(codes), handling=[HANDLING[c] for c in sorted(codes) if c in HANDLING],
+                    warehouse_classification=dict(reference, packaging=packaging, description=description,
+                                                  packaged_food=packaged_food))
+    if review:
+        shipment["temperature_review"] = True
+        shipment["handling"] = [instruction for instruction in shipment["handling"] if instruction not in (
+            HANDLING["PIL"], HANDLING["COL"], HANDLING["CRT"])] + [TEMPERATURE_REVIEW]
 
 
 def add(d, *, warehouse=False):
@@ -516,19 +580,25 @@ def enrich(d):
         intl = bool(octry and dctry and octry != dctry)
         rng = random.Random(f"{d.get('shipment_seed', d.get('release_no', ''))}|awb|{s['awb']}")
         profile = commodity_catalog.PROFILES.get(s.get("commodity_id")) if not s.get("transfer") else None
-        cargo_pack = (d.get("cargo_density") or {}).get("items", {}).get(s["contents"]) if not s.get("transfer") else None
+        evidence = s.get("warehouse_classification") or {}
+        reference_contents = evidence.get("contents", s["contents"])
+        cargo_pack = (d.get("cargo_density") or {}).get("items", {}).get(reference_contents) if not s.get("transfer") else None
         if profile and not cargo_pack:
             cargo_pack = commodity_catalog.pack(s["commodity_id"],
-                random.Random(f"{d.get('shipment_seed')}|pack|{s['contents']}"))
+                random.Random(f"{d.get('shipment_seed')}|pack|{reference_contents}"))
         if cargo_pack:
             hs, desc, pack, dens = (cargo_pack[key] for key in ("hs", "description", "packaging", "kg_m3"))
         else:
-            hs, desc, pack, dens = _goods(s["contents"])
+            hs, desc, pack, dens = _goods(reference_contents)
+        pack = evidence.get("packaging") or pack
+        if evidence.get("description"):
+            hs, desc = "", evidence["description"]
         kg = round(s["weight_lbs"] * 0.45359237, 1)
         big = bool({"BIG", "HEA"} & set(s.get("shc") or []))
         jitter = rng.uniform(0.9, 1.15)
         vol = round(s["weight_lbs"] * 0.45359237 / dens, 3) if cargo_pack else round(kg / dens * jitter, 3)
-        dims = _dims(rng, s["pieces"], vol, big, preserve_volume=bool(cargo_pack))
+        reference_big = bool({"BIG", "HEA"} & set(evidence.get("handling", s.get("shc") or ())))
+        dims = _dims(rng, s["pieces"], vol, reference_big, preserve_volume=bool(cargo_pack))
         # New quotes use the frozen pack cube. Rounded illustrative dimensions cannot shrink a consignment.
         if not cargo_pack:
             vol = round(sum(g["n"] * g["l"] * g["w"] * g["h"] for g in dims) / 1e6, 3)
@@ -570,6 +640,8 @@ def enrich(d):
             temp = profile["temperature"].upper()
         if s["service"] == "TEMP CONTROLLED FROZEN" or ("ICE" in (s.get("shc") or []) and temp == "AMBIENT"):
             temp = "FROZEN -20 C OR BELOW"
+        if s.get("temperature_review"):
+            temp = "PRODUCT-SPECIFIC REQUIREMENTS PENDING VERIFICATION"
         method = next(((m, why) for c, m, why in SCREEN if c in (s.get("shc") or [])), None)
         if not method:
             method = ("XRY", "X-RAY SCREENING") if not big else ("ETD", "EXPLOSIVE TRACE DETECTION (TOO LARGE FOR X-RAY)")

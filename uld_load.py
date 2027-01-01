@@ -11,7 +11,7 @@ import uld_transfer
 
 REFERENCE = json.loads(Path(__file__).with_name("data").joinpath("uld_configurations.json").read_text())
 VERSION = REFERENCE["catalogue_version"]
-HANDLING_POLICY_VERSION = "2026.12.1"
+HANDLING_POLICY_VERSION = "2027.01.1"
 # The replay can hold calibration and consolidation independent. Dispatch has one policy.
 MODES = ("baseline", "calibrated", "intra", "consolidated", "combined")
 mode = ContextVar("warehouse_packing", default="combined")
@@ -26,8 +26,20 @@ ORDINARY_CODES = LOOSE_CODES | {"AOG"}
 DG_REVIEW_CODES = DG_CODES | {"ELI", "ELM", "ICE", "CAO", "DGR"}
 SPECIAL_HANDLING_CODES = frozenset(("PER", "PIL", "COL", "CRT", "PEF", "PES", "EAT", "HEA", "BIG",
                                     "AVI", "HEG", "VAL", "HUM", "LHO", "WET", "FRA"))
+SPECIAL_REASONS = (
+    ("security", frozenset(("VAL",))),
+    ("temperature", frozenset(("COL", "CRT", "PIL", "PEF", "PES"))),
+    ("perishable_food", frozenset(("EAT", "PER"))),
+    ("heavy_piece", frozenset(("HEA",))),
+    ("oversized", frozenset(("BIG",))),
+    ("fragile", frozenset(("FRA",))),
+    ("controlled_handling", frozenset(("AVI", "HEG", "HUM", "LHO", "WET"))),
+)
 SEALED_PACKAGING = frozenset(("prebuilt", "sealed"))
-LOCKED_PACKAGING = SEALED_PACKAGING | {"equipment", "dedicated"}
+DEDICATED_PACKAGING = frozenset(("equipment", "dedicated"))
+LOCKED_PACKAGING = SEALED_PACKAGING | DEDICATED_PACKAGING
+KNOWN_PACKAGING = LOCKED_PACKAGING | {None, "repackable"}
+KNOWN_HANDLING = ORDINARY_CODES | SPECIAL_HANDLING_CODES | DG_REVIEW_CODES
 COMPARTMENT_LABELS = {
     "main_deck": "Main deck", "lower_hold": "Lower hold", "forward_hold": "Forward lower hold",
     "centre_hold": "Centre lower hold", "aft_hold": "Aft lower hold",
@@ -123,12 +135,20 @@ RESTRICTIONS = {
     "dangerous_goods": "Dangerous goods require separate handling and NOTOC review.",
     "special_handling": "Special-handling cargo requires its own position.",
     "unverified_handling": "The shipment’s handling classification needs verification.",
+    "security": "Declared valuable cargo requires protected handling.",
+    "temperature": "The recorded temperature handling lacks compatible shared-position evidence.",
+    "perishable_food": "Food or perishable handling lacks compatible shared-position evidence.",
+    "heavy_piece": "Heavy pieces require a dedicated load and restraint assessment.",
+    "oversized": "Outsize cargo requires an individual envelope and restraint assessment.",
+    "fragile": "Fragile handling requires a dedicated assessment.",
+    "controlled_handling": "Specialized cargo requires its own handling assessment.",
     "external_custody": "External custody or partner handoff requires a separate position.",
     "pilot_hold": "Freight held for a pilot requires a separate position.",
     "dimensions": "Verified piece dimensions require a dedicated fit check.",
     "indivisible": "Indivisible cargo requires its own position.",
     "unknown_packaging": "Repackable PAC warehouse packaging is unverified.",
     "unknown_volume": "A measured AWB cargo volume is required.",
+    "temperature_review": "Confirm the product temperature range, packaging and equipment before consolidating.",
     "retained": "Through cargo remains intact aboard during the technical stop.",
     "intact_transfer": "The warehouse transferred this built ULD intact.",
     "packing_policy": "This loading policy assigns separate positions.",
@@ -185,39 +205,61 @@ def buildup_evidence(item):
             or any(source.get("packaging_state") for source in data["unit_details"]))
 
 
+def packaged_food(data):
+    evidence = data.get("warehouse_classification")
+    return (isinstance(evidence, dict) and evidence.get("version") == "uld-01b4"
+            and evidence.get("packaged_food") is True and data.get("packaging_state") == "repackable")
+
+
 def restriction(item, source, codes=None):
+    return next(restriction_reasons(item, source, codes), None)
+
+
+def restriction_reasons(item, source, codes=None, *, detailed=False):
+    """Evaluate in equipment-handling order, with optional independent diagnostics."""
     data = item["data"]
-    packages = {source.get("packaging_state"), data.get("packaging_state")}
+    packages = {state if state is None or isinstance(state, str) else "unverified"
+                for state in (source.get("packaging_state"), data.get("packaging_state"))}
     booking_key = item.get("booking_key") or ""
     routing = item.get("routing") or {}
     if codes is None:
         codes = source_codes(item, source)
     if packages & SEALED_PACKAGING:
-        return "sealed"
+        yield "sealed"
     if (booking_key.startswith(("INTERLINE:", "ACMI:")) or data.get("interline") or data.get("acmi")
             or item.get("onward_partner") or routing.get("partner") or routing.get("classification") == "partner"):
-        return "external_custody"
+        yield "external_custody"
     if (source.get("dg_entry") or source.get("dg") or data.get("dg") or data.get("dg_entry")
             or codes & DG_CODES):
-        return "dangerous_goods"
-    if codes & DG_REVIEW_CODES or codes - (ORDINARY_CODES | SPECIAL_HANDLING_CODES):
-        return "unverified_handling"
-    if codes & SPECIAL_HANDLING_CODES:
-        return "special_handling"
-    if packages & LOCKED_PACKAGING or data.get("contract") or data.get("contract_id") or data.get("non_commercial"):
-        return "dedicated"
+        yield "dangerous_goods"
+    if (codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
+            or codes & {"ICE", "CAO"} and not (source.get("dg_entry") or data.get("dg_entry"))):
+        yield "unverified_handling"
+    special = codes & SPECIAL_HANDLING_CODES
+    if special == {"EAT"} and packaged_food(data):
+        special = None
+    if special:
+        if detailed:
+            yield from (reason for reason, group in SPECIAL_REASONS if special & group)
+        else:
+            yield "special_handling"
+    if packages & DEDICATED_PACKAGING or data.get("contract") or data.get("contract_id") or data.get("non_commercial"):
+        yield "dedicated"
+    if data.get("temperature_review") or source.get("temperature_review"):
+        yield "temperature_review"
     if source.get("verified_piece_dimensions_cm"):
-        return "dimensions"
+        yield "dimensions"
     if source.get("indivisible") or data.get("indivisible"):
-        return "indivisible"
+        yield "indivisible"
     if item.get("claimed_by_me"):
-        return "pilot_hold"
+        yield "pilot_hold"
     # Older native orders predate packaging_state and unified stock admission.
-    if packages - {None, "repackable"} or not (native_warehouse_order(item) or "repackable" in packages):
-        return "unknown_packaging"
-    if not (data.get("awb_doc") or {}).get("vol_m3"):
-        return "unknown_volume"
-    return None
+    if packages - KNOWN_PACKAGING or (
+            not packages & LOCKED_PACKAGING and not (native_warehouse_order(item) or "repackable" in packages)):
+        yield "unknown_packaging"
+    doc = data.get("awb_doc")
+    if not isinstance(doc, dict) or not doc.get("vol_m3"):
+        yield "unknown_volume"
 
 
 def consolidation_status(item):
@@ -230,10 +272,13 @@ def selection_handling(item, *, assess=True):
     codes = sorted(set().union(*(codes for _, codes in entries)))
     if not assess:
         return dict(shc=codes, consolidation=None)
-    reasons = [restriction(item, source, codes) for source, codes in entries]
-    restricted = sorted({RESTRICTIONS[reason] for reason in reasons if reason})
-    return dict(shc=codes, consolidation=dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons),
-                                               reasons=restricted))
+    groups = [tuple(restriction_reasons(item, source, codes, detailed=True)) for source, codes in entries]
+    reasons = list(dict.fromkeys(reason for group in groups for reason in group))
+    eligible = bool(groups) and not all(groups)
+    compatible_with = "Shelf-stable packaged food for the same unloading point." if eligible and packaged_food(item["data"]) else None
+    return dict(shc=codes, consolidation=dict(eligible=eligible, partial=bool(reasons) and eligible,
+                                               compatible_with=compatible_with,
+                                               reason_codes=reasons, reasons=[RESTRICTIONS[reason] for reason in reasons]))
 
 
 def shared_key(item, source, across_awbs, unload=None):
@@ -244,7 +289,8 @@ def _sharing_group(item, across_awbs, commercial_unload=None):
     # A mixed ULD must have one commercial breakdown point and custody mode.
     routing = item.get("routing") or {}
     unload = routing.get("unload_station") or commercial_unload
-    return (bool(item.get("truck")), unload, None if across_awbs else item["awb"])
+    group = (bool(item.get("truck")), unload, None if across_awbs else item["awb"])
+    return (*group, "packaged_food") if packaged_food(item["data"]) else group
 
 
 def open_space_allows(item, packing):
@@ -415,7 +461,6 @@ def consolidation_space(manifest, room_lbs, cube_limit):
         hold = limits[pos]["compartment"]
         weight = max(0, cargo_manifest.weight(p["gross_limit_lbs"]) - cargo_manifest.weight(loaded_weight(p)))
         cube = max(0, Decimal(str(p["volume_limit_m3"])) - Decimal(str(p["volume_m3"])))
-        physical = "weight_full" if not weight else "volume_full" if not cube else None
         policy = p.get("consolidation_restriction")
         if "consolidation_restriction" not in p:
             policy = "sealed" if p.get("protected_equipment") else "legacy_load"
@@ -423,12 +468,17 @@ def consolidation_space(manifest, room_lbs, cube_limit):
             policy = "retained"
         usable_weight = max(0, min(weight, holds[hold], payload_left))
         usable_cube = min(cube, cube_left)
-        blocked = physical or ("aircraft_weight" if not usable_weight else "aircraft_volume" if not usable_cube else None)
-        eligible = not (policy or blocked)
+        physical = [reason for reason, blocked in (
+            ("weight_full", not weight), ("volume_full", not cube),
+            ("aircraft_weight", holds[hold] <= 0 or not payload_left), ("aircraft_volume", not cube_left))
+            if blocked]
+        eligible = not (policy or physical)
         if eligible:
             shareable_lbs[hold] = shareable_lbs.get(hold, 0) + weight
             shareable_cube += cube
-        rows[pos] = dict(eligible=eligible, restriction=RESTRICTIONS.get(policy), limit=RESTRICTIONS.get(blocked),
+        rows[pos] = dict(eligible=eligible, restriction=RESTRICTIONS.get(policy),
+                         limit=RESTRICTIONS[physical[0]] if physical else None,
+                         capacity_reasons=[RESTRICTIONS[reason] for reason in physical],
                          usable_lbs=cargo_manifest.pounds(usable_weight) if eligible else 0,
                          usable_m3=cargo_manifest.pounds(usable_cube) if eligible else 0)
     compatible_lbs = sum((min(holds[hold], net) for hold, net in shareable_lbs.items()), Decimal(0))

@@ -30,6 +30,7 @@ import cargo_manifest
 import cargo_network
 import cargo_supply
 import cargo_tariffs
+import cargo_themes
 import commodity_catalog
 import companies
 import charter_customers
@@ -236,11 +237,14 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         pool = pool[:rng.choice((1, 1, 2))]
     transit_minutes = (order_transit_minutes(route, code, fleet, onward, distribution, final, payload_limit)
                        if revised_allocation and pool and admission else 0)
+    authored = admission and bool(cargo_themes.theme_key(route))
     for s in pool:
         units = [{**p, "dg_entry": next((g for g in d.get("dg") or [] if g.get("pos") == p.get("pos") and g.get("awb") == s["awb"]), None)}
                  for p in d.get("positions") or [] if p.get("awb") == s["awb"]]
         if not units:
             continue
+        if admission:
+            shipments.classify_warehouse_order(s, units, route, authored=authored)
         if customer:
             s["shipper"] = {**s["shipper"], "name": customer["name"]}
         if admission:

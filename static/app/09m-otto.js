@@ -118,6 +118,21 @@ function wireOttoTable(host, filters, reload) {
   if (size) size.onchange = () => { filters.size = size.value; filters.page = 1; reload(); };
 }
 
+function ottoOpportunityPage(snapshot, filters) {
+  if (!snapshot.opportunities) return snapshot;
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const direction = filters.dir === "desc" ? -1 : 1;
+  const rows = [...snapshot.opportunities].sort((a, b) => {
+    const key = filters.sort;
+    if (key === "freight_lbs" && (a[key] == null) !== (b[key] == null)) return a[key] == null ? 1 : -1;
+    return direction * compare(a[key] ?? 0, b[key] ?? 0) ||
+      compare(a.flight, b.flight) || compare(a.dep, b.dep) || compare(a.arr, b.arr) || compare(a.id, b.id);
+  });
+  const size = Number(filters.size) || snapshot.size;
+  const page = Math.min(Number(filters.page) || 1, Math.max(1, Math.ceil(rows.length / size)));
+  return {...snapshot, size, page, schedules:rows.slice((page - 1) * size, page * size)};
+}
+
 const ottoRevenueReasons = {
   sector_revenue: "Eligible shipment revenue for this sector.",
   prepaid_recovery: "Prepaid recovery. An earlier charge covers this freight.",
@@ -190,8 +205,6 @@ function ottoReviewLoad(r) {
       ...(r.loadsheet?.cargo_weights ? [["ULD tare", ottoPounds(r.loadsheet.cargo_weights.uld_tare_lbs)],
         ["Loaded payload", ottoPounds(r.loadsheet.cargo_weights.loaded_payload_lbs)]] : []),
       ["Maximum payload", ottoPounds(r.room_lbs)],
-      ["Payload utilization", r.room_lbs ? Math.round(100*(r.loadsheet?.cargo_weights?.loaded_payload_lbs ?? r.payload_lbs)/r.room_lbs) + "%" : "—"],
-      ...(r.available_volume_m3 ? [["Volume utilization", Math.round(100*r.volume_m3/r.available_volume_m3) + "%"]] : []),
       ["Fuel onboard", r.onboard_fuel_lbs == null ? r.fuel_reason || "Unavailable" : ottoPounds(r.onboard_fuel_lbs),
         r.onboard_fuel_lbs == null && !!r.fuel_reason],
       ["Estimated uplift", r.uplift_lbs == null ? "Unavailable" : ottoPounds(r.uplift_lbs)],
@@ -286,7 +299,8 @@ async function staffOtto() {
   const root = $("#staffBody");
   const active = () => root.isConnected && !$("#view-staff").hidden && S.staffTab === "otto";
   const state = {
-    tab: "active", active: {sort: "in_at", dir: "asc"}, dispatch: {ready: "1", freight: ""},
+    tab: "active", active: {sort: "in_at", dir: "asc"},
+    dispatch: {ready:"1", freight:"", sort:"freight_lbs", dir:"desc"},
     history: {sort: "completed_at", dir: "desc", period: "7"}
   };
   root.innerHTML = `<section class="panel staff-panel otto-workspace">
@@ -307,6 +321,9 @@ async function staffOtto() {
   let dispatchMode = query.get("tab") === "positioning" ? "positioning" : "scheduled";
   let positioningSelection = {origin:query.get("origin"), registration:query.get("registration")};
   let updatePriorities;
+  const opportunityLifetime = 30000;
+  const fresh = entry => entry && Date.now() - entry.at < opportunityLifetime;
+  let opportunitySnapshot, scheduledOrigins;
   function startFleetDispatch(origin, registration = "") {
     positioningSelection = {origin, registration};
     dispatchMode = "positioning";
@@ -337,6 +354,7 @@ async function staffOtto() {
   const dispatchTab = root.querySelector('[data-tab="dispatch"]');
   const nextDispatch = root.querySelector("[data-next-dispatch]");
   async function finishDispatch(result) {
+    opportunitySnapshot = scheduledOrigins = null;
     await selectTab("active");
     if (active()) {
       feedback.textContent = result?.queue_id
@@ -723,13 +741,26 @@ async function staffOtto() {
   async function searchRoutes() {
     const filters = state.dispatch;
     const attempt = ++version;
-    const host = work.querySelector("[data-routes]");
+    const host = work.querySelector("[data-routes]"), status = work.querySelector("[data-route-status]");
     if (!filters.dep || !host) return;
-    host.innerHTML = '<p role="status">Loading scheduled flights…</p>';
+    const key = JSON.stringify([data.network, filters.dep, filters.date, filters.freight, filters.freight_scope]);
+    if (opportunitySnapshot?.key !== key) opportunitySnapshot = null;
+    const reusable = fresh(opportunitySnapshot) && opportunitySnapshot.key === key;
+    status.textContent = reusable ? "" : `Calculating opportunities from ${filters.dep}…`;
+    delete status.dataset.refreshAfter;
+    if (!reusable) host.replaceChildren();
+    host.setAttribute("aria-busy", String(!reusable));
     try {
-      const results = await api(OTTO_API + "/schedules?" + new URLSearchParams(filters));
-      if (!active() || attempt !== version) return;
-      const area = work.querySelector("[data-routes]");
+      const snapshot = reusable ? opportunitySnapshot.data : await api(OTTO_API + "/schedules?" +
+        new URLSearchParams({...filters, opportunities:"1"}));
+      if (!active() || attempt !== version || !host.isConnected) return;
+      if (!reusable) opportunitySnapshot = snapshot.opportunities ? {key, data:snapshot, at:Date.now()} : null;
+      const results = ottoOpportunityPage(snapshot, filters);
+      filters.page = results.page;
+      const area = host;
+      area.setAttribute("aria-busy", "false");
+      status.textContent = `${fmt(results.total)} matching flights from ${filters.dep} · Snapshot at ${stamp(results.calculated_at)}`;
+      status.dataset.refreshAfter = (opportunitySnapshot?.at || Date.now()) + opportunityLifetime;
       const origin = results.origin;
       const dated = data.network === "soc";
       area.innerHTML = `${origin ? `<div class="cargo-summary">
@@ -739,16 +770,19 @@ async function staffOtto() {
         <div><span>Matching flights</span><strong>${fmt(results.total)}</strong></div></div>` : ""}
         <p class="muted">${dated ? "Dated scheduled departures." : "Legacy reusable routes."}
           Candidate loads can share AWBs. Review aircraft fit, consolidation and the final cargo selection when planning.</p>
-        <div class="table-wrap" tabindex="0" aria-label="Scheduled flight results"><table class="staff-table otto-table ops-table"><thead><tr>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Scheduled flight results"><table class="staff-table otto-table ops-table"><thead><tr>
         ${ottoHeader("flight","Flight",filters)}${ottoHeader("arr",origin ? "Destination" : "Route",filters)}
         ${dated ? ottoHeader("out","Departure UTC",filters) : ""}${ottoHeader("block_min","Block",filters)}
         ${ottoHeader("aircraft_count","Ready tails",filters)}${ottoHeader("freight_lbs","Route-compatible",filters)}
         <th scope="col">Action</th></tr></thead><tbody>
-        ${results.schedules.map((r,i) => `<tr><td><b>${esc(r.flight)}</b><small>Scheduled · ${esc(r.types.join(", ") || "Flexible equipment")}</small>
-          <small>Eligible here · ${esc(r.eligible_types.join(", ") || "None")}</small></td>
-          <td>${origin ? "" : esc(r.dep) + " → "}${esc(r.arr)}</td>
-          ${dated ? `<td>${r.out ? stamp(r.out) : "Selectable"}</td>` : ""}<td>${aviation.block(r.block_min)}</td><td>${r.aircraft_count}</td>
-          <td>${ottoPounds(r.freight_lbs)}<details class="ops-details"><summary>Freight detail</summary>
+        ${results.schedules.map((r,i) => `<tr><td><b>${esc(r.flight)}</b></td>
+          <td><b>${esc(r.arr)}</b>${r.destination_name ? `<small>${esc(r.destination_name)}</small>` : ""}</td>
+          ${dated ? `<td>${r.out ? stamp(r.out) : "Selectable"}</td>` : ""}<td>${aviation.block(r.block_min)}</td>
+          <td><b>${r.aircraft_count}</b><small>${esc(r.eligible_types.join(", ") || "None")}</small>
+            <details class="ops-details"><summary>Scheduled types</summary><small>${esc(r.types.join(", ") || "Flexible equipment")}</small></details></td>
+          <td><strong>${r.freight_lbs == null ? "Unavailable" : ottoPounds(r.freight_lbs)}</strong>
+            ${r.freight_lbs != null && results.max_freight_lbs > 0 ? `<meter class="otto-freight-meter" min="0" max="${results.max_freight_lbs}" value="${r.freight_lbs}" aria-label="Route-compatible freight relative to the largest matching opportunity" aria-valuetext="${ottoPounds(r.freight_lbs)} of ${ottoPounds(results.max_freight_lbs)}"></meter>` : ""}
+            <details class="ops-details"><summary>Freight detail</summary>
             ${origin ? "" : `<small>Available at ${esc(r.dep)} · ${ottoPounds(r.station_freight_lbs)}</small>`}
             <small>Consolidation estimate · ${ottoPounds(r.consolidation_lbs)}</small></details></td>
           <td><button type="button" class="btn ghost small" data-route="${i}">Plan Flight</button></td></tr>`).join("") ||
@@ -757,7 +791,12 @@ async function staffOtto() {
       area.querySelectorAll("[data-route]").forEach(button => button.onclick = () =>
         prepareRoute(results.schedules[Number(button.dataset.route)], results.network));
       wireOttoTable(area, filters, searchRoutes);
-    } catch (error) { if (attempt === version) viewError(error); }
+    } catch (error) {
+      if (active() && attempt === version && host.isConnected) {
+        host.setAttribute("aria-busy", "false");
+        status.textContent = error.message;
+      }
+    }
   }
 
   async function showSearch() {
@@ -804,18 +843,17 @@ async function staffOtto() {
     wireDispatchMode();
     let fleet;
     try {
-      fleet = await api(OTTO_API + "/options?origins=scheduled");
+      if (fresh(scheduledOrigins) && scheduledOrigins.network === data.network) fleet = scheduledOrigins.data;
+      else {
+        fleet = await api(OTTO_API + "/options?origins=scheduled");
+        if (active() && attempt === version) scheduledOrigins = {network:data.network, data:fleet, at:Date.now()};
+      }
     } catch (error) {
       if (active() && attempt === version) viewError(error);
       return;
     }
     if (!active() || attempt !== version) return;
     const filters = state.dispatch;
-    if (!filters.sort || filters.network !== data.network) {
-      filters.sort = data.network === "legacy" ? "flight" : "out";
-      filters.dir = "asc";
-      filters.network = data.network;
-    }
     const lostOrigin = filters.dep && !fleet.origins.some(row => row.icao === filters.dep);
     if (lostOrigin) { delete filters.dep; filters.page = 1; }
     work.innerHTML = modePicker() + `<form class="staff-filters otto-dispatch-filters">
@@ -824,20 +862,30 @@ async function staffOtto() {
       <label class="otto-check"><input type="checkbox" name="freight" value="1" ${filters.freight ? "checked" : ""}> Eligible transfer freight only</label>
       <label>Freight scope <select name="freight_scope"><option value="route">Route-compatible freight</option>
         <option value="all" ${filters.freight_scope === "all" ? "selected" : ""}>All station freight</option></select></label></form>
-      <p class="muted" data-origin-summary></p><div data-routes></div>`;
+      <p class="muted" data-origin-summary></p><div class="otto-operations-tools">
+        <p class="muted" data-route-status role="status"></p>
+        <button type="button" class="btn ghost small" data-route-refresh>Refresh opportunities</button>
+      </div><div data-routes></div>`;
     wireDispatchMode();
     const search = work.querySelector("form"), fields = search.elements;
     const summary = work.querySelector("[data-origin-summary]"), area = work.querySelector("[data-routes]");
+    const refreshRoutes = work.querySelector("[data-route-refresh]");
+    refreshRoutes.disabled = !filters.dep;
+    refreshRoutes.onclick = () => {
+      opportunitySnapshot = scheduledOrigins = null;
+      showSearch();
+    };
     function updateOrigin(code) {
       const ready = fleet.aircraft.filter(frame => frame.location === code);
-      summary.textContent = code ? ready.map(frame => `${frame.reg} (${frame.type})`).join(" · ") : "";
+      summary.textContent = code ? `${code} · ${fmt(ready.length)} potentially dispatchable aircraft` : "";
+      refreshRoutes.disabled = !code;
       if (code) searchRoutes();
     }
     const confirmOrigin = ottoAirport(fields.dep, "Origin airport", query => query ?
       ottoAirportMatches(fleet.origins, query) : fleet.origins, code => {
         filters.dep = code || "";
         filters.page = 1;
-        if (!code) { ++version; area.replaceChildren(); }
+        if (!code) { ++version; opportunitySnapshot = null; area.replaceChildren(); work.querySelector("[data-route-status]").textContent = ""; }
         updateOrigin(code);
       }, {showAll:true, labelFor:station => `${fleetAirportName(station, station.icao, true)} — ${station.available} ready aircraft`});
     function applyFilters() {
@@ -892,11 +940,11 @@ async function staffOtto() {
       }
       if (!active() || attempt !== version) return;
       work.innerHTML = `<form class="staff-form otto-release otto-dispatch-grid"><div class="otto-dispatch-body">
-        <div class="staff-page-bar otto-configuration-head"><div><p class="muted">${esc(ottoNetwork(network))} · ${esc(choices.flight)}</p>
-          <h3>${esc(source.dep)} → ${esc(source.arr)}</h3></div><button type="button" class="btn ghost small" data-back>Back to scheduled flights</button></div>
+        <div class="staff-page-bar otto-configuration-head"><div>
+          <h3>${esc(choices.flight)} · ${esc(source.dep)} → ${esc(source.arr)}</h3><p class="muted" data-planned-aircraft></p>
+          </div><button type="button" class="btn ghost small" data-back>Back to scheduled flights</button></div>
         <div class="otto-config-grid">
-          ${choices.scheduled_out ? `<p class="otto-published-time"><b>Published UTC</b><br>
-              ${stamp(choices.scheduled_out)} → ${stamp(choices.scheduled_in)}</p>`
+          ${choices.scheduled_out ? ""
             : `<label class="field">Departure
                 <select name="departure_mode" aria-label="Departure"><option value="now">Depart now</option><option value="later">Schedule departure</option></select></label>
                 <label class="field" hidden>Scheduled departure (UTC)<input name="departure" type="datetime-local"></label>`}
@@ -918,13 +966,13 @@ async function staffOtto() {
           <label class="field" data-fallback><input name="allow_estimated" type="checkbox" checked> Allow PAC Estimated fallback</label>
         </div>
         <dl class="otto-airport-times" data-airport-times></dl>
-        ${ottoWarehouseSpace(choices.warehouses)}
+        <details class="ops-details" data-flight-planning><summary>Flight Planning Details</summary>
+          <div data-planning-details></div>${ottoWarehouseSpace(choices.warehouses)}</details>
         ${choices.aircraft_issue ? `<p class="notice">${esc(choices.aircraft_issue)}</p>` : ""}
         <p role="status" data-plan></p>
         <div data-range-advisory></div>
         <div data-positioning hidden><label class="otto-check"><input type="checkbox" name="confirm_empty">
           Confirm empty positioning with zero cargo</label></div>
-        <aside class="otto-release-summary" data-release-summary></aside>
         <section class="otto-loading" aria-label="Cargo loading">
           ${dispatchLoadSummary()}
           <div class="ls-tabs" role="tablist" aria-label="Cargo loading views">
@@ -1055,7 +1103,7 @@ async function staffOtto() {
           if (queuedLoad) { queuedLoad = false; runLoad(); }
         }
       }
-      const summaryHost = form.querySelector("[data-release-summary]");
+      const planningDetails = form.querySelector("[data-planning-details]");
       const stickyLoad = form.querySelector("[data-dispatch-load-summary]");
       const rangeAdvisory = form.querySelector("[data-range-advisory]");
       const airportTimes = form.querySelector("[data-airport-times]");
@@ -1116,7 +1164,7 @@ async function staffOtto() {
           button.disabled = !ready || (button.dataset.import === "generated" && !generatedId);
         });
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error;
-        preview.disabled = !ready || !usable || committing || allocating || ["invalid", "pending", "stale"].includes(loadState) || (!!zoneConfirmation && !form.elements.zone_ack.checked);
+        preview.disabled = !ready || !usable || committing || allocating || loadState !== "valid" || (!!zoneConfirmation && !form.elements.zone_ack.checked);
         const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
         sb.querySelector("[data-create-routing]").hidden = !committedPlan || !frame;
         const inputPlan = method() === "simbrief" ? committedPlan?.plan : plan;
@@ -1127,23 +1175,20 @@ async function staffOtto() {
         const totals = picker.measure(), currentLoad = loadState === "valid" && !allocating ? packed : null;
         const aircraft = frame ? `${frame.reg} · ${frame.type}` : "Choose aircraft";
         const route = `${source.dep} → ${source.arr}`;
+        form.querySelector("[data-planned-aircraft]").textContent = frame ? aircraft : "";
+        const capacity = currentLoad ? ottoLoadCapacity(currentLoad) : null;
         renderDispatchLoadSummary(stickyLoad, {
           aircraft, route, selected:totals.count,
-          state:allocating || loadState === "pending" ? "calculating" : loadState || "awaiting",
-          totals:currentLoad?.totals, room:currentLoad?.room_lbs, cube:currentLoad?.volume_m3,
+          state:allocating || loadState === "pending" ? "calculating" :
+            choices.aircraft.length ? loadState || "awaiting" : "unavailable",
+          totals:currentLoad?.totals, room:currentLoad?.room_lbs ?? loadError?.data?.loading?.room_lbs ?? inputPlan?.room_lbs,
+          cube:currentLoad?.volume_m3,
           volume:currentLoad?.available_volume_m3, deck:currentLoad?.deck, positions:currentLoad?.positions,
-          consolidation:currentLoad?.consolidation, retained:currentLoad?.retained_buildup
+          consolidation:currentLoad?.consolidation, retained:currentLoad?.retained_buildup,
+          constraint:!allocating && (loadError?.message || capacity?.constraint)
         });
-        readiness.textContent = `${fmt(totals.count)} selected AWBs · ${ottoPounds(totals.pounds)} · ${preview.disabled ? "Awaiting required release inputs" : "Ready for review"}`;
-        ottoReleaseSummary(summaryHost, {
-          route, aircraft:frame ? aircraft : null,
-          eligible:picker.eligible, count:totals.count, pounds:totals.pounds,
-          room:currentLoad?.room_lbs ?? loadError?.data?.loading?.room_lbs ?? inputPlan?.room_lbs,
-          load:currentLoad, loadState:allocating ? "pending" : loadState, loadError,
-          fuel:quote?.fuel?.block ?? inputPlan?.fuel?.block, fob:quote?.onboard_fuel_lbs ?? inputPlan?.onboard_fuel_lbs,
-          uplift:quote?.uplift_lbs ?? inputPlan?.uplift_lbs, block:quote?.block_min ?? inputPlan?.block_min,
-          arrival:times().arrival, review:quote, stale:staleQuote
-        });
+        readiness.textContent = preview.disabled ? "Awaiting required release inputs" : "Ready for review";
+        ottoFlightPlanningDetails(planningDetails, {plan:inputPlan, capacity, review:quote, stale:staleQuote});
       }
       let allocating = false;
       const automatic = choices.unified_persistent_cargo ? document.createElement("button") : null;
@@ -1153,7 +1198,7 @@ async function staffOtto() {
         automatic.dataset.autoCargo = "";
         automatic.textContent = "Allocate automatically";
         automatic.disabled = true;
-        cargo.querySelector("h4").after(automatic);
+        cargo.querySelector(".otto-cargo-heading").append(automatic);
       }
       if (automatic) automatic.onclick = async () => {
         const snapshot = edit, input = releaseInput();
@@ -1352,11 +1397,13 @@ async function staffOtto() {
         picker.setSelection(proposal.cargo_ids);
         const reviewEdit = edit;
         await planTail();
-        if (form.isConnected && edit === reviewEdit && !preview.disabled) {
-          form.requestSubmit(preview);
-        } else if (form.isConnected && edit === reviewEdit) {
+        if (form.isConnected && edit === reviewEdit) {
           queueLoad();
-          selection();
+          if (loadState === "pending") {
+            clearTimeout(loadTimer);
+            await runLoad();
+          }
+          if (form.isConnected && edit === reviewEdit && !preview.disabled) form.requestSubmit(preview);
         }
       }
     } catch (error) { if (attempt === version) viewError(error); }
@@ -1406,7 +1453,10 @@ async function staffOtto() {
     if (dialog.open) dialog.close();
     return refresh();
   }
-  root.querySelector("[data-refresh]").onclick = refresh;
+  root.querySelector("[data-refresh]").onclick = () => {
+    opportunitySnapshot = scheduledOrigins = null;
+    return refresh();
+  };
   buttonList.forEach(button => button.onclick = () => selectTab(button.dataset.tab));
   let lastPoll = Date.now(), airportMinute;
   const timer = setInterval(() => {
@@ -1416,6 +1466,13 @@ async function staffOtto() {
     if (state.tab === "dispatch" && !document.hidden && airportMinute !== minute) {
       airportMinute = minute;
       updateAirportClock();
+    }
+    if (state.tab === "dispatch" && !document.hidden) {
+      const status = work.querySelector("[data-route-status][data-refresh-after]");
+      if (status && Date.now() >= Number(status.dataset.refreshAfter)) {
+        delete status.dataset.refreshAfter;
+        status.textContent += " · Refresh to check current availability";
+      }
     }
     if (state.tab === "active" && !document.hidden && !dialog.open && Date.now()-lastPoll >= 20000) {
       lastPoll = Date.now();

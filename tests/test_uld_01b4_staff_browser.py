@@ -1,0 +1,141 @@
+"""Geometry checks over the live Staff registry with an isolated local service."""
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+from threading import Thread
+import time
+
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+from otto_fixtures import policy, stock
+from test_staff_schedules import PASSWORD
+from test_otto_loadsheet import enable_unified_cargo
+
+VIEWPORTS = ((2560, 1440), (1920, 1080), (1440, 900), (1280, 720), (1024, 768), (768, 1024), (390, 844))
+GEOMETRY = """() => {
+  const rect = selector => document.querySelector(selector).getBoundingClientRect();
+  return {breadcrumb:rect('.staff-breadcrumb').top, heading:rect('.staff-heading h1').top,
+    workspace:rect('.staff-workspace').top, body:rect('#staffBody').top,
+    overflow:document.documentElement.scrollWidth-innerWidth};
+}"""
+
+
+def measure(page):
+    page.evaluate("window.scrollTo(0, 0)")
+    before = page.evaluate(GEOMETRY)
+    toggle = page.get_by_role("button", name="Staff navigation")
+    toggle.click()
+    after = page.evaluate(GEOMETRY)
+    toggle.click()
+    return {**after, "heading_delta":round(after["heading"]-before["heading"], 2),
+            "breadcrumb_delta":round(after["breadcrumb"]-before["breadcrumb"], 2)}
+
+
+def geometry_ok(result):
+    return (abs(result["heading_delta"]) < 2 and abs(result["breadcrumb_delta"]) < 2 and
+            result["workspace"] <= result["breadcrumb"] <= result["heading"] <= result["body"])
+
+
+def run():
+    import app
+
+    client = app.app.test_client()
+    assert client.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+    enable_unified_cargo(client)
+    policy(client, True, 4)
+    stock(app, 1, now=time.time(), origin="PHNL", destination="KLAX", aircraft="B77F")
+
+    with closing(app.db()) as con:
+        before = con.execute("SELECT COUNT(*), COUNT(reserved_booking_key) FROM cargo_shipments").fetchone()
+    server = make_server("127.0.0.1", 0, app.app, threaded=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    evidence = os.environ.get("PAC_ULD01B4_EVIDENCE")
+    records = []
+    try:
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            with browser.new_context(base_url=url, viewport={"width":1440, "height":900}) as context:
+                context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+                context.add_init_script("localStorage.setItem('pac-consent','1')")
+                assert context.request.post("/api/auth/login", data={"pilot_id":"PAC0001", "password":PASSWORD}).ok
+                page = context.new_page()
+                page.goto("/#staff/otto")
+                expect(page.get_by_role("heading", name="Otto Operations")).to_be_visible(timeout=20000)
+                registry = page.evaluate("""() => staffWorkspaceEntries().map(e => ({
+                    id:e.id, section:STAFF_GROUPS[e.group], page:e.label, route:e.target ? '#'+e.target : staffLocation(e.id),
+                    accessible:e.visible(), external:!!e.target
+                }))""")
+                for entry in registry:
+                    if not entry["accessible"] or entry["external"]:
+                        records.append({**entry, "role":"owner", "functional":"not exercised",
+                                        "limitation":"Role-scoped standalone workspace" if entry["external"] else "Feature or role unavailable"})
+                        continue
+                    page.evaluate("(route) => {location.hash = route}", entry["route"])
+                    expect(page.locator(".staff-breadcrumb [aria-current=page]")).to_have_text(entry["page"])
+                    expect(page.locator(".staff-heading h1")).to_be_visible()
+                    for design in ("loadsheet", "classic"):
+                        page.evaluate("(design) => document.documentElement.dataset.design = design", design)
+                        for width, height in VIEWPORTS:
+                            page.set_viewport_size({"width":width, "height":height})
+                            result = measure(page)
+                            records.append({**entry, "role":"owner", "design":design, "viewport":[width,height],
+                                            "correction":"Shared desktop row sizing and compact navigation",
+                                            "functional":"registry navigation verified",
+                                            "alignment":"pass" if geometry_ok(result) else "fail",
+                                            "overflow_px":result["overflow"], "geometry":result})
+                page.set_viewport_size({"width":1440, "height":900})
+                page.evaluate("document.documentElement.dataset.design = 'loadsheet'")
+                page.evaluate("location.hash = '#staff/otto'")
+                expect(page.get_by_role("heading", name="Otto Operations")).to_be_visible()
+                expect(page.locator("[data-operational-table]")).to_be_visible()
+                for count in (0, 1, 3, 60):
+                    page.evaluate("""count => {
+                      const work = document.querySelector('[data-work]');
+                      work.querySelector('[data-geometry-fixture]')?.remove();
+                      const fixture = document.createElement('table');
+                      fixture.dataset.geometryFixture = '';
+                      for (let i=0;i<count;i++) fixture.insertRow().insertCell().textContent = 'Synthetic operation';
+                      work.append(fixture);
+                    }""", count)
+                    assert geometry_ok(measure(page)), count
+                page.get_by_role("button", name="Dispatch Flight").click()
+                station = page.get_by_role("combobox", name="Origin airport")
+                station.fill("PHNL")
+                search = "/api/staff/otto/schedules?"
+                requests = []
+                page.on("request", lambda r: requests.append(r.url) if search in r.url else None)
+                page.get_by_role("option").filter(has_text="PHNL —").click()
+                board = page.get_by_role("region", name="Scheduled flight results")
+                expect(board.locator('[aria-sort="descending"]')).to_contain_text("Route-compatible")
+                assert len(requests) == 1
+                board.get_by_role("button", name="Flight", exact=True).click()
+                expect(board.locator('[aria-sort="ascending"]')).to_contain_text("Flight")
+                assert len(requests) == 1
+                if evidence:
+                    page.screenshot(path=str(Path(evidence) / "otto-opportunities-phnl.png"))
+                action = board.get_by_role("button", name="Plan Flight").first
+                with page.expect_response(lambda response: "/options?" in response.url and "source_id" in response.url):
+                    action.click()
+                page.get_by_role("button", name="Back to scheduled flights").click()
+                expect(board.locator('[aria-sort="ascending"]')).to_contain_text("Flight")
+                assert len(requests) == 1
+                page.get_by_role("button", name="Refresh opportunities").click()
+                expect(board.locator('[aria-sort="ascending"]')).to_contain_text("Flight")
+                assert len(requests) == 2
+    finally:
+        if evidence:
+            Path(evidence, "staff-layout.json").write_text(json.dumps(records, indent=2) + "\n")
+        server.shutdown()
+        thread.join()
+    failures = [row for row in records if row.get("alignment") == "fail"]
+    assert not failures, failures[:6]
+    with closing(app.db()) as con:
+        assert tuple(con.execute("SELECT COUNT(*), COUNT(reserved_booking_key) FROM cargo_shipments").fetchone()) == tuple(before)
+    print(f"ok {len(records)} recorded Staff layout and access combinations")
+
+
+if __name__ == "__main__":
+    run()

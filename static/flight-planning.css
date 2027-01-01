@@ -368,6 +368,9 @@ html:not([data-design="loadsheet"]) .stat-band { width: calc(100vw - var(--sbw, 
 
 /* Shared position diagram in Otto Staff dispatch. */
 .otto-loading, .otto-load-frozen { min-width: 0; }
+.otto-freight-meter { display: block; width: min(100%, 7rem); height: .7rem; }
+[data-route-status] { min-block-size: 1.4em; margin-block: .3rem; }
+[data-flight-planning] > summary { font-weight: 600; }
 .otto-loading [data-load-status] { margin: .65rem 0; }
 .otto-load-deck { margin-block: .75rem; }
 .otto-load-deck .ls-deck-scroll { min-width: max-content; padding: .65rem; display: grid; gap: .65rem; }

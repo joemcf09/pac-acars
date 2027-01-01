@@ -810,6 +810,13 @@ async function renderCargoIntegrity(panel) {
       <a class="btn ghost small" data-integrity-export>Export findings CSV</a>
     </div>
     <p role="status" data-integrity-status></p>
+    <details data-classification-review hidden><summary>Historical handling review by station</summary>
+      <form class="staff-filters">
+        <label>Station ICAO <input name="station" maxlength="4" pattern="[A-Za-z0-9]{4}" required></label>
+        <button class="btn small">Review handling evidence</button>
+      </form>
+      <p role="status" data-classification-status></p><div data-classification-results></div>
+    </details>
     <div data-integrity-results></div>
     <div data-integrity-repair></div>
     <div data-integrity-bulk></div>
@@ -822,6 +829,40 @@ async function renderCargoIntegrity(panel) {
   const form = get("[data-integrity-filters]"), scan = get("[data-integrity-scan]");
   const previous = get("[data-integrity-prev]"), next = get("[data-integrity-next]");
   const status = get("[data-integrity-status]");
+  const classification = get("[data-classification-review]");
+  const stationForm = classification.querySelector("form");
+  const classificationStatus = get("[data-classification-status]"), classificationResults = get("[data-classification-results]");
+  let classificationRequest = 0;
+  async function loadClassification(station, page = 1) {
+    const requested = ++classificationRequest;
+    classificationStatus.textContent = `Reading retained evidence at ${station}…`;
+    classificationResults.replaceChildren();
+    try {
+      const result = await api(endpoint + "/classification?" + new URLSearchParams({station, page}));
+      if (!section.isConnected || requested !== classificationRequest) return;
+      classificationStatus.textContent = `${result.station} · ${fmt(result.awbs)} potentially affected AWBs · ${cargoLb(result.pounds)}`;
+      classificationResults.innerHTML = cargoTable(
+        ["Profile", "Recorded handling", "Packaging", "Custody", "Restriction evidence", "AWBs / weight", "Disposition"],
+        result.rows.map(row => [
+          esc(`${row.profile} · ${row.version}`), esc(row.codes.join(", ") || "Unrecorded"), esc(row.packaging.join(", ")),
+          esc(row.custody), esc([row.evidence, ...row.reasons].join(" · ")),
+          `${fmt(row.awbs)} · ${cargoLb(row.pounds)}`, esc(row.disposition)
+        ])) + (result.pages > 1 ? `<div class="staff-table-pages">
+        <button type="button" class="btn ghost small" data-classification-page="${result.page - 1}" ${result.page === 1 ? "disabled" : ""}>Previous</button>
+        <span>Page ${result.page} of ${result.pages}</span>
+        <button type="button" class="btn ghost small" data-classification-page="${result.page + 1}" ${result.page === result.pages ? "disabled" : ""}>Next</button>
+      </div>` : "");
+      classificationResults.querySelectorAll("[data-classification-page]").forEach(button => {
+        button.onclick = () => loadClassification(station, Number(button.dataset.classificationPage));
+      });
+    } catch (error) {
+      if (section.isConnected && requested === classificationRequest) classificationStatus.textContent = error.message;
+    }
+  }
+  stationForm.onsubmit = event => {
+    event.preventDefault();
+    loadClassification(stationForm.elements.station.value.toUpperCase());
+  };
   let page = 1, confirmation, filters = new URLSearchParams(), revision = 0;
   let bulk;
   const picked = new Set();
@@ -832,6 +873,7 @@ async function renderCargoIntegrity(panel) {
       if (!section.isConnected || requestRevision !== revision) return;
       confirmation = data.confirmation;
       scan.disabled = !confirmation;
+      classification.hidden = !confirmation;
       const summary = data.summary;
       get("[data-integrity-summary]").textContent = summary
         ? `Last completed audit ${cargoClock(summary.completed_at)} · ${fmt(summary.examined)} AWBs examined · ${fmt(summary.affected)} affected`

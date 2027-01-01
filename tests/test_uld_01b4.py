@@ -1,0 +1,95 @@
+"""Prospective classification, independent restrictions and retained inventory."""
+from contextlib import closing
+from copy import deepcopy
+
+import pytest
+
+import cargo_integrity_api
+import shipments
+import uld_load
+from tools.rjaa_uld_comparison import consignment, store_fixture
+from tools.uld_packing_comparison import manifest
+
+
+def classify(item, **mission):
+    data = item["data"]
+    shipments.classify_warehouse_order(data, data["unit_details"], mission, authored=False)
+    item["handling"] = list(data["shc"])
+
+
+@pytest.mark.parametrize(("weight", "pieces", "expected"), [
+    (330.69, 1, ["GEN"]), (330.70, 1, ["HEA"]), (4000, 20, ["GEN"]), (4000, 10, ["HEA"]),
+])
+def test_machinery_uses_modeled_piece_weight(weight, pieces, expected):
+    item = consignment(1, "Industrial machinery", weight, 3, shc=("HEA",), pieces=pieces)
+    frozen = deepcopy(item["data"]["awb_doc"])
+    classify(item)
+    assert item["data"]["shc"] == expected
+    assert item["data"]["awb_doc"] == frozen
+    assert item["data"]["unit_details"][0]["weight_lbs"] == weight
+
+
+def test_refrigerant_template_only_changes_prospective_records():
+    original = consignment(1, "Pharmaceuticals, +2/+8 °C active containers", 560, 2,
+                           shc=("COL", "PIL"), dg="ice", pieces=5)
+    corrected = deepcopy(original)
+    classify(corrected, cargo="Pharmaceuticals")
+    assert corrected["data"]["contents"] == "Pharmaceuticals"
+    assert corrected["data"]["temperature_review"]
+    assert corrected["data"]["shc"] == ["COL", "DGR", "PIL"]
+    assert corrected["data"]["unit_details"][0]["dg_entry"] is None
+    assert set(uld_load.consolidation_status(corrected)["reason_codes"]) == {
+        "unverified_handling", "temperature", "temperature_review"
+    }
+    assert original["data"]["unit_details"][0]["dg_entry"]["un"] == "UN1845"
+    frozen = deepcopy(original)
+    classify(original, cargo="Pharmaceuticals with dry ice")
+    assert original == frozen
+
+
+def test_dedicated_equipment_and_independent_reasons_remain_protected():
+    item = consignment(1, "Verified heavy secured cargo", 650, 2, shc=("VAL", "HEA", "BIG"), dg="ice",
+                       packaging="sealed", verified=[[120, 90, 95]])
+    item["booking_key"] = "INTERLINE:fixture"
+    item["data"]["unit_details"][0]["indivisible"] = True
+    item["claimed_by_me"] = True
+    result = uld_load.consolidation_status(item)
+    assert not result["eligible"]
+    assert set(result["reason_codes"]) == {
+        "sealed", "external_custody", "dangerous_goods", "security", "heavy_piece",
+        "oversized", "dimensions", "indivisible", "pilot_hold"
+    }
+    assert uld_load.restriction(item, item["data"]["unit_details"][0]) == "sealed"
+
+
+def test_packaged_food_requires_evidence_and_a_matching_unload():
+    foods = [consignment(index, "Specialty packaged foods", 500, 1, shc=("EAT",)) for index in range(3)]
+    for item in foods:
+        classify(item, commodity_profile="specialty_food")
+    first, second, different_unload = foods
+    different_unload["routing"] = {"unload_station": "KCVG"}
+    ordinary = consignment(4, "Ordinary freight", 500, 1)
+    historical = consignment(5, "Specialty packaged foods", 500, 1, shc=("EAT",))
+    sheet = manifest([*foods, ordinary, historical], code="B77F")
+    awbs_per_unit = [{allocation["awb"] for allocation in unit["allocations"]} for unit in sheet["positions"]]
+    assert {first["awb"], second["awb"]} in awbs_per_unit
+    assert all({item["awb"]} in awbs_per_unit for item in (different_unload, ordinary, historical))
+    assert not uld_load.consolidation_status(historical)["eligible"]
+
+
+def test_historical_classification_review_is_read_only():
+    import app
+
+    old = consignment(1, "Luxury goods", 550, 3, shc=("VAL",))
+    new = consignment(2, "Luxury goods", 550, 3, shc=("VAL",))
+    classify(new)
+    assert new["data"]["shc"] == ["GEN"]
+    with closing(app.db()) as con, con:
+        store_fixture(con, [old, new])
+        con.execute("PRAGMA query_only=ON")
+        rows = cargo_integrity_api.classification_review(con, "RJAA")
+        assert len(rows) == 1
+        assert rows[0]["awbs"] == 1 and rows[0]["pounds"] == 550
+        assert rows[0]["codes"] == ("VAL",)
+        assert rows[0]["reason_codes"] == ("security",)
+        assert con.execute("SELECT handling FROM cargo_shipments WHERE id=?", (old["id"],)).fetchone()[0] == '["VAL"]'

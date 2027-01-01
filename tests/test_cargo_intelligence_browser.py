@@ -71,16 +71,17 @@ def test_staff_analytics_and_dispatch_handoff():
                 expect(page.get_by_label(f"Select AWB {waiting[2]}")).to_be_checked()
                 extra = page.get_by_label(f"Select AWB {consolidation[2]}")
                 expect(extra).to_have_count(0)
-                summary = page.locator("[data-release-summary]")
-                details = summary.locator("[data-release-extra]")
+                summary = page.get_by_role("region", name="Load summary")
+                details = page.locator("[data-flight-planning]")
 
                 def check_summary(quote):
                     def field(label, display):
-                        expect(summary.get_by_text(label, exact=True).locator("..")).to_contain_text(display)
+                        expect(details.get_by_text(label, exact=True).locator("..")).to_contain_text(display)
 
-                    expect(summary).to_contain_text("Current release review")
-                    field("Selected freight", f"{len(quote['shipments'])} AWBs · {quote['payload_lbs']:,.0f} lb")
-                    field("Maximum allowable payload", f"{quote['room_lbs']:,.0f} lb")
+                    expect(details).to_contain_text("Current release review")
+                    expect(summary.locator("[data-load-figure=awbs]")).to_have_text(str(len(quote["shipments"])))
+                    expect(summary.locator("[data-load-figure=net]")).to_have_text(f"{quote['payload_lbs']:,.0f} lb")
+                    expect(summary.locator("[data-load-figure=maximum]")).to_have_text(f"{quote['room_lbs']:,.0f} lb")
                     expect(details).to_have_js_property("open", True)
                     finance = quote["finance"]
                     assert finance["basis"] == "legacy" and finance["recognized_revenue"] == quote["revenue"]
@@ -99,7 +100,7 @@ def test_staff_analytics_and_dispatch_handoff():
                 expect(extra).not_to_be_checked()
                 extra.check()
                 expect(summary).to_contain_text("6,600 lb")
-                expect(summary).to_contain_text("Inputs changed. Review the release again.")
+                expect(details).to_contain_text("Inputs changed. Review the release again.")
                 expect(page.get_by_role("button",name="Confirm Otto dispatch")).to_have_count(0)
 
                 with page.expect_response(lambda response: response.url.endswith("/api/staff/otto/dispatch")) as revised:
