@@ -33,10 +33,10 @@
     </section>
 
     <section class="metrics" aria-label="Live manifest figures">
-      <div><span>Manifest cargo</span><strong id="cargoTotal">—</strong><small>unchanged by a move</small></div>
-      <div><span>Forward · M01–M05</span><strong id="forwardTotal">—</strong><small>main-deck cargo</small></div>
-      <div><span>Center · M06–M07</span><strong id="centerTotal">—</strong><small>main-deck cargo</small></div>
-      <div><span>Aft · M08–M12</span><strong id="aftTotal">—</strong><small>main-deck cargo</small></div>
+      <div><span>Loaded payload</span><strong id="cargoTotal">—</strong><small id="payloadBreakdown">Includes ULD tare where recorded</small></div>
+      <div><span>Forward · M01–M05</span><strong id="forwardTotal">—</strong><small>loaded weight</small></div>
+      <div><span>Center · M06–M07</span><strong id="centerTotal">—</strong><small>loaded weight</small></div>
+      <div><span>Aft · M08–M12</span><strong id="aftTotal">—</strong><small>loaded weight</small></div>
       <div><span>Compact + lower / fixed</span><strong id="fixedTotal">—</strong><small>not movable here</small></div>
     </section>
 
@@ -56,7 +56,8 @@
 
   </main>
   <script src="/static/load-allocation-727.js"></script>
-  <script src="/static/load-visualizer-727.js"></script>
+  <script src="/static/load-planner-weights.js?v=1"></script>
+  <script src="/static/load-visualizer-727.js?v=loaded-weights-1"></script>
 </body>
 </html>
 

@@ -1,5 +1,7 @@
 /* PAC load planner for every freighter: move main-deck units, see a balance indicator, save to the release.
    The balance is PAC's own index (evenly spaced positions), not a certified CG. */
+const plannerWeights = typeof module !== 'undefined' ? require('./load-planner-weights.js') : loadPlannerWeights;
+
 function balanceIndex(positions, assignments, main) {
   // 0 = all weight at the first position, 100 = all at the last; 50 = centered
   let w = 0, m = 0;
@@ -8,14 +10,14 @@ function balanceIndex(positions, assignments, main) {
     const t = assignments[p.pos];
     const i = main.indexOf(t);
     if (i < 0) continue;
-    const wt = Number(p.weight_lbs) || 0;
+    const wt = Number(plannerWeights.loaded(p)) || 0;
     w += wt; m += wt * (n > 1 ? i / (n - 1) : 0.5);
   }
   return w ? (m / w) * 100 : 50;
 }
 function autoLoad(positions, main) {
   const assignments = Object.fromEntries(positions.map(p => [p.pos, p.pos]));
-  const movable = positions.filter(p => main.includes(p.pos)).sort((a, b) => b.weight_lbs - a.weight_lbs || a.pos.localeCompare(b.pos));
+  const movable = positions.filter(p => main.includes(p.pos)).sort((a, b) => plannerWeights.loaded(b) - plannerWeights.loaded(a) || a.pos.localeCompare(b.pos));
   const mid = (main.length - 1) / 2, order = [];
   for (let k = 0; order.length < main.length; k++) {
     const a = Math.floor(mid) - k, b = Math.ceil(mid) + k;
@@ -48,27 +50,28 @@ if (typeof document !== 'undefined') (function () {
     const n = MAIN.length, third = Math.ceil(n / 3);
     let f = 0, c = 0, a = 0, fixed = 0, total = 0;
     for (const p of plan.positions) {
-      const w = Number(p.weight_lbs) || 0; total += w;
+      const w = Number(plannerWeights.loaded(p)) || 0; total += w;
       const i = MAIN.indexOf(asg[p.pos]);
       if (!MAIN.includes(p.pos) || i < 0) fixed += w; else if (i < third) f += w; else if (i >= n - third) a += w; else c += w;
     }
     $('cargoTotal').textContent = lb(total); $('forwardTotal').textContent = lb(f); $('centerTotal').textContent = lb(c);
+    $('payloadBreakdown').textContent = plannerWeights.breakdown(plan.positions, lb);
     $('aftTotal').textContent = lb(a); $('fixedTotal').textContent = lb(fixed);
     const idx = balanceIndex(plan.positions, asg, MAIN), off = idx - 50;
     $('needle').style.left = Math.max(0, Math.min(100, idx)) + '%';
     const cls = Math.abs(off) <= 12 ? 'ok' : Math.abs(off) <= 25 ? 'warn' : 'bad';
     $('balanceRead').innerHTML = `Balance index <b class="${cls}">${idx.toFixed(0)}</b> (50 is centered). ` +
       (cls === 'ok' ? 'The weight is well centered.' : `The weight sits ${off < 0 ? 'forward' : 'aft'}. ${cls === 'bad' ? 'Move heavy units toward the middle, or press Auto-load.' : 'Consider moving a heavy unit toward the middle.'}`);
-    const heavy = [...plan.positions].filter(p => MAIN.includes(p.pos)).map(p => p.weight_lbs).sort((x, y) => y - x)[Math.max(0, Math.floor(n / 4) - 1)] || Infinity;
+    const heavy = [...plan.positions].filter(p => MAIN.includes(p.pos)).map(p => plannerWeights.loaded(p)).sort((x, y) => y - x)[Math.max(0, Math.floor(n / 4) - 1)] || Infinity;
     $('deck').style.setProperty('--n', n);
     $('deck').innerHTML = MAIN.map(pos => {
       const p = at(pos);
-      const block = p ? `<div class="block" draggable="true" data-origin="${esc(p.pos)}"><strong>${esc(p.uld || p.pos)}</strong><span class="unit">${esc(p.contents || p.unit || p.awb || 'Cargo')}</span><span class="weight">${lb(p.weight_lbs)}</span>${(p.shc || []).length ? `<span class="unit" style="display:block;margin-bottom:4px">${esc(p.shc.join(' '))}</span>` : ''}<label class="unit">Move to <select data-origin="${esc(p.pos)}" aria-label="Move ${esc(p.uld || p.pos)}">${MAIN.map(t => `<option value="${esc(t)}"${t === pos ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>` : '<div class="empty">Open</div>';
-      return `<div class="slot${p && p.weight_lbs >= heavy ? ' heavy' : ''}" data-pos="${esc(pos)}"><div class="slot-label">${esc(pos)}</div>${block}</div>`;
+      const block = p ? `<div class="block" draggable="true" data-origin="${esc(p.pos)}"><strong>${esc(p.uld || p.pos)}</strong><span class="unit">${esc(p.contents || p.unit || p.awb || 'Cargo')}</span><span class="weight">${lb(plannerWeights.loaded(p))}</span>${plannerWeights.tareLabel(p, lb)}${(p.shc || []).length ? `<span class="unit" style="display:block;margin-bottom:4px">${esc(p.shc.join(' '))}</span>` : ''}<label class="unit">Move to <select data-origin="${esc(p.pos)}" aria-label="Move ${esc(p.uld || p.pos)}">${MAIN.map(t => `<option value="${esc(t)}"${t === pos ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>` : '<div class="empty">Open</div>';
+      return `<div class="slot${p && plannerWeights.loaded(p) >= heavy ? ' heavy' : ''}" data-pos="${esc(pos)}"><div class="slot-label">${esc(pos)}</div>${block}</div>`;
     }).join('');
     const fx = plan.positions.filter(p => !MAIN.includes(p.pos));
     $('fixedWrap').hidden = !fx.length;
-    $('fixedDeck').innerHTML = fx.map(p => `<div class="fixed-card"><strong>${esc(p.pos)} · ${esc(p.uld || 'Cargo')}</strong><span>${esc(p.contents || p.unit || '')}</span><span>${lb(p.weight_lbs)}</span></div>`).join('');
+    $('fixedDeck').innerHTML = fx.map(p => `<div class="fixed-card" data-pos="${esc(p.pos)}"><strong>${esc(p.pos)} · ${esc(p.uld || 'Cargo')}</strong><span>${esc(p.contents || p.unit || '')}</span><span class="weight">${lb(plannerWeights.loaded(p))}</span>${plannerWeights.tareLabel(p, lb)}</div>`).join('');
     const d = dirty();
     $('save').disabled = !d; $('reset').disabled = !d; $('auto').disabled = false;
     $('planState').textContent = d ? (plan.signed ? 'Unsaved changes · saving clears the release signature' : 'Unsaved changes') : 'No changes to save';

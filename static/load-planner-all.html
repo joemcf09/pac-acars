@@ -48,7 +48,7 @@
     </section>
 
     <section class="metrics" aria-label="Live manifest figures">
-      <div><span>Manifest cargo</span><strong id="cargoTotal">—</strong><small>unchanged by a move</small></div>
+      <div><span>Loaded payload</span><strong id="cargoTotal">—</strong><small id="payloadBreakdown">Includes ULD tare where recorded</small></div>
       <div><span>Forward third</span><strong id="forwardTotal">—</strong><small>main deck</small></div>
       <div><span>Middle third</span><strong id="centerTotal">—</strong><small>main deck</small></div>
       <div><span>Aft third</span><strong id="aftTotal">—</strong><small>main deck</small></div>
@@ -69,6 +69,7 @@
     <p id="status" role="status" aria-live="polite" class="status"></p>
   </main>
   <script src="/static/load-balance.js?v=lm2-20261110"></script>
-  <script src="/static/load-planner-all.js?v=b77f2-20261109"></script>
+  <script src="/static/load-planner-weights.js?v=1"></script>
+  <script src="/static/load-planner-all.js?v=loaded-weights-1"></script>
 </body>
 </html>
