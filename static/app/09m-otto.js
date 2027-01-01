@@ -1507,6 +1507,9 @@ async function ottoTurnaroundSettings(root, current) {
 }
 
 async function ottoFleetLocations(root, startDispatch, current, post, refresh, now) {
+  const filters = ["airport-search", "fleet-type", "fleet-status", "fleet-sort"].map(key =>
+    root.querySelector(`[data-${key}]`)?.value);
+  const expanded = [...root.querySelectorAll("details[open][data-fleet-station]")].map(item => item.dataset.fleetStation);
   root.innerHTML = '<p role="status">Loading fleet locations…</p>';
   try {
     const snapshot = await api(OTTO_API + "/fleet-locations");
@@ -1526,6 +1529,8 @@ async function ottoFleetLocations(root, startDispatch, current, post, refresh, n
     const search = root.querySelector("[data-airport-search]"), type = root.querySelector("[data-fleet-type]");
     const status = root.querySelector("[data-fleet-status]"), sort = root.querySelector("[data-fleet-sort]");
     const results = root.querySelector("[data-fleet-results]");
+    for (const [index, field] of [search, type, status, sort].entries())
+      if (filters[index] !== undefined) field.value = filters[index];
     const category = row => row.availability === "available" && !row.dispatchable ? "unavailable" : row.availability;
     const dispatchButton = (code, reg = "") => `<button type="button" class="btn ghost small"
       data-fleet-dispatch="${esc(code)}" data-registration="${esc(reg)}"${reg ? ` aria-label="Plan Otto dispatch for ${esc(reg)}"` : ""}>
@@ -1550,8 +1555,9 @@ async function ottoFleetLocations(root, startDispatch, current, post, refresh, n
                 <button class="btn small">Complete Turnaround Now</button><p role="status"></p>
               </form></details>` : ""}</td>` : ""}</tr>`).join("")}
         </tbody></table></div>`;
-    function render() {
-      const open = new Set([...results.querySelectorAll("details[open]")].map(item => item.dataset.fleetStation));
+    function render(initial = []) {
+      const open = new Set(initial);
+      results.querySelectorAll("details[open]").forEach(item => open.add(item.dataset.fleetStation));
       const query = search.value.trim().toLowerCase(), grouped = new Map(), airborne = [], unknown = [];
       for (const row of aircraft) {
         if (type.value && row.type !== type.value || status.value && category(row) !== status.value) continue;
@@ -1594,8 +1600,8 @@ async function ottoFleetLocations(root, startDispatch, current, post, refresh, n
       results.querySelectorAll("[data-fleet-dispatch]").forEach(button => button.onclick = () =>
         startDispatch(button.dataset.fleetDispatch, button.dataset.registration));
     }
-    search.oninput = type.onchange = status.onchange = sort.onchange = render;
-    render();
+    search.oninput = type.onchange = status.onchange = sort.onchange = () => render();
+    render(expanded);
   } catch (error) {
     if (current()) root.querySelector("[role=status]").textContent = error.message;
   }
@@ -1769,20 +1775,24 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current, inspec
       const quote = await post(path, {...inputs, action:"review"});
       if (version !== formVersion) return;
       const load = quote.release.payload_reconciliation;
-      const turnaround = `<h4>Rotation ground time</h4><div class="staff-table-scroll"><table class="staff-table">
-        <thead><tr><th>Flight</th><th>Planned arrival</th><th>Scheduled ground</th><th>Minimum turnaround</th>
-        <th>Earliest next departure</th><th>Projected delay</th></tr></thead>
-        <tbody>${quote.turnaround.map(row => `<tr><th scope="row">${esc(row.flight)}</th><td>${stamp(row.arrival)}</td>
-          <td>${row.ground == null ? "—" : row.ground + " min"}</td><td>${row.minimum} min</td>
-          <td>${row.next_departure == null ? "—" : stamp(row.next_departure)}</td>
-          <td>${row.delay_minutes == null ? "—" : row.delay_minutes + " min"}</td></tr>`).join("")}</tbody></table></div>`;
+      const ground = quote.turnaround;
+      const dutyMinutes = quote.duty?.reduce((sum, row, i) =>
+        sum + row.block + (ground[i].next_departure == null ? 0 : (ground[i].next_departure - ground[i].arrival)/60), 0);
       preview.innerHTML = `${quote.duty ? `<h4>Review complete legacy duty</h4><p>${esc(quote.plan.name)} ·
-        Programme revision ${quote.plan.version} · ${aviation.block(quote.duty.reduce((sum, row) => sum+row.block+row.ground,0))} estimated duty</p>
-        <div class="staff-table-scroll" role="region" aria-label="Complete duty" tabindex="0"><table class="staff-table">
-        <thead><tr><th>Flight</th><th>Sector</th><th>Arrival stop</th><th>Ground before departure</th><th>Block</th><th>Planning</th><th>Payload limit</th></tr></thead>
-        <tbody>${quote.duty.map(row => `<tr><th scope="row">${esc(row.number)}</th><td>${esc(row.origin)} → ${esc(row.destination)}</td>
-          <td>${esc(row.stop)}</td><td>${aviation.block(row.ground)}</td><td>${aviation.block(row.block)}</td><td>${esc(row.method)}</td>
-          <td>${ottoPounds(row.room_lbs)}</td></tr>`).join("")}</tbody></table></div>` : ""}${turnaround}<h4>Review first sector</h4>${ottoDefinition([
+        Programme revision ${quote.plan.version} · ${aviation.block(dutyMinutes)} estimated duty</p>` : ""}
+        <h4>Rotation ground time</h4><div class="staff-table-scroll" role="region" aria-label="Rotation ground time" tabindex="0">
+        <table class="staff-table"><thead><tr><th>Flight</th><th>Planned arrival</th><th>Scheduled ground</th>
+          <th>Minimum turnaround</th><th>Earliest next departure</th><th>Projected delay</th>
+          ${quote.duty ? "<th>Flight planning</th>" : ""}</tr></thead>
+        <tbody>${ground.map((row, i) => {
+          const sector = quote.plan.sectors[i], duty = quote.duty?.[i];
+          return `<tr><th scope="row">${esc(row.flight)}<small>${esc(sector.origin)} → ${esc(sector.destination)}
+            · ${esc(sector.stop)}</small></th><td>${stamp(row.arrival)}</td>
+            <td>${row.ground == null ? "—" : row.ground + " min"}</td><td>${row.minimum} min</td>
+            <td>${row.next_departure == null ? "—" : stamp(row.next_departure)}</td>
+            <td>${row.delay_minutes == null ? "—" : row.delay_minutes + " min"}</td>
+            ${duty ? `<td>${esc(duty.method)} · ${aviation.block(duty.block)}<small>${ottoPounds(duty.room_lbs)}</small></td>` : ""}</tr>`;
+        }).join("")}</tbody></table></div><h4>Review first sector</h4>${ottoDefinition([
         ["Assigned", quote.release.registration], ["Flight planning", quote.release.planning_method],
         ["Eligible freight", ottoPounds(load.eligible_lbs)], ["Maximum payload", ottoPounds(load.achievable_lbs)],
         ["Reserved at dispatch", ottoPounds(load.reserved_lbs)], ["Unused payload", ottoPounds(load.unused_lbs)],

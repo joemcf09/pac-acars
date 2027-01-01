@@ -171,8 +171,11 @@ def test_unified_persistent_cargo():
     # Explicit empty Otto commercial releases keep their scheduled identity.
     with closing(A.db()) as con, con:
         con.execute("UPDATE airframes SET location='PANC' WHERE reg=?", (tail,))
+        ready_at = con.execute("SELECT ready_at FROM aircraft_turnarounds WHERE flight_id=?", (operation,)).fetchone()[0]
+    departure = datetime.fromtimestamp(ready_at, timezone.utc).isoformat()
     empty_id, _, review = submit(staff, confirmation, dict(network="legacy", source_id=onward,
-                                                          registration=tail, cargo_ids=[]))
+                                                          registration=tail, cargo_ids=[], departure=departure))
+    assert review["planned_out"] >= ready_at
     assert review["payload_lbs"] == 0 and review["revenue"] == 0 and review["loading_mode"] == "commercial"
     with closing(A.db()) as con:
         detail = json.loads(con.execute("SELECT detail FROM otto_flights WHERE id=?", (empty_id,)).fetchone()[0])

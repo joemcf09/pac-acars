@@ -79,8 +79,9 @@ def exercise(app, url, clock):
         row.get_by_label("Operational reason").fill("Verified dispatch release")
         row.get_by_label("Confirm completion").check()
         capture(page, "complete-turnaround")
-        row.get_by_role("button", name="Complete Turnaround Now", exact=True).click()
-        page.get_by_text(re.compile(r"^PANC.*Anchorage")).first.click()
+        with page.expect_response(lambda response: response.url.endswith(f"/{flight}/turnaround")) as override:
+            row.get_by_role("button", name="Complete Turnaround Now", exact=True).click()
+        assert override.value.ok
         expect(row).to_contain_text("Dispatchable")
         detail = json_ok(staff.get(f"/api/staff/otto/{flight}"))
         assert detail["turnaround"]["ready_at"] == clock.return_value
