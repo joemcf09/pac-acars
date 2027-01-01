@@ -1,6 +1,6 @@
 # ULD-01B verification and owner decisions
 
-Draft PR #264 incorporates upstream main through DC-07A, the SimBrief and ACARS physical weight fixes, the updated dispatch interface, and the existing queued planning and scoped revalidation paths.
+Draft PR #264 incorporates upstream main through DC-07B, including the owner-controlled warehouse capacity and shared sticky dispatch summary, the SimBrief and ACARS physical weight fixes, and the existing queued planning and scoped revalidation paths.
 
 ## Packing and custody
 

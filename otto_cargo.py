@@ -134,19 +134,13 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     return selected
 
 
-def handling_document(data):
-    """Only the operational handling fields from the retained AWB."""
-    doc = data.get("awb_doc") or {}
-    return {name: doc[name] for name in ("temp", "handling_info") if isinstance(doc.get(name), str) and doc[name]}
-
-
 def cargo_rows(con, items, dep, arr):
     commercial = cargo_revenue.interline_estimates(con, items, dep, arr, cargo_network.station_distance)
     return [{**{key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
                                           "truck", "pieces", "customer_deadline", "routing")},
-             "volume_m3": shipment_volume(item["data"]), "shc": uld_load.handling_codes(item),
-             "handling_document": handling_document(item["data"]),
-             "consolidation": uld_load.consolidation_status(item), "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
+             "volume_m3": shipment_volume(item["data"]), **uld_load.selection_handling(item),
+             "handling_document": cargo_manifest.handling_document(item["data"]),
+             "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
                                                                if isinstance(item["data"].get("interline"), dict) else None),
              "commercial": commercial.get(item["id"])} for item in items]
 

@@ -82,9 +82,18 @@ def exercise(app, browser, origin, frame, cargo, excess, viewport, screenshot=No
         page.get_by_label("Planning method").select_option("simbrief")
         page.get_by_text("Manual OFP import", exact=True).click()
         page.get_by_label("SimBrief JSON or XML").fill(json.dumps(doc))
+        sticky = page.get_by_role("region", name="Load summary")
+        sticky.evaluate("""el => {
+          el.staleSeen = false;
+          new MutationObserver(() => {
+            if (el.dataset.loadState === 'stale') el.staleSeen = true;
+          }).observe(el, {attributes:true, attributeFilter:['data-load-state']});
+        }""")
         page.get_by_role("button", name="Validate imported OFP").click()
         expect(status).to_contain_text("190,000 lb of cargo")
         expect(status).to_contain_text("Last valid preview")
+        expect(sticky).to_have_attribute("data-load-state", "invalid")
+        assert sticky.evaluate("el => el.staleSeen")
         expect(page.locator(".otto-cargo-table input[name=cargo]:checked")).to_have_count(20)
         page.get_by_label("Planning method").select_option("estimated")
         with page.expect_response(lambda r: r.url.endswith("/dispatch") and r.request.post_data_json["action"] == "preview") as reviewed:

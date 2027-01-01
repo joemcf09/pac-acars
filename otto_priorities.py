@@ -206,7 +206,7 @@ def search(con, context, args, now, actor, *, money=True):
             sector_counts[key] += 1
             trimmed.append(r)
     legacy = cargo_orders.policy(rules)
-    config = cargo_management.current(con, rules, legacy)[0]
+    config = cargo_management.runtime(con, rules, legacy)[0]
     unified = cargo_orders.enabled(rules)
     inventory = warehouses.station_inventory(con, config, now=now, unified=unified)
     evaluated, blocked, quotes = [], [], 0

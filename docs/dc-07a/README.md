@@ -32,3 +32,5 @@ The new branch starts from upstream `a494a22bb4ad70fde1e4d939e24161356eb25b90` w
 - [Pilot loadsheet, desktop](screenshots/pilot-loadsheet-desktop.png) and [mobile](screenshots/pilot-loadsheet-mobile.png)
 
 **Proposed PAC Roadmap update** — DC-06 research recalibration superseded. Retain the independent departure-backed module with its validated evidence. Record DC-07 disablement as NO-GO. Mark DC-07A draft, pending current candidate evidence, owner staging and stabilization. Inventory cleanup, production activation and any migration away from the compatibility engine remain gated on owner acceptance.
+
+[Production soft warehouse capacity activation and rollback](production-warehouse.md)

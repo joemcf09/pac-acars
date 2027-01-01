@@ -176,7 +176,7 @@ function ottoWarehouseSpace(warehouses) {
   if (!warehouses) return "";
   return `<details class="ops-details"><summary>Warehouse space by airport</summary>
     ${ottoDefinition(Object.entries(warehouses).map(([code,row]) => [code,
-      `${ottoPounds(row.capacity_lbs)} capacity · ${row.occupancy_pct}% occupied · ${ottoPounds(row.admission_headroom_lbs)} native headroom`]))}</details>`;
+      `${ottoPounds(row.capacity_lbs)} capacity · ${row.occupancy_pct}% occupied · ${ottoPounds(row.soft_admission_headroom_lbs ?? row.admission_headroom_lbs)} native headroom`]))}</details>`;
 }
 
 function ottoPlanningAdvisories(r) {
@@ -926,6 +926,7 @@ async function staffOtto() {
           Confirm empty positioning with zero cargo</label></div>
         <aside class="otto-release-summary" data-release-summary></aside>
         <section class="otto-loading" aria-label="Cargo loading">
+          ${dispatchLoadSummary()}
           <div class="ls-tabs" role="tablist" aria-label="Cargo loading views">
             ${[["selection","Cargo Selection"],["limits","Load &amp; Limits"],["manifest","Cargo Manifest"]].map(([id,label], index) =>
               `<button type="button" role="tab" id="otto-load-tab-${id}" aria-controls="otto-load-${id}"
@@ -962,6 +963,7 @@ async function staffOtto() {
 
         <div class="otto-release-actions"><p data-release-readiness></p>
           <button class="btn" data-preview disabled>Review release</button></div><div data-review></div></div></form>`;
+      observeDispatchStaffToolbar(work.closest(".staff-workspace"));
       const form = work.querySelector("form"), review = form.querySelector("[data-review]");
       const prepareStatus = form.querySelector("[data-prepare-status]"), preview = form.querySelector("[data-preview]");
       const readiness = form.querySelector("[data-release-readiness]");
@@ -994,10 +996,10 @@ async function staffOtto() {
       });
       function renderLoad() {
         const waiting = form.elements.registration.value ? "Choose cargo or confirm empty positioning." : "Choose an aircraft to preview the loadsheet.";
-        const validity = loadState === "pending" ? "Packing selected cargo…" : loadState === "valid" ?
+        const validity = allocating ? "Allocating cargo…" : loadState === "pending" ? "Packing selected cargo…" : loadState === "valid" ?
           (method() === "simbrief" && !committedPlan ? "Preliminary loadsheet valid with estimated fuel. Validate the SimBrief OFP for release." :
             "Preliminary loadsheet valid for the current inputs.") : waiting;
-        loadStatus.textContent = (loadError ? loadError.message : validity) +
+        loadStatus.textContent = (!allocating && loadError ? loadError.message : validity) +
           (packed && loadState !== "valid" ? " Last valid preview · current selection not packed." : "");
         loadStatus.classList.toggle("otto-alert", !!loadError);
         const affected = new Set(loadError?.data?.loading?.awbs || []);
@@ -1008,9 +1010,10 @@ async function staffOtto() {
           const button = event.target.closest("[data-remove-awb]");
           if (button) picker.remove(button.dataset.removeAwb);
         };
-        loadLimits.innerHTML = packed ? ottoLoadDeck(packed, loadLimits.dataset.selectedPos, true) : `<p class="muted">${waiting}</p>`;
-        loadManifest.innerHTML = packed ? ottoLoadManifest(packed, true) : '<p class="muted">No valid manifest for the current selection.</p>';
-        if (packed) [loadLimits, loadManifest].forEach(host => wireOttoLoad(host, packed, id => picker.remove(id)));
+        const current = loadState === "valid" && !allocating ? packed : null;
+        loadLimits.innerHTML = current ? ottoLoadDeck(current, loadLimits.dataset.selectedPos, true) : '<p class="muted">No validated limits for the current selection.</p>';
+        loadManifest.innerHTML = current ? ottoLoadManifest(current, true) : '<p class="muted">No valid manifest for the current selection.</p>';
+        if (current) [loadLimits, loadManifest].forEach(host => wireOttoLoad(host, current, id => picker.remove(id)));
       }
       function queueLoad({clear = false, suspend = false} = {}) {
         if (clear) {
@@ -1024,7 +1027,7 @@ async function staffOtto() {
         const input = releaseInput();
         const ready = input.registration && (input.loading_mode === "positioning" ? input.confirm_empty :
           (input.cargo_ids.length || choices.unified_persistent_cargo) && input.cargo_ids.length <= 100);
-        loadState = !suspend && ready ? "pending" : "";
+        loadState = !suspend && ready ? "pending" : packed ? "stale" : "";
         if (loadState === "pending") loadTimer = setTimeout(runLoad, 220);
         renderLoad();
       }
@@ -1053,6 +1056,7 @@ async function staffOtto() {
         }
       }
       const summaryHost = form.querySelector("[data-release-summary]");
+      const stickyLoad = form.querySelector("[data-dispatch-load-summary]");
       const rangeAdvisory = form.querySelector("[data-range-advisory]");
       const airportTimes = form.querySelector("[data-airport-times]");
       const method = () => form.elements.planning_method.value;
@@ -1112,7 +1116,7 @@ async function staffOtto() {
           button.disabled = !ready || (button.dataset.import === "generated" && !generatedId);
         });
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error;
-        preview.disabled = !ready || !usable || committing || loadState === "invalid" || loadState === "pending" || (!!zoneConfirmation && !form.elements.zone_ack.checked);
+        preview.disabled = !ready || !usable || committing || allocating || ["invalid", "pending", "stale"].includes(loadState) || (!!zoneConfirmation && !form.elements.zone_ack.checked);
         const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
         sb.querySelector("[data-create-routing]").hidden = !committedPlan || !frame;
         const inputPlan = method() === "simbrief" ? committedPlan?.plan : plan;
@@ -1120,14 +1124,22 @@ async function staffOtto() {
           automatic.disabled = !plan || !!committedPlan || allocating;
           automatic.title = committedPlan ? "Changing cargo requires a new OFP. Allocate before importing." : "";
         }
-        const totals = picker.measure(), currentLoad = loadState === "valid" ? packed : null;
+        const totals = picker.measure(), currentLoad = loadState === "valid" && !allocating ? packed : null;
+        const aircraft = frame ? `${frame.reg} · ${frame.type}` : "Choose aircraft";
+        const route = `${source.dep} → ${source.arr}`;
+        renderDispatchLoadSummary(stickyLoad, {
+          aircraft, route, selected:totals.count,
+          state:allocating || loadState === "pending" ? "calculating" : loadState || "awaiting",
+          totals:currentLoad?.totals, room:currentLoad?.room_lbs, cube:currentLoad?.volume_m3,
+          volume:currentLoad?.available_volume_m3, deck:currentLoad?.deck, positions:currentLoad?.positions,
+          consolidation:currentLoad?.consolidation, retained:currentLoad?.retained_buildup
+        });
         readiness.textContent = `${fmt(totals.count)} selected AWBs · ${ottoPounds(totals.pounds)} · ${preview.disabled ? "Awaiting required release inputs" : "Ready for review"}`;
         ottoReleaseSummary(summaryHost, {
-          route:`${source.dep} → ${source.arr}`, aircraft:frame ? `${frame.reg} · ${frame.type}` : null,
-          eligible:picker.eligible, count:totals.count, pounds:totals.pounds, cubic:currentLoad?.volume_m3 ?? (totals.knownVolume ? totals.cubic : null),
+          route, aircraft:frame ? aircraft : null,
+          eligible:picker.eligible, count:totals.count, pounds:totals.pounds,
           room:currentLoad?.room_lbs ?? loadError?.data?.loading?.room_lbs ?? inputPlan?.room_lbs,
-          volume:currentLoad?.available_volume_m3 ?? plan?.volume_m3,
-          load:currentLoad, loadState, loadError,
+          load:currentLoad, loadState:allocating ? "pending" : loadState, loadError,
           fuel:quote?.fuel?.block ?? inputPlan?.fuel?.block, fob:quote?.onboard_fuel_lbs ?? inputPlan?.onboard_fuel_lbs,
           uplift:quote?.uplift_lbs ?? inputPlan?.uplift_lbs, block:quote?.block_min ?? inputPlan?.block_min,
           arrival:times().arrival, review:quote, stale:staleQuote
@@ -1146,7 +1158,11 @@ async function staffOtto() {
       if (automatic) automatic.onclick = async () => {
         const snapshot = edit, input = releaseInput();
         if (input.planning_method === "simbrief") input.planning_method = "estimated";
+        clearTimeout(loadTimer);
+        loadVersion++;
+        queuedLoad = false;
         allocating = true;
+        renderLoad();
         selection();
         try {
           const result = await post(OTTO_API + "/loadsheet", {...input, cargo_ids:null});
@@ -1159,12 +1175,18 @@ async function staffOtto() {
           packed = result.loadsheet;
           loadState = "valid";
           loadError = null;
-          renderLoad();
         } catch (error) {
-          if (form.isConnected && snapshot === edit) prepareStatus.textContent = error.message;
+          if (form.isConnected && snapshot === edit) {
+            loadState = "invalid";
+            loadError = error;
+            prepareStatus.textContent = error.message;
+          }
         } finally {
           allocating = false;
-          if (form.isConnected) selection();
+          if (form.isConnected) {
+            renderLoad();
+            selection();
+          }
         }
       };
       async function planTail() {

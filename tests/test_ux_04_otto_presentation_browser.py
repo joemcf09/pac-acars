@@ -165,7 +165,8 @@ def inspect_dispatch(page, eggs, ordinary):
     row = table.get_by_role("row").filter(has_text=eggs[2])
     expect(row).to_be_visible()
     if not BASELINE:
-        instructions = row.locator(".otto-handling details")
+        instructions = row.locator("details.cargo-handling-details")
+        expect(row.get_by_text(INSTRUCTIONS, exact=True)).to_be_hidden()
         instructions.locator("summary").click()
         expect(row.get_by_text(INSTRUCTIONS, exact=True)).to_be_visible()
         expect(row.get_by_text(AWB_TEMP, exact=True)).to_be_visible()

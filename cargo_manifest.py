@@ -19,6 +19,12 @@ def total(values):
     return pounds(sum((weight(value) for value in values), Decimal(0)))
 
 
+def handling_document(data):
+    """Expose the operational handling fields from the retained AWB."""
+    doc = data.get("awb_doc") or {}
+    return {name: doc[name] for name in ("temp", "handling_info") if isinstance(doc.get(name), str) and doc[name]}
+
+
 def load_weights(manifest, commercial=None):
     """Read the physical dispatch and billing quantities without estimating missing historical tare."""
     totals = (manifest or {}).get("totals") or {}

@@ -12,18 +12,11 @@ function ottoCargoRouting(routing) {
   return esc(ottoCargoLabels[routing.classification]) + (warning ? `<small>${esc(warning)}</small>` : "");
 }
 
-const ottoHandlingNames = {...CF_SHC, COU:"Courier / express", ECC:"E-commerce"};
-
 function ottoCargoHandling(item) {
-  const values = item.shc || [];
-  const codes = values.filter(value => Object.hasOwn(ottoHandlingNames, value));
-  const doc = item.handling_document || {};
-  const stored = [doc.temp, doc.handling_info];
-  const notes = [...new Set([...values.filter(value => !codes.includes(value)), ...stored].filter(Boolean))];
-  return codes.length || notes.length ? `<div class="otto-handling">
-    ${codes.length ? `<div class="otto-handling-codes">${codes.map(code =>
-      `<abbr title="${esc(ottoHandlingNames[code])}">${esc(code)}</abbr>`).join("")}</div>` : ""}
-    ${notes.length ? `<details><summary>Handling instructions</summary>${notes.map(note => `<p>${esc(note)}</p>`).join("")}</details>` : ""}</div>` : "—";
+  const {indicators, notes} = cargoHandlingDetails(item);
+  return indicators || notes.length ? `<div class="otto-handling">
+    ${indicators ? `<div class="otto-handling-codes">${indicators}</div>` : ""}
+    ${notes.map(note => `<p>${esc(note)}</p>`).join("")}</div>` : "—";
 }
 
 function wireOttoCargo(host, choices, getLimits, onSelection) {
@@ -48,11 +41,11 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
         ["routing","Routing classification"]])}</select></label>
       <label class="otto-check"><input type="checkbox" data-cargo-overdue> Overdue only</label>
     </div></details>
-    <div class="staff-table-scroll otto-cargo-scroll" tabindex="0" role="region" aria-label="Cargo Transfer inventory">
-      <table class="staff-table otto-table otto-cargo-table"><thead><tr>
-      <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th scope="col">AWB / cargo</th>
-      <th scope="col">Weight / pieces</th><th scope="col">Destination / routing</th><th scope="col">Handling</th>
-      <th scope="col">Consolidation</th><th scope="col">Deadline</th></tr></thead><tbody>
+    <div class="otto-cargo-selection" role="region" aria-label="Cargo Transfer inventory">
+      <table role="table" class="staff-table otto-table otto-cargo-table"><thead><tr role="row">
+      <th role="columnheader" scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"><span class="cargo-bulk-label" aria-hidden="true">Select filtered AWBs</span></th><th role="columnheader" scope="col">AWB / cargo</th>
+      <th role="columnheader" scope="col">Weight / pieces</th><th role="columnheader" scope="col">Destination / routing</th><th role="columnheader" scope="col">Handling</th>
+      <th role="columnheader" scope="col">Consolidation</th><th role="columnheader" scope="col">Deadline</th></tr></thead><tbody>
       </tbody></table></div>
     <div class="staff-table-pages">
       <button type="button" class="btn ghost small" data-cargo-page="-1">Previous cargo page</button>
@@ -106,17 +99,17 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     count = Math.max(1, Math.ceil(matches.length / pageSize));
     page = Math.min(count, Math.max(1, page));
     const subset = matches.slice((page-1)*pageSize, page*pageSize);
-    body.innerHTML = subset.map(item => `<tr><td><input type="checkbox" name="cargo" value="${esc(item.id)}"
+    body.innerHTML = subset.map(item => `<tr role="row"><td role="cell"><input type="checkbox" name="cargo" value="${esc(item.id)}"
       aria-label="Select AWB ${esc(item.awb)}" ${picked.has(item.id) ? "checked" : ""}></td>
-      <td><b>${esc(item.awb)}</b><small>${esc(item.commodity)}</small>
+      <td role="cell"><b>${esc(item.awb)}</b><small>${esc(item.commodity)}</small>
         ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
         ${item.commercial ? `<small>${item.commercial.amount_cents == null ? "Unknown · " : esc(ottoMoney(item.commercial.amount_cents / 100, 2)) + " · "}${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
-      </td><td class="otto-shipment-weight">${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td>
-      <td><b>${esc(item.destination)}</b><div class="muted">${ottoCargoRouting(item.routing)}</div></td>
-      <td>${ottoCargoHandling(item)}</td>
-      <td>${cargoConsolidationDetails(item.consolidation)}</td>
-      <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
-      || '<tr><td colspan="7">No eligible freight matches this view.</td></tr>';
+      </td><td role="cell" class="otto-shipment-weight" data-cargo-label="Weight">${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td>
+      <td role="cell" data-cargo-label="Destination"><b>${esc(item.destination)}</b><div class="muted">${ottoCargoRouting(item.routing)}</div></td>
+      <td role="cell" data-cargo-label="Handling">${cargoSelectionHandling(item)}</td>
+      <td role="cell" data-cargo-label="Consolidation">${cargoConsolidationDetails(item.consolidation)}</td>
+      <td role="cell" data-cargo-label="Deadline">${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
+      || '<tr role="row"><td role="cell" colspan="7">No eligible freight matches this view.</td></tr>';
     previous.disabled = page === 1;
     next.disabled = page === count;
     get("[data-cargo-pages]").textContent = `Cargo page ${page} of ${count} · ${fmt(matches.length)} shipments`;
@@ -152,7 +145,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   host.onchange = event => {
     event.stopPropagation();
     const target = event.target, status = get("[data-bulk-status]");
-    if (target === filter) return; // The input event already rendered the search results.
+    if (target === filter) return; // Search already rendered on input. Blurring it must keep the clicked row intact.
     if (target === view) get("[data-cargo-exclusions]").innerHTML = cargoExclusionDetails(
       (choices.cargo_manifest_exclusions || []).filter(item => view.value === "route" || item.kind !== "route"));
     status.textContent = "";

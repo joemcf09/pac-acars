@@ -219,12 +219,19 @@ def restriction(item, source, codes=None):
 
 
 def consolidation_status(item):
+    return selection_handling(item)["consolidation"]
+
+
+def selection_handling(item, *, assess=True):
     shipment = shipment_codes(item)
-    reasons = [restriction(item, source, source_codes(item, source, shipment))
-               for source in item["data"]["unit_details"]]
+    entries = [(source, source_codes(item, source, shipment)) for source in item["data"]["unit_details"]]
+    codes = sorted(set().union(*(codes for _, codes in entries)))
+    if not assess:
+        return dict(shc=codes, consolidation=None)
+    reasons = [restriction(item, source, codes) for source, codes in entries]
     restricted = sorted({RESTRICTIONS[reason] for reason in reasons if reason})
-    return dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons), reasons=restricted,
-                policy_version=HANDLING_POLICY_VERSION)
+    return dict(shc=codes, consolidation=dict(eligible=not all(reasons), partial=bool(restricted) and not all(reasons),
+                                               reasons=restricted, policy_version=HANDLING_POLICY_VERSION))
 
 
 def shared_key(item, source, across_awbs, unload=None):

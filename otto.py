@@ -1167,7 +1167,7 @@ def schedules_for(con, context, network, args, now):
     origin = None
     if search["dep"] in context["AIRPORTS"]:
         rules = context["settings"]()
-        config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+        config = cargo_management.runtime(con, rules, cargo_orders.policy(rules))[0]
         stock = warehouses.station_inventory(con, config, now=now, unified=cargo_orders.enabled(rules),
                                              stations=(search["dep"],))
         origin = dict(stock[search["dep"]], name=context["AIRPORTS"][search["dep"]].get("name"))
@@ -1599,7 +1599,7 @@ def register(app, context, clock=None):
             return jsonify(network=network, **schedules_for(con, context, network, request.args, clock()))
 
     def warehouse_planning(con, rules, origin, destination):
-        config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+        config = cargo_management.runtime(con, rules, cargo_orders.policy(rules))[0]
         return warehouses.airport_capacities(con, config, (origin, destination), unified=cargo_orders.enabled(rules))
 
     @app.get("/api/va/fleet-locations")

@@ -57,6 +57,11 @@ def human(context, catalogue, folder, full=False):
         check_position(inspector, "3.7 m³", 6265)
         dossier.locator("[data-transfer-id]:not(:checked)").check()
         expect(dossier.get_by_text("does not fit the remaining ULD position envelopes", exact=False)).to_be_visible()
+        summary = dossier.get_by_role("region", name="Load summary")
+        expect(summary).to_have_attribute("data-load-state", "invalid")
+        expect(summary.locator("[data-load-figure=gross]")).to_have_text("—")
+        dossier.locator(f'[data-transfer-id="{award}"]').uncheck()
+        expect(summary).to_have_attribute("data-load-state", "valid")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.close()
         return
@@ -110,6 +115,11 @@ def otto(context, frame, catalogue, folder, full=False):
         choices.check()
         expect(summary.get_by_text("Limiting constraint", exact=True).locator("..")).to_contain_text(
             "does not fit the remaining ULD position envelopes")
+        sticky = page.get_by_role("region", name="Load summary")
+        expect(sticky).to_have_attribute("data-load-state", "invalid")
+        expect(sticky.locator("[data-load-figure=gross]")).to_have_text("—")
+        page.locator(".otto-cargo-table input[name=cargo]:checked").last.uncheck()
+        expect(sticky).to_have_attribute("data-load-state", "valid")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.close()
         return
