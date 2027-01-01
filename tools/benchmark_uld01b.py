@@ -140,11 +140,16 @@ def airborne_checkpoints(app, booking):
 
 
 @contextmanager
-def worker_process(checkout, program, *arguments, read_results=False):
+def worker_process(checkout, program, *arguments, ready_path, read_results=False):
     process = subprocess.Popen([sys.executable, "-c", program, *map(str, arguments)], cwd=checkout,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE if read_results else None,
                                text=read_results)
     try:
+        deadline = time.monotonic() + 30
+        while not ready_path.exists():
+            if process.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("Isolated benchmark worker did not finish startup.")
+            time.sleep(.05)
         yield process
     finally:
         process.stdin.close()
@@ -180,6 +185,7 @@ sys.path.append(str(tools_dir))
 from pac_sqlite_trace import Recorder, actor
 import app
 import otto_worker
+app.db().close()
 
 def clock():
     at, started = map(float, clock_file.read_text().split())
@@ -232,12 +238,15 @@ with ExitStack() as stack:
             stack.enter_context(patch.object(otto_worker, name, phase('worker_' + name, getattr(otto_worker, name))))
         stack.enter_context(patch.object(otto_worker.ObservedReads, 'current',
                                         phase('worker_revalidation', otto_worker.ObservedReads.current)))
+    Path(sys.argv[5]).touch()
     otto_worker.serve(app, stop, clock=clock)
 report_file.write_text(json.dumps(dict(sqlite=trace.result()['operations'], cpu_s=time.process_time(),
                                       transaction_profile=trace.result() if detailed else None,
                                       peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)))
 """
-    return worker_process(checkout, child, clock_file, report_file, Path(__file__).resolve().parent, int(detailed))
+    ready = report_file.with_suffix(".ready")
+    return worker_process(checkout, child, clock_file, report_file, Path(__file__).resolve().parent,
+                          int(detailed), ready, ready_path=ready)
 
 
 def dedicated_stock_worker(checkout, report_file, detailed=False):
@@ -266,12 +275,15 @@ with redirect_stdout(sys.stderr):
 detailed = sys.argv[3] == '1'
 trace = Recorder(transaction_limit=500 if detailed else 0)
 with patch.object(sqlite3, 'connect', trace.connect), actor('stock'):
+    Path(sys.argv[4]).touch()
     cargo_worker.serve(app, Event(), clocked=True)
 report.write_text(json.dumps(dict(sqlite=trace.result()['operations'], cpu_s=time.process_time(),
                                   transaction_profile=trace.result() if detailed else None,
                                   peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)))
 """
-    return worker_process(checkout, child, report_file, Path(__file__).resolve().parent, int(detailed), read_results=True)
+    ready = report_file.with_suffix(".ready")
+    return worker_process(checkout, child, report_file, Path(__file__).resolve().parent,
+                          int(detailed), ready, ready_path=ready, read_results=True)
 
 
 def run(args, data):
