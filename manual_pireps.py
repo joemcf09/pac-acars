@@ -280,6 +280,19 @@ def register(app, va):
             mission = booking.get("mission") or {}
             sector = mission.get("soc")
             match = (flight, dep, arr, aircraft, tail)
+            # A report may reach PAC after its reservation was automatically released. Keep it
+            # out of the ordinary settlement path until Staff reconcile the flight evidence.
+            current_at = booking.get("requested_at")
+            if con.execute("""SELECT 1 FROM flight_interventions i
+                JOIN manual_pirep_booking_snapshots h ON h.pilot_id=i.pilot_id
+                  AND h.booked_at=json_extract(i.detail,'$.booking_key')
+                WHERE i.pilot_id=? AND i.action='automatically_expired' AND json_valid(i.detail)
+                  AND (h.flight,h.dep,h.arr,h.aircraft)=(?,?,?,?)
+                  AND COALESCE(NULLIF(h.tail,''),?)=? AND h.booked_at<=? AND i.at>=?
+                  AND h.booked_at>=COALESCE(?,0) LIMIT 1""",
+                (pid, flight, dep, arr, aircraft, tail, tail, start, start,
+                 current_at if current_at is not None and current_at <= start else None)).fetchone():
+                return jsonify(error="This report matches an expired booking. Contact Flight Support to review the flight evidence."), 409
             if (sector and match ==
                     (sector["number"], sector["origin"], sector["destination"], booking["aircraft"], booking["airframe"])):
                 if booking["requested_at"] > start:

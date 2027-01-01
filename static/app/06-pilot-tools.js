@@ -515,7 +515,20 @@ async function shareToDiscord(canvas, text, filename, btn) {
 // keep the header pill current on every page (the ACARS page updates it every second)
 setInterval(async () => {
   if (!S.me || !S.booking || !$("#view-acars").hidden || document.hidden) return;
-  try { S.status = await api("/api/acars/status"); paintBid(); } catch (e) { /* offline */ }
+  const bids = currentView("bids");
+  try {
+    S.status = await api("/api/acars/status" + (bids() ? "?booking_lifecycle=1" : ""));
+    const data = S.status.booking_lifecycle;
+    if (bids() && data) {
+      if (!data.booking || data.booking.booking_key !== S.booking?.requested_at) {
+        await loadBids();
+      } else {
+        const host = $("#bidLifecycle");
+        if (host) { host.replaceChildren(); showBidLifecycle(host, data); }
+      }
+    }
+    paintBid();
+  } catch (e) { /* offline */ }
 }, 30000);
 function gcNm(a, b) {
   if (!a || !b) return null;
@@ -541,20 +554,25 @@ async function loadBids() {
   const b = S.booking;
   if (!b) {
     root.innerHTML = `<div class="profile-bar"><h1>My bids</h1></div>
-      <div class="bid-empty"><b>No bids right now.</b><p class="muted">Pick a flight on the mission board or the job board. It will wait here until you fly it.</p>
+      <div class="bid-empty"><b>No bids right now.</b><p class="muted">Pick a flight on the mission board or the job board. Review booking validity after you reserve a flight.</p>
       <button class="btn" onclick="show('missions')">Go to the mission board</button></div>`;
     return;
   }
   let st = {}, hello = {}, statusAvailable = false;
-  try { [st, hello] = await Promise.all([api("/api/acars/status"), api("/api/acars/app/hello")]); statusAvailable = true; } catch (e) { /* explicitly show unavailable status */ }
+  try { [st, hello] = await Promise.all([api("/api/acars/status?booking_lifecycle=1"), api("/api/acars/app/hello")]); statusAvailable = true; } catch (e) { /* explicitly show unavailable status */ }
+  const lifecycle = st.booking_lifecycle;
   if (!current() || S.booking?.requested_at !== b.requested_at) return;
-  if (statusAvailable && !hello.booking && b.mission.soc) {
+  if (statusAvailable && !hello.booking && (b.mission.soc || (lifecycle && !lifecycle.booking))) {
     S.booking = null;
     paintBid();
-    toast("This dated booking is no longer held. Review Schedule Network for another departure.");
+    toast("This booking is no longer held. Review the mission board or Schedule Network for another flight.");
     return loadBids();
   }
   if (st.booking?.requested_at === b.requested_at && st.booking?.flight_number === b.flight_number) { b.signed=st.booking.signed; b.release_amended=st.booking.release_amended; }
+  if (hello.booking && hello.booking.requested_at !== b.requested_at) {
+    S.booking = hello.booking;
+    return loadBids();
+  }
   b.release_revision = hello.booking?.requested_at === b.requested_at ? hello.release_revision : undefined;
   S.status = st; paintBid();
   const m = b.mission, cp = hello.checkpoint, ac = S.fleet[b.aircraft] || {};
@@ -572,8 +590,9 @@ async function loadBids() {
         <div><span>Aircraft</span><b>${esc(ac.name || b.aircraft)}</b>${b.airframe ? `<small>${esc(b.airframe)}</small>` : m.operator ? `<small>${esc(m.operator.name)} aircraft</small>` : ""}</div>
         <div><span>${isTrainingMission(m) ? "Training ballast" : "Cargo"}</span><b>${fmt(m.payload_lbs)} lb</b><small>${isTrainingMission(m) ? "Company-funded, non-revenue" : esc(m.cargo || "")}</small></div>
         <div><span>Distance</span><b>${fmt(m.distance_nm || gcNm(m.origin, m.destination))} nm</b><small>${m.target_block_min ? `about ${Math.floor(m.target_block_min / 60)}h ${String(m.target_block_min % 60).padStart(2, "0")}m` : ""}</small></div>
-        <div><span>Booked</span><b>${b.requested_at ? new Date(b.requested_at * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" }) : "–"}</b><small>${b.ofp ? "SimBrief OFP attached" : S.ofpWatch ? "Watching SimBrief for the plan" : "No OFP yet"}</small></div>
+        <div><span>Booked</span><b>${lifecycle?.booking?.booked_at ? aviation.stamp(lifecycle.booking.booked_at) : !lifecycle && b.requested_at ? aviation.stamp(b.requested_at) : "–"}</b><small>${b.ofp ? "SimBrief OFP attached" : S.ofpWatch ? "Watching SimBrief for the plan" : "No OFP yet"}</small></div>
       </div>
+      <div id="bidLifecycle"></div>
       ${bookedDepartureDetails(m.soc, hello.departure_window)}
       ${flowHTML(b, st, cp)}
       ${status[0] === "booked" ? "" : `<div class="bid-status"><i></i>${status[1]}</div>`}
@@ -593,8 +612,39 @@ async function loadBids() {
       </div>
     </article>
     ${st.complete ? "" : '<section class="panel" id="bidComms"></section>'}`;
+  if (lifecycle?.booking?.booking_key === b.requested_at) showBidLifecycle(root.querySelector("#bidLifecycle"), lifecycle);
   pilotCommunications(root.querySelector("#bidComms"), "flight", b.requested_at);
   wireVatsimFiling(root, m, b.aircraft, b.ofp);
+}
+
+function showBidLifecycle(host, data) {
+  const booking = data.booking;
+  const {state, deadline} = booking;
+  const protection = {
+    preflight:"Active flight protected", active:"Active flight protected", recovery:"Interrupted flight · Recovery required",
+    pirep:"Protected · Awaiting PIREP or settlement", deferred:"Booking requires staff review"
+  }[state];
+  const since = performance.now();
+  if (!data.enabled && !protection && !booking.extended) return;
+  host.innerHTML = `<div class="bid-lifecycle"><div class="booking-section-nav">
+    <strong data-bid-validity></strong>${booking.extended ? '<span class="tag">Staff extended</span>' : ""}
+    </div>${data.enabled && deadline ? `<span class="muted">Effective deadline ${aviation.stamp(deadline)}</span>` : ""}
+    ${data.enabled ? `<p class="muted">New bookings normally have ${data.validity_hours} hours to start. Active and recoverable flights are protected.</p>` : ""}</div>`;
+  const label = host.querySelector("[data-bid-validity]");
+  function update() {
+    if (!label.isConnected || $("#view-bids").hidden) return;
+    if (protection || !data.enabled || !deadline) {
+      label.textContent = protection || "Automated expiration disabled";
+      return;
+    }
+    const remaining = deadline - data.server_time - (performance.now() - since)/1000;
+    const level = remaining <= data.final_hours * 3600 ? "critical" : remaining <= data.reminder_hours * 3600 ? "warning" : "normal";
+    label.dataset.level = level;
+    label.textContent = remaining <= 0 ? "Deadline passed · Awaiting evaluation"
+      : level === "normal" ? `${bookingDuration(remaining)} remaining` : `Expiring soon · ${bookingDuration(remaining)} remaining`;
+    if (remaining > 0) setTimeout(update, Math.min(30000, Math.max(1000, remaining*1000)));
+  }
+  update();
 }
 
 /* The flight workflow: where this flight is (Book → Plan → Sign → Fly → File → Debrief) and the one thing to do next */

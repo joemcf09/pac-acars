@@ -6,7 +6,7 @@ def serialized(fn):
  def wrapper(*args,**kwargs):
   import va
   pid=(kwargs.get('pid') or (args[0] if args and fn.__name__=='check_ofp_watch' else None) or va.current_pilot_id())
-  with _LOCKS[int(hashlib.sha256(str(pid).encode()).hexdigest()[:8],16)%len(_LOCKS)]:
+  with _LOCKS[int(hashlib.sha256(str(pid).upper().encode()).hexdigest()[:8],16)%len(_LOCKS)]:
    return fn(*args,**kwargs)
  return wrapper
 

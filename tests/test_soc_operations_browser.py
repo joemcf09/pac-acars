@@ -83,7 +83,7 @@ def exercise(app, url):
         page.goto("/#staff")
         page.locator("#consentOk").click()
         open_staff_page(page, "features")
-        page.locator(".staff-feature-workflow summary").click()
+        page.get_by_text("Scheduled flight booking and policy", exact=True).click()
         policy = page.locator("[data-soc-policy]")
         advance = policy.get_by_label("Advance booking window (hours)")
         expect(advance).to_have_value("24")
