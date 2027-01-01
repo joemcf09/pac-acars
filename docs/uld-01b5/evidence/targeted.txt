@@ -1,0 +1,30 @@
+Running 18 test files (2 at a time, then 0 on their own)
+
+  ok   test_acars_checkpoints (103.3 s)
+  ok   test_booking_expiration (47.0 s)
+  ok   test_cargo_revenue_settlement (93.4 s)
+  ok   test_database_provider (31.1 s)
+  ok   test_database_provider_boundary (37.2 s)
+  FAIL test_deploy_package (73.2 s)
+      assert set(manifest) == set(app.FLEET)
+      assert all(manifest.values())
+      assert entry['master'] == f'{code}.png'
+      assert master.status_code == 200 and master.mimetype == 'image/png'
+      assert hashlib.sha256(master.data).hexdigest() == entry['sha256']
+      assert image.status_code == 200 and image.mimetype == 'image/webp'
+      E           subprocess.TimeoutExpired: Command '['/workspace/scratch/uld01b4-venv/bin/python', '-c', "\nimport hashlib\nimport app, uld_load\nassert app.PUBLIC_MODE and uld_load.profile('MD11F')\nassert app.database_prov
+      FAILED tests/test_deploy_package.py::test_public_app_imports_from_the_actual_deploy_archive
+  ok   test_otto_commercial_settlement (96.8 s)
+  ok   test_otto_interline (48.8 s)
+  ok   test_otto_queue (69.9 s)
+  ok   test_planning_snapshot_limits (37.3 s)
+  ok   test_stock_performance_equivalence (17.0 s)
+  ok   test_uld_01a (33.7 s)
+  ok   test_uld_01b (22.3 s)
+  ok   test_uld_01b1 (19.5 s)
+  ok   test_uld_01b2 (31.8 s)
+  ok   test_uld_01b2_trials (182.1 s)
+  ok   test_uld_01b4 (11.2 s)
+  ok   test_uld_01b5 (10.6 s)
+
+17 of 18 test files passed. Failed: test_deploy_package

@@ -23,7 +23,7 @@ Supporting evidence includes the [commodity catalogue](../uld-01b4/commodity-aud
 
 Tap or press Enter on a Staff destination to close the mobile menu, including when the destination is already selected and the route stays the same. Current-destination focus moves to the page heading. Escape returns focus to the toggle. The targeted Chromium sweep exercised Flight Support, Otto, Cargo Demand Management, Fleet Management, Staff Observer, Network Dashboard, desktop resizing and the sticky loadsheet. It also retained the existing geometry and opportunity-board assertions.
 
-[Before](evidence/flight-support-before.png) · [After](evidence/flight-support-after.png) · [Targeted browser results](evidence/ui-targeted.log)
+[Before](evidence/flight-support-before.png) · [After](evidence/flight-support-after.png) · [Targeted browser results](evidence/ui-targeted.txt)
 
 ## Functional acceptance and reconciliation
 
@@ -50,7 +50,7 @@ Both database provider tests passed, as did the Planning API snapshot, OPS-01, c
 
 The loopback versioned release harness passed all 19 checks. It started the main package, upgraded to the candidate, restarted after an additive test column, exercised automatic rollback after a deliberately broken release, and manually restored the main package. The linked booking, manifest, ACARS checkpoint, historical PIREP, reserved AWB, interline AWB and movement matched the logical digest at each boundary. The first fixture used a pre-repair-format synthetic PIREP. The inherited startup repair normalized it as designed. The retained evidence uses a current-format historical fixture so the test isolates upgrade and rollback preservation.
 
-[Targeted backend results](evidence/targeted.log) · [Archive rerun](evidence/archive-rerun.log) · [Package lifecycle and digest](evidence/package-restore.log)
+[Targeted backend results](evidence/targeted.txt) · [Archive rerun](evidence/archive-rerun.txt) · [Package lifecycle and digest](evidence/package-restore.txt)
 
 ## SQLite attribution
 
@@ -60,7 +60,7 @@ The focused probes run real application requests and real SQLite transactions on
 
 The earlier shared legacy worker's 13.33 s peak exceeded the 8.56 s ceiling. An earlier dedicated control reached 2.14 s. Those figures are inherited ULD-01B.2 evidence. The first new benchmark attempt hit a cold-start race while the Otto test subprocess opened SQLite during the workload. The benchmark now waits for its stock and Otto test subprocesses to initialize before starting the timed work in either arm. The readiness probe lives in the benchmark harness. The startup failure is retained as a separate observation.
 
-[Prior matched and sustained evidence](../uld-01b2/sqlite-contention.md) · [Initial cold-start trace](evidence/worker-cold-start.log)
+[Prior matched and sustained evidence](../uld-01b2/sqlite-contention.md) · [Initial cold-start trace](evidence/worker-cold-start.txt)
 
 ### Completed concurrency controls
 

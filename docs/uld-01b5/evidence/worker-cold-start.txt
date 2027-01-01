@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "<string>", line 17, in <module>
+  File "/workspace/scratch/uld-lock-main/app.py", line 9944, in <module>
+    botlink.init({"cargo_network": cargo_network, "AIRPORTS": AIRPORTS, "db": db, "settings": settings, "save_settings": lambda s_: save_json(SETTINGS_PATH, s_), "DATA": DATA, "va": va, "live_flights": lambda member=True: live_flights(member),
+  File "/workspace/scratch/uld-lock-main/botlink.py", line 39, in init
+    with C["db"]() as con:
+         ^^^^^^^^^
+  File "/workspace/scratch/uld-lock-main/app.py", line 691, in db
+    prepare_database(con, legacy_checkpoint=DATA / acars_checkpoints.LEGACY_NAME)
+  File "/workspace/scratch/uld-lock-main/app.py", line 560, in prepare_database
+    con.execute("BEGIN IMMEDIATE")
+sqlite3.OperationalError: database is locked
