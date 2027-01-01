@@ -176,7 +176,7 @@ function ottoWarehouseSpace(warehouses) {
   if (!warehouses) return "";
   return `<details class="ops-details"><summary>Warehouse space by airport</summary>
     ${ottoDefinition(Object.entries(warehouses).map(([code,row]) => [code,
-      `${ottoPounds(row.capacity_lbs)} capacity · ${row.occupancy_pct}% occupied · ${ottoPounds(row.admission_headroom_lbs)} native headroom`]))}</details>`;
+      `${ottoPounds(row.capacity_lbs)} capacity · ${row.occupancy_pct}% occupied · ${ottoPounds(row.soft_admission_headroom_lbs ?? row.admission_headroom_lbs)} native headroom`]))}</details>`;
 }
 
 function ottoPlanningAdvisories(r) {

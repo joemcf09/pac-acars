@@ -82,6 +82,7 @@ import commodity_catalog
 import seasons  # noqa: E402  (real air cargo seasons)
 import cargo_care  # noqa: E402  (what sensitive freight felt on the flight)
 import lanes as lane_rep  # noqa: E402  (lane reputation)
+import warehouse_pressure
 import warehouses  # noqa: E402  (cargo sheds that fill up)
 import debrief  # noqa: E402  (after-action review: planned vs actual, customer and dispatcher comments)
 import paperwork_release as releases
@@ -297,7 +298,8 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False, cargo_daily.SETTING: False, cargo_daily.ORDINARY: True,
-                    cargo_daily.STRATEGIC: True, cargo_departures.SETTING: False, cargo_retention.SETTING: False,
+                    cargo_daily.STRATEGIC: True, warehouse_pressure.SETTING: False,
+                    cargo_departures.SETTING: False, cargo_retention.SETTING: False,
                     commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
                     cargo_supply.ALLOCATION_SETTING: False, cargo_network.DISPATCH_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
@@ -396,7 +398,12 @@ def settings(*, strict=False):
         saved = {}
     if strict and not isinstance(saved, dict):
         raise OSError("The saved PAC settings are not a JSON object.")
-    return {**DEFAULT_SETTINGS, **saved}
+    merged = {**DEFAULT_SETTINGS, **saved}
+    # An absent choice is off in production and still allows explicitly
+    # isolated benchmark profiles. Unrelated settings saves keep it absent.
+    if warehouse_pressure.SETTING not in saved:
+        merged.pop(warehouse_pressure.SETTING)
+    return merged
 
 
 DEFAULT_WORDMARK = "/static/pac-wordmark-white.png"
@@ -3359,7 +3366,7 @@ def bootstrap():
 
 
 STAFF_ONLY_SETTINGS = ("discord_webhook", "discord_departures", "discord_arrivals",  # changed through their own staff pages only
-                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING, cargo_orders.SETTING, cargo_daily.SETTING, cargo_daily.ORDINARY,
+                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING, cargo_orders.SETTING, cargo_daily.SETTING, warehouse_pressure.SETTING, cargo_daily.ORDINARY,
                        cargo_daily.STRATEGIC, cargo_departures.SETTING, cargo_retention.SETTING,
                        "mail_from", "mail_from_name", "mail_reply_to", "smtp_host", "smtp_port", "smtp_security",
                        "smtp_user", "smtp_pass", "mail_auto_welcome", "mail_auto_decline")
@@ -3456,7 +3463,7 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, cargo_daily.SETTING, cargo_daily.ORDINARY,
+    if set(b) & {cargo_orders.SETTING, cargo_daily.SETTING, warehouse_pressure.SETTING, cargo_daily.ORDINARY,
                  cargo_daily.STRATEGIC, cargo_departures.SETTING, cargo_retention.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
                  cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
@@ -8738,7 +8745,7 @@ def cargo_stations():
         with closing(db()) as con:
             con.execute("BEGIN")
             st = settings()
-            config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+            config = cargo_management.runtime(con, st, cargo_orders.policy(st))[0]
             now = time.time()
             rows = warehouses.station_inventory(con, config, now=now, unified=cargo_orders.enabled(st),
                 stations=cargo_warehouse_stations(scheduled_connectivity(con)), human_airborne=cargo_airborne_shipments(con, now))
@@ -8960,7 +8967,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             con.execute("BEGIN")
             if not cargo_orders.due(con, planning_time, unified=unified, force=force):
                 return {"created": 0, "withdrawn": 0}
-            planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+            planned_config = cargo_management.runtime(con, rules, cargo_orders.policy(rules))[0]
             designed = cargo_daily.enabled(rules)
             daily_ordinary = rules.get(cargo_daily.ORDINARY, True)
             daily_routes = []
@@ -9006,7 +9013,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             if unified != background and not force:
                 return {"created": 0, "withdrawn": 0}
             now = time.time()
-            config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
+            config, _, _ = cargo_management.runtime(con, rules, cargo_orders.policy(rules))
             if (not unified and not cargo_orders.policy(rules, config)["enabled"]
                     or not cargo_orders.due(con, now, unified=unified, force=force)):
                 return {"created": 0, "withdrawn": 0}
@@ -9123,7 +9130,7 @@ def staff_cargo_stock():
     unified = cargo_orders.enabled(st)
     with closing(db()) as con:
         con.execute("BEGIN")
-        config, _, _ = cargo_management.current(con, st, cargo_orders.policy(st))
+        config, _, _ = cargo_management.runtime(con, st, cargo_orders.policy(st))
         pol = cargo_orders.policy(st, config)
         routes = scheduled_connectivity(con)
         names = sorted({r["origin"]["icao"] for r in routes if cargo_orders.scheduled(r)}) if unified else (
@@ -9940,7 +9947,7 @@ import cargo_integrity_api
 
 def cargo_integrity_inventory(con, now, stations):
     st = settings()
-    config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+    config = cargo_management.runtime(con, st, cargo_orders.policy(st))[0]
     unified = cargo_orders.enabled(st)
     return config, unified, warehouses.station_inventory(
         con, config, now=now, unified=unified, stations=stations, human_airborne=cargo_airborne_shipments(con, now))

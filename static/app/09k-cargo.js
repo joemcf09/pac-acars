@@ -132,7 +132,7 @@ async function staffCargoStock() {
       } catch (error) {
         const warnings = error.data?.capacity_warnings;
         if (!warnings?.length || !root.isConnected) throw error;
-        const details = warnings.map(row => `${row.icao} · ${cargoPct(row.occupancy_pct)} physical occupancy · ${cargoLb(row.admission_used_lbs)} counted against a ${cargoLb(row.admission_lbs)} native ceiling`).join("\n");
+        const details = warnings.map(row => `${row.icao} · ${cargoPct(row.occupancy_pct)} physical occupancy · ${cargoLb(row.admission_used_lbs)} counted against a ${cargoLb(row.soft_admission_lbs ?? row.admission_lbs)} native ceiling`).join("\n");
         if (!window.confirm(`Review the proposed capacity reduction. New native admission will pause where the ceiling is reached. Existing cargo and commitments stay in place.\n\n${details}`)) return;
         change = await submit(true);
       }
@@ -140,6 +140,7 @@ async function staffCargoStock() {
       saved = change.configuration;
       snapshot.revision = change.revision;
       snapshot.legacy = change.legacy;
+      snapshot.warehouse_mode = change.warehouse_mode;
       draft = structuredClone(saved);
       render();
       status("Saved. New demand uses these values on the next eligible stocking cycle.");
@@ -182,7 +183,11 @@ async function staffCargoStock() {
   });
 
   async function overview() {
+    const warehouse = snapshot.warehouse_mode;
     panel.innerHTML = `<div class="cargo-summary">
+      <div><span>Warehouse admission</span><strong>${warehouse.active ? "Soft" : "Hard"}</strong>
+        ${warehouse.configured && !warehouse.active ? "<small>Soft capacity configured. Applies when simplified daily demand is enabled.</small>" : ""}
+        ${warehouse.experimental ? "<small>Isolated staging experiment</small>" : ""}</div>
       <div><span>Onward rollover</span><strong>${snapshot.modes.rollover ? "On" : "Off"}</strong></div>
       <div><span>Saved global / hub / other</span><strong>${cargoPct(saved.fields.global_pct)} / ${cargoPct(saved.fields.hub_pct)} / ${cargoPct(saved.fields.station_pct)}</strong></div>
       </div>
@@ -631,10 +636,14 @@ async function staffCargoStock() {
           const diagnostics = roll?.diagnostics || {};
           const factors = Object.entries(diagnostics.factors || {}).map(([name, factor]) => `${esc(name)} ${cargoPct(factor * 100)}`);
           target.innerHTML = `<h4>${esc(view.origin)} → ${esc(view.destination)}</h4>
-            <p>${cargoLb(view.available_lbs)} eligible stock · ${cargoLb(view.reserved_lbs)} reserved or held · ${cargoLb(view.admission_headroom_lbs)} warehouse headroom</p>
+            <p>${cargoLb(view.available_lbs)} eligible stock · ${cargoLb(view.reserved_lbs)} reserved or held</p>
+            <p>${view.warehouse.mode === "soft" ? "Soft" : "Hard"} admission · ${cargoLb(view.warehouse.capacity_lbs)} modeled capacity
+              · ${cargoLb(view.warehouse.admission_used_lbs)} counted for admission · ${cargoLb(view.warehouse.overflow_lbs)} maximum overflow
+              ${view.warehouse.generation_factor == null ? "" : ` · ${cargoPct(100 * view.warehouse.generation_factor)} generation factor`}
+              · ${cargoLb(view.admission_headroom_lbs)} admissible headroom</p>
             ${roll ? `<p>${cargoLb(roll.reference_lbs)} reference lift · ${cargoPct(roll.roll)} roll · ${fmt(roll.directional)}× directional · ${fmt(roll.seasonal)}× seasonal</p>
               <p>${cargoLb(roll.target_lbs)} daily target · ${cargoLb(roll.generated_lbs)} admitted · ${cargoLb(roll.remaining_lbs)} remaining</p>
-              ${diagnostics.warehouse_pressure_factor == null ? "" : `<p>${cargoPct(100 * diagnostics.warehouse_pressure_factor)} warehouse factor · ${cargoLb(diagnostics.effective_admission_remaining_lbs)} admissible · ${cargoLb(diagnostics.warehouse_withheld_lbs)} constrained</p>`}
+              ${diagnostics.warehouse_pressure_factor == null ? "" : `<p>Last stocked at ${cargoPct(100 * diagnostics.warehouse_pressure_factor)} warehouse factor · ${cargoLb(diagnostics.effective_admission_remaining_lbs)} admissible · ${cargoLb(diagnostics.warehouse_withheld_lbs)} constrained</p>`}
               <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>
               <p>${factors.join(" · ")}${view.proposed && view.proposed.target_lbs !== roll.target_lbs ? ` · Draft target ${cargoLb(view.proposed.target_lbs)}` : ""}</p>
               <details><summary>Capacity and stocking evidence</summary>
@@ -1239,7 +1248,7 @@ function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {})
   const endpoint = CARGO_STAFF + "/airport/" + encodeURIComponent(code) + "/inventory";
   const amounts = row => `${fmt(row.awbs)} ${row.awbs === 1 ? "AWB" : "AWBs"} · ${cargoLb(Math.round(row.lbs))}`;
   const position = row => `${cargoLb(Math.round(row.physical_lbs))} on hand · ${cargoPct(row.occupancy_pct)} occupied
-    · ${cargoLb(row.admission_headroom_lbs)} admission headroom`;
+    · ${cargoLb(row.soft_admission_headroom_lbs ?? row.admission_headroom_lbs)} admission headroom`;
   const regions = weights => Object.entries(weights).map(([region, pounds]) =>
     `${esc(snapshot.regions[region] || region)} ${cargoLb(Math.round(pounds))}`).join(" · ");
   const post = body => api(endpoint, {method:"POST",
@@ -1253,10 +1262,10 @@ function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {})
     try {
       const data = await api(`${endpoint}?${new URLSearchParams({category:custodyCategory, page:custodyPage})}`);
       if (!summary.isConnected) return;
-      summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} physical capacity
+      summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} normal modeled capacity
         · ${cargoLb(data.soft_admission_lbs ?? data.admission_lbs)} native ceiling (${cargoPct(data.soft_admission_pct ?? data.admission_pct)})
         · ${cargoLb(data.admission_used_lbs)} counted for admission</p>
-        ${data.warehouse_pressure_factor == null ? "" : `<p>${cargoPct(100 * data.warehouse_pressure_factor)} generation factor · ${cargoLb(data.contracted_overflow_used_lbs)} overflow filled · ${cargoLb(data.contracted_overflow_headroom_lbs)} overflow headroom</p>`}
+        ${data.warehouse_pressure_factor == null ? "" : `<p>${cargoPct(100 * data.warehouse_pressure_factor)} generation factor · ${cargoLb(data.soft_admission_lbs - data.capacity_lbs)} maximum overflow · ${cargoLb(data.contracted_overflow_used_lbs)} overflow filled · ${cargoLb(data.contracted_overflow_headroom_lbs)} overflow headroom</p>`}
         <p>Local eligible ${amounts(data.eligible_local)} · Eligible transfers ${amounts(data.eligible_transfer)}
         · Protected ${amounts(data.protected)}</p>
         <p>Saved strategic source ${data.strategic.enabled ? "enabled" : "disabled"} ·

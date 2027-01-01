@@ -55,6 +55,7 @@ async function staffFeatureManagement() {
 
   const labels = Object.fromEntries(data.features.map(feature => [feature.id, feature.label]));
   const state = value => value === true ? "Enabled" : value === false ? "Disabled" : "Unknown";
+  const configured = feature => feature.configured ?? feature.effective;
   const sections = S.me?.staff ? ["Flight Operations", "Cargo & Commercial", "Finance"] : ["Flight Operations", "Cargo & Commercial"];
   function render(message = "") {
     root.innerHTML = `<div class="staff-features">
@@ -67,12 +68,13 @@ async function staffFeatureManagement() {
             <p class="muted">Default ${state(f.default).toLowerCase()} · ${f.restart ? "Restart required" : "Applies without restart"}
             ${f.configured !== f.effective ? " · Configured " + state(f.configured).toLowerCase() : ""}</p>
             ${f.requires.length ? `<p>Requires ${esc(f.requires.map(id => labels[id]).join(", "))}</p>` : ""}
+            ${f.activates_with?.length ? `<p>Applies with ${esc(f.activates_with.map(id => labels[id]).join(", "))}.</p>` : ""}
           </div>
           <div class="staff-actions">
             ${f.id === "acmi_enabled" ? '<div class="staff-actions" data-feature-acmi></div>'
               : `<span class="tag ${f.effective === true ? "green" : "grey"}">${state(f.effective)}</span>
                 ${f.mode === "direct" ? `<button type="button" class="btn ghost small" data-feature-change="${esc(f.id)}"
-                  aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>` : ""}`}
+                  aria-label="${configured(f) === true ? "Disable" : "Enable"} ${esc(f.label)}">${configured(f) === true ? "Disable" : "Enable"}</button>` : ""}`}
             ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
         ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow : ""}
@@ -115,7 +117,7 @@ async function staffFeatureManagement() {
 
   function confirmChange(feature) {
     const dialog = root.querySelector(".staff-feature-dialog");
-    const enabled = feature.effective !== true;
+    const enabled = configured(feature) !== true;
     dialog.innerHTML = `<form><h3 id="staffFeatureDialogTitle">${enabled ? "Enable" : "Disable"} ${esc(feature.label)}?</h3>
       <p>${esc(feature.impact)}</p>
       <label class="field">Reason <textarea name="reason" required maxlength="240" rows="3"></textarea></label>

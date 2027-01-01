@@ -551,7 +551,9 @@ function wireWarehouseStock(host, endpoint, initial) {
           <td>${fmt(row.native_orders)}</td><td>${fmt(row.waiting_lbs)} lb<small>${fmt(row.available_lbs)} lb unclaimed</small></td>
           <td><strong>${row.occupancy_pct}%</strong> · ${esc(row.level)}<small>${fmt(row.physical_lbs)} / ${fmt(row.capacity_lbs)} lb</small>${row.onboard_lbs ? `<small>${fmt(row.onboard_lbs)} lb retained aboard</small>` : ""}</td>
           <td>${row.projected_pct}%<small>${fmt(row.inbound_lbs)} lb inbound</small></td>
-          <td>${fmt(row.admission_headroom_lbs)} lb<small>${row.admission_pct}% ceiling · ${fmt(row.admission_used_lbs)} lb counted</small></td></tr>`).join("") ||
+          <td>${fmt(row.soft_admission_headroom_lbs ?? row.admission_headroom_lbs)} lb
+            <small>${row.soft_admission_pct ?? row.admission_pct}% ceiling · ${fmt(row.admission_used_lbs)} lb counted</small>
+            ${row.warehouse_pressure_factor == null ? "" : `<small>${fmt(Math.round(row.warehouse_pressure_factor * 100))}% generation factor · ${fmt(row.soft_admission_lbs - row.capacity_lbs)} lb maximum overflow</small>`}</td></tr>`).join("") ||
           '<tr><td colspan="7">No stations match the current filters.</td></tr>'}</tbody></table></div>
         ${operationsPagination(data.page, data.pages, data.per_page)}`;
       for (const button of results.querySelectorAll("[data-step]")) button.onclick = () => {

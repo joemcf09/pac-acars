@@ -1,10 +1,12 @@
-"""Experimental native intake policy for explicitly isolated PAC runtimes."""
+"""Validated native warehouse pressure and its feature activation policy."""
 from bisect import bisect_left
 import math
 import os
 
 
+SETTING = "soft_warehouse_capacity"
 KEY = "warehouse_pressure"
+EFFECTIVE_CURVE = "effective_warehouse_pressure_curve"
 DEFAULT_CURVE = ((0, 1), (50, 1), (70, 1), (85, .9), (100, .75), (125, .55),
                  (150, .35), (175, .2), (200, .1), (250, 0))
 
@@ -38,7 +40,29 @@ def clean(settings):
     return {"mode": mode, "curve": result}
 
 
+def enabled(settings):
+    import cargo_daily
+
+    return settings.get(SETTING) is True and cargo_daily.enabled(settings)
+
+
+def experiment_available(settings):
+    # An explicit Feature Management choice takes precedence, including a
+    # disable on an isolated host. Older benchmark profiles have no choice.
+    return SETTING not in settings and available()
+
+
+def effective_config(config, settings):
+    if enabled(settings):
+        return dict(config, **{EFFECTIVE_CURVE: DEFAULT_CURVE})
+    if SETTING in settings and KEY in config and available():
+        return dict(config, **{EFFECTIVE_CURVE: None})
+    return config
+
+
 def active_curve(config):
+    if config and EFFECTIVE_CURVE in config:
+        return config[EFFECTIVE_CURVE]
     if config and (settings := config.get(KEY)) and settings["mode"] == "soft" and available():
         return settings["curve"]
     return None

@@ -305,7 +305,7 @@ def prepare_window(runtime, con, settings, now, progress, previous):
         saved = checkpoints(con, cycle)
         completed = {origin for row in saved for origin in json.loads(row["origins"])}
         strategic_done = any(row["strategic"] is not None for row in saved)
-        config, revision, _ = cargo_management.current(con, settings, cargo_orders.policy(settings))
+        config, revision, _ = cargo_management.runtime(con, settings, cargo_orders.policy(settings))
         publication = cargo_daily.publication_revision(con)
         progress("planning", cycle)
         shared = ReadSet(con)
@@ -455,7 +455,7 @@ def validate_group(con, plan, origins, strategic, cache, stats, version):
     if version == plan.version:
         return origins
     if cache.get("version") != version:
-        config = cargo_management.current(con, plan.settings, cargo_orders.policy(plan.settings))[0]
+        config = cargo_management.runtime(con, plan.settings, cargo_orders.policy(plan.settings))[0]
         stats["dependency_reads"] += len(plan.shared_reads.rows) + len(plan.shared_reads.projections)
         if (common_config(config) != common_config(plan.config) or cargo_daily.publication_revision(con) != plan.publication
                 or not plan.shared_reads.matches(con)):
