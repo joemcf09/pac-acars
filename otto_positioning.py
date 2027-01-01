@@ -6,6 +6,7 @@ from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import acmi_fleet
+import aircraft_turnaround
 import conflict_zones
 import economics
 import ferry_routes
@@ -27,7 +28,7 @@ def serializer():
     return URLSafeTimedSerializer(current_app.secret_key, salt="otto-positioning-itinerary-v1")
 
 
-def frame_for(con, registration, context, now, *, held=False):
+def frame_for(con, registration, context, now, *, held=False, departure=None, planning=False):
     from shop import _reposition_mission
 
     reg = str(registration or "").strip().upper()
@@ -52,6 +53,8 @@ def frame_for(con, registration, context, now, *, held=False):
           or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
           or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
         raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
+    if not planning and (problem := aircraft_turnaround.problem(con, frame["asset_id"], reg, max(now, departure or now))):
+        raise ValueError(problem)
     return frame, profile, ferry_offer
 
 
@@ -107,7 +110,7 @@ def route_distance(context, origin, destination):
 
 
 def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=()):
-    frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
+    frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now, departure=departure)
     if body.get("origin") and body["origin"] != frame["location"]:
         raise ValueError("The aircraft moved to another station. Refresh aircraft availability and choose its current origin.")
     rules = context["settings"]()
@@ -282,7 +285,7 @@ def route_for(con, token, actor, context, now):
         raise ValueError("The positioning itinerary expired or belongs to another session. Plan it again.") from exc
     if all(sector["flight_number"].startswith("PAC") for sector in route["sectors"]):
         soc_positioning_numbers.validate(con,route,now)
-    frame, profile, ferry_offer = frame_for(con, route["registration"], context, now)
+    frame, profile, ferry_offer = frame_for(con, route["registration"], context, now, departure=route["departure"])
     if (route["asset_id"], route["origin"], route["aircraft"]) != (frame["asset_id"], frame["location"], frame["type"]):
         raise ValueError("The aircraft identity, location or type changed. Plan the itinerary again.")
     if route.get("ferry_offer") != ferry_offer:

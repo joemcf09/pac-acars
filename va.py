@@ -18,6 +18,7 @@ import economics
 import fleet_economics
 import company
 import staff_roles
+import aircraft_turnaround
 from otto_state import ACTIVE as OTTO_ACTIVE
 
 import datetime as dt
@@ -2074,6 +2075,7 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False, exclude_re
     commitments = acmi_fleet.fleet_projection(con, staff=staff)
     expanded_maintenance = mx.enabled(con)
     now = time.time()
+    turns = aircraft_turnaround.active_times(con, now)
     if expanded_maintenance or staff:
         held = {r[0] for r in con.execute("SELECT asset_id FROM mx_orders WHERE state IN ('in_maintenance','awaiting_approval')")}
     if expanded_maintenance:
@@ -2120,6 +2122,7 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False, exclude_re
             flags = mx.restrictions(con, r, now, expanded=False, evidence=evidence)
             if flags:
                 r["maintenance_restriction"] = flags[0]
+        r["turnaround_ready_at"] = turns.get(r["asset_id"])
         if r.get("named_by"):
             r["named_by_name"] = namers.get(r["named_by"], r["named_by"])
     if own:
@@ -2213,7 +2216,7 @@ def check_booking(m, ac, reg, st):
     return (problem, None) if problem else (None, frame)
 
 
-def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None, maintenance_evidence=None, now=None):
+def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None, maintenance_evidence=None, now=None, departure=None):
     if not row:
         if reg:
             return f"Airframe {reg} isn't in the fleet."
@@ -2228,10 +2231,14 @@ def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None, ma
     if con is None:
         from contextlib import closing
         with closing(C["db"]()) as reader:
-            why = maintenance_planning.dispatch_problem(reader, row, mission, C, rules)
-    else:
-        why = maintenance_planning.dispatch_problem(con, row, mission, C, rules, now, evidence=maintenance_evidence)
+            return booking_airframe_problem(row, mission, aircraft, reg, rules, con=reader,
+                                            maintenance_evidence=maintenance_evidence, now=now, departure=departure)
+    now = time.time() if now is None else now
+    why = maintenance_planning.dispatch_problem(con, row, mission, C, rules, now, evidence=maintenance_evidence)
     if why:
+        return why
+    at = max(now, departure or (mission.get("soc") or {}).get("dep") or now)
+    if why := aircraft_turnaround.problem(con, row["asset_id"], reg, at):
         return why
     if rules.get("enforce_airframes", True) and row["location"] != mission["origin"]["icao"]:
         return f"{reg} is at {row['location']}, not {mission['origin']['icao']}. Pick an aircraft that's there or ferry one in."
@@ -2256,7 +2263,7 @@ def airframe_has_booking(con, reg, *, rotation=None):
         (reg,)).fetchone() is not None
 
 
-def claim_airframe(con, reg, aircraft, origin, status="Available", *, mission=None):
+def claim_airframe(con, reg, aircraft, origin, status="Available", *, mission=None, now=None, departure=None):
     """Claim the prepared tail in the transaction that saves its new booking."""
     import heavy_check
     row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
@@ -2266,10 +2273,13 @@ def claim_airframe(con, reg, aircraft, origin, status="Available", *, mission=No
         return False
     if mission and mx.enabled(con) and maintenance_planning.dispatch_problem(con, dict(row), mission, C, C["settings"]()):
         return False
+    now = time.time() if now is None else now
+    at = max(now, departure or ((mission or {}).get("soc") or {}).get("dep") or now)
     return con.execute(f"""UPDATE airframes SET status='Booked', updated=?, mx_legacy_ferry=?
                           WHERE reg=? AND type=? AND location=? AND status=?
-                            AND {acmi_fleet.ordinary_sql('airframes.asset_id')}""",
-                       (time.time(), int(status == heavy_check.DUE), reg, aircraft, origin, status)).rowcount == 1
+                            AND {acmi_fleet.ordinary_sql('airframes.asset_id')}
+                            AND {aircraft_turnaround.ready_sql('airframes.asset_id', '?')}""",
+                       (now, int(status == heavy_check.DUE), reg, aircraft, origin, status, at)).rowcount == 1
 
 
 def _rotation_asset_claim(con, asset):

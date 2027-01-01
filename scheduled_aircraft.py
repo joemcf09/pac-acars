@@ -4,6 +4,7 @@ from functools import cache
 import math
 
 import acmi_fleet
+import aircraft_turnaround
 import maintenance as mx
 import schedule_calendar
 import va
@@ -92,7 +93,7 @@ def type_problem(mission, code, context, estimate, *, fleet=None):
     return None
 
 
-def commitment_problem(con, frame, now, *, rotation=None):
+def commitment_problem(con, frame, now, *, rotation=None, departure=None):
     import schedule_rotations
     if problem := schedule_rotations.asset_problem(con, frame["asset_id"], rotation):
         return problem
@@ -103,14 +104,14 @@ def commitment_problem(con, frame, now, *, rotation=None):
     reasons = mx.restrictions(con, frame, now, legacy_limits=("A",))
     if reasons:
         return "A maintenance restriction prevents dispatching this aircraft. " + reasons[0]
-    return None
+    return aircraft_turnaround.problem(con, frame["asset_id"], frame["reg"], max(now, departure or now))
 
 
-def operating_problem(frame, mission, context, rules, estimate, *, fleet=None, con=None, maintenance_evidence=None, now=None):
+def operating_problem(frame, mission, context, rules, estimate, *, fleet=None, con=None, maintenance_evidence=None, now=None, departure=None):
     code = frame["type"]
     problem = type_problem(mission, code, context, estimate, fleet=fleet)
     if problem:
         return problem
     _, _, _, fuel = estimate(code, mission["origin"]["icao"], mission["destination"]["icao"])
     return va.booking_airframe_problem(frame, dict(mission, target_block_min=fuel["est_block_min"]), code, frame["reg"], rules,
-                                      con=con, maintenance_evidence=maintenance_evidence, now=now)
+                                      con=con, maintenance_evidence=maintenance_evidence, now=now, departure=departure)

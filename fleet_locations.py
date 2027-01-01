@@ -3,6 +3,9 @@ from collections import Counter, defaultdict
 import json
 
 import acmi_fleet
+import aircraft_turnaround
+import schedule_calendar
+import schedules
 import maintenance
 import otto_positioning
 from otto_state import ACTIVE
@@ -18,6 +21,23 @@ def active_counts(con):
     """Count in-service airframes independently of their dispatch availability."""
     return dict(con.execute("""SELECT type, COUNT(*) FROM airframes
         WHERE status NOT IN (?, ?, ?, ?) GROUP BY type""", NOT_IN_SERVICE))
+
+
+def availability_counts(con, now):
+    turns = con.execute("""SELECT COUNT(DISTINCT t.asset_id) FROM aircraft_turnarounds t
+        JOIN airframes a USING(asset_id) WHERE t.ready_at>? AND a.status!='Retired'""", (now,)).fetchone()[0]
+    ready = con.execute(f"""SELECT COUNT(*) FROM airframes f WHERE f.status='Available'
+        AND {aircraft_turnaround.ready_sql('f.asset_id', '?')}
+        AND {acmi_fleet.ordinary_sql('f.asset_id')}
+        AND NOT EXISTS (SELECT 1 FROM soc_rotation_instance i WHERE i.asset=f.asset_id AND i.status IN ('active','review'))
+        AND NOT EXISTS (SELECT 1 FROM otto_flights o WHERE o.asset_id=f.asset_id AND {ACTIVE})
+        AND NOT EXISTS (SELECT 1 FROM bookings b WHERE json_valid(b.data) AND json_extract(b.data,'$.airframe')=f.reg)
+        AND NOT EXISTS (SELECT 1 FROM maint m WHERE m.asset_id=f.asset_id AND m.status='open'
+                        AND (m.severity='grounding' OR m.due<?))
+        AND NOT EXISTS (SELECT 1 FROM aog_cases g WHERE g.reg=f.reg AND {maintenance.ACTIVE_AOG})
+        AND NOT EXISTS (SELECT 1 FROM mx_orders m WHERE m.asset_id=f.asset_id
+                        AND m.state IN ('in_maintenance','awaiting_approval'))""", (now, now)).fetchone()[0]
+    return dict(Turnaround=turns, Available=ready)
 
 
 def maintenance_evidence(con, frames, now, *, planning=False):
@@ -93,6 +113,10 @@ def snapshot(con, context, now, *, code=None, staff=False, scheduled=False):
           AND json_extract(data,'$.fixed_airframe') IS NOT NULL
           AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""", (now, now)):
         offers[row["fixed"]].append(row)
+    turns = {r["asset_id"]: r for r in con.execute("""SELECT asset_id,flight_id,ready_at FROM aircraft_turnarounds
+        WHERE ready_at>? ORDER BY ready_at""", (now,))}
+    zone_overrides = schedules.zone_map(con, overrides_only=True) if turns else {}
+    zones = schedule_calendar.catalogue_zones() if turns else {}
     stations, rows = {}, []
     for frame in frames:
         reg, asset, status = frame["reg"], frame["asset_id"], frame["status"]
@@ -135,8 +159,12 @@ def snapshot(con, context, now, *, code=None, staff=False, scheduled=False):
                 reason = str(error)
             availability = "reserved" if reason else "available" if airport else "unavailable"
 
+        turn = turns.get(asset) if position == "ground" else None
+        if turn and availability == "available":
+            availability, reason = "turnaround", aircraft_turnaround.restriction(turn, reg)
         dispatchable = False
-        if staff and availability == "available":
+        eligible_later = False
+        if staff and availability in ("available", "turnaround"):
             try:
                 if not asset:
                     raise ValueError("The airframe has no fleet asset identity.")
@@ -150,21 +178,27 @@ def snapshot(con, context, now, *, code=None, staff=False, scheduled=False):
             except ValueError as error:
                 reason = str(error)
             else:
-                dispatchable = True
+                dispatchable = availability == "available"
+                eligible_later = availability == "turnaround"
         if airport:
             icao = airport["icao"]
             stations[icao] = dict(icao=icao, name=airport["name"], city=airport["city"],
                                   iata=context["AIRPORTS"][icao].get("iata"))
         row = dict(reg=reg, type=frame["type"], location=airport["icao"] if airport else None,
-                   position=position, availability=availability)
+                   position=position, availability=availability,
+                   ready_at=turn["ready_at"] if turn else None,
+                   time_zone=(zone_overrides.get(station) or zones.get(station)) if turn else None)
         if staff:
-            row.update(status=status, dispatchable=dispatchable, restriction=reason, assignment=assignment)
+            row.update(status=status, dispatchable=dispatchable, restriction=reason, assignment=assignment,
+                       eligible_later=eligible_later, turnaround_flight=turn["flight_id"] if turn else None)
         rows.append(row)
 
     return dict(aircraft=rows, airports=stations, refreshed_at=now)
 
 
 def origins(snapshot):
-    aircraft = [row for row in snapshot["aircraft"] if row["dispatchable"]]
-    counts = Counter(row["location"] for row in aircraft)
-    return [dict(snapshot["airports"][code], available=count) for code, count in sorted(counts.items())], aircraft
+    aircraft = [row for row in snapshot["aircraft"] if row["dispatchable"] or row["eligible_later"]]
+    counts = Counter(row["location"] for row in aircraft if row["dispatchable"])
+    upcoming = Counter(row["location"] for row in aircraft if row["eligible_later"])
+    return [dict(snapshot["airports"][code], available=counts[code], upcoming=upcoming[code])
+            for code in sorted(counts.keys() | upcoming.keys())], aircraft

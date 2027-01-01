@@ -8,6 +8,7 @@ import time
 from flask import jsonify, request
 
 import acmi_fleet
+import aircraft_turnaround
 import aircraft_performance
 
 
@@ -241,8 +242,9 @@ def register(app, context):
             plans, limited = search(edges, d['location']['icao'], d['hub']['icao'], opt)
             with closing(connection()) as con:
                 available = con.execute(f"""SELECT COUNT(*) FROM airframes WHERE type=? AND location=? AND status='Available'
-                    AND {acmi_fleet.ordinary_sql('airframes.asset_id')}""",
-                                        (opt['aircraft'], d['location']['icao'])).fetchone()[0]
+                    AND {acmi_fleet.ordinary_sql('airframes.asset_id')}
+                    AND {aircraft_turnaround.ready_sql('airframes.asset_id', '?')}""",
+                                        (opt['aircraft'], d['location']['icao'], time.time())).fetchone()[0]
             return response({'plans': plans, 'limited': limited, 'available_airframes': available,
                              'airframes_enforced': context['settings']().get('enforce_airframes', True),
                              'booking': bool(d['booking'])})

@@ -61,6 +61,7 @@ import cargo_revenue
 import legacy_otto_rotations
 import fleet_economics
 import fleet_locations
+import aircraft_turnaround
 import staff_roles
 import relief
 import acmi
@@ -1991,8 +1992,10 @@ def scheduled_network():
                       ORDER BY dep LIMIT 1""", (cutover,now+early)).fetchone()
                 if next_departure:
                     next_change = next_departure["dep"] - early
-            frames = {(r["location"], r["type"]) for r in con.execute(
-                f"SELECT location,type FROM airframes f WHERE {dated.ORDINARY_AVAILABLE_TAIL}", (now,))} if rows or flexible else set()
+            frames = {(r["location"], r["type"]): r["ready"] for r in con.execute(f"""SELECT f.location,f.type,
+                MIN(COALESCE((SELECT MAX(t.ready_at) FROM aircraft_turnarounds t WHERE t.asset_id=f.asset_id),0)) AS ready
+                FROM airframes f WHERE {dated.ORDINARY_AVAILABLE_TAIL} GROUP BY f.location,f.type""", (now,))
+                } if rows or flexible else {}
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     flights = []
@@ -2004,7 +2007,7 @@ def scheduled_network():
         if not mission:
             continue
         origin = row["origin"]
-        available = [code for code in mission["aircraft"] if (origin, code) in frames]
+        available = [code for code in mission["aircraft"] if frames.get((origin, code), math.inf) <= max(now, row["dep"])]
         if not any(code in types and (not at_departure or code in available) for code in mission["aircraft"]):
             continue
         qualified = [code for code in mission["aircraft"] if code in eligible]
@@ -2028,7 +2031,7 @@ def scheduled_network():
     offers = []
     for mission in flexible:
         origin = mission["origin"]["icao"]
-        available = [code for code in mission["aircraft"] if (origin, code) in frames]
+        available = [code for code in mission["aircraft"] if frames.get((origin, code), math.inf) <= now]
         if at_departure and not types.intersection(available):
             continue
         qualified = [code for code in mission["aircraft"] if code in eligible]
@@ -5193,7 +5196,8 @@ def commit_booking(booking, frame, rules, offer=None, *, supplement=False, selec
                 raise ValueError(problem)
             if ordinary:
                 problem = scheduled_aircraft.commitment_problem(con, current, now,
-                                                                 rotation=rotation["id"] if rotation else None)
+                                                                 rotation=rotation["id"] if rotation else None,
+                                                                 departure=(mission.get("soc") or {}).get("dep"))
                 if problem:
                     raise ValueError(problem)
             elif va.blocking_airframe_writeup(con, current["asset_id"]):
@@ -5479,6 +5483,9 @@ def track_dated_operation(con, pid, booking, record, *, record_movement=True):
         return "Start tracking this dated flight in PAC ACARS first."
     observed = None if booking.get("soc_session_demo") else dated.movement_evidence(record)
     if observed and window["state"] != "in_progress":
+        if booking.get("airframe") and (problem := aircraft_turnaround.problem(
+                con, booking.get("asset_id"), booking["airframe"], observed)):
+            return problem
         if observed < booking["release_start"]["at"] - 120 or observed > now + 120:
             return "The recorder's departure time does not match this tracking session."
         if error := dated.departure_error(sector, dated.window_status(
@@ -7472,6 +7479,11 @@ def acars_app_start():
                       "The captain signs the dispatch release before the flight starts."
                 return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
                                 "needs_signature": True}), 409
+            if not started and booking.get("airframe"):
+                assigned = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
+                if assigned and (problem := aircraft_turnaround.problem(
+                        con, assigned["asset_id"], booking["airframe"], time.time())):
+                    return jsonify(error=problem), 409
             if mx.enabled(con) and not started and booking.get("airframe") and not booking["mission"].get("contract"):
                 frame = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
                 if not frame or booking.get("asset_id") not in (None, frame["asset_id"]):
