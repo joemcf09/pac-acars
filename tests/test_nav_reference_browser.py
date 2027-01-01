@@ -118,7 +118,7 @@ def exercise(site, url, folder):
         if target:
             upload.screenshot(path=str(Path(target)/"navigation-import-desktop.png"))
         page.set_viewport_size({"width":390,"height":844})
-        assert upload.evaluate("(form) => form.scrollWidth <= form.clientWidth")
+        page.wait_for_function("form => form.scrollWidth <= form.clientWidth", arg=upload.element_handle())
         if target:
             upload.screenshot(path=str(Path(target)/"navigation-import-mobile.png"))
         page.set_viewport_size({"width":1440,"height":1000})
