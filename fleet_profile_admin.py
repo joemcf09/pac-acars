@@ -11,7 +11,7 @@ from tempfile import TemporaryFile
 import time
 from uuid import uuid4
 
-from flask import Blueprint, abort, jsonify, request, send_file, session
+from flask import Blueprint, abort, jsonify, redirect, request, send_file, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
@@ -261,22 +261,27 @@ def register(app, db, database, root, folder, manifest, fleet):
     def fleet_profile_asset(code, asset, name):
         if not profiles.CODE.fullmatch(code) or not profiles.ASSET.fullmatch(asset) or code not in fleet():
             abort(404)
-        variant = next((entry for entry in profiles.VARIANTS.values() if entry[0] == name), None)
+        variant = next((key for key, entry in profiles.VARIANTS.items() if entry[0] == name), None)
         if not variant:
             abort(404)
         with closing(db()) as con:
             row = con.execute("SELECT hashes FROM fleet_profile_artwork WHERE code=? AND asset=?", (code, asset)).fetchone()
         if not row:
             abort(404)
-        hashes = json.loads(row[0] or "null")
-        if not profiles.valid(root, asset, hashes):
+        if profiles.valid(root, asset, json.loads(row[0] or "null")):
+            try:
+                mimetype = "image/png" if variant == "master" else "image/webp"
+                response = send_file(root / asset / name, mimetype=mimetype, max_age=86400, etag=asset)
+            except FileNotFoundError:
+                pass
+            else:
+                response.headers["Cache-Control"] = "public, max-age=86400, immutable"
+                return response
+        default = profiles.packaged(folder, manifest, code)
+        if not default:
             abort(404)
-        try:
-            response = send_file(root / asset / name, mimetype="image/png" if variant[2] == "PNG" else "image/webp",
-                                 max_age=86400, etag=asset)
-        except FileNotFoundError:
-            abort(404)
-        response.headers["Cache-Control"] = "public, max-age=86400, immutable"
+        response = redirect(default[variant] or default["master"])
+        response.cache_control.no_store = True
         return response
 
     app.register_blueprint(bp)

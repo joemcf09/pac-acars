@@ -2657,6 +2657,7 @@ def staff_fleet_type_delete(code):
 FLEET_PROFILE_ROOT = DATA / fleet_profiles.DIRECTORY
 FLEET_PROFILE_FOLDER = Path(app.static_folder) / "fleet" / "profiles"
 FLEET_PROFILE_MANIFEST = fleet_profiles.packaged_artwork(FLEET_PROFILE_FOLDER)
+FLEET_ARTWORK = {path.stem: path.name for path in FLEET_PROFILE_FOLDER.glob("*.png")}
 
 
 def fleet_profile_artwork(con, codes):
@@ -2684,9 +2685,11 @@ def get_fleet():
     fleet = serialize_fleet()
     with closing(db()) as con:
         counts = fleet_locations.active_counts(con)
-        artwork = fleet_profile_artwork(con, fleet)
+        profile_artwork = fleet_profile_artwork(con, fleet)
+    artwork = {code: name for code, name in FLEET_ARTWORK.items() if code in fleet}
     cargo = {code: cargo_catalogue(code) for code in fleet}
-    return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, cargo=cargo, stats=fleet_stats(),
+    return jsonify(fleet=fleet, active_counts=counts, artwork=artwork, profile_artwork=profile_artwork,
+                   cargo=cargo, stats=fleet_stats(),
                    liveries=liveries.listing(bool(auth.current())),
                    discord_invite=(va.site().get("discord_invite") or "").strip(),
                    livery_max_mb=liveries.max_file_bytes() // (1024 * 1024)), 200, {"Cache-Control": "private, no-store"}

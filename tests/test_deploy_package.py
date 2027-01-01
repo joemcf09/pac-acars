@@ -88,7 +88,9 @@ for code, entry in manifest.items():
     for variant in entry['webp']:
         image = client.get(prefix + variant)
         assert image.status_code == 200 and image.mimetype == 'image/webp'
-art = client.get('/api/fleet').json['artwork']
+catalogue = client.get('/api/fleet').json
+assert catalogue['artwork'] == {code: entry['master'] for code, entry in manifest.items()}
+art = catalogue['profile_artwork']
 assert set(art) == set(manifest)
 assert all(art[code]['master'] == prefix + entry['master'] for code, entry in manifest.items())
 """],

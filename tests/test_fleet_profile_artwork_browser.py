@@ -31,6 +31,8 @@ def context_for(browser, origin, pilot=None, *, phone=False):
     context = browser.new_context(base_url=origin, viewport={"width":390 if phone else 1440, "height":844 if phone else 960},
                                   is_mobile=phone, has_touch=phone)
     context.add_init_script("localStorage.setItem('pac-consent','1')")
+    if phone:
+        context.add_init_script("localStorage.setItem('pac-theme','dark')")
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
     if pilot:
         auth = context.request.post("/api/auth/login", data=dict(pilot_id=pilot, password=PASSWORD))
@@ -79,7 +81,7 @@ def verify_supplied_masters(page, source):
     bulk.get_by_role("checkbox").check()
     bulk.get_by_role("button", name="Apply 13 profiles", exact=True).click(timeout=40000)
     expect(bulk.get_by_role("status")).to_have_text("13 applied · 0 failed · 0 skipped", timeout=45000)
-    assets = page.request.get("/api/fleet").json()["artwork"]
+    assets = page.request.get("/api/fleet").json()["profile_artwork"]
     for code, content in masters:
         original = Image.open(BytesIO(content)).convert("RGBA")
         current = Image.open(BytesIO(page.request.get(assets[code]["master"]).body())).convert("RGBA")
@@ -97,6 +99,7 @@ def exercise(app, origin):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto("/#staff/types")
+        expect(record(page, "B738F").get_by_text("Packaged Default", exact=True)).to_be_visible()
         single = modal(page, "B738F")
         expect(single.get_by_text("Packaged Default", exact=True)).to_be_visible()
         expect(single.get_by_role("link", name="Download Packaged Default")).to_have_attribute(
@@ -104,12 +107,13 @@ def exercise(app, origin):
         single.get_by_label("New image").set_input_files(upload("B738F.png"))
         expect(single.get_by_role("status")).to_have_text("Preview ready.")
         expect(single.get_by_role("img", name="Proposed B738F artwork")).to_be_visible()
-        assert page.request.get("/api/fleet").json()["artwork"]["B738F"]["source"] == "packaged"
+        assert page.request.get("/api/fleet").json()["profile_artwork"]["B738F"]["source"] == "packaged"
         capture(single, "desktop-single")
         single.get_by_role("button", name="Upload and Apply").click()
         expect(single).not_to_be_visible()
         thumbnail = record(page, "B738F").get_by_role("img", name="B738F profile artwork")
         expect(thumbnail).to_have_attribute("src", re.compile(r"/media/fleet-profiles/B738F/.+/small.webp"))
+        expect(record(page, "B738F").get_by_text("Custom Upload", exact=True)).to_be_visible()
 
         bulk = open_bulk(page)
         bulk.get_by_label("Source images").set_input_files([
@@ -127,6 +131,7 @@ def exercise(app, origin):
         bulk.get_by_role("checkbox").check()
         apply_batch.click()
         expect(bulk.get_by_role("status")).to_have_text("3 applied · 0 failed · 2 skipped")
+        capture(bulk, "desktop-bulk-results")
         bulk.get_by_role("button", name="Done", exact=True).click()
         expect(record(page, "X900").get_by_role("img", name="X900 profile artwork")).to_be_visible()
 
@@ -163,6 +168,7 @@ def exercise(app, origin):
         expect(manage).not_to_be_visible()
         expect(record(phone, "B738F").get_by_role("img", name="B738F profile artwork")).to_have_attribute(
             "src", "/static/fleet/profiles/B738F-480.webp")
+        expect(record(phone, "B738F").get_by_text("Packaged Default", exact=True)).to_be_visible()
         custom = modal(phone, "X900")
         expect(custom.get_by_role("button", name="Remove Custom Artwork", exact=True)).to_be_visible()
         expect(custom.get_by_role("link", name="Download Packaged Default")).to_have_count(0)

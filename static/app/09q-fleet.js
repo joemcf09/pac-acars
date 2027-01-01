@@ -176,10 +176,12 @@ async function staffTypes(host = $("#staffBody")) {
     </tr></thead><tbody>${types.map(type => {
       const replacements = type.heritage_for || [];
       const status = type.retired ? replacements.length ? fleetTag("Heritage", "blue") : fleetTag("Retired", "grey") : fleetTag("Active", "green");
+      const art = type.profile_artwork;
       return `<tr data-type="${esc(type.code)}"><th scope="row"><b>${esc(type.code)}</b>
         <small class="fleet-meta">ICAO ${esc(type.icao)} · SB ${esc(type.simbrief_type)}${type.simbrief_airframe ? " · Custom" : ""}</small></th>
         <td>${esc(type.name)}${type.custom_type ? '<small class="fleet-meta">Staff-created</small>' : ""}</td>
-        <td>${fleetArtworkThumb(type.profile_artwork, type.code + " profile artwork")}</td><td>${esc(type.sim || "MSFS")}</td>
+        <td>${fleetArtworkThumb(art, type.code + " profile artwork")}${art ? `<small class="fleet-meta">${fleetArtworkSource[art.source]}</small>` : ""}</td>
+        <td>${esc(type.sim || "MSFS")}</td>
         <td class="fleet-number">${fmt(type.max_payload_lbs)} lb</td><td class="fleet-number">${fmt(type.range_nm)} nm</td>
         <td>${esc(type.unlock_rank_effective)}</td><td class="fleet-number">${type.airframes}</td><td class="fleet-number">${type.pireps}</td>
         <td>${status}${type.retired && replacements.length ? `<small class="fleet-meta">For ${esc(replacements.join(", "))}</small>` : ""}</td>

@@ -146,7 +146,7 @@ function showFleetRoutes(code, origin = "") {
 
 function fleetSheet(k, open) {
   const a = S.fleet[k], st = S.fleetStats?.[k] || {}, editing = S.editingAc === k;
-  const art = S.fleetCatalogue.artwork[k];
+  const art = S.fleetCatalogue.profile_artwork?.[k];
   const srcset = art ? [[art.small, 480], [art.medium, 960]].filter(([url]) => url).map(([url, width]) => `${url} ${width}w`).join(", ") : "";
   const count = S.fleetCatalogue.active_counts[k] || 0;
   const classification = a.retired ? (a.heritage_for?.length ? "Retired · Heritage" : "Retired") :

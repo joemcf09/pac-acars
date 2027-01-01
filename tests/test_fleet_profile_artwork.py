@@ -101,7 +101,7 @@ def image_from(client, route):
 
 
 def artwork(app):
-    return app.app.test_client().get("/api/fleet").json["artwork"]
+    return app.app.test_client().get("/api/fleet").json["profile_artwork"]
 
 
 def active(client, code):
@@ -116,7 +116,7 @@ from contextlib import closing
 import app
 code, master, revision = sys.argv[1:]
 client = app.app.test_client()
-assert client.get('/api/fleet').json['artwork'][code]['master'] == master
+assert client.get('/api/fleet').json['profile_artwork'][code]['master'] == master
 assert client.get(master).status_code == 200
 with closing(app.db()) as con:
     assert con.execute('SELECT asset FROM fleet_profile_artwork WHERE code=?',(code,)).fetchone()[0] == revision
@@ -137,6 +137,8 @@ def exercise(app, scratch):
     scope = headers(manager)
     initial = artwork(app)
     assert len(initial) == 13
+    legacy_artwork = {code: f"{code}.png" for code in initial}
+    assert anonymous.get("/api/fleet").json["artwork"] == legacy_artwork
     for code, entry in initial.items():
         assert entry["source"] == "packaged"
         assert image_from(anonymous, entry["master"]).size == (1536, 1024)
@@ -170,6 +172,7 @@ def exercise(app, scratch):
     receipt = apply(manager, scope, plan, files, pairs)["results"]
     assert all(row["revision"] for row in receipt)
     updated = artwork(app)
+    assert anonymous.get("/api/fleet").json["artwork"] == legacy_artwork
     assert updated["B738F"]["fallback"]["master"] == initial["B738F"]["master"]
     assert not updated["X900"]["fallback"]
     for code in ("B738F", "A306F", "B742F", "X900"):
@@ -209,15 +212,24 @@ def exercise(app, scratch):
         assert apply(manager, scope, pending, changed_files, [[0,"B738F"]])["results"][0]["error"]
     assert artwork(app) == updated and set(app.FLEET_PROFILE_ROOT.iterdir()) == before_install
 
-    # Damage a derivative and check that the effective descriptor falls back as
-    # a set. The damaged revision and nonstandard path cannot be served.
+    # Damage one derivative and check that direct URLs and catalogue cards
+    # use the complete packaged set for the still-assigned revision.
     recorded = updated["B738F"]
     small = app.FLEET_PROFILE_ROOT / recorded["revision"] / "small.webp"
     original_small = small.read_bytes()
     small.write_bytes(b"broken")
     assert artwork(app)["B738F"]["master"] == initial["B738F"]["master"]
-    assert anonymous.get(recorded["master"]).status_code == 404
+    for variant in ("master", "medium", "small"):
+        fallback = anonymous.get(recorded[variant])
+        assert fallback.status_code == 302 and fallback.location == initial["B738F"][variant]
+        assert fallback.cache_control.no_store
     assert anonymous.get(recorded["master"].replace("master.png", "private.txt")).status_code == 404
+    custom_small = app.FLEET_PROFILE_ROOT / updated["X900"]["revision"] / "small.webp"
+    custom_bytes = custom_small.read_bytes()
+    custom_small.write_bytes(b"broken")
+    assert "X900" not in artwork(app)
+    assert anonymous.get(updated["X900"]["master"]).status_code == 404
+    custom_small.write_bytes(custom_bytes)
     small.write_bytes(original_small)
     assert artwork(app)["B738F"] == recorded
 
