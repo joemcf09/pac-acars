@@ -153,17 +153,19 @@ def worker_process(checkout, program, *arguments, ready_path, read_results=False
         yield process
     finally:
         process.stdin.close()
+        timed_out = False
         try:
             code = process.wait(timeout=20)
         except subprocess.TimeoutExpired:
+            timed_out = True
             process.kill()
-            process.wait()
-            raise
+            code = process.wait()
         finally:
             if process.stdout is not None:
                 process.stdout.close()
-        if code:
-            raise RuntimeError(f"Isolated benchmark worker exited with status {code}.")
+        # Preserve the observed workload even if the isolated worker does not
+        # drain at teardown. The caller records this as a failed worker check.
+        process.benchmark_exit = {"code": code, "timed_out": timed_out}
 
 
 def release_worker(checkout, clock_file, report_file, detailed=False):
@@ -674,7 +676,16 @@ def run(args, data):
                                            wal_bytes=file_size(Path(str(app.DB_PATH) + "-wal")),
                                            stock_recovery_attempts=stock_recovery_attempts,
                                            attempts={name: len(values) for name, values in mixed.items()}))
+                print(f"Benchmark window {index + 1}/{window_count}: "
+                      f"Otto {release.get('state', 'no release')}, {len(owned)}/{len(expected)} reviewed AWBs reserved",
+                      file=sys.stderr, flush=True)
     wall = time.perf_counter() - elapsed
+    worker_exits = {}
+    for name, process in (("otto", worker), ("stock", stock_process)):
+        if process is not None:
+            worker_exits[name] = process.benchmark_exit
+            if process.benchmark_exit["code"]:
+                errors[f"{name}_worker_exit"] += 1
     with closing(app.db()) as con:
         remaining = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
         duplicates = con.execute("SELECT COUNT(*)-COUNT(DISTINCT awb) FROM cargo_shipments").fetchone()[0]
@@ -704,8 +715,9 @@ def run(args, data):
                 windows=windows, errors=errors, request_errors=request_errors, sqlite=trace.result()["operations"],
                 raw_ms=dict(mixed), raw_mixed_ms=dict(mixed), humans=args.humans, mixed_cpu_ms=dict(request_cpu), acars_positions_seen=len(positions_seen),
                 window_results=window_results, integrity=integrity, wall_s=wall,
-                otto_worker=json.loads(worker_report.read_text()) if use_process else None,
-                stock_worker=json.loads(stock_worker_report.read_text()) if use_stock_process else None,
+                worker_exits=worker_exits,
+                otto_worker=json.loads(worker_report.read_text()) if worker_report.exists() else None,
+                stock_worker=json.loads(stock_worker_report.read_text()) if stock_worker_report.exists() else None,
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 cpu_percent=round(100 * (time.process_time() - cpu) / wall, 2))
 
