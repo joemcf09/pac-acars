@@ -57,6 +57,8 @@ The matched dedicated repeats finished the stock window and reserved the reviewe
 
 The matched WAL profiles used SQLite 3.53.1 with 4,096-byte pages, `synchronous=FULL`, 1,000-frame autocheckpointing and the application's normal per-connection settings. Application connections default to a 5,000 ms busy timeout. Legacy stock sets 500 ms and the Otto worker sets 150 ms. In the upstream second burst, stock acquired the writer 33.7 ms after requesting it. The ACARS `INSERT` started 302.2 ms into the 6.49 s hold, waited 5.05 s and returned busy with the writer still active. WAL allows simultaneous readers and a writer. Those transactions still share one writer slot. The timing separates observed commit overhead from WAL checkpoint internals, which SQLite's Python interface does not expose as separate callbacks.
 
+A matched loopback HTTP control used the existing 12-thread Waitress configuration and kept a WAL reader open while an ACARS recorder advanced. Each arm served 541 requests, displayed 154 distinct live positions, returned zero busy responses, and read back the exact last checkpoint. The active candidate reader lasted 4.27 s. With it open, a passive checkpoint took 2.99 ms and wrote zero of 448 queued frames. A quiescent probe took 1.71 ms and wrote all 209 remaining frames. C recorded 2.26 ms with its reader active and 3.67 ms when quiescent. WAL reached 4.14 MB on D. This control measures reader effects and checkpoint cost independently of the 20-user writer holds. The passive probes ran on disposable databases. [Loopback ACARS and WAL samples](evidence/sqlite-contention/loopback-wal.json.gz)
+
 ## ACARS checkpoint recovery
 
 The controlled HTTP probe used a second SQLite connection to hold the writer or, in DELETE mode, a reader that blocked commit. Its 75 ms busy timeout applies only to the disposable probe. The prior checkpoint survived all blocked attempts. The next save after rollback successfully persisted the newer record. The candidate returns `503`, `state=database_busy` and `Retry-After: 1` after contention unwinds the transaction. The optimized reference returned `500` in the same controls. A WAL reader let the writer commit in both arms. The ordinary client advances its checkpoint timer only after a successful save.
@@ -136,15 +138,71 @@ The checkout changes reduce the measured SQL work and preserve the existing reco
 
 For rollout review, the index is added by the existing database preparation step. Allow the packaged upgrade to create it on a backed-up staging copy and verify startup and retained AWBs. The previous package can reopen the upgraded database through the existing rollback path. Journal mode, synchronization, queue limits and stock configuration retain their established values.
 
-## Sustained checks in progress
+## Sustained workloads
 
 The first rollback-journal reference attempt produced service errors in two recurring request streams and stopped a window early. It ran for 3,613.99 seconds. Two stock transactions timed out at commit and one timed out acquiring the writer. All three attempted stock jobs returned without completing their window, and one Otto release exhausted its preparation retries without reserving freight. The fixture kept all 640 lane AWBs with zero duplicate AWBs. [Interrupted rollback-journal reference](evidence/sqlite-contention/sustained-interruption.json.gz)
 
-The matched continuation runs keep sending recurring Human and ACARS requests after failures, track outstanding test bookings, and observe stock recovery at the existing 60-second maintenance retry interval. They use the same isolated fixture and 30-minute windows. The original paced WAL pair remains active on the prior workload schedule. Sustained and representative-host acceptance remain open while this evidence is collected.
+The candidate completed 5,400.35 seconds on the original rollback-journal workload. All three stock attempts failed with write or read contention, and it recorded one checkpoint `503` and one Human booking `500`. All three Otto releases reserved their reviewed freight. The candidate attempted 240 checkpoints because failed streams stopped until the next window under the original harness. Both rollback-journal attempts retained all frozen lane AWBs and zero duplicates.
+
+The original paced WAL pair completed 5,400.31 and 5,400.32 seconds. Both arms issued 360 live updates, 360 live reads and 360 checkpoint saves. Both completed the three stock windows with 2, 1 and 1 new AWBs, released all 96 reviewed Otto AWBs, and recorded zero busy responses or HTTP failures. The candidate's one-Human result had a 1.95 s maximum stock writer hold, four distinct ACARS positions and peak web memory of about 237 MiB. The load and position endpoints still need a comparison to current upstream across identical sustained conditions. [Original sustained workload samples](evidence/sqlite-contention/sustained-original.json.gz)
+
+| Paced WAL metric | Optimized reference | Candidate |
+| --- | ---: | ---: |
+| Human preview p95 | 250.13 ms | 242.78 ms |
+| Human automatic p95 | 1,935.71 ms | 1,843.10 ms |
+| Human booking p95 | 3,128.84 ms | 1,478.91 ms |
+| Human unbooking p95 | 413.08 ms | 437.18 ms |
+| ACARS checkpoint p95 | 28.13 ms | 29.18 ms |
+| ACARS live ingestion p95 | 31.20 ms | 31.36 ms |
+| ACARS live retrieval p95 | 22.94 ms | 30.95 ms |
+| Peak stock writer hold | 1.90 s | 1.95 s |
+| Otto retries across three releases | 1 | 2 |
+
+All four continuous runs completed three 30-minute windows. The fixture retained all 640 on-lane AWBs, zero duplicates, zero outstanding test bookings and zero unresolved queue rows in each arm. All four arms completed the same 2, 1 and 1 new AWBs. There were zero failed recurring Human or ACARS HTTP requests. [Full continuous workload samples](evidence/sqlite-contention/sustained-continuous.json.gz)
+
+| Continuous arm | Elapsed | Stock work completed | Peak stock writer | Busy events | Otto reviewed → reserved | Checkpoints attempted |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Upstream WAL | 90.42 min | 3/3 on first poll | 2.21 s | 0 | 99 → 0 | 357 |
+| Candidate WAL | 90.01 min | 3/3 on first poll | 3.20 s | 1 | 96 → 96 | 360 |
+| Optimized reference DELETE | 90.01 min | 3/3 after one poll retry each | 2.37 s | 6 | 96 → 96 | 360 |
+| Candidate DELETE | 90.01 min | 3/3 after one poll retry each | 2.07 s | 7 | 96 → 96 | 360 |
+
+The upstream WAL worker exhausted all six attempts in each window, averaging about 16.3–16.7 s of planning per attempt. Candidate WAL completed all three releases without a release retry. Its one busy event was a separate worker acquisition that recovered. In DELETE, both arms needed one scheduled maintenance retry for each stock window, starting 60.6–62.6 s after the first attempt. Three of the candidate's seven traced busy events belonged to the first stock attempts and four to background worker reads. Both DELETE arms recovered their three releases and ended with exact reservations. The first failed stock attempts remain in the measurements.
+
+| Continuous endpoint p95 | WAL upstream (ms) | WAL candidate (ms) | DELETE optimized reference (ms) | DELETE candidate (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Human preview | 199.03 | 219.50 | 217.52 | 232.52 |
+| Human automatic | 18,642.38 | 1,220.50 | 1,475.67 | 1,367.46 |
+| Human booking | 4,312.53 | 3,321.30 | 4,890.85 | 4,872.29 |
+| Human unbooking | 1,522.96 | 380.31 | 1,102.43 | 1,003.75 |
+| ACARS checkpoint | 222.80 | 21.01 | 23.36 | 22.61 |
+| ACARS live ingestion | 274.58 | 23.12 | 23.95 | 25.33 |
+| ACARS live retrieval | 213.01 | 16.35 | 19.33 | 17.97 |
+| Otto queue admission | 423.94 | 539.98 | 144.42 | 127.54 |
+
+Candidate WAL preview p95 was 10.3% above matched upstream. Queue admission p95 was 27.37% above upstream from three samples, while the candidate delivered all releases and upstream exhausted its retries. Candidate final-window RSS was 216,148 KiB in WAL and 201,292 KiB in DELETE. Each candidate WAL run ended with a WAL file just over 4 MB. The read-only watcher sampled WAL file headers every five seconds from the middle of the runs. It observed no header reuse during that sampling span. This is an observation of file lifecycle and a lower bound on checkpoint activity. The loopback controls separately measured passive checkpoint durations. [Read-only WAL lifecycle observations](evidence/sqlite-contention/wal-lifecycle.json.gz)
+
+## Acceptance decisions
+
+| Gate | Recommendation | Basis |
+| --- | --- | --- |
+| Packing functional | Accept | Identical frozen loadsheets and all 13 aircraft differential tests. |
+| Packing performance | Accept | All ten matched allocator cases meet the upstream p95 gate. |
+| SQLite contention | Keep open | The 13.33 s candidate legacy peak exceeded 8.56 s. Recovered busy events also remain in both continuous journal modes. |
+| Human operations | Keep open | Quiet previews and automatic allocation improved. Mixed preview and booking tails missed their margins in some fixtures, and peak booking requests returned busy. |
+| ACARS operations | Keep open | Checkpoints recover truthfully and all continuous pulse requests completed. Peak checkpoint failures and short mixed p95 misses remain. |
+| Otto operations | Accept routine results and keep peak acceptance open | Candidate completed all releases in the matched burst and sustained runs. Peak queue admission encountered busy responses and the sustained WAL queue admission p95 missed the matched margin. |
+| Sustained stocking | Accept development-fixture recovery and keep representative acceptance open | All four continuation arms completed three windows. DELETE relied on the established retries. |
+| Technical merge readiness | Hold for an owner decision | The fixes are narrowly scoped and the retained behavior is verified. Legacy peak-load failures still impair Human and ACARS operations. |
+| Production deployment readiness | Hold | Operational acceptance on a representative PAC host remains outstanding. |
+
+Hosted verification of the submitted revision is reported in [PR #279's checks](https://github.com/joemcf09/pac-acars/pull/279/checks). An interim Chromium job failed the existing action and update timing limits. The same revision passed the focused local Chromium test. The GitHub integration declined a rerun of the interim job, so the final evidence revision runs through the normal PR workflow.
 
 ## Reproduction
 
 Use the same frozen input on each checkout. This runs the original separate-Otto-worker 20-user stress configuration with the transaction tracer. The sustained paced run uses `--active 10000 --humans 1 --repeats 1 --seconds-per-window 1800 --pace-seconds 15 --queue-automatic` and omits `--terminal-awbs`. `--journal delete` selects the rollback-journal comparison. A stock-only attribution run uses `--scenario stock-only --profile-stock` with the large inventory fixture. Keep the optional stock worker and planned admission flags off when repeating the original workload.
+
+For the continuous follow-up, add `--continue-http-errors --stock-recovery-seconds 180` in both arms. Each recurring request remains visible after a failure. Stock retries use the existing 60-second legacy maintenance interval. The dedicated-worker control uses `--stock-worker-process` and the existing 15-second interval instead.
 
 ```sh
 python tools/benchmark_electronics_uld.py --checkout /path/to/checkout --mix mixed \
