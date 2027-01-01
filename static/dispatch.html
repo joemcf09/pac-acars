@@ -821,6 +821,13 @@ const pageBreaks = (lines, size) => {
 
     const d = await res.json().catch(() => ({ error: `The PAC website answered with an error (HTTP ${res.status}).` }));
     if (!res.ok) throw new Error(d.error || "Could not load the dispatch release.");
+    if (d.human_booking_validity_hours) {
+      const policy = document.createElement("a");
+      policy.href = "/#bids";
+      policy.title = "Active and recoverable flights are protected. Review your effective deadline in My bids.";
+      policy.textContent = `My bids · ${d.human_booking_validity_hours}h booking policy`;
+      document.querySelector(".bar").append(policy);
+    }
     if (d.simbrief_request_id) { $("#navigraph").href = "https://charts.navigraph.com/flights/simbrief-instant-import?requestId=" + encodeURIComponent(d.simbrief_request_id); $("#navigraph").hidden = false; }
     $("#barTitle").textContent = `Dispatch release${occ ? " (read only)" : ""} · ${d.flight} · ${d.origin.icao}–${d.destination.icao} · ${d.date}`;
     const f = d.paper.form, ROWS = 48;

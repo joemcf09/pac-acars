@@ -356,16 +356,69 @@ async function staffOpsExceptions(root) {
   });
 }
 
+const bookingLifecycleLabels = {
+  booked: "Booked", soon: "Expiring soon", eligible: "Due for expiration", preflight: "Preflight protected",
+  active: "Active flight protected", recovery: "Recovery required", pirep: "Awaiting PIREP or settlement", deferred: "Review required"
+};
+
+function bookingDuration(seconds) {
+  const minutes = Math.max(0, Math.ceil(seconds / 60));
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+  return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+function bookingWorkerPanel(h, canConfigure = false) {
+  const when = value => value ? aviation.stamp(value) + " UTC" : "—";
+  const counts = h.counts || {};
+  return `<section class="panel booking-worker"><div class="staff-page-bar"><h3>Human booking expiration</h3>
+    <span class="tag ${h.enabled ? "green" : ""}">${h.enabled ? "Enabled" : "Disabled"}</span></div>
+    <p>${h.validity_hours}h validity · ${h.interval_minutes}m evaluation interval · Worker ${esc(h.state)}</p>
+    <p class="muted">Last evaluation ${when(h.last_evaluation)} · Last successful ${when(h.last_success)} · Next ${when(h.next_at)}</p>
+    ${h.last_evaluation ? `<p>${counts.evaluated || 0} evaluated · ${counts.notifications || 0} notified · ${counts.expired || 0} released · ${counts.protected || 0} protected · ${counts.deferred || 0} deferred</p>` : ""}
+    ${h.failures?.length ? `<p class="notice err">Recent failures: ${h.failures.map(f => esc(f.pilot_id + " (" + f.error + ")")).join(", ")}</p>` : ""}
+    ${canConfigure ? '<a href="#staff/features?section=booking-expiration">Configure expiration and preview activation</a>' : ""}</section>`;
+}
+
 async function staffFlightOps() {
   const host = $("#staffBody");
-  host.innerHTML = '<p class="muted">Loading flight support…</p>';
+  const prefs = S.flightOpsFilters ||= { section: "bookings", filter: "all", search: "", page: 0 };
+  host.innerHTML = '<p class="muted" role="status">Loading flight support…</p>';
   let d;
   try { d = await api('/api/staff/flight-ops'); }
   catch (err) { host.innerHTML = `<div class="notice err">${esc(err.message)}</div>`; return; }
+  if (S.staffTab !== "flightops") return;
   const pilots = (S.staff?.roster || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.id)}</option>`).join('');
-  const when = aviation.stamp;
-  host.innerHTML = `<h2>Flight intervention desk</h2><p class="muted">Inspect a pilot's booking and saved ACARS state. Ask the pilot to stop their desktop ACARS first. Clearing a draft keeps the booking; releasing it returns the aircraft and cargo to the board. Neither action files a PIREP.</p>
-    ${d.flights.length ? `<div class="table-wrap"><table class="staff-table"><thead><tr><th>Pilot / flight</th><th>Booking</th><th>ACARS state</th><th>Action</th></tr></thead><tbody>${d.flights.map(f => `<tr><td><b>${esc(f.pilot)}</b><br><small>${staffPilotLink(f.pilot_id, {at:f.booked_at})} · ${esc(f.flight || '—')}</small></td><td>${esc(f.dep || '—')} → ${esc(f.arr || '—')}<br><small>${esc(f.airframe || f.aircraft || '—')} · ${when(f.booked_at)}</small></td><td>${f.draft ? '<span class="tag amber">Unfiled draft</span> ' : ''}${f.remote ? '<span class="tag green">ACARS connected</span> ' : ''}${f.saved_state ? '<span class="tag">Saved state</span> ' : ''}${f.checkpoint ? `<span class="tag">Checkpoint ${esc(f.checkpoint.phase || 'saved')} · ${when(f.checkpoint.saved_at)}</span> ` : ''}${esc(f.phase || '')}</td><td><div class="row" style="flex-wrap:wrap;gap:5px"><button class="btn ghost small" data-intervene="clear_draft" data-pilot="${esc(f.pilot_id)}" data-key="${esc(f.booking_key)}">Clear draft</button><button class="btn ghost small danger" data-intervene="release_booking" data-pilot="${esc(f.pilot_id)}" data-key="${esc(f.booking_key)}">Release booking</button></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No active bookings.</p>'}
+  const when = t => t ? aviation.stamp(t) + " UTC" : "—";
+  const filters = {all: "All active bookings", soon: "Expiring soon", protected: "Flight protected",
+    review: "Recovery and review", extended: "Staff extended", expired: "Expired history"};
+  const sections = {bookings: "Booking management", incidents: "Incidents", history: "Intervention history"};
+  const protectedStates = ["preflight", "active", "recovery", "pirep"];
+  const labels = {active:"Active human bookings", soon:"Expiring within 24h", protected:"Flight protected",
+    review:"Recovery or review", expired:"Automatically expired today (UTC)"};
+  const auditList = actions => actions.length ? `<ul class="booking-audit">${actions.map(a => {
+    const label = {automatically_expired:"Automatically expired", release_booking:"Manual booking release",
+      booking_extended:"Staff extension", clear_draft:"Draft cleared"}[a.action] || a.action.replaceAll("_", " ");
+    const detail = a.detail ? JSON.parse(a.detail) : {};
+    return `<li><b>${esc(label)}</b> · ${esc(a.flight || "—")} · ${staffPilotLink(a.pilot_id, {at:a.at})}
+      <br><small>${when(a.at)} · ${a.actor === "SYSTEM" ? "PAC automation" : staffPilotLink(a.actor, {at:a.at})} · ${esc(a.reason)}</small>
+      ${detail.previous_deadline ? `<br><small>${when(detail.previous_deadline)} → ${when(detail.deadline)}</small>` : ""}
+      ${detail.resources ? `<br><small>${esc(detail.airframe || detail.aircraft || "Aircraft")} · ${esc(detail.resources.aircraft_location || "—")}
+        · ${detail.resources.awb_reservations} AWB reservations reconciled</small>` : ""}
+      ${detail.recovery_intervention ? "<br><small>Recovery intervention confirmed</small>" : ""}</li>`;
+  }).join("")}</ul>` : '<p class="muted">No matching interventions.</p>';
+  host.innerHTML = `<div class="staff-page-bar"><h2>Flight intervention desk</h2></div>
+    <nav class="booking-section-nav" aria-label="Flight support">${Object.entries(sections).map(([id,label]) =>
+      `<button class="btn small ${prefs.section === id ? "" : "ghost"}" aria-pressed="${prefs.section === id}" data-booking-section="${id}">${label}</button>`).join("")}</nav>
+    <section id="flightOpsBookings" ${prefs.section === "bookings" ? "" : "hidden"}>
+      <div class="booking-metrics">${Object.entries(labels).map(([key,label]) => `<div class="panel">
+        <span>${label}</span><strong>${d.counts[key]}</strong></div>`).join("")}</div>
+      ${bookingWorkerPanel(d.policy, d.can_configure)}
+      <div class="booking-toolbar"><label>View <select id="flightOpsFilter" aria-label="View">${Object.entries(filters).map(([id,label]) =>
+        `<option value="${id}" ${prefs.filter === id ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label>Search bookings <input id="flightOpsSearch" type="search" placeholder="Pilot, flight, airport or aircraft" value="${esc(prefs.search)}"></label></div>
+      <div id="flightOpsResults" aria-live="polite"></div>
+    </section>
+    <section ${prefs.section === "incidents" ? "" : "hidden"}>
     <h3>Simulator and operations incidents</h3><p class="muted">Record the issue and evidence. A goodwill payment is a wallet adjustment; it does not add flight hours, deliver cargo, or move an aircraft.</p>
     <form id="flightIncidentForm" class="panel" style="padding:14px;display:grid;gap:8px;max-width:720px">
       <label>Pilot <select name="pilot_id" required>${pilots}</select></label>
@@ -376,15 +429,117 @@ async function staffFlightOps() {
       <label>Screenshot (optional, PNG/JPEG up to 2 MB) <input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp"></label>
       <button class="btn" type="submit">Open incident</button></form>
     ${d.incidents.length ? `<div class="table-wrap" style="margin-top:14px"><table class="staff-table"><thead><tr><th>Case</th><th>Issue</th><th>Resolution</th><th>Action</th></tr></thead><tbody>${d.incidents.map(i => `<tr><td><b>#${i.id}</b> · ${esc(i.status)}<br><small>${esc(i.pilot || "")} ${staffPilotLink(i.pilot_id, {at:i.created_at})} · ${esc(i.flight || '—')}<br>${when(i.created_at)}</small></td><td><b>${esc(i.kind.replaceAll('_', ' '))}</b><br>${esc(i.summary)}${i.evidence_note ? `<br><small>${esc(i.evidence_note)}</small>` : ''}${i.evidence_mime ? `<br><a href="/api/staff/flight-incidents/${i.id}/evidence" target="_blank" rel="noopener">View screenshot</a>` : ''}</td><td>${i.goodwill_amount ? `${money(i.goodwill_amount)} goodwill<br><small>${esc(i.goodwill_note || '')}</small>` : 'No goodwill paid'}${i.resolution ? `<br>${esc(i.resolution)}` : ''}</td><td>${i.status === 'Open' ? `<div class="row" style="gap:5px;flex-wrap:wrap">${i.goodwill_at ? '' : `<button class="btn ghost small" data-goodwill="${i.id}">Award goodwill</button>`}<button class="btn ghost small" data-close-incident="${i.id}">Close case</button></div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No incidents recorded.</p>'}
-    <h3>Recent interventions</h3>${d.actions.length ? `<ul>${d.actions.map(a => `<li>${when(a.at)} · ${staffPilotLink(a.actor, {at:a.at})} ${esc(a.action.replaceAll('_', ' '))} for ${staffPilotLink(a.pilot_id, {at:a.at})} (${esc(a.flight || '—')}): ${esc(a.reason)}</li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}`;
-  host.querySelectorAll('[data-intervene]').forEach(btn => btn.onclick = async () => {
-    const action = btn.dataset.intervene;
-    const reason = prompt(`Reason for ${action === 'clear_draft' ? 'clearing this draft' : 'releasing this booking'}?`, 'Simulator crash; pilot cannot complete flight');
-    if (!reason) return;
-    if (!confirm(`${action === 'clear_draft' ? 'Clear the saved draft and keep the booking' : 'Release the booking, aircraft and cargo'} for ${btn.dataset.pilot}?`)) return;
-    try { await api(`/api/staff/flight-ops/${encodeURIComponent(btn.dataset.pilot)}/intervene`, { method: 'POST', body: { action, reason, booking_key: Number(btn.dataset.key) } }); toast('Intervention recorded. Ask the pilot to reopen ACARS.'); loadStaff(); }
-    catch (err) { toast(err.message); }
+    </section>
+    <section ${prefs.section === "history" ? "" : "hidden"}><h3>Recent interventions</h3>${auditList(d.actions)}
+      <h3>Recent deferred expirations</h3>${auditList(d.deferrals.map(item => ({...item, actor:"SYSTEM", action:"Deferred expiration"})))}</section>
+    <dialog class="booking-dialog" id="flightOpsDialog" aria-label="Booking details"></dialog>`;
+  host.querySelectorAll("[data-booking-section]").forEach(btn => btn.onclick = () => {
+    prefs.section = btn.dataset.bookingSection; staffFlightOps();
   });
+  const results = host.querySelector("#flightOpsResults");
+  function renderBookings() {
+    const query = prefs.search.trim().toLowerCase(), size = 20;
+    if (prefs.filter === "expired") {
+      results.innerHTML = auditList(d.expired_history.filter(a =>
+        [a.pilot_id, a.flight, a.detail].some(v => String(v || "").toLowerCase().includes(query))));
+      return;
+    }
+    const filtered = d.flights.filter(f => {
+      if (prefs.filter === "soon" && (!d.policy.enabled || !["soon", "eligible"].includes(f.state))) return false;
+      if (prefs.filter === "protected" && !protectedStates.includes(f.state)) return false;
+      if (prefs.filter === "review" && !["recovery", "deferred"].includes(f.state)) return false;
+      if (prefs.filter === "extended" && !f.extended) return false;
+      return [f.pilot, f.pilot_id, f.flight, f.dep, f.arr, f.airframe, f.aircraft].some(v => String(v || "").toLowerCase().includes(query));
+    });
+    const last = Math.max(0, Math.ceil(filtered.length / size) - 1);
+    prefs.page = Math.min(prefs.page, last);
+    const rows = filtered.slice(prefs.page * size, (prefs.page + 1) * size);
+    results.innerHTML = rows.length ? `<table class="staff-table booking-table">
+      <thead><tr><th>Pilot / flight</th><th>Aircraft / booking</th><th>Expiration</th><th>Flight activity</th><th>Actions</th></tr></thead>
+      <tbody>${rows.map(f => `<tr><td><b>${esc(f.pilot)}</b><small>${staffPilotLink(f.pilot_id, {at:f.booked_at})} · ${esc(f.flight || "—")}</small>
+        <span class="booking-id">${esc(f.dep || "—")} → ${esc(f.arr || "—")}</span></td>
+        <td><b class="booking-id">${esc(f.airframe || "—")} · ${esc(f.aircraft || "—")}</b><small>${when(f.booked_at)}</small>
+          ${f.booked_at ? `<small>${bookingDuration(d.server_time - f.booked_at)} old</small>` : ""}</td>
+        <td><span>${d.policy.enabled ? when(f.deadline) : "Automation disabled"}</span>
+          ${f.extended ? '<small class="tag">Staff extended</small>' : ""}</td>
+        <td><b>${esc(!d.policy.enabled && ["soon", "eligible"].includes(f.state) ? "Booked" : bookingLifecycleLabels[f.state])}</b>
+          <small>${esc(f.reason)}</small>${f.last_activity ? `<small>Last ACARS ${when(f.last_activity)}</small>` : ""}</td>
+        <td><button class="btn ghost small" data-booking-inspect="${esc(f.pilot_id)}"
+          aria-label="Inspect ${esc(f.flight || f.pilot_id)}">Inspect</button></td></tr>`).join("")}</tbody></table>
+      <div class="booking-paging"><span>${filtered.length} bookings · Page ${prefs.page + 1} of ${last + 1}</span>
+        <button class="btn ghost small" data-booking-page="-1" ${prefs.page === 0 ? "disabled" : ""}>Previous</button>
+        <button class="btn ghost small" data-booking-page="1" ${prefs.page === last ? "disabled" : ""}>Next</button></div>`
+      : '<p class="muted">No matching bookings.</p>';
+    results.querySelectorAll("[data-booking-page]").forEach(btn => btn.onclick = () => {
+      prefs.page += Number(btn.dataset.bookingPage); renderBookings();
+    });
+    results.querySelectorAll("[data-booking-inspect]").forEach(btn => btn.onclick = () => inspect(btn.dataset.bookingInspect));
+  }
+  async function inspect(pid) {
+    const dlg = host.querySelector("#flightOpsDialog");
+    const path = `/api/staff/flight-ops/${encodeURIComponent(pid)}`;
+    let f;
+    try { f = await api(path + "/booking"); } catch (err) { toast(err.message); return; }
+    dlg.innerHTML = `<h3>${esc(f.flight || "Booking")} · ${esc(f.pilot_id)}</h3>
+      <dl class="booking-details">
+        <dt>Aircraft</dt><dd>${esc([f.airframe, f.aircraft, f.location].filter(Boolean).join(" · ") || "—")}</dd>
+        <dt>Booked</dt><dd>${when(f.booked_at)}</dd><dt>Effective deadline</dt><dd>${when(f.deadline)}</dd>
+        <dt>Flight evidence</dt><dd>${esc(bookingLifecycleLabels[f.state])} · ${esc(f.reason)}
+          ${f.accepted_start ? "<br>Server confirmed tracking start" : ""}${f.phase ? "<br>" + esc(f.phase) : ""}</dd>
+        <dt>Last ACARS activity</dt><dd>${when(f.last_activity)}</dd>
+        <dt>Saved checkpoint</dt><dd>${f.checkpoint ? esc(f.checkpoint.phase || "Saved") + " · " + when(f.checkpoint.saved_at) : "—"}</dd>
+        <dt>Pending PIREP</dt><dd>${f.pending_pirep ? "Requires filing or settlement review" : "No evidence found"}</dd>
+        <dt>Cargo reserved</dt><dd>${f.cargo_awbs} AWBs · ${f.cargo_pieces} pieces · ${fmt(f.cargo_lbs)} lb</dd>
+        ${f.last_deferral ? `<dt>Last worker deferral</dt><dd>${when(f.deferred_at)} · ${esc(f.last_deferral)}</dd>` : ""}
+        ${f.extensions.length ? `<dt>Extensions</dt><dd>${f.extensions.map(e => `<p>${when(e.previous_deadline)} → ${when(e.deadline)}
+          <small>${esc(e.actor)} · ${when(e.at)} · ${esc(e.reason)}</small></p>`).join("")}</dd>` : ""}
+      </dl>
+      ${d.can_extend && f.deadline ? `<form id="flightOpsExtend"><h4>Extend booking</h4><div class="booking-toolbar">
+        <label>Extension <select name="hours"><option>12</option><option>24</option><option>48</option><option value="">Custom UTC deadline</option></select></label>
+        <label hidden>UTC deadline <input type="datetime-local" name="deadline"></label>
+        <label>Staff reason <input name="reason" minlength="10" maxlength="500" required></label>
+        <button class="btn ghost small" type="submit">Review extension</button></div><p data-booking-feedback role="status"></p></form>` : ""}
+      <div class="booking-section-nav">
+        ${d.can_intervene ? `<button class="btn ghost small" data-intervene="clear_draft" ${f.live ? "disabled" : ""}>Clear draft</button>
+          <button class="btn ghost small danger" data-intervene="release_booking" ${!f.may_release ? "disabled" : ""}>Release booking</button>` : ""}
+        <button class="btn ghost small" type="button" data-close-booking>Close</button></div>`;
+    dlg.querySelector("[data-close-booking]").onclick = () => dlg.close();
+    const form = dlg.querySelector("#flightOpsExtend");
+    if (form) {
+      const { hours, deadline, reason } = form.elements;
+      hours.onchange = () => { deadline.parentElement.hidden = Boolean(hours.value); deadline.required = !hours.value; };
+      form.onsubmit = async e => {
+        e.preventDefault(); e.submitter.disabled = true;
+        const feedback = form.querySelector("[data-booking-feedback]");
+        const options = { method:"POST", headers:{"Content-Type":"application/json", "X-Booking-Expiration-Confirmation":d.confirmation} };
+        const body = { booking_key:f.booking_key, previous_deadline:f.deadline, reason:reason.value,
+          ...(hours.value ? {hours:Number(hours.value)} : {deadline:Date.parse(deadline.value + "Z")/1000}) };
+        try {
+          const revised = await api(path + "/extend", {...options, body});
+          const seconds = revised.deadline;
+          if (!confirm(`Extend ${f.flight} from ${when(f.deadline)} to ${when(seconds)}?`)) return;
+          await api(path + "/extend", {...options, body:{ booking_key:f.booking_key, previous_deadline:f.deadline,
+            reason:reason.value, deadline:seconds, confirm:true }});
+          toast("Booking extended."); staffFlightOps();
+        } catch (err) { feedback.textContent = err.message; }
+        finally { e.submitter.disabled = false; }
+      };
+    }
+    dlg.querySelectorAll("[data-intervene]").forEach(btn => btn.onclick = async () => {
+      const action = btn.dataset.intervene;
+      const reason = prompt("Staff reason for this intervention?");
+      if (!reason) return;
+      if (!confirm(action === "clear_draft" ? "Confirm the pilot cannot resume or submit this flight. Clear its saved recording and keep the booking?"
+        : `Release the booking, aircraft and cargo for ${f.pilot_id}?`)) return;
+      try { await api(path + "/intervene", { method:"POST", body:{action, reason, booking_key:f.booking_key, confirm_recovery:true} });
+        toast("Intervention recorded."); staffFlightOps(); }
+      catch (err) { toast(err.message); }
+    });
+    dlg.showModal();
+  }
+  host.querySelector("#flightOpsFilter").onchange = e => { prefs.filter = e.target.value; prefs.page = 0; renderBookings(); };
+  host.querySelector("#flightOpsSearch").oninput = e => { prefs.search = e.target.value; prefs.page = 0; renderBookings(); };
+  renderBookings();
   host.querySelector('#flightIncidentForm').onsubmit = async e => {
     e.preventDefault(); const form = e.currentTarget, button = form.querySelector('[type=submit]'); button.disabled = true;
     try { const body = Object.fromEntries(new FormData(form)); const file = form.querySelector('[name=screenshot]').files[0];
@@ -1471,6 +1626,7 @@ async function staffAutomatedOperations() {
   try { data = await api(filterQuery()); }
   catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   host.innerHTML = `
+    ${data.booking_expiration ? bookingWorkerPanel(data.booking_expiration, S.me?.staff || S.me?.staff_ceo) : ""}
     <section class="panel" style="padding:16px;margin-bottom:16px">
       <h2>Aircraft repositioning</h2>
       <p class="muted">Company ferries complete immediately. PAC applies the aircraft's range, runway and maintenance restrictions. Only the wallet fee and any discount pass affect the requesting pilot.</p>

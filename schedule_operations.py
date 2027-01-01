@@ -217,7 +217,7 @@ def remember(con, pid, booking):
                     (json.dumps(sector), pid, str(booking["requested_at"])))
 
 
-def cancellation_candidates(con, now, config, limit=24):
+def cancellation_candidates(con, now, config, limit=24, *, include_booked=True):
     """Scan due departures and include unbooked sectors only from active SOC periods."""
     expiry = expiry_expression(config)
     activation = con.execute("""SELECT MIN(at) FROM soc_audit
@@ -235,6 +235,7 @@ def cancellation_candidates(con, now, config, limit=24):
           AND NOT EXISTS (SELECT 1 FROM soc_rotation_accounted_sector x WHERE x.id=s.id)
           AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
           AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id=? || s.id AND COALESCE(p.demo,0)=0)
+          AND (? OR b.pilot_id IS NULL)
           AND (b.pilot_id IS NOT NULL OR (s.dep>=? AND (
               SELECT json_extract(detail,'$.mode') FROM soc_audit
               WHERE action='operating_mode' AND at<=s.dep ORDER BY id DESC LIMIT 1
@@ -245,7 +246,7 @@ def cancellation_candidates(con, now, config, limit=24):
                 COALESCE(CAST(json_extract(c.data,'$.record.oooi.out') AS REAL),0)<=0
                 AND COALESCE(CAST(json_extract(c.data,'$.record.oooi.off') AS REAL),0)<=0))))
         ORDER BY s.dep,s.id LIMIT ?""",
-                       (now,now,PREFIX,activation,limit)).fetchall()
+                       (now,now,PREFIX,include_booked,activation,limit)).fetchall()
 
 
 def record_cancellation(con, row, now, booking=None):

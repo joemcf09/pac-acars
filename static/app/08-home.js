@@ -1044,6 +1044,7 @@ async function openMessage(id) {
       <div class="msg-read-head"><b>${esc(m.subject)}</b><div class="muted">${meta} · ${messageTime(m.time)}</div></div>
       <div class="msg-read-body">${esc(m.body).replace(/\n/g, "<br>")}</div>
       <div class="msg-read-actions">
+        ${m.my_bids ? `<a class="btn small" href="#bids" onclick="this.closest('dialog').close()">My bids</a>` : ""}
         ${m.incoming && m.replyable !== false ? `<button class="btn small" type="button" id="msgReply">Reply</button>` : ""}
         <button class="btn ghost small" type="button" id="msgDel">Delete</button>
         <button class="btn ghost small" type="button" onclick="this.closest('dialog').close()">Close</button></div></article>`;

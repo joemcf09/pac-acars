@@ -252,7 +252,7 @@ def may_staff_path(con, pilot, path, method):
 
         if report_access(con, pilot, "ledger"):
             return True
-    if website_session and rule == "/api/staff/site-updates":
+    if website_session and rule in ("/api/staff/site-updates", "/api/staff/booking-expiration"):
         return scheduling_administrator(con, pilot)
     if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
         if scheduling_administrator(con, pilot):
@@ -318,7 +318,7 @@ def gatekeeper():
                     with closing(C["db"]()) as con, con:
                         if may_staff_path(con, p, path, method):
                             rule = request.url_rule.rule if request.url_rule else path
-                            scheduling = rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules", "/api/staff/programmes") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
+                            scheduling = rule in ("/api/staff/booking-expiration", "/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules", "/api/staff/programmes") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
                             g.observer_access = company.is_observer(con, p["id"]) and not (
                                 scheduling and scheduling_administrator(con, p))
                             return None

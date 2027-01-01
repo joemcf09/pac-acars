@@ -22,18 +22,22 @@ RECENT_PIREP_S = 24 * 3600              # never announce old flights (e.g. when 
 _seen = {"poll": 0}                     # when the bot last collected events, to show staff it's online
 
 
+def migrate(con):
+    con.execute("""CREATE TABLE IF NOT EXISTS bot_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL,
+        kind TEXT, data TEXT)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS discord_codes (code TEXT PRIMARY KEY, pilot_id TEXT, expires REAL)""")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(pilots)")}
+    if "discord_id" not in cols:
+        con.execute("ALTER TABLE pilots ADD COLUMN discord_id TEXT")
+        con.execute("ALTER TABLE pilots ADD COLUMN discord_name TEXT")
+    if "rank_seen" not in cols:
+        con.execute("ALTER TABLE pilots ADD COLUMN rank_seen TEXT")      # the rank last announced
+
+
 def init(ctx):
     C.update(ctx)
     with C["db"]() as con:
-        con.execute("""CREATE TABLE IF NOT EXISTS bot_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL,
-            kind TEXT, data TEXT)""")
-        con.execute("""CREATE TABLE IF NOT EXISTS discord_codes (code TEXT PRIMARY KEY, pilot_id TEXT, expires REAL)""")
-        cols = {r[1] for r in con.execute("PRAGMA table_info(pilots)")}
-        if "discord_id" not in cols:
-            con.execute("ALTER TABLE pilots ADD COLUMN discord_id TEXT")
-            con.execute("ALTER TABLE pilots ADD COLUMN discord_name TEXT")
-        if "rank_seen" not in cols:
-            con.execute("ALTER TABLE pilots ADD COLUMN rank_seen TEXT")      # the rank last announced
+        migrate(con)
     secret()
 
 
@@ -211,6 +215,32 @@ def bot_events():
     for r in rows:
         r["data"] = json.loads(r["data"] or "{}")
     return jsonify({"events": rows, "last": rows[-1]["id"] if rows else after})
+
+
+@bp.post("/api/bot/booking-expiry-dm")
+def claim_booking_expiry_dm():
+    """Claim one optional private send before contacting Discord."""
+    import booking_expiration
+    body = request.get_json(silent=True) or {}
+    event_id = body.get("id") if isinstance(body, dict) else None
+    if type(event_id) is not int:
+        return jsonify(error="Invalid notification."), 400
+    now = time.time()
+    with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if not booking_expiration.policy(con)[0]["discord"]:
+            return jsonify(send=False)
+        event = con.execute("""SELECT data FROM bot_events WHERE id=? AND kind='booking_expiry_dm' AND time>?""",
+                            (event_id, now-86400)).fetchone()
+        if not event:
+            return jsonify(send=False)
+        payload = json.loads(event["data"])
+        pilot = _pilot(con, payload["pilot_id"])
+        if not pilot.get("discord_id"):
+            return jsonify(send=False)
+        con.execute("DELETE FROM booking_expiry_discord WHERE at<?", (now-86400,))
+        send = con.execute("INSERT OR IGNORE INTO booking_expiry_discord VALUES(?,?)", (event_id, now)).rowcount
+    return jsonify(send=bool(send), discord_id=pilot["discord_id"], subject=payload["subject"], text=payload["text"])
 
 
 # ---------------------------------------------------------------- the dispatch channel: new work as it appears
