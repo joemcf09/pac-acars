@@ -10,6 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from otto_fixtures import policy, stock
+from staff_navigation import open_staff_page, staff_page_link
 from test_staff_schedules import PASSWORD
 from test_otto_loadsheet import enable_unified_cargo
 
@@ -95,6 +96,29 @@ def run():
                 page.evaluate("document.documentElement.dataset.design = 'loadsheet'")
                 page.evaluate("location.hash = '#staff/otto'")
                 expect(page.get_by_role("heading", name="Otto Operations")).to_be_visible()
+                expect(page.locator("[data-operational-table]")).to_be_visible()
+                page.set_viewport_size({"width":390, "height":844})
+                layout = page.locator(".staff-workspace")
+                navigation = page.locator("#staffNav")
+                toggle = page.get_by_role("button", name="Staff navigation")
+                expect(layout).to_have_attribute("data-mobile", "true")
+                for destination in ("otto", "cargostock", "airframes", "flightops"):
+                    open_staff_page(page, destination)
+                    expect(navigation).to_be_hidden()
+                    current_page = staff_page_link(page, destination)
+                    current_page.press("Enter")
+                    expect(navigation).to_be_hidden()
+                    expect(layout.locator(".staff-heading h1")).to_be_focused()
+                toggle.click()
+                expect(navigation).to_be_visible()
+                toggle.press("Escape")
+                expect(navigation).to_be_hidden()
+                expect(toggle).to_be_focused()
+                toggle.click()
+                page.set_viewport_size({"width":1440, "height":900})
+                expect(layout).to_have_attribute("data-mobile", "false")
+                expect(navigation).to_be_visible()
+                open_staff_page(page, "otto")
                 expect(page.locator("[data-operational-table]")).to_be_visible()
                 for count in (0, 1, 3, 60):
                     page.evaluate("""count => {

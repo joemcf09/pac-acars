@@ -336,6 +336,15 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   };
   layout.addEventListener("focusin", dismissCompactNavigation);
   layout.addEventListener("pointerdown", dismissCompactNavigation);
+  navigation.addEventListener("click", event => {
+    const destination = event.target.closest("a[data-st]");
+    if (!destination || !staffMobileNavigation.matches || event.defaultPrevented ||
+        event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    syncStaffNavigation(layout);
+    if (destination.hash === location.hash) {
+      layout.querySelector(".staff-heading h1").focus({preventScroll: true});
+    }
+  });
   layout.onkeydown = event => {
     if (event.key === "Escape" && staffMobileNavigation.matches && !navigation.hidden) {
       syncStaffNavigation(layout);

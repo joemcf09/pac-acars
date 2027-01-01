@@ -106,6 +106,7 @@ def exercise(A, url):
         screenshot(page, "my-bids-protected-mobile-dark")
         page.goto("/#staff")
         open_staff_page(page, "flightops")
+        expect(page.locator("#staffNav")).to_be_hidden()
         pane.get_by_role("button", name="Booking management").click()
         pane.locator("#flightOpsFilter").select_option("protected")
         expect(pane.get_by_role("row").filter(has_text="PAC4321")).to_contain_text("Preflight protected")
