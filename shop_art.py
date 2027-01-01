@@ -48,24 +48,7 @@ def normalize(stream, slot):
     raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Images must be 10 MB or smaller.")
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(raw), formats=["PNG", "WEBP", "JPEG"]) as original:
-                w, h = original.size
-                if max(w, h) > MAX_AXIS or w * h > MAX_PIXELS:
-                    raise ValueError("Images must fit within 4096 pixels per side and 16 megapixels.")
-                if getattr(original, "n_frames", 1) != 1:
-                    raise ValueError("Upload a still image.")
-                oriented = ImageOps.exif_transpose(original)
-                # Rebuild pixels without EXIF, ICC profiles or other source metadata.
-                mode = "RGBA" if "A" in oriented.getbands() or "transparency" in oriented.info else "RGB"
-                image = Image.new(mode, oriented.size)
-                image.paste(oriented.convert(mode))
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
-        raise ValueError("Image exceeds the decoded size limit.") from None
-    except (UnidentifiedImageError, OSError, SyntaxError):
-        raise ValueError("Upload a readable PNG, WebP or JPEG image.") from None
+    image = decode(raw)
     validate_overlay(image, slot)
     encoded = {}
     for variant, axis in VARIANTS.items():
@@ -75,6 +58,29 @@ def normalize(stream, slot):
         resized.save(buffer, format="WEBP", quality=86, method=3, exact=True)
         encoded[variant] = buffer.getvalue()
     return image.size, encoded
+
+
+def decode(raw, *, orient=True):
+    """Decode a bounded still image and rebuild pixels without source metadata."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw), formats=["PNG", "WEBP", "JPEG"]) as original:
+                w, h = original.size
+                if max(w, h) > MAX_AXIS or w * h > MAX_PIXELS:
+                    raise ValueError("Images must fit within 4096 pixels per side and 16 megapixels.")
+                if getattr(original, "n_frames", 1) != 1:
+                    raise ValueError("Upload a still image.")
+                oriented = ImageOps.exif_transpose(original) if orient else original
+                # Rebuild pixels without EXIF, ICC profiles or other source metadata.
+                mode = "RGBA" if "A" in oriented.getbands() or "transparency" in oriented.info else "RGB"
+                image = Image.new(mode, oriented.size)
+                image.paste(oriented.convert(mode))
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise ValueError("Image exceeds the decoded size limit.") from None
+    except (UnidentifiedImageError, OSError, SyntaxError):
+        raise ValueError("Upload a readable PNG, WebP or JPEG image.") from None
+    return image
 
 
 def validate_overlay(image, slot):

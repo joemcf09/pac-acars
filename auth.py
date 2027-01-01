@@ -258,6 +258,8 @@ def may_staff_path(con, pilot, path, method):
     if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
         if scheduling_administrator(con, pilot):
             return True
+    if website_session and method == "GET" and rule == "/api/staff/fleet-types" and scheduling_administrator(con, pilot):
+        return True
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
             or (website_session and rule in ("/api/staff/diagnostic-backups", "/api/staff/diagnostic-backups/progress",
                 "/api/staff/diagnostic-backups/analysis", "/api/staff/diagnostic-backups/download")
@@ -303,7 +305,7 @@ def gatekeeper():
     # These readers check the active web session and current grants inside their own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
     if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
-                             "database_maintenance", "planning_admin"):
+                             "database_maintenance", "planning_admin", "fleet_profile_admin"):
         return None
     p = current()
     if not p:

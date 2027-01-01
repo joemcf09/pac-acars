@@ -65,6 +65,42 @@ for rel in settings.json profile.json site.json fleet_custom.json secret_key \
            stand_positions.json gallery fleet_photos downloads shop_assets; do
   [ -e "$DATA/$rel" ] && FILES+=("-C" "$DATA" "$rel")
 done
+# Use the logbook snapshot to select only complete, referenced profile bundles.
+if [ -f "$SNAP" ] && [ -d "$DATA/fleet_artwork" ]; then
+  python3 - "$SNAP" "$DATA" >"$WORK/fleet-profile-members" <<'PYTHON_FLEET'
+from contextlib import closing
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+snapshot, data = map(Path, sys.argv[1:])
+variants = {"master": "master.png", "medium": "medium.webp", "small": "small.webp"}
+with closing(sqlite3.connect(snapshot)) as con:
+    if con.execute("SELECT 1 FROM sqlite_schema WHERE name='fleet_profile_artwork'").fetchone():
+        for asset, raw in con.execute("SELECT DISTINCT asset,hashes FROM fleet_profile_artwork WHERE asset IS NOT NULL"):
+            hashes = json.loads(raw)
+            if not re.fullmatch(r"[0-9a-f]{64}", asset) or variants.keys() != hashes.keys():
+                continue
+            if sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest() != asset:
+                continue
+            relative = Path("fleet_artwork") / asset
+            folder = data / relative
+            if folder.is_symlink():
+                continue
+            for variant, name in variants.items():
+                file = folder / name
+                if (file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= 8 * 1024 * 1024
+                        or sha256(file.read_bytes()).hexdigest() != hashes[variant]):
+                    break
+            else:
+                for name in variants.values():
+                    print(relative / name)
+PYTHON_FLEET
+  while IFS= read -r rel; do FILES+=("-C" "$DATA" "$rel"); done <"$WORK/fleet-profile-members"
+fi
 # The navigation catalogue points at immutable SQLite databases. Copy only
 # the versions its online snapshot references and omit unpublished uploads.
 NAV="$DATA/navigation"
