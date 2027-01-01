@@ -16,9 +16,9 @@ Fixture with 150 held bookings, 5,000 historical PIREPs, 50 persistent AWB reser
 
 | Check | Measured |
 | --- | --- |
-| Staff Flight Support API | 234.19 ms median, 450.65 ms max, at most 1,223 SQL statements |
-| My Bids lifecycle API | 16.55 ms median, 39.99 ms max, at most 7 SQL statements |
-| Worker evaluation and release | 1,546.70 ms, 2,199 SQL statements, 48 evaluated, 38 expired, 10 protected |
+| Staff Flight Support API | 236.47 ms median, 488.38 ms max, at most 1,373 SQL statements |
+| My Bids lifecycle API | 40.16 ms median, 84.56 ms max, at most 8 SQL statements |
+| Worker evaluation and release | 2,298.56 ms, 2,285 SQL statements, 48 evaluated, 38 expired, 10 protected |
 | Selected metadata storage | 32 KiB for the active expiry table, its candidate index, the policy/health/Discord tables and the expiration-history index in this fixture |
 
 SQLite used an indexed range search on `booking_expiry_due` and a primary-key booking lookup. The worker does not scan historical bookings or raw telemetry. The staff desk projects every current booking for sorting and counters, then displays 20 per page. The fixture is small enough for this implementation. Check performance with the owner's staging snapshot before activating.

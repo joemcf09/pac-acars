@@ -136,6 +136,24 @@ def movement(record):
                        for entry in (record.get("timeline") or [])))
 
 
+def pending_manual_report(con, pid, booking):
+    key = booking["requested_at"]
+    if con.execute("""SELECT 1 FROM pireps WHERE pilot_id=? AND source='Manual' AND review_status='Pending'
+                      AND json_valid(detail) AND json_extract(detail,'$.manual.booking_at')=? LIMIT 1""",
+                   (pid, key)).fetchone():
+        return True
+    # Legacy submissions could lack a booking key. A pending report for the
+    # same booked route and aircraft needs review before the booking is released.
+    mission = booking.get("mission") or {}
+    return con.execute("""SELECT 1 FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Pending'
+        AND filed_at>=? AND source='Manual' AND booking_key IS NULL AND flight_number=? AND dep=? AND arr=?
+        AND aircraft=? AND (? IS NULL OR airframe=? OR registration=?)
+        AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.manual.booking_at') IS NULL ELSE 1 END LIMIT 1""",
+        (pid, key, booking.get("flight_number"), (mission.get("origin") or {}).get("icao"),
+         (mission.get("destination") or {}).get("icao"), booking.get("aircraft"),
+         booking.get("airframe"), booking.get("airframe"), booking.get("airframe"))).fetchone() is not None
+
+
 def flight_evidence(con, pid, booking, C, now, *, inspect_file=True):
     """A heartbeat can distinguish live from interrupted. It cannot clear a start."""
     key = booking["requested_at"]
@@ -161,13 +179,15 @@ def flight_evidence(con, pid, booking, C, now, *, inspect_file=True):
     except (AttributeError, ValueError, TypeError):
         record = {}
         state, reason = "deferred", "The saved ACARS checkpoint needs review."
+    start = booking.get("release_start")
+    if isinstance(start, dict) and start.get("requested_at") == key and timestamp(start.get("at")):
+        seen = max(seen or 0, start["at"])
     phase = status.get("phase") or (getattr(recorder, "phase", None) if same_record else None)
     phase = phase or (cp.get("phase") if isinstance(cp, dict) else None)
     saved_state = inspect_file and C["flight_state_path"](pid, create=False).exists()
     draft = bool(recorder and getattr(recorder, "complete", False))
-    if con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(key))).fetchone() or con.execute(
-        """SELECT 1 FROM pireps WHERE pilot_id=? AND source='Manual' AND review_status='Pending'
-           AND json_valid(detail) AND json_extract(detail,'$.manual.booking_at')=? LIMIT 1""", (pid, key)).fetchone():
+    if (con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(key))).fetchone()
+            or pending_manual_report(con, pid, booking)):
         state, reason = "pirep", "A PIREP or settlement is linked to this booking."
     elif status.get("complete") or record.get("complete") or (draft and (same_record or saved_state)):
         state, reason = "pirep", "ACARS has a flight record awaiting PIREP submission."

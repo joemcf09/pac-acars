@@ -305,6 +305,19 @@ def test_pending_manual_pirep_protects_booking(site):
     assert site.load_booking("PAC0011") is not None
 
 
+
+def test_pending_legacy_report_without_booking_key(site):
+    book(site)
+    settings(site, enabled=True)
+    with closing(site.db()) as con, con:
+        con.execute("""INSERT INTO pireps
+            (pilot_id,source,review_status,detail,demo,filed_at,flight_number,dep,arr,aircraft,airframe)
+            VALUES ('PAC0011','Manual','Pending','{}',0,?,'PAC4321','KCVG','KMIA','B738F','N738PC')""",
+            (time.time(),))
+    assert evaluate(site)["state"] == "pirep"
+    work(site)
+    assert site.load_booking("PAC0011") is not None
+
 def test_extension_and_worker_race(site):
     booking = book(site)
     settings(site, enabled=True)
