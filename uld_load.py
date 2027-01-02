@@ -779,6 +779,11 @@ def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
             preferred, error = rebuilt, None
     if error is not None:
         raise error
+    # The trial already chose among every applicable placement strategy. A
+    # positional rebalance cannot reduce its loaded weight. Check the budget
+    # before publishing or copying a prefix that the allocator cannot accept.
+    if packing_state is not None and room is not None and not booking.get("offload_units") and not preferred.within_payload(room):
+        raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
     dispatch.update(preferred.d)
     if allocation is not None:
         # Final balance, offload, and callers may mutate a published sheet.
