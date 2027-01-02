@@ -293,6 +293,15 @@ def process(con, row, runtime, clock, planning, committing, stop):
         with committing:
             if stop.is_set() or not move(con, row, "committing", clock()):
                 return
+            checked_version = con.execute("PRAGMA data_version").fetchone()[0]
+            if checked_version != version:
+                con.execute("BEGIN")
+                try:
+                    with budget(con, READBACK_SECONDS) as deadline:
+                        if not reads.current(deadline):
+                            raise StalePlan("Operational inputs changed during planning. The request will be checked again.")
+                finally:
+                    con.rollback()
             commit_started = time.monotonic()
             with con, runtime.app.app_context():
                 con.execute("BEGIN IMMEDIATE")
@@ -303,7 +312,9 @@ def process(con, row, runtime, clock, planning, committing, stop):
                 if (runtime.database_identity(runtime.DB_PATH) != identity or runtime.settings() != settings
                         or runtime._fleet_file_stamp() != fleet_stamp or time.monotonic() - started > STALE_SECONDS):
                     raise StalePlan("Planning inputs changed. The request will be prepared again.")
-                if con.execute("PRAGMA data_version").fetchone()[0] != version:
+                # A writer between the read snapshot and our lock can have changed
+                # a dependency. Check the same scoped reads under that lock.
+                if con.execute("PRAGMA data_version").fetchone()[0] != checked_version:
                     with budget(con, READBACK_SECONDS) as deadline:
                         if not reads.current(deadline):
                             raise StalePlan("Operational inputs changed during planning. The request will be checked again.")

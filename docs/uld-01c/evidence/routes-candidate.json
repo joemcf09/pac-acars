@@ -1,0 +1,5172 @@
+{
+  "fixture_sha256": "7b371249861d7bff7178f68256427b048bc763aba1b637657c9738d30859c112",
+  "routes": {
+    "KCVG-KMIA": {
+      "aircraft": "B738F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 131375,
+            "margin": 39975,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 91400
+          },
+          {
+            "code": "MTOW",
+            "limit": 174200,
+            "margin": 31370,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 142830
+          },
+          {
+            "code": "MLW",
+            "limit": 146300,
+            "margin": 46140,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 100160
+          },
+          {
+            "code": "MAX PL",
+            "limit": 44000,
+            "margin": 40000,
+            "name": "Payload",
+            "ok": true,
+            "value": 4000
+          }
+        ],
+        "deck_positions": {
+          "lower": 2,
+          "main": 11
+        },
+        "lower": 0,
+        "main": 3,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4000,
+          "loaded_payload_lbs": 4000,
+          "lower_lbs": 0,
+          "main_lbs": 2500,
+          "pieces": 60,
+          "uld_tare_lbs": 1500,
+          "units": 3,
+          "weight_lbs": 2500
+        },
+        "notoc": [],
+        "occupied": 3,
+        "payload_utilization": 0.09090909090909091,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KMIA",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 6499,
+            "indivisible": false,
+            "loaded_weight_lbs": 1150,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M07",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 500,
+            "uld": "AAY",
+            "unit": "AAY57122PC",
+            "volume_limit_m3": 12.5,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Semiconductor devices with unverified co-load packaging",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "KMIA",
+            "consolidation_detail": "The recorded temperature handling lacks compatible shared-position evidence.",
+            "consolidation_restriction": "special_handling",
+            "contents": "Semiconductor devices with unverified co-load packaging",
+            "dg": null,
+            "gross_limit_lbs": 6499,
+            "indivisible": false,
+            "loaded_weight_lbs": 1200,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M09",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 500,
+            "uld": "AAY",
+            "unit": "AAY88933PC",
+            "volume_limit_m3": 12.5,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KMIA",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 5498,
+            "indivisible": false,
+            "loaded_weight_lbs": 1650,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M10",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 500,
+            "uld": "AAY",
+            "unit": "AAY73938PC",
+            "volume_limit_m3": 12.5,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          }
+        ],
+        "sharing": {
+          "available": 10,
+          "compatible_lbs": 9197,
+          "compatible_m3": 21.7,
+          "occupied": 3,
+          "positions": {
+            "M07": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 5349,
+              "usable_m3": 11.2
+            },
+            "M09": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "The recorded temperature handling lacks compatible shared-position evidence.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M10": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "AAY",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 3848,
+              "physical_m3": 10.5,
+              "restriction": null,
+              "usable_lbs": 3848,
+              "usable_m3": 10.5
+            }
+          }
+        },
+        "volume_utilization": 0.02879893985728848
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KMIA",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KMIA",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Ordinary mixed freight",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "KMIA",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000045": {
+          "commodity": "Semiconductor devices with unverified co-load packaging",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "KMIA",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "temperature"
+          ],
+          "reasons": [
+            "The recorded temperature handling lacks compatible shared-position evidence."
+          ],
+          "restriction_kinds": [
+            "conditional"
+          ]
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 131375,
+            "margin": 39975,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 91400
+          },
+          {
+            "code": "MTOW",
+            "limit": 174200,
+            "margin": 31370,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 142830
+          },
+          {
+            "code": "MLW",
+            "limit": 146300,
+            "margin": 46140,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 100160
+          },
+          {
+            "code": "MAX PL",
+            "limit": 44000,
+            "margin": 40000,
+            "name": "Payload",
+            "ok": true,
+            "value": 4000
+          }
+        ],
+        "deck_positions": {
+          "lower": 2,
+          "main": 11
+        },
+        "lower": 0,
+        "main": 3,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4000,
+          "loaded_payload_lbs": 4000,
+          "lower_lbs": 0,
+          "main_lbs": 2500,
+          "pieces": 60,
+          "uld_tare_lbs": 1500,
+          "units": 3,
+          "weight_lbs": 2500
+        },
+        "notoc": [],
+        "occupied": 3,
+        "payload_utilization": 0.09090909090909091,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KMIA",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 6499,
+            "indivisible": false,
+            "loaded_weight_lbs": 1150,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M07",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 500,
+            "uld": "AAY",
+            "unit": "AAY57122PC",
+            "volume_limit_m3": 12.5,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Semiconductor devices with unverified co-load packaging",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "KMIA",
+            "consolidation_detail": "The recorded temperature handling lacks compatible shared-position evidence.",
+            "consolidation_restriction": "special_handling",
+            "contents": "Semiconductor devices with unverified co-load packaging",
+            "dg": null,
+            "gross_limit_lbs": 6499,
+            "indivisible": false,
+            "loaded_weight_lbs": 1200,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M09",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 500,
+            "uld": "AAY",
+            "unit": "AAY88933PC",
+            "volume_limit_m3": 12.5,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KMIA",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 5498,
+            "indivisible": false,
+            "loaded_weight_lbs": 1650,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M10",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 500,
+            "uld": "AAY",
+            "unit": "AAY73938PC",
+            "volume_limit_m3": 12.5,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          }
+        ],
+        "sharing": {
+          "available": 10,
+          "compatible_lbs": 9197,
+          "compatible_m3": 21.7,
+          "occupied": 3,
+          "positions": {
+            "M07": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 5349,
+              "usable_m3": 11.2
+            },
+            "M09": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "The recorded temperature handling lacks compatible shared-position evidence.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M10": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "AAY",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 3848,
+              "physical_m3": 10.5,
+              "restriction": null,
+              "usable_lbs": 3848,
+              "usable_m3": 10.5
+            }
+          }
+        },
+        "volume_utilization": 0.02879893985728848
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "KJFK-KCVG": {
+      "aircraft": "B763F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 309000,
+            "margin": 112992,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 196008
+          },
+          {
+            "code": "MTOW",
+            "limit": 412000,
+            "margin": 109262,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 302738
+          },
+          {
+            "code": "MLW",
+            "limit": 326000,
+            "margin": 111812,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 214188
+          },
+          {
+            "code": "MAX PL",
+            "limit": 116000,
+            "margin": 112992,
+            "name": "Payload",
+            "ok": true,
+            "value": 3008
+          }
+        ],
+        "deck_positions": {
+          "lower": 8,
+          "main": 24
+        },
+        "lower": 0,
+        "main": 2,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 3008,
+          "loaded_payload_lbs": 3008,
+          "lower_lbs": 0,
+          "main_lbs": 2500,
+          "pieces": 60,
+          "uld_tare_lbs": 508,
+          "units": 2,
+          "weight_lbs": 2500
+        },
+        "notoc": [],
+        "occupied": 2,
+        "payload_utilization": 0.02593103448275862,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KCVG",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 12000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1404,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG73938PC",
+            "volume_limit_m3": 14.4,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Generic medicines in qualified passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "PIL"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Compatible pharmaceutical samples in passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KCVG",
+            "compatibility_group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 12000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1604,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "COL",
+              "PIL"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG57122PC",
+            "volume_limit_m3": 14.4,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 30,
+          "compatible_lbs": 20992,
+          "compatible_m3": 24,
+          "occupied": 2,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 10596,
+              "physical_m3": 12.4,
+              "restriction": null,
+              "usable_lbs": 10596,
+              "usable_m3": 12.4
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 10396,
+              "physical_m3": 11.6,
+              "restriction": null,
+              "usable_lbs": 10396,
+              "usable_m3": 11.6
+            }
+          }
+        },
+        "volume_utilization": 0.011978190451963027
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KCVG",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KCVG",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Generic medicines in qualified passive packs",
+          "compatible_with": "Matching Chilled passive packaging (+3 to +5 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KCVG",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000045": {
+          "commodity": "Compatible pharmaceutical samples in passive packs",
+          "compatible_with": "Matching Chilled passive packaging (+3 to +5 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KCVG",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 309000,
+            "margin": 112992,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 196008
+          },
+          {
+            "code": "MTOW",
+            "limit": 412000,
+            "margin": 109262,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 302738
+          },
+          {
+            "code": "MLW",
+            "limit": 326000,
+            "margin": 111812,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 214188
+          },
+          {
+            "code": "MAX PL",
+            "limit": 116000,
+            "margin": 112992,
+            "name": "Payload",
+            "ok": true,
+            "value": 3008
+          }
+        ],
+        "deck_positions": {
+          "lower": 8,
+          "main": 24
+        },
+        "lower": 0,
+        "main": 2,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 3008,
+          "loaded_payload_lbs": 3008,
+          "lower_lbs": 0,
+          "main_lbs": 2500,
+          "pieces": 60,
+          "uld_tare_lbs": 508,
+          "units": 2,
+          "weight_lbs": 2500
+        },
+        "notoc": [],
+        "occupied": 2,
+        "payload_utilization": 0.02593103448275862,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KCVG",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 12000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1404,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG73938PC",
+            "volume_limit_m3": 14.4,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Generic medicines in qualified passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "PIL"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Compatible pharmaceutical samples in passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KCVG",
+            "compatibility_group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 12000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1604,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "COL",
+              "PIL"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG57122PC",
+            "volume_limit_m3": 14.4,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 30,
+          "compatible_lbs": 20992,
+          "compatible_m3": 24,
+          "occupied": 2,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 10596,
+              "physical_m3": 12.4,
+              "restriction": null,
+              "usable_lbs": 10596,
+              "usable_m3": 12.4
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 10396,
+              "physical_m3": 11.6,
+              "restriction": null,
+              "usable_lbs": 10396,
+              "usable_m3": 11.6
+            }
+          }
+        },
+        "volume_utilization": 0.011978190451963027
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "LIMC-KJFK": {
+      "aircraft": "B77F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 547000,
+            "margin": 220252,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 326748
+          },
+          {
+            "code": "MTOW",
+            "limit": 766800,
+            "margin": 278022,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 488778
+          },
+          {
+            "code": "MLW",
+            "limit": 575000,
+            "margin": 220662,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 354338
+          },
+          {
+            "code": "MAX PL",
+            "limit": 224900,
+            "margin": 220452,
+            "name": "Payload",
+            "ok": true,
+            "value": 4448
+          }
+        ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
+        "lower": 1,
+        "main": 2,
+        "metrics": {
+          "loaded_lower_lbs": 2018,
+          "loaded_main_lbs": 2430,
+          "loaded_payload_lbs": 4448,
+          "lower_lbs": 1350,
+          "main_lbs": 1900,
+          "pieces": 61,
+          "uld_tare_lbs": 1198,
+          "units": 3,
+          "weight_lbs": 3250
+        },
+        "notoc": [],
+        "occupied": 3,
+        "payload_utilization": 0.019777678968430412,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Verified industrial and precision components on restrained skids",
+                "pieces": 1,
+                "shc": [
+                  "FRA",
+                  "HEA"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "KJFK",
+            "compatibility_group": "Verified no-stack packages",
+            "consolidation_restriction": null,
+            "contents": "Verified industrial and precision components on restrained skids",
+            "dg": null,
+            "dimensioned": true,
+            "floor_run_left_cm": 207.5,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "max_piece_height_in": 21.653543307086615,
+            "opening_reason": "no_compatible_uld",
+            "package_run_cm": 110,
+            "pieces": 1,
+            "pos": "M26",
+            "protected_equipment": false,
+            "shc": [
+              "FRA",
+              "HEA"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC52139PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Generic medicines in qualified passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "PIL"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Compatible pharmaceutical samples in passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KJFK",
+            "compatibility_group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M27",
+            "protected_equipment": false,
+            "shc": [
+              "COL",
+              "PIL"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Declared valuables in controlled packaging",
+                "pieces": 15,
+                "shc": [
+                  "VAL"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Declared valuables in controlled packaging",
+                "pieces": 15,
+                "shc": [
+                  "VAL"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KJFK",
+            "compatibility_group": "Matching controlled custody",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 3500,
+            "indivisible": false,
+            "loaded_weight_lbs": 2018,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "L1",
+            "protected_equipment": false,
+            "shc": [
+              "VAL"
+            ],
+            "tare_lbs": 668,
+            "uld": "AMP",
+            "unit": "AMP32940PC",
+            "volume_limit_m3": 11.5,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 34,
+          "compatible_lbs": 29052,
+          "compatible_m3": 43.38,
+          "occupied": 3,
+          "positions": {
+            "L1": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "AMP",
+              "group": "Matching controlled custody",
+              "limit": null,
+              "physical_lbs": 1482,
+              "physical_m3": 8.7,
+              "restriction": null,
+              "usable_lbs": 1482,
+              "usable_m3": 8.7
+            },
+            "M26": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Verified no-stack packages",
+              "limit": null,
+              "physical_lbs": 13985,
+              "physical_m3": 17.49,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17.49
+            },
+            "M27": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 17.19,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 17.19
+            }
+          }
+        },
+        "volume_utilization": 0.011064622407319036
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Generic medicines in qualified passive packs",
+          "compatible_with": "Matching Chilled passive packaging (+3 to +5 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KJFK",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Compatible pharmaceutical samples in passive packs",
+          "compatible_with": "Matching Chilled passive packaging (+3 to +5 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KJFK",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Declared valuables in controlled packaging",
+          "compatible_with": "Matching Matching controlled custody at the same unloading point.",
+          "eligible": true,
+          "final": "KJFK",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000045": {
+          "commodity": "Declared valuables in controlled packaging",
+          "compatible_with": "Matching Matching controlled custody at the same unloading point.",
+          "eligible": true,
+          "final": "KJFK",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000056": {
+          "commodity": "Verified industrial and precision components on restrained skids",
+          "compatible_with": "Matching Verified no-stack packages at the same unloading point.",
+          "eligible": true,
+          "final": "KJFK",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 547000,
+            "margin": 220252,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 326748
+          },
+          {
+            "code": "MTOW",
+            "limit": 766800,
+            "margin": 278022,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 488778
+          },
+          {
+            "code": "MLW",
+            "limit": 575000,
+            "margin": 220662,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 354338
+          },
+          {
+            "code": "MAX PL",
+            "limit": 224900,
+            "margin": 220452,
+            "name": "Payload",
+            "ok": true,
+            "value": 4448
+          }
+        ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
+        "lower": 1,
+        "main": 2,
+        "metrics": {
+          "loaded_lower_lbs": 2018,
+          "loaded_main_lbs": 2430,
+          "loaded_payload_lbs": 4448,
+          "lower_lbs": 1350,
+          "main_lbs": 1900,
+          "pieces": 61,
+          "uld_tare_lbs": 1198,
+          "units": 3,
+          "weight_lbs": 3250
+        },
+        "notoc": [],
+        "occupied": 3,
+        "payload_utilization": 0.019777678968430412,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Verified industrial and precision components on restrained skids",
+                "pieces": 1,
+                "shc": [
+                  "FRA",
+                  "HEA"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "KJFK",
+            "compatibility_group": "Verified no-stack packages",
+            "consolidation_restriction": null,
+            "contents": "Verified industrial and precision components on restrained skids",
+            "dg": null,
+            "dimensioned": true,
+            "floor_run_left_cm": 207.5,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "max_piece_height_in": 21.653543307086615,
+            "opening_reason": "no_compatible_uld",
+            "package_run_cm": 110,
+            "pieces": 1,
+            "pos": "M26",
+            "protected_equipment": false,
+            "shc": [
+              "FRA",
+              "HEA"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC52139PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Generic medicines in qualified passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "PIL"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Compatible pharmaceutical samples in passive packs",
+                "pieces": 15,
+                "shc": [
+                  "COL"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KJFK",
+            "compatibility_group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M27",
+            "protected_equipment": false,
+            "shc": [
+              "COL",
+              "PIL"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Declared valuables in controlled packaging",
+                "pieces": 15,
+                "shc": [
+                  "VAL"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Declared valuables in controlled packaging",
+                "pieces": 15,
+                "shc": [
+                  "VAL"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KJFK",
+            "compatibility_group": "Matching controlled custody",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 3500,
+            "indivisible": false,
+            "loaded_weight_lbs": 2018,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "L1",
+            "protected_equipment": false,
+            "shc": [
+              "VAL"
+            ],
+            "tare_lbs": 668,
+            "uld": "AMP",
+            "unit": "AMP32940PC",
+            "volume_limit_m3": 11.5,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 34,
+          "compatible_lbs": 29052,
+          "compatible_m3": 43.38,
+          "occupied": 3,
+          "positions": {
+            "L1": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "AMP",
+              "group": "Matching controlled custody",
+              "limit": null,
+              "physical_lbs": 1482,
+              "physical_m3": 8.7,
+              "restriction": null,
+              "usable_lbs": 1482,
+              "usable_m3": 8.7
+            },
+            "M26": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Verified no-stack packages",
+              "limit": null,
+              "physical_lbs": 13985,
+              "physical_m3": 17.49,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17.49
+            },
+            "M27": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Chilled passive packaging (+3 to +5 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 17.19,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 17.19
+            }
+          }
+        },
+        "volume_utilization": 0.011064622407319036
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "PANC-KORD": {
+      "aircraft": "B744F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 610000,
+            "margin": 244801,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 365199
+          },
+          {
+            "code": "MTOW",
+            "limit": 875000,
+            "margin": 280821,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 594179
+          },
+          {
+            "code": "MLW",
+            "limit": 666000,
+            "margin": 261801,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 404199
+          },
+          {
+            "code": "MAX PL",
+            "limit": 249100,
+            "margin": 244801,
+            "name": "Payload",
+            "ok": true,
+            "value": 4299
+          }
+        ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4299,
+          "loaded_payload_lbs": 4299,
+          "lower_lbs": 0,
+          "main_lbs": 3250,
+          "pieces": 75,
+          "uld_tare_lbs": 1049,
+          "units": 4,
+          "weight_lbs": 3250
+        },
+        "notoc": [],
+        "occupied": 4,
+        "payload_utilization": 0.01725812926535528,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free electronic components for partner onward carriage",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KORD",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1404,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG73938PC",
+            "volume_limit_m3": 13.9,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Partner-controlled electronic assemblies",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KORD",
+            "consolidation_restriction": "external_custody",
+            "contents": "Partner-controlled electronic assemblies",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Sealed ULD for intact transfer",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "KORD",
+            "consolidation_restriction": "sealed",
+            "contents": "Sealed ULD for intact transfer",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": true,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC00401PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "KORD",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 35,
+          "compatible_lbs": 27581,
+          "compatible_m3": 28.9,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13596,
+              "physical_m3": 11.9,
+              "restriction": null,
+              "usable_lbs": 13596,
+              "usable_m3": 11.9
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "External or unverified custody requires a separate position.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Sealed or prebuilt equipment must remain intact.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17
+            }
+          }
+        },
+        "volume_utilization": 0.009792690002346366
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "KORD",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Battery-free electronic components for partner onward carriage",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "EDDF",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Partner-controlled electronic assemblies",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "KORD",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "external_custody"
+          ],
+          "reasons": [
+            "External or unverified custody requires a separate position."
+          ],
+          "restriction_kinds": [
+            "dedicated"
+          ]
+        },
+        "901-10000045": {
+          "commodity": "Sealed ULD for intact transfer",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "KORD",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "sealed"
+          ],
+          "reasons": [
+            "Sealed or prebuilt equipment must remain intact."
+          ],
+          "restriction_kinds": [
+            "dedicated"
+          ]
+        },
+        "901-10000056": {
+          "commodity": "Ordinary mixed freight",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "KORD",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 610000,
+            "margin": 244801,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 365199
+          },
+          {
+            "code": "MTOW",
+            "limit": 875000,
+            "margin": 280821,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 594179
+          },
+          {
+            "code": "MLW",
+            "limit": 666000,
+            "margin": 261801,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 404199
+          },
+          {
+            "code": "MAX PL",
+            "limit": 249100,
+            "margin": 244801,
+            "name": "Payload",
+            "ok": true,
+            "value": 4299
+          }
+        ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4299,
+          "loaded_payload_lbs": 4299,
+          "lower_lbs": 0,
+          "main_lbs": 3250,
+          "pieces": 75,
+          "uld_tare_lbs": 1049,
+          "units": 4,
+          "weight_lbs": 3250
+        },
+        "notoc": [],
+        "occupied": 4,
+        "payload_utilization": 0.01725812926535528,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free electronic components for partner onward carriage",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KORD",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1404,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG73938PC",
+            "volume_limit_m3": 13.9,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Partner-controlled electronic assemblies",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KORD",
+            "consolidation_restriction": "external_custody",
+            "contents": "Partner-controlled electronic assemblies",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Sealed ULD for intact transfer",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "KORD",
+            "consolidation_restriction": "sealed",
+            "contents": "Sealed ULD for intact transfer",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": true,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC00401PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "KORD",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 35,
+          "compatible_lbs": 27581,
+          "compatible_m3": 28.9,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13596,
+              "physical_m3": 11.9,
+              "restriction": null,
+              "usable_lbs": 13596,
+              "usable_m3": 11.9
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "External or unverified custody requires a separate position.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Sealed or prebuilt equipment must remain intact.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17
+            }
+          }
+        },
+        "volume_utilization": 0.009792690002346366
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "PHNL-KLAX": {
+      "aircraft": "B77F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056",
+          "901-10000060"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 547000,
+            "margin": 219790,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 327210
+          },
+          {
+            "code": "MTOW",
+            "limit": 766800,
+            "margin": 277560,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 489240
+          },
+          {
+            "code": "MLW",
+            "limit": 575000,
+            "margin": 220200,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 354800
+          },
+          {
+            "code": "MAX PL",
+            "limit": 224900,
+            "margin": 219790,
+            "name": "Payload",
+            "ok": true,
+            "value": 5110
+          }
+        ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 5110,
+          "loaded_payload_lbs": 5110,
+          "lower_lbs": 0,
+          "main_lbs": 4050,
+          "pieces": 90,
+          "uld_tare_lbs": 1060,
+          "units": 4,
+          "weight_lbs": 4050
+        },
+        "notoc": [],
+        "occupied": 4,
+        "payload_utilization": 0.02272120942641174,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Battery-free electronic components for partner onward carriage",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "KLAX",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Battery-free electronic components for partner onward carriage",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M24",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000060",
+                "contents": "Partner-controlled electronic assemblies",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.9000000000000001,
+                "weight_lbs": 800
+              }
+            ],
+            "awb": "901-10000060",
+            "commercial_unload": "KLAX",
+            "consolidation_restriction": "external_custody",
+            "contents": "Partner-controlled electronic assemblies",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1065,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M25",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC79647PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 1.9000000000000001,
+            "warehouse_action": "built",
+            "weight_lbs": 800
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Fresh produce in compatible chilled packaging",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "EAT",
+                  "PER"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Fresh produce in compatible chilled packaging",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "EAT",
+                  "PER"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KLAX",
+            "compatibility_group": "Chilled produce (+3 to +5 \u00b0C) \u00b7 Packaged food",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M26",
+            "protected_equipment": false,
+            "shc": [
+              "COL",
+              "EAT",
+              "PER"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Shelf-stable food in closed cartons",
+                "pieces": 15,
+                "shc": [
+                  "EAT"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Shelf-stable food in closed cartons",
+                "pieces": 15,
+                "shc": [
+                  "EAT"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KLAX",
+            "compatibility_group": "Shelf-stable packaged food",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1615,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M27",
+            "protected_equipment": false,
+            "shc": [
+              "EAT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 33,
+          "compatible_lbs": 40955,
+          "compatible_m3": 51.07,
+          "occupied": 4,
+          "positions": {
+            "M24": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13985,
+              "physical_m3": 17.49,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17.49
+            },
+            "M25": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "External or unverified custody requires a separate position.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M26": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Chilled produce (+3 to +5 \u00b0C) \u00b7 Packaged food",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 17.19,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 17.19
+            },
+            "M27": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Shelf-stable packaged food",
+              "limit": null,
+              "physical_lbs": 13385,
+              "physical_m3": 16.39,
+              "restriction": null,
+              "usable_lbs": 13385,
+              "usable_m3": 16.39
+            }
+          }
+        },
+        "volume_utilization": 0.014298896649458447
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Fresh produce in compatible chilled packaging",
+          "compatible_with": "Matching Chilled produce (+3 to +5 \u00b0C) \u00b7 Packaged food at the same unloading point.",
+          "eligible": true,
+          "final": "KLAX",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Fresh produce in compatible chilled packaging",
+          "compatible_with": "Matching Chilled produce (+3 to +5 \u00b0C) \u00b7 Packaged food at the same unloading point.",
+          "eligible": true,
+          "final": "KLAX",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Shelf-stable food in closed cartons",
+          "compatible_with": "Matching Shelf-stable packaged food at the same unloading point.",
+          "eligible": true,
+          "final": "KLAX",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000045": {
+          "commodity": "Shelf-stable food in closed cartons",
+          "compatible_with": "Matching Shelf-stable packaged food at the same unloading point.",
+          "eligible": true,
+          "final": "KLAX",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000056": {
+          "commodity": "Battery-free electronic components for partner onward carriage",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "EDDF",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000060": {
+          "commodity": "Partner-controlled electronic assemblies",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "KLAX",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "external_custody"
+          ],
+          "reasons": [
+            "External or unverified custody requires a separate position."
+          ],
+          "restriction_kinds": [
+            "dedicated"
+          ]
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056",
+          "901-10000060"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 547000,
+            "margin": 219790,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 327210
+          },
+          {
+            "code": "MTOW",
+            "limit": 766800,
+            "margin": 277560,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 489240
+          },
+          {
+            "code": "MLW",
+            "limit": 575000,
+            "margin": 220200,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 354800
+          },
+          {
+            "code": "MAX PL",
+            "limit": 224900,
+            "margin": 219790,
+            "name": "Payload",
+            "ok": true,
+            "value": 5110
+          }
+        ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 5110,
+          "loaded_payload_lbs": 5110,
+          "lower_lbs": 0,
+          "main_lbs": 4050,
+          "pieces": 90,
+          "uld_tare_lbs": 1060,
+          "units": 4,
+          "weight_lbs": 4050
+        },
+        "notoc": [],
+        "occupied": 4,
+        "payload_utilization": 0.02272120942641174,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Battery-free electronic components for partner onward carriage",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "KLAX",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Battery-free electronic components for partner onward carriage",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M24",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC38676PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000060",
+                "contents": "Partner-controlled electronic assemblies",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.9000000000000001,
+                "weight_lbs": 800
+              }
+            ],
+            "awb": "901-10000060",
+            "commercial_unload": "KLAX",
+            "consolidation_restriction": "external_custody",
+            "contents": "Partner-controlled electronic assemblies",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1065,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M25",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC99705PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 1.9000000000000001,
+            "warehouse_action": "built",
+            "weight_lbs": 800
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Fresh produce in compatible chilled packaging",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "EAT",
+                  "PER"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Fresh produce in compatible chilled packaging",
+                "pieces": 15,
+                "shc": [
+                  "COL",
+                  "EAT",
+                  "PER"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "KLAX",
+            "compatibility_group": "Chilled produce (+3 to +5 \u00b0C) \u00b7 Packaged food",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M26",
+            "protected_equipment": false,
+            "shc": [
+              "COL",
+              "EAT",
+              "PER"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Shelf-stable food in closed cartons",
+                "pieces": 15,
+                "shc": [
+                  "EAT"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Shelf-stable food in closed cartons",
+                "pieces": 15,
+                "shc": [
+                  "EAT"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "KLAX",
+            "compatibility_group": "Shelf-stable packaged food",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1615,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M27",
+            "protected_equipment": false,
+            "shc": [
+              "EAT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 33,
+          "compatible_lbs": 40955,
+          "compatible_m3": 51.07,
+          "occupied": 4,
+          "positions": {
+            "M24": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13985,
+              "physical_m3": 17.49,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17.49
+            },
+            "M25": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "External or unverified custody requires a separate position.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M26": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Chilled produce (+3 to +5 \u00b0C) \u00b7 Packaged food",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 17.19,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 17.19
+            },
+            "M27": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Shelf-stable packaged food",
+              "limit": null,
+              "physical_lbs": 13385,
+              "physical_m3": 16.39,
+              "restriction": null,
+              "usable_lbs": 13385,
+              "usable_m3": 16.39
+            }
+          }
+        },
+        "volume_utilization": 0.014298896649458447
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "RCTP-PANC": {
+      "aircraft": "B744F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 610000,
+            "margin": 242661,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 367339
+          },
+          {
+            "code": "MTOW",
+            "limit": 875000,
+            "margin": 278681,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 596319
+          },
+          {
+            "code": "MLW",
+            "limit": 666000,
+            "margin": 259661,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 406339
+          },
+          {
+            "code": "MAX PL",
+            "limit": 249100,
+            "margin": 242661,
+            "name": "Payload",
+            "ok": true,
+            "value": 6439
+          }
+        ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 6439,
+          "loaded_payload_lbs": 6439,
+          "lower_lbs": 0,
+          "main_lbs": 5390,
+          "pieces": 75,
+          "uld_tare_lbs": 1049,
+          "units": 4,
+          "weight_lbs": 5390
+        },
+        "notoc": [],
+        "occupied": 4,
+        "payload_utilization": 0.025849056603773585,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 6.24,
+                "weight_lbs": 2690
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 3544,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG73938PC",
+            "volume_limit_m3": 13.9,
+            "volume_m3": 7.34,
+            "warehouse_action": "built",
+            "weight_lbs": 3290
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Semiconductor devices with unverified co-load packaging",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "The recorded temperature handling lacks compatible shared-position evidence.",
+            "consolidation_restriction": "special_handling",
+            "contents": "Semiconductor devices with unverified co-load packaging",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Semiconductor products with a retained DG review",
+                "pieces": 15,
+                "shc": [
+                  "CRT",
+                  "DGR"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+            "consolidation_restriction": "unverified_handling",
+            "contents": "Semiconductor products with a retained DG review",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": false,
+            "shc": [
+              "CRT",
+              "DGR"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC88933PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 35,
+          "compatible_lbs": 25441,
+          "compatible_m3": 23.56,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 11456,
+              "physical_m3": 6.56,
+              "restriction": null,
+              "usable_lbs": 11456,
+              "usable_m3": 6.56
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "The recorded temperature handling lacks compatible shared-position evidence.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17
+            }
+          }
+        },
+        "volume_utilization": 0.017837761481197072
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Semiconductor devices with unverified co-load packaging",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "temperature"
+          ],
+          "reasons": [
+            "The recorded temperature handling lacks compatible shared-position evidence."
+          ],
+          "restriction_kinds": [
+            "conditional"
+          ]
+        },
+        "901-10000045": {
+          "classification_review": true,
+          "commodity": "Semiconductor products with a retained DG review",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "unverified_handling"
+          ],
+          "reasons": [
+            "Verify the unresolved dangerous-goods marking against the original shipment declaration."
+          ],
+          "restriction_kinds": [
+            "review"
+          ]
+        },
+        "901-10000056": {
+          "commodity": "Ordinary mixed freight",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 610000,
+            "margin": 242661,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 367339
+          },
+          {
+            "code": "MTOW",
+            "limit": 875000,
+            "margin": 278681,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 596319
+          },
+          {
+            "code": "MLW",
+            "limit": 666000,
+            "margin": 259661,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 406339
+          },
+          {
+            "code": "MAX PL",
+            "limit": 249100,
+            "margin": 242661,
+            "name": "Payload",
+            "ok": true,
+            "value": 6439
+          }
+        ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 6439,
+          "loaded_payload_lbs": 6439,
+          "lower_lbs": 0,
+          "main_lbs": 5390,
+          "pieces": 75,
+          "uld_tare_lbs": 1049,
+          "units": 4,
+          "weight_lbs": 5390
+        },
+        "notoc": [],
+        "occupied": 4,
+        "payload_utilization": 0.025849056603773585,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 6.24,
+                "weight_lbs": 2690
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 3544,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 254,
+            "uld": "PAG",
+            "unit": "PAG73938PC",
+            "volume_limit_m3": 13.9,
+            "volume_m3": 7.34,
+            "warehouse_action": "built",
+            "weight_lbs": 3290
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Semiconductor devices with unverified co-load packaging",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "The recorded temperature handling lacks compatible shared-position evidence.",
+            "consolidation_restriction": "special_handling",
+            "contents": "Semiconductor devices with unverified co-load packaging",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Semiconductor products with a retained DG review",
+                "pieces": 15,
+                "shc": [
+                  "CRT",
+                  "DGR"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+            "consolidation_restriction": "unverified_handling",
+            "contents": "Semiconductor products with a retained DG review",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": false,
+            "shc": [
+              "CRT",
+              "DGR"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC88933PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 18.7,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 35,
+          "compatible_lbs": 25441,
+          "compatible_m3": 23.56,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PAG",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 11456,
+              "physical_m3": 6.56,
+              "restriction": null,
+              "usable_lbs": 11456,
+              "usable_m3": 6.56
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "The recorded temperature handling lacks compatible shared-position evidence.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 13985,
+              "usable_m3": 17
+            }
+          }
+        },
+        "volume_utilization": 0.017837761481197072
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "RJAA-PANC": {
+      "aircraft": "B77F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 547000,
+            "margin": 221870,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 325130
+          },
+          {
+            "code": "MTOW",
+            "limit": 766800,
+            "margin": 279640,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 487160
+          },
+          {
+            "code": "MLW",
+            "limit": 575000,
+            "margin": 222280,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 352720
+          },
+          {
+            "code": "MAX PL",
+            "limit": 224900,
+            "margin": 221870,
+            "name": "Payload",
+            "ok": true,
+            "value": 3030
+          }
+        ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
+        "lower": 0,
+        "main": 2,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 3030,
+          "loaded_payload_lbs": 3030,
+          "lower_lbs": 0,
+          "main_lbs": 2500,
+          "pieces": 32,
+          "uld_tare_lbs": 530,
+          "units": 2,
+          "weight_lbs": 2500
+        },
+        "notoc": [],
+        "occupied": 2,
+        "payload_utilization": 0.01347265451311694,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Automotive components and precision parts",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Automotive components and precision parts",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M26",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Verified industrial and precision components on restrained skids",
+                "pieces": 1,
+                "shc": [
+                  "FRA",
+                  "HEA"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Verified industrial and precision components on restrained skids",
+                "pieces": 1,
+                "shc": [
+                  "FRA",
+                  "HEA"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Verified no-stack packages",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "dimensioned": true,
+            "floor_run_left_cm": 97.5,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1615,
+            "max_piece_height_in": 21.653543307086615,
+            "opening_reason": "no_compatible_uld",
+            "package_run_cm": 110,
+            "pieces": 2,
+            "pos": "M27",
+            "protected_equipment": false,
+            "shc": [
+              "FRA",
+              "HEA"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 35,
+          "compatible_lbs": 13585,
+          "compatible_m3": 17.19,
+          "occupied": 2,
+          "positions": {
+            "M26": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 17.19
+            },
+            "M27": {
+              "capacity_reasons": [
+                "No verified upright package footprint remains in the available floor row."
+              ],
+              "eligible": false,
+              "equipment": "PMC",
+              "group": "Verified no-stack packages",
+              "limit": "No verified upright package footprint remains in the available floor row.",
+              "physical_lbs": 13385,
+              "physical_m3": 16.39,
+              "restriction": null,
+              "usable_lbs": 0,
+              "usable_m3": 0
+            }
+          }
+        },
+        "volume_utilization": 0.008170798085404826
+      },
+      "automatic_rejection_counts": {
+        "position_envelope": 1
+      },
+      "available": {
+        "901-10000012": {
+          "commodity": "Automotive components and precision parts",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Automotive components and precision parts",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Verified industrial and precision components on restrained skids",
+          "compatible_with": "Matching Verified no-stack packages at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000045": {
+          "commodity": "Verified industrial and precision components on restrained skids",
+          "compatible_with": "Matching Verified no-stack packages at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000056": {
+          "commodity": "Verified outsized industrial machinery",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "heavy_piece",
+            "oversized",
+            "dimensions"
+          ],
+          "reasons": [
+            "Heavy pieces require a dedicated load and restraint assessment.",
+            "Outsize cargo requires an individual envelope and restraint assessment.",
+            "Verified piece dimensions require a dedicated fit check."
+          ],
+          "restriction_kinds": [
+            "dedicated"
+          ]
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 547000,
+            "margin": 221870,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 325130
+          },
+          {
+            "code": "MTOW",
+            "limit": 766800,
+            "margin": 279640,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 487160
+          },
+          {
+            "code": "MLW",
+            "limit": 575000,
+            "margin": 222280,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 352720
+          },
+          {
+            "code": "MAX PL",
+            "limit": 224900,
+            "margin": 221870,
+            "name": "Payload",
+            "ok": true,
+            "value": 3030
+          }
+        ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
+        "lower": 0,
+        "main": 2,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 3030,
+          "loaded_payload_lbs": 3030,
+          "lower_lbs": 0,
+          "main_lbs": 2500,
+          "pieces": 32,
+          "uld_tare_lbs": 530,
+          "units": 2,
+          "weight_lbs": 2500
+        },
+        "notoc": [],
+        "occupied": 2,
+        "payload_utilization": 0.01347265451311694,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Automotive components and precision parts",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Automotive components and precision parts",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M26",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Verified industrial and precision components on restrained skids",
+                "pieces": 1,
+                "shc": [
+                  "FRA",
+                  "HEA"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              },
+              {
+                "awb": "901-10000045",
+                "contents": "Verified industrial and precision components on restrained skids",
+                "pieces": 1,
+                "shc": [
+                  "FRA",
+                  "HEA"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Verified no-stack packages",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "dimensioned": true,
+            "floor_run_left_cm": 97.5,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1615,
+            "max_piece_height_in": 21.653543307086615,
+            "opening_reason": "no_compatible_uld",
+            "package_run_cm": 110,
+            "pieces": 2,
+            "pos": "M27",
+            "protected_equipment": false,
+            "shc": [
+              "FRA",
+              "HEA"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 19.19,
+            "volume_m3": 2.8,
+            "warehouse_action": "built",
+            "weight_lbs": 1350
+          }
+        ],
+        "sharing": {
+          "available": 35,
+          "compatible_lbs": 13585,
+          "compatible_m3": 17.19,
+          "occupied": 2,
+          "positions": {
+            "M26": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 17.19
+            },
+            "M27": {
+              "capacity_reasons": [
+                "No verified upright package footprint remains in the available floor row."
+              ],
+              "eligible": false,
+              "equipment": "PMC",
+              "group": "Verified no-stack packages",
+              "limit": "No verified upright package footprint remains in the available floor row.",
+              "physical_lbs": 13385,
+              "physical_m3": 16.39,
+              "restriction": null,
+              "usable_lbs": 0,
+              "usable_m3": 0
+            }
+          }
+        },
+        "volume_utilization": 0.008170798085404826
+      },
+      "manual_rejections": {
+        "901-10000056": {
+          "code": "position_envelope",
+          "detail": "AWB 901-10000056 does not fit the remaining ULD position envelopes. Special-handling cargo requires its own position."
+        }
+      },
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {
+        "901-10000056": {
+          "code": "position_envelope",
+          "detail": "AWB 901-10000056 does not fit the remaining ULD position envelopes. Special-handling cargo requires its own position."
+        }
+      }
+    },
+    "VHHH-PANC": {
+      "aircraft": "B748F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 721000,
+            "margin": 290690,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 430310
+          },
+          {
+            "code": "MTOW",
+            "limit": 987000,
+            "margin": 338380,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 648620
+          },
+          {
+            "code": "MLW",
+            "limit": 757000,
+            "margin": 289500,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 467500
+          },
+          {
+            "code": "MAX PL",
+            "limit": 295000,
+            "margin": 290690,
+            "name": "Payload",
+            "ok": true,
+            "value": 4310
+          }
+        ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4310,
+          "loaded_payload_lbs": 4310,
+          "lower_lbs": 0,
+          "main_lbs": 3250,
+          "pieces": 75,
+          "uld_tare_lbs": 1060,
+          "units": 4,
+          "weight_lbs": 3250
+        },
+        "notoc": [
+          {
+            "awb": "901-10000034",
+            "cao": false,
+            "cls": "9",
+            "imp": "RLI",
+            "name": "Lithium ion batteries contained in equipment",
+            "net": "5 kg",
+            "pieces": 1,
+            "pos": "M02",
+            "sub": "",
+            "un": "UN3481"
+          }
+        ],
+        "occupied": 4,
+        "payload_utilization": 0.014610169491525424,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 15.3,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Declared lithium batteries in equipment",
+                "dg": "RLI",
+                "pieces": 15,
+                "shc": [
+                  "GEN",
+                  "RLI"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": "dangerous_goods",
+            "contents": "Declared lithium batteries in equipment",
+            "dg": "RLI",
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "GEN",
+              "RLI"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 17.2,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC88933PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Semiconductor products with a retained DG review",
+                "pieces": 15,
+                "shc": [
+                  "CRT",
+                  "DGR"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+            "consolidation_restriction": "unverified_handling",
+            "contents": "Semiconductor products with a retained DG review",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "CRT",
+              "DGR"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 44,
+          "compatible_lbs": 27620,
+          "compatible_m3": 29.2,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 13.3,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 13.3
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Dangerous goods require separate handling and NOTOC review.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 14035,
+              "usable_m3": 15.9
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            }
+          }
+        },
+        "volume_utilization": 0.00844762225460755
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Declared lithium batteries in equipment",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "dangerous_goods"
+          ],
+          "reasons": [
+            "Dangerous goods require separate handling and NOTOC review."
+          ],
+          "restriction_kinds": [
+            "dedicated"
+          ]
+        },
+        "901-10000045": {
+          "commodity": "Ordinary mixed freight",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000056": {
+          "classification_review": true,
+          "commodity": "Semiconductor products with a retained DG review",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "unverified_handling"
+          ],
+          "reasons": [
+            "Verify the unresolved dangerous-goods marking against the original shipment declaration."
+          ],
+          "restriction_kinds": [
+            "review"
+          ]
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 721000,
+            "margin": 290690,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 430310
+          },
+          {
+            "code": "MTOW",
+            "limit": 987000,
+            "margin": 338380,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 648620
+          },
+          {
+            "code": "MLW",
+            "limit": 757000,
+            "margin": 289500,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 467500
+          },
+          {
+            "code": "MAX PL",
+            "limit": 295000,
+            "margin": 290690,
+            "name": "Payload",
+            "ok": true,
+            "value": 4310
+          }
+        ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4310,
+          "loaded_payload_lbs": 4310,
+          "lower_lbs": 0,
+          "main_lbs": 3250,
+          "pieces": 75,
+          "uld_tare_lbs": 1060,
+          "units": 4,
+          "weight_lbs": 3250
+        },
+        "notoc": [
+          {
+            "awb": "901-10000034",
+            "cao": false,
+            "cls": "9",
+            "imp": "RLI",
+            "name": "Lithium ion batteries contained in equipment",
+            "net": "5 kg",
+            "pieces": 1,
+            "pos": "M02",
+            "sub": "",
+            "un": "UN3481"
+          }
+        ],
+        "occupied": 4,
+        "payload_utilization": 0.014610169491525424,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 15.3,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Declared lithium batteries in equipment",
+                "dg": "RLI",
+                "pieces": 15,
+                "shc": [
+                  "GEN",
+                  "RLI"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": "dangerous_goods",
+            "contents": "Declared lithium batteries in equipment",
+            "dg": "RLI",
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "GEN",
+              "RLI"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 17.2,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC88933PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Semiconductor products with a retained DG review",
+                "pieces": 15,
+                "shc": [
+                  "CRT",
+                  "DGR"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+            "consolidation_restriction": "unverified_handling",
+            "contents": "Semiconductor products with a retained DG review",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "CRT",
+              "DGR"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 44,
+          "compatible_lbs": 27620,
+          "compatible_m3": 29.2,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 13.3,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 13.3
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Dangerous goods require separate handling and NOTOC review.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 14035,
+              "usable_m3": 15.9
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Verify the unresolved dangerous-goods marking against the original shipment declaration.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            }
+          }
+        },
+        "volume_utilization": 0.00844762225460755
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    },
+    "ZSPD-PANC": {
+      "aircraft": "B748F",
+      "automatic": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 721000,
+            "margin": 290690,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 430310
+          },
+          {
+            "code": "MTOW",
+            "limit": 987000,
+            "margin": 338380,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 648620
+          },
+          {
+            "code": "MLW",
+            "limit": 757000,
+            "margin": 289500,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 467500
+          },
+          {
+            "code": "MAX PL",
+            "limit": 295000,
+            "margin": 290690,
+            "name": "Payload",
+            "ok": true,
+            "value": 4310
+          }
+        ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4310,
+          "loaded_payload_lbs": 4310,
+          "lower_lbs": 0,
+          "main_lbs": 3250,
+          "pieces": 75,
+          "uld_tare_lbs": 1060,
+          "units": 4,
+          "weight_lbs": 3250
+        },
+        "notoc": [
+          {
+            "awb": "901-10000034",
+            "cao": false,
+            "cls": "9",
+            "imp": "RLI",
+            "name": "Lithium ion batteries contained in equipment",
+            "net": "5 kg",
+            "pieces": 1,
+            "pos": "M02",
+            "sub": "",
+            "un": "UN3481"
+          }
+        ],
+        "occupied": 4,
+        "payload_utilization": 0.014610169491525424,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 15.3,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Declared lithium batteries in equipment",
+                "dg": "RLI",
+                "pieces": 15,
+                "shc": [
+                  "GEN",
+                  "RLI"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": "dangerous_goods",
+            "contents": "Declared lithium batteries in equipment",
+            "dg": "RLI",
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "GEN",
+              "RLI"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 17.2,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC88933PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Semiconductor devices with unverified co-load packaging",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "The recorded temperature handling lacks compatible shared-position evidence.",
+            "consolidation_restriction": "special_handling",
+            "contents": "Semiconductor devices with unverified co-load packaging",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 44,
+          "compatible_lbs": 27620,
+          "compatible_m3": 29.2,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 13.3,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 13.3
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Dangerous goods require separate handling and NOTOC review.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 14035,
+              "usable_m3": 15.9
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "The recorded temperature handling lacks compatible shared-position evidence.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            }
+          }
+        },
+        "volume_utilization": 0.00844762225460755
+      },
+      "automatic_rejection_counts": {},
+      "available": {
+        "901-10000012": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000023": {
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
+          "compatible_with": "Matching Controlled room temperature (+18 to +22 \u00b0C) at the same unloading point.",
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000034": {
+          "commodity": "Declared lithium batteries in equipment",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "dangerous_goods"
+          ],
+          "reasons": [
+            "Dangerous goods require separate handling and NOTOC review."
+          ],
+          "restriction_kinds": [
+            "dedicated"
+          ]
+        },
+        "901-10000045": {
+          "commodity": "Ordinary mixed freight",
+          "compatible_with": null,
+          "eligible": true,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [],
+          "reasons": [],
+          "restriction_kinds": []
+        },
+        "901-10000056": {
+          "commodity": "Semiconductor devices with unverified co-load packaging",
+          "compatible_with": null,
+          "eligible": false,
+          "final": "PANC",
+          "partial": false,
+          "policy_version": "uld-01c-v1",
+          "reason_codes": [
+            "temperature"
+          ],
+          "reasons": [
+            "The recorded temperature handling lacks compatible shared-position evidence."
+          ],
+          "restriction_kinds": [
+            "conditional"
+          ]
+        }
+      },
+      "manual": {
+        "awbs": [
+          "901-10000012",
+          "901-10000023",
+          "901-10000034",
+          "901-10000045",
+          "901-10000056"
+        ],
+        "checks": [
+          {
+            "code": "MZFW",
+            "limit": 721000,
+            "margin": 290690,
+            "name": "Zero fuel weight",
+            "ok": true,
+            "value": 430310
+          },
+          {
+            "code": "MTOW",
+            "limit": 987000,
+            "margin": 338380,
+            "name": "Take-off weight",
+            "ok": true,
+            "value": 648620
+          },
+          {
+            "code": "MLW",
+            "limit": 757000,
+            "margin": 289500,
+            "name": "Landing weight",
+            "ok": true,
+            "value": 467500
+          },
+          {
+            "code": "MAX PL",
+            "limit": 295000,
+            "margin": 290690,
+            "name": "Payload",
+            "ok": true,
+            "value": 4310
+          }
+        ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
+        "lower": 0,
+        "main": 4,
+        "metrics": {
+          "loaded_lower_lbs": 0,
+          "loaded_main_lbs": 4310,
+          "loaded_payload_lbs": 4310,
+          "lower_lbs": 0,
+          "main_lbs": 3250,
+          "pieces": 75,
+          "uld_tare_lbs": 1060,
+          "units": 4,
+          "weight_lbs": 3250
+        },
+        "notoc": [
+          {
+            "awb": "901-10000034",
+            "cao": false,
+            "cls": "9",
+            "imp": "RLI",
+            "name": "Lithium ion batteries contained in equipment",
+            "net": "5 kg",
+            "pieces": 1,
+            "pos": "M02",
+            "sub": "",
+            "un": "UN3481"
+          }
+        ],
+        "occupied": 4,
+        "payload_utilization": 0.014610169491525424,
+        "position_limits_ok": true,
+        "positions": [
+          {
+            "allocations": [
+              {
+                "awb": "901-10000012",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 0.8999999999999999,
+                "weight_lbs": 550
+              },
+              {
+                "awb": "901-10000023",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.1,
+                "weight_lbs": 600
+              }
+            ],
+            "awb": "901-10000012",
+            "commercial_unload": "PANC",
+            "compatibility_group": "Controlled room temperature (+18 to +22 \u00b0C)",
+            "consolidation_restriction": null,
+            "contents": "Consolidated warehouse freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1415,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 30,
+            "pos": "M01",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC73938PC",
+            "volume_limit_m3": 15.3,
+            "volume_m3": 2.0,
+            "warehouse_action": "built",
+            "weight_lbs": 1150
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000034",
+                "contents": "Declared lithium batteries in equipment",
+                "dg": "RLI",
+                "pieces": 15,
+                "shc": [
+                  "GEN",
+                  "RLI"
+                ],
+                "volume_m3": 1.3,
+                "weight_lbs": 650
+              }
+            ],
+            "awb": "901-10000034",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": "dangerous_goods",
+            "contents": "Declared lithium batteries in equipment",
+            "dg": "RLI",
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 915,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M02",
+            "protected_equipment": false,
+            "shc": [
+              "GEN",
+              "RLI"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC57122PC",
+            "volume_limit_m3": 17.2,
+            "volume_m3": 1.3,
+            "warehouse_action": "built",
+            "weight_lbs": 650
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000045",
+                "contents": "Ordinary mixed freight",
+                "pieces": 15,
+                "shc": [
+                  "GEN"
+                ],
+                "volume_m3": 1.5,
+                "weight_lbs": 700
+              }
+            ],
+            "awb": "901-10000045",
+            "commercial_unload": "PANC",
+            "consolidation_restriction": null,
+            "contents": "Ordinary mixed freight",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 965,
+            "opening_reason": "no_compatible_uld",
+            "pieces": 15,
+            "pos": "M03",
+            "protected_equipment": false,
+            "shc": [
+              "GEN"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC88933PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.5,
+            "warehouse_action": "built",
+            "weight_lbs": 700
+          },
+          {
+            "allocations": [
+              {
+                "awb": "901-10000056",
+                "contents": "Semiconductor devices with unverified co-load packaging",
+                "pieces": 15,
+                "shc": [
+                  "CRT"
+                ],
+                "volume_m3": 1.7,
+                "weight_lbs": 750
+              }
+            ],
+            "awb": "901-10000056",
+            "commercial_unload": "PANC",
+            "consolidation_detail": "The recorded temperature handling lacks compatible shared-position evidence.",
+            "consolidation_restriction": "special_handling",
+            "contents": "Semiconductor devices with unverified co-load packaging",
+            "dg": null,
+            "gross_limit_lbs": 15000,
+            "indivisible": false,
+            "loaded_weight_lbs": 1015,
+            "opening_reason": "separate",
+            "pieces": 15,
+            "pos": "M04",
+            "protected_equipment": false,
+            "shc": [
+              "CRT"
+            ],
+            "tare_lbs": 265,
+            "uld": "PMC",
+            "unit": "PMC68088PC",
+            "volume_limit_m3": 17.4,
+            "volume_m3": 1.7,
+            "warehouse_action": "built",
+            "weight_lbs": 750
+          }
+        ],
+        "sharing": {
+          "available": 44,
+          "compatible_lbs": 27620,
+          "compatible_m3": 29.2,
+          "occupied": 4,
+          "positions": {
+            "M01": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "equipment": "PMC",
+              "group": "Controlled room temperature (+18 to +22 \u00b0C)",
+              "limit": null,
+              "physical_lbs": 13585,
+              "physical_m3": 13.3,
+              "restriction": null,
+              "usable_lbs": 13585,
+              "usable_m3": 13.3
+            },
+            "M02": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "Dangerous goods require separate handling and NOTOC review.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            },
+            "M03": {
+              "capacity_reasons": [],
+              "eligible": true,
+              "limit": null,
+              "restriction": null,
+              "usable_lbs": 14035,
+              "usable_m3": 15.9
+            },
+            "M04": {
+              "capacity_reasons": [],
+              "eligible": false,
+              "limit": null,
+              "restriction": "The recorded temperature handling lacks compatible shared-position evidence.",
+              "usable_lbs": 0,
+              "usable_m3": 0
+            }
+          }
+        },
+        "volume_utilization": 0.00844762225460755
+      },
+      "manual_rejections": {},
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
+    }
+  }
+}

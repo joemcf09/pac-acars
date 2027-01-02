@@ -41,6 +41,7 @@ import accounts
 import seasons
 import warehouses
 import shipments
+import uld_compatibility
 import volume
 from sim_sources import gc_distance_nm
 
@@ -273,9 +274,13 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
         promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
         deadline = now + max(promise_seconds, transit_minutes * 60)
+        # Store prospective handling evidence after the existing admission and
+        # commercial checks have accepted the unchanged consignment.
+        evidence = uld_compatibility.catalogue_evidence(s, units) if admission and not departure and not customer else None
         data = dict(s, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
                     destination=terminal,
+                    **({uld_compatibility.EVIDENCE: evidence} if evidence else {}),
                     **({SETTING: True, "origin": route["origin"],
                         "packaging_state": "equipment" if s.get("non_commercial") else "repackable"} if admission else {}),
                     **({"customer_ref": customer["ref"]} if customer else {}),
@@ -387,9 +392,12 @@ def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None)
     rows = con.execute("""WITH waiting AS (
         SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
             s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,s.status,
-            (SELECT m.details FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
-                ORDER BY m.event_time,m.id LIMIT 1) AS receipt
-        FROM cargo_shipments s WHERE s.booking_key LIKE 'ORDER:%'
+            receipt.details AS receipt
+        FROM cargo_shipments s
+        LEFT JOIN cargo_movements receipt ON receipt.id=(
+            SELECT m.id FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
+            ORDER BY m.event_time,m.id LIMIT 1)
+        WHERE s.booking_key LIKE 'ORDER:%'
         AND (s.status='AT_STATION' OR (s.status='HELD_AT_STATION'
          AND CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.unified_persistent_cargo')=1 END))
         AND s.reserved_booking_key IS NULL """ + clause + """
@@ -525,7 +533,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, 
     fake = {"mission": empty_offer(route), "ofp": None, "flight_number": route["id"],
             "requested_at": now, "manifest_seed": "stock-capacity"}
     item = dict(stored_item or {"id": "stock", "awb": shipment["awb"], "destination": shipment["destination"]["icao"]},
-                data=dict(shipment, unit_details=units))
+                data=dict(shipment, unit_details=units), preserve_admission_envelope=True)
     if templates is not None and stored_item is None:
         item["data"].setdefault("packaging_state", "repackable")
     for code in route["aircraft"]:

@@ -101,6 +101,17 @@ def test_frozen_corrected_cargo_releases(tmp_path, monkeypatch):
     # be empty while retaining the original exhaustive equality assertion.
     for report in normalized.values():
         for section in ("final", "automatic"):
-            for position in report[section]["loads"]["positions"].values():
+            load = report[section]
+            for position in load["loads"]["positions"].values():
                 assert position.pop("capacity_reasons") == []
+            # ULD-01C adds a more specific display reason without changing the
+            # underlying restriction. Check the published reason before restoring
+            # the older wording for the exhaustive comparison.
+            for position in load["positions"]:
+                if detail := position.pop("consolidation_detail", None):
+                    reason = position["consolidation_restriction"]
+                    assert reason in ("unverified_handling", "special_handling")
+                    display = load["loads"]["positions"][position["pos"]]
+                    assert not display["eligible"] and display["restriction"] == detail
+                    display["restriction"] = uld_load.RESTRICTIONS[reason]
     assert normalized == oracle

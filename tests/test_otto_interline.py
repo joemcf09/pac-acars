@@ -1,7 +1,9 @@
 """Interline custody, internal tariffs and settled gateway handoffs through Otto."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
+from threading import Event
 import time
 from unittest.mock import patch
 
@@ -30,9 +32,14 @@ def test_otto_interline_policy_custody_and_bridge_retries():
     remote_state = {}
     outage = set()
     destinations = {"PRA": "PAMC", "TEST": "PHTO"}
+    relay_gates = {}
 
     def relay(method, path, body=None):
         calls.append((method, path, body))
+        for suffix, (requested, planned) in relay_gates.items():
+            if path.endswith(suffix):
+                requested.set()
+                assert planned.wait(30), "Human preview did not finish during the Bridge request"
         if path in outage:
             raise RuntimeError("Fixture Bridge timeout")
         if path.endswith("/waiting"):
@@ -49,6 +56,30 @@ def test_otto_interline_policy_custody_and_bridge_retries():
         if "/sent?" in path:
             return {"shipments": list(remote_state.values())}
         raise AssertionError((method, path, body))
+
+    def concurrent_preview(suffix, operation, planning_stock):
+        planning_frame, planning_id, planning_awb = planning_stock
+        requested, planned = Event(), Event()
+        relay_gates[suffix] = requested, planned
+
+        def rebuild():
+            assert requested.wait(30), "The mocked Bridge request did not start"
+            try:
+                body = dict(mission_id="PAC7003", aircraft="B77F", airframe=planning_frame,
+                            cargo_transfer_ids=[planning_id])
+                sheet = json_ok(pilot.post("/api/plan/loadsheet", json=body))
+                assert any(row["awb"] == planning_awb for row in sheet["shipments"])
+            finally:
+                planned.set()
+
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                result = pool.submit(rebuild)
+                bridge_result = operation()
+                result.result()
+                return bridge_result
+        finally:
+            relay_gates.pop(suffix)
 
     def receive(code, destination="PANC"):
         waiting[:] = [dict(id=code, gateway="VHHH", dest=destination, from_va="ORIG", lb=4000, pcs=3,
@@ -141,8 +172,9 @@ def test_otto_interline_policy_custody_and_bridge_retries():
             else:
                 raise AssertionError("Expected the synthetic outbound outage.")
         outage.clear()
+        planning_stock = stock(A, 1, now=time.time(), origin="RKSI", aircraft="B77F")[0]
         with closing(A.db()) as con:
-            assert bridge.send_handoffs(con) == 2
+            assert concurrent_preview("/api/v1/shipments", lambda: bridge.send_handoffs(con), planning_stock) == 2
             assert bridge.send_handoffs(con) == 0
             assert set(sent) == {"PAC-AWB-" + frame[2] for frame in frames[3:]}
             assert all(set(piece) == {"ref", "gateway", "dest", "dest_name", "description", "lb", "pcs", "shc",
@@ -156,7 +188,7 @@ def test_otto_interline_policy_custody_and_bridge_retries():
             assert con.execute("SELECT COUNT(*) FROM cargo_commercial_terms WHERE provenance LIKE 'interline_%'").fetchone()[0] == 3
 
         # A missing historical tariff stays unresolved even when an intake receipt exists.
-        legacy, _ = receive("ORIG-LEGACY")
+        legacy, _ = concurrent_preview("/waiting", lambda: receive("ORIG-LEGACY"), planning_stock)
         with closing(A.db()) as con, con:
             con.execute("DELETE FROM cargo_commercial_terms WHERE shipment_id=?", (legacy,))
         change("standard", 100)

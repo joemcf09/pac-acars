@@ -1,0 +1,52 @@
+Upstream source: a944e8c4941453eb2351a915d5d4b8899dfeb55e
+Candidate packaged source: ea00157740ad06118bffa374a8d6f607120f11f0
+
+  every .py compiles
+  1168 files, 38.7 MB
+  every .py compiles
+  1175 files, 38.8 MB
+abd14ac89e9735f0748a2d01bada3ab428210e74d5880ebc996fba175a267a88  /tmp/tmp.Zk3A0zZwP3/a.zip
+9f6881a2e2a3ca69f55b51bca84cc119a2a5667adcdf0e751ad47eb4f8d33e0b  /tmp/tmp.Zk3A0zZwP3/b.zip
+Archive:  /tmp/tmp.Zk3A0zZwP3/b.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+     8111  2027-01-02 00:10   pac-acars/uld_compatibility.py
+---------                     -------
+     8111                     1 file
+
+== T1 first deploy ==
+  PASS first deploy healthy, /up 200 (release 20270102-051844)
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (71173d5ad275f377a3f016403dffb8470c00d562211f7a09c76e44065048a056)
+  PASS pilot data seeded and verifiable
+
+== T2 second deploy, data survives ==
+  PASS second deploy healthy (release 20270102-051854)
+  PASS current advanced to a new release
+  PASS previous points at the prior release
+  PASS all pilot data intact across deploy
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (71173d5ad275f377a3f016403dffb8470c00d562211f7a09c76e44065048a056)
+
+== T3 additive DB migration tolerated ==
+  PASS app serves /up after an additive column was added
+  PASS DB still reads (pilots + reservation)
+
+== T4 broken release is auto-rolled-back ==
+  PASS deploy of a broken release failed (as it should)
+  PASS site is up after auto-rollback
+  PASS current rolled back to the last good release
+  PASS pilot data intact after auto-rollback
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (71173d5ad275f377a3f016403dffb8470c00d562211f7a09c76e44065048a056)
+
+== T5 dependency-install failure aborts before any switch ==
+  PASS deploy aborted when dependency install failed
+  PASS current unchanged (old release still serving)
+  PASS site still up on the previous release
+
+== T6 manual rollback to an explicit earlier release ==
+  PASS rolled back to the chosen release 20270102-051844
+  PASS site healthy after manual rollback
+  PASS pilot data intact after manual rollback
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (71173d5ad275f377a3f016403dffb8470c00d562211f7a09c76e44065048a056)
+  PASS rollback --list works
+
+==== 19 passed, 0 failed ====

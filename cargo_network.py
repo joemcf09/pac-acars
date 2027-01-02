@@ -725,10 +725,14 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
     listed_transfer_ids = {shipment.get("shipment_id") for shipment in listed if shipment.get("transfer")}
     if selected_ids != listed_transfer_ids:
         raise ValueError("The selected transfer cargo does not match the dispatch manifest.")
+    shipment_ids = {shipment["shipment_id"] for shipment in listed if shipment.get("shipment_id")}
+    current_rows = {row["id"]: row for row in con.execute("""SELECT id, awb, current_station, status,
+        reserved_booking_key, reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces,
+        claimed_by, claimed_until, data, security_status FROM cargo_shipments
+        WHERE id IN (SELECT value FROM json_each(?))""", (json.dumps(sorted(shipment_ids)),))} if shipment_ids else {}
     other_manifest = None
     registered = []
     completed_transfers = set()
-    promises = {}
     replacements = {}
     source_awbs = set()
     reserved_awbs = set()
@@ -741,15 +745,10 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             raise ValueError(f"Multiple shipments share air waybill {source_awb}.")
         source_awbs.add(source_awb)
 
-        row = None
         reserved_previous_status = None
         existing_status = None
         shipment_id = shipment.get("shipment_id")
-        if shipment_id:
-            row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
-                FROM cargo_shipments WHERE id=?""",
-                              (shipment_id,)).fetchone()
+        row = current_rows.get(shipment_id)
         if row is None:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
                 reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
@@ -760,10 +759,10 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             shipment_id, permanent_awb = row["id"], row["awb"]
             existing_status = row["status"]
             if shipment_id in selected_ids:
-                transfer_event = con.execute("""SELECT 1 FROM cargo_movements WHERE shipment_id=? AND event_key=?""",
-                                             (shipment_id, f"transfer-booking:{booking_key}:{shipment_id}")).fetchone()
-                completed = bool(transfer_event and row["reserved_booking_key"] is None
-                                 and row["current_station"] != origin)
+                source_data = shipment_data(row["data"])
+                completed = (row["reserved_booking_key"] is None and row["current_station"] != origin
+                             and con.execute("SELECT 1 FROM cargo_movements WHERE shipment_id=? AND event_key=?",
+                                             (shipment_id, f"transfer-booking:{booking_key}:{shipment_id}")).fetchone())
                 if completed:
                     completed_transfers.add(shipment_id)
                 else:
@@ -776,7 +775,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                     if not already_reserved:
                         mission = booking.get("mission") or {}
                         if mission.get("unified_persistent_cargo"):
-                            problem = allocation_problem(con, {**dict(row), "data": shipment_data(row["data"])}, mission)
+                            problem = allocation_problem(con, {**dict(row), "data": source_data}, mission)
                             if problem:
                                 raise ValueError(problem)
                         if other_manifest is None:
@@ -786,7 +785,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                     if (not already_reserved and row["claimed_by"] not in (None, pilot_id)
                             and (row["claimed_until"] or 0) >= now):
                         raise ValueError(f"Transfer shipment {permanent_awb} is held by another pilot.")
-                    if ((row["booking_key"].startswith("INTERLINE:") or shipment_data(row["data"]).get("interline"))
+                    if ((row["booking_key"].startswith("INTERLINE:") or source_data.get("interline"))
                             and not local_bridge_custody(con, shipment_id)):
                         raise ValueError(f"Transfer shipment {permanent_awb} needs confirmed local Interline custody.")
                     if (not already_reserved and (shipment.get("weight_lbs") != row["gross_weight_lbs"]
@@ -794,17 +793,9 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                         raise ValueError(f"The quantity of transfer shipment {permanent_awb} changed. Reload the manifest.")
                     reserved_previous_status = row["reserved_previous_status"] or (
                         "AT_STATION" if already_reserved else row["status"])
+                source_awb = row["source_awb"]
             elif row["booking_key"] != booking_key or row["reserved_booking_key"] is not None:
                 raise ValueError(f"Air waybill {permanent_awb} belongs to another shipment commitment.")
-            if shipment_id in selected_ids:
-                source_awb = row["source_awb"]
-                # The station record owns the original promise, even if an older manifest omits it.
-                source_data = shipment_data(row["data"])
-                due = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"), source_data)
-                if due is not None:
-                    promises[shipment_id] = due
-                elif "deadline" in source_data:
-                    promises[shipment_id] = source_data["deadline"]
         else:
             if shipment_id in selected_ids:
                 raise ValueError(f"Transfer shipment {source_awb} no longer exists.")
@@ -833,8 +824,12 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
         if existing_status is None:
             if problem := cargo_manifest.problem({"id": shipment_id, "awb": permanent_awb, "data": shipment}):
                 raise ValueError(problem)
-        stored = dict(shipment, deadline=promises[shipment_id]) if shipment_id in promises else shipment
-        payload = json.dumps(stored, separators=(",", ":"), ensure_ascii=False)
+        if shipment_id in completed_transfers:
+            continue
+        # A transfer only updates its current reservation. Its evidence and
+        # customer promise remain on the original warehouse record.
+        payload = (None if shipment_id in selected_ids
+                   else json.dumps(shipment, separators=(",", ":"), ensure_ascii=False))
         details = json.dumps({
             "service": shipment.get("service"),
             "units": shipment.get("units") or [],
@@ -842,13 +837,10 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             "pieces": shipment.get("pieces"),
             "uld_assignments": [
                 {"position": p.get("pos"), "uld": p.get("uld"), "unit": p.get("unit")}
-                for p in uld_load.awb_units(dispatch.get("positions") or [], permanent_awb)
+                for p in shipment["unit_details"]
             ],
         }, separators=(",", ":"))
-        row = con.execute("SELECT id,data FROM cargo_shipments WHERE id=?", (shipment_id,)).fetchone()
-        if row:
-            if shipment_id in completed_transfers:
-                continue
+        if existing_status is not None:
             if shipment_id in selected_ids:
                 con.execute("""UPDATE cargo_shipments SET status='BOOKED', reserved_booking_key=?,
                     reserved_previous_status=?, updated_at=? WHERE id=?""",

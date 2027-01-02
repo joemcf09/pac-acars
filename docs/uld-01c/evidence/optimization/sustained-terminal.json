@@ -1,0 +1,30 @@
+{
+  "candidate": {
+    "active_checkpoints": [
+      {
+        "booking_matches": true,
+        "nonempty_flight_record": true,
+        "sha256": "07bd6e81a5859173cda88b01d2f176d65a50a8db36fb2a616646256c360661a8"
+      }
+    ],
+    "active_human_test_bookings": 0,
+    "duplicate_awbs": 0,
+    "duplicate_movement_keys": 0,
+    "orphaned_otto_reservations": 0,
+    "orphaned_queue_releases": 0
+  },
+  "main": {
+    "active_checkpoints": [
+      {
+        "booking_matches": true,
+        "nonempty_flight_record": true,
+        "sha256": "7c2347e007cef0aa292d159f40c3f106ccc62fdbafa9aa547d1fc8c9efb6f71c"
+      }
+    ],
+    "active_human_test_bookings": 0,
+    "duplicate_awbs": 0,
+    "duplicate_movement_keys": 0,
+    "orphaned_otto_reservations": 0,
+    "orphaned_queue_releases": 0
+  }
+}

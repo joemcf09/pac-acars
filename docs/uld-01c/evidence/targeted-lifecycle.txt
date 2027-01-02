@@ -1,0 +1,7 @@
+Running 3 test files (2 at a time, then 0 on their own)
+
+  ok   test_uld_01b2_trials (157.5 s)
+  ok   test_uld_01c (19.2 s)
+  ok   test_uld_lifecycle (73.4 s)
+
+3 of 3 test files passed. All green.

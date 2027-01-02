@@ -1,0 +1,10 @@
+Running 6 test files (2 at a time, then 0 on their own)
+
+  ok   test_acars_checkpoints (47.0 s)
+  ok   test_background_worker_health (12.1 s)
+  ok   test_otto_queue (30.3 s)
+  ok   test_planned_admission (33.9 s)
+  ok   test_startup_recovery (9.4 s)
+  ok   test_stock_performance_equivalence (6.6 s)
+
+6 of 6 test files passed. All green.

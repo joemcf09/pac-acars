@@ -154,6 +154,44 @@ def test_queue(monkeypatch):
         run_one(A, clock.return_value)
         assert find(A, fourth)["state"] == "failed"
 
+        with closing(A.db()) as con, con:
+            assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+            con.execute("CREATE TABLE queue_test_unrelated(event TEXT)")
+
+        def unrelated_write(con, row, state, now, **kwargs):
+            moved = ready(con, row, state, now, **kwargs)
+            if moved and state == "ready":
+                with closing(A.db()) as writer, writer:
+                    writer.execute("INSERT INTO queue_test_unrelated VALUES ('checkpoint')")
+            return moved
+
+        # An unrelated commit forces a readback. A relevant change made
+        # during that snapshot must still be seen under the writer lock.
+        fifth = add(reviewed[4])
+        current = otto_worker.ObservedReads.current
+        checks = []
+
+        def change_after_readback(reads, deadline):
+            valid = current(reads, deadline)
+            checks.append(valid)
+            if len(checks) == 1:
+                with closing(A.db()) as writer, writer:
+                    writer.execute("UPDATE cargo_shipments SET updated_at=? WHERE id=?",
+                                   (initial + 2, frames[4][1]))
+            return valid
+
+        with (
+            patch.object(otto_worker, "move", unrelated_write),
+            patch.object(otto_worker.ObservedReads, "current", change_after_readback),
+        ):
+            run_one(A, clock.return_value)
+        assert checks == [True, False]
+        assert find(A, fifth)["state"] == "retry"
+        json_ok(staff.post(QUEUE, headers=headers, json=dict(cancelled, id=fifth)))
+        with closing(A.db()) as con:
+            assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?",
+                               (frames[4][1],)).fetchone()[0] is None
+
         # The active progression path stays available while dispatch admission
         # is disabled. Actual OUT must reflect when a queued flight left.
         policy(staff, False, 2)
@@ -189,7 +227,8 @@ def test_queue(monkeypatch):
         quote = json_ok(staff.post(ROTATIONS, headers=headers, json=dict(body, action="review")))
         queued = json_ok(staff.post(ROTATIONS, headers=headers,
                          json=dict(body, action="dispatch", review=quote["review"])), 202)["queue_id"]
-        run_one(A, initial)
+        with patch.object(otto_worker, "move", unrelated_write):
+            run_one(A, initial)
         first_sector = find(A, queued)
         assert first_sector["state"] == "released", first_sector
         from test_daily_cargo import switch

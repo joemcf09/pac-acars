@@ -842,10 +842,10 @@ async function renderCargoIntegrity(panel) {
       if (!section.isConnected || requested !== classificationRequest) return;
       classificationStatus.textContent = `${result.station} · ${fmt(result.awbs)} potentially affected AWBs · ${cargoLb(result.pounds)}`;
       classificationResults.innerHTML = cargoTable(
-        ["Profile", "Recorded handling", "Packaging", "Custody", "Restriction evidence", "AWBs / weight", "Disposition"],
+        ["Commodity", "Recorded handling", "Packaging", "Custody", "Restriction evidence", "AWBs / weight", "Disposition"],
         result.rows.map(row => [
-          esc(`${row.profile} · ${row.version}`), esc(row.codes.join(", ") || "Unrecorded"), esc(row.packaging.join(", ")),
-          esc(row.custody), esc([row.evidence, ...row.reasons].join(" · ")),
+          esc(`${row.commodity} · ${row.profile} · ${row.version}`), esc(row.codes.join(", ") || "Unrecorded"), esc(row.packaging.join(", ")),
+          esc(row.custody), esc([row.classification, row.policy_version, row.evidence, ...row.reasons].join(" · ")),
           `${fmt(row.awbs)} · ${cargoLb(row.pounds)}`, esc(row.disposition)
         ])) + (result.pages > 1 ? `<div class="staff-table-pages">
         <button type="button" class="btn ghost small" data-classification-page="${result.page - 1}" ${result.page === 1 ? "disabled" : ""}>Previous</button>

@@ -10,6 +10,7 @@ from pathlib import Path
 import random
 import resource
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -86,7 +87,7 @@ def generation_probes(repeats):
     return dict(timing=options, cpu=cpu, sqlite_statement_counts=queries, batch_items=len(PRODUCTS)-1)
 
 
-def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
+def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_load_quality=False):
     import app
     import cargo_network
     from verify_electronics_uld import NOW, ROUTES, flight
@@ -119,7 +120,10 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
             routes = app.scheduled_connectivity(con)
             selected = cargo_network.transfer_options(con, "VHHH", "PANC", routes, now=NOW, mission=mission,
                                                       release_fields=True)[:4]
-            for phase in ("automatic", "incremental", "preliminary", "final"):
+            phases = ("automatic", "incremental", "preliminary", "final")
+            if report_load_quality:
+                phases += ("repacking",)
+            for phase in phases:
                 wall, cpu, query_counts, attempts = [], [], [], []
                 statements = []
                 con.set_trace_callback(statements.append)
@@ -133,6 +137,8 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
                         elif phase == "incremental":
                             for count in (2, 3, 4):
                                 build(selected[:count], preliminary=True)
+                        elif phase == "repacking":
+                            build(selected[1:] + selected[:1], preliminary=True)
                         else:
                             build(selected, preliminary=phase == "preliminary")
                         wall.append(1000 * (time.perf_counter() - start))
@@ -143,9 +149,15 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
                                       sqlite_statement_count=max(query_counts), packing_attempts=max(attempts),
                                       raw=dict(wall_ms=wall, cpu_ms=cpu, statements=query_counts, builds=attempts))
             con.set_trace_callback(None)
+            quality = {}
+            if report_load_quality:
+                recommended = app.automatic_cargo(con, mission, aircraft, room=room, now=NOW)
+                load = build(recommended, preliminary=False)
+                quality["automatic_load"] = dict(awbs=[item["awb"] for item in recommended], totals=load["totals"],
+                                                 occupied=len(load["positions"]), volume=load["usable_cube"])
             with con:
                 con.executemany("DELETE FROM cargo_shipments WHERE id=?", ((item["id"],) for item in stock))
-        results.append(dict(inventory=size, phases=samples))
+        results.append(dict(inventory=size, phases=samples, **quality))
         print(f"Completed {aircraft} packing probes for {size:,} candidates", file=sys.stderr, flush=True)
     return dict(samples=results, aircraft=aircraft, room_lb=room,
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
@@ -154,10 +166,11 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path, required=True)
-    parser.add_argument("--mix", choices=("electronics", "mixed"), required=True)
+    parser.add_argument("--mix", choices=("electronics", "mixed", "temperature", "special", "interline"), required=True)
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--release-probes-only", action="store_true")
+    parser.add_argument("--report-load-quality", action="store_true", help="Include a repacking phase and final load metrics.")
     parser.add_argument("--sizes", type=int, nargs="+", default=SIZES)
     parser.add_argument("--warehouse-fixture", type=Path, help="Use identical stored AWBs from a frozen fixture.")
     parser.add_argument("--aircraft", default="B748F")
@@ -173,6 +186,8 @@ def main():
     parser.add_argument("--journal", choices=("delete", "wal"), help="SQLite journal mode for the disposable benchmark database.")
     parser.add_argument("--transaction-profile", action="store_true", help="Capture bounded, redacted transaction timelines.")
     parser.add_argument("--profile-stock", action="store_true", help="Profile the stocking thread for attribution runs.")
+    parser.add_argument("--bridge-probe", action="store_true",
+                        help="Include mocked partner intake and a gateway handoff in each stock window.")
     parser.add_argument("--windows", type=int, default=2)
     parser.add_argument("--queue-automatic", action="store_true", help="Review and release automatically selected Otto cargo.")
     parser.add_argument("--otto-worker-process", action="store_true", help="Run the supervised Otto worker loop in a separate process.")
@@ -192,6 +207,7 @@ def main():
             or min(args.seconds_per_window, args.pace_seconds, args.stock_recovery_seconds, args.active, args.terminal_awbs) < 0 or args.output.exists()
             or args.single_only and args.mixed_only
             or args.planned_stock and not args.stock_worker_process or args.profile_stock and args.stock_worker_process
+            or args.bridge_probe and (args.scenario != "stock" or not args.terminal_awbs or args.single_only)
             or (args.profile_http or args.manual_http) and not (args.http_matrix and args.single_only)):
         parser.error("Use a positive sample count and a fresh output file.")
     workload = None
@@ -200,6 +216,8 @@ def main():
             workload = json.load(stream)[args.mix]
         if max(args.sizes) > len(workload):
             parser.error("The warehouse fixture does not have enough AWBs.")
+    elif args.mix not in ("electronics", "mixed"):
+        parser.error("The selected mix requires a frozen warehouse fixture.")
 
     def stored_fixture(origin, count, *, mixed, stamp=FIXTURE_TIME):
         for item in deepcopy(workload[:count]):
@@ -216,8 +234,15 @@ def main():
             sys.path.insert(0, str(args.checkout))
             os.environ.update(PAC_DATA_DIR=folder, PAC_STAGING="1")
             shutil.copyfile(args.checkout / "data/runways.json", Path(folder) / "runways.json")
-            result = release_probes(args.repeats, args.mix == "mixed", args.sizes, args.aircraft, args.stress_repeats)
-            args.output.write_text(json.dumps(result | {"case": args.mix, "input": source, "counter": "calls only"},
+            import app
+
+            if Path(app.__file__).resolve().parent != args.checkout:
+                raise RuntimeError("The packing probe imported an application outside its selected checkout.")
+            result = release_probes(args.repeats, args.mix == "mixed", args.sizes, args.aircraft, args.stress_repeats,
+                                    report_load_quality=args.report_load_quality)
+            revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip()
+            args.output.write_text(json.dumps(result | {"case": args.mix, "input": source, "counter": "calls only",
+                                                         "revision": revision},
                                               indent=2, sort_keys=True) + "\n")
             return
         with patch.object(time, "time", return_value=uld.EPOCH), patch.object(uld, "SIZES", tuple(sorted(args.sizes))), \
