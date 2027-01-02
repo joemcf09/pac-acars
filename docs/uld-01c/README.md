@@ -54,7 +54,7 @@ The normal server ZIP builder compiled and packaged clean Git snapshots from ups
 
 ## Release status
 
-The PR remains a draft. The [packing and operational report](performance.md) records measured failures of both the 10% incremental latency margin and the 8.56 s absolute writer-hold gate. The SQLite exception accepted for #281 applies to that historical decision. Shared SQLite remediation remains under [PAC-PERF and database modernization](https://github.com/joemcf09/pac-acars/issues/288). [Hosted verification on application head `7623adc`](https://github.com/joemcf09/pac-acars/actions/runs/53238751541)
+The PR remains a draft. The [packing and operational report](performance.md) records measured failures of both the 10% incremental latency margin and the 8.56 s absolute writer-hold gate. Both arms completed the three 30-minute windows and reserved 47 reviewed Otto AWBs. Peak stock writer hold was 31.90 s on upstream and 36.37 s on ULD-01C. Durable checkpoints matched their bookings and both arms finished without duplicate AWBs or outstanding Human test bookings. The SQLite exception accepted for #281 applies to that historical decision. Shared SQLite remediation remains under [PAC-PERF and database modernization](https://github.com/joemcf09/pac-acars/issues/288). The PR description links the hosted checks on the exact final head.
 
 | Acceptance area | Recommendation | Basis |
 | --- | --- | --- |
@@ -67,12 +67,12 @@ The PR remains a draft. The [packing and operational report](performance.md) rec
 | Financial reconciliation | GO | The controlled Treasury reconciliation difference was $0.00. |
 | Historical inventory correction | NO-GO | Historical changes require primary evidence, a dry run and separate owner approval. |
 | Incremental packing performance | NO-GO | Repeated temperature, special-handling and interline cases missed the 10% margin. |
-| Concurrent operational performance | NO-GO | The normal and repeated overflow pairs show relative service regressions on the candidate. |
-| Absolute production performance | NO-GO | Both arms exceeded the 8.56 s writer-hold ceiling at overflow scale. |
+| Concurrent operational performance | NO-GO | The normal, repeated overflow and sustained pairs show relative service regressions on the candidate. |
+| Absolute production performance | NO-GO | Both arms exceeded the 8.56 s writer-hold ceiling in the 640-AWB overflow and sustained cases. |
 | Technical merge readiness | NO-GO | Required performance gates remain unmet. |
 | Owner staging | NO-GO | Review the measured tradeoffs, pending representative-host evidence and production Taipei export. |
 | Production deployment | NO-GO | Owner approval and performance acceptance are outstanding. |
 
 ### PAC Roadmap entry
 
-**ULD-01C · Evidence-based special-handling compatibility.** Adds a versioned shared policy for Human and Otto dispatch, prospective native AWB evidence, position-level explanations, and a read-only network inventory assessment. The matched Taipei B747-400F fixture saves one position at unchanged accepted freight. Actual Taipei metadata still awaits an authorized export. Packing performance and operational acceptance are reported separately from the prior ULD-01B SQLite exception.
+**ULD-01C · Draft with performance gates outstanding.** Adds a versioned shared policy for Human and Otto dispatch, prospective native AWB evidence, position-level explanations and a read-only network inventory assessment. The matched Taipei B747-400F fixture saves one position at unchanged accepted freight. Actual Taipei metadata still awaits an authorized export. Both arms completed the sustained workload and passed terminal inventory and checkpoint reconciliation. Packing and concurrent latency missed the incremental target, and both arms exceeded the absolute writer-hold ceiling. Continue shared contention work through #288 and keep the ULD-01C-specific packing and overlapping-request regression open in #292.

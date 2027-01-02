@@ -56,3 +56,27 @@ The longest stock transaction issued 258 SQL statements in each arm. Stock threa
 The candidate-first repeat again exceeded the writer ceiling on both arms, at 30.31 s upstream and 42.39 s on ULD-01C. Human automatic p95 was 29.84 s and 66.37 s respectively. Both arms had six request assertions and exhausted Otto queue admission. The repeat ended with zero outstanding test bookings, zero duplicate AWBs and the same 27 admissions. A two-window stock-only control on identical overflow inventory peaked at 2.51 s upstream and 2.25 s on the candidate. Both admitted 27 then 16 AWBs. This control and the repeat isolate the relative problem to the mixed foreground workload. The observed single-writer constraint and its timing under co-load remain separate performance findings.
 
 [640-AWB overflow, repeat and stocking controls](evidence/overflow-controls.tar.gz)
+
+### Three completed 30-minute windows
+
+Both arms ran for 90 minutes at 20 authenticated Human users, 160 frozen lane candidates, roughly 100,000 ambient active records and 50,000 terminal records. The same nominal 45-second pause paced the recurring Human and ACARS jobs. Each database used WAL and the same connection policy. The two isolated arms used equivalent pinned cores on one host. The application source was `a4689f4` for ULD-01C. The benchmark wrote the candidate branch's later head `481f94d` when it saved the output. The intervening commits changed presentation, the benchmark driver and documentation. The measured server packing and transaction paths were unchanged throughout the run.
+
+| Sustained measure | Upstream | ULD-01C |
+| --- | ---: | ---: |
+| Timed workload | 5,404.35 s | 5,403.13 s |
+| Peak legacy stock writer hold | 31.90 s | 36.37 s |
+| Human manual preview p95 | 1.51 s | 1.29 s |
+| Human automatic allocation p95 | 20.89 s | 27.28 s |
+| Human booking p95 | 10.99 s | 12.24 s |
+| Human cancellation p95 | 2.03 s | 0.63 s |
+| ACARS live update p95 | 0.241 s | 0.199 s |
+| ACARS live-position retrieval p95 | 0.170 s | 0.296 s |
+| ACARS checkpoint save p95 | 0.170 s | 0.233 s |
+| Otto plan p95 | 23.66 s | 30.77 s |
+| Otto queue request p95 | 1.80 s | 1.73 s |
+
+The first window exceeded the Otto admission retry limit on both revisions before a reservation was made. Main reported one retryable Human booking response and ULD-01C reported two. The next two windows released all reviewed AWBs, 24 and 23 on main and 25 and 22 on the draft. The candidate recovered one worker retry in the second window. Both arms admitted 27, 16 and 46 stocked AWBs in the same order and completed both workers' shutdown. Each retained all 160 original lane AWBs and ended with zero duplicate AWBs, zero unresolved queue items and zero outstanding Human test bookings. Separate read-only terminal snapshots confirmed a nonempty ACARS checkpoint matched the active booking on each arm. The workload observed four distinct live positions in both arms.
+
+The absolute writer-hold gate failed on both revisions. The paired comparative gate also failed for the draft on Human automatic allocation, Human booking, ACARS checkpoint and live-position retrieval, and Otto planning. The request and queue recovery controls still passed their integrity assertions. The prior #281 operational exception does not cover these results.
+
+[Sustained workload, terminal snapshots and logs](evidence/sustained-v1.tar.gz)
