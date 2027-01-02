@@ -225,8 +225,13 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert set(company.capability_for(rule, method) for method, rule in acmi_drafts | acmi_admin) == set(staff_capabilities.ACMI_MUTATIONS)
     finance_routes = {("GET", "/api/staff/finance/" + report) for report in staff_capabilities.FINANCE_REPORTS} | {
         ("GET", "/api/staff/finance/export"), ("GET", "/api/staff/finance/ledger/<source>/<entry>"),
-        ("POST", "/api/staff/finance/scenario"),
+        ("POST", "/api/staff/finance/scenario"), ("GET", "/api/staff/finance/enterprise"),
     }
+    enterprise_mutation = ("POST", "/api/staff/finance/enterprise/<action>")
+    assert enterprise_mutation in staff_routes
+    assert observer_access.classification(*enterprise_mutation) == "mutation"
+    assert company.capability_for(enterprise_mutation[1], enterprise_mutation[0]) is None
+    staff_routes.remove(enterprise_mutation)
     publication_routes = {("GET", "/api/staff/finance/publications"),
                           ("GET", "/api/staff/finance/publications/<key>"),
                           ("POST", "/api/staff/finance/publications/<key>")}

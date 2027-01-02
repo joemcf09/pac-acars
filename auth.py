@@ -304,7 +304,7 @@ def gatekeeper():
         return jsonify(error="Sign in on the PAC website."), 401, {"Cache-Control": "private, no-store"}
     # These workspaces check the active web session and current grants themselves.
     # Do not resolve bearer keys or open a database connection on their behalf.
-    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
+    if request.blueprint in ("staff_finance", "enterprise_expenses", "staff_earnings", "staff_notifications", "staff_personnel",
                              "database_maintenance", "planning_admin", "fleet_profile_admin"):
         return None
     p = current()

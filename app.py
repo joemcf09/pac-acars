@@ -74,6 +74,8 @@ import cargo_management
 import cargo_daily
 import cargo_admission
 import cargo_worker
+import enterprise_director
+import enterprise_expenses
 import stock_diagnostics
 import otto_worker
 import cargo_retention
@@ -674,6 +676,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi_lifecycle.migrate(con)
         import finance_reporting
         finance_reporting.migrate(con)
+        enterprise_expenses.migrate(con)
+        enterprise_director.migrate(con)
         _hoppie_inbox_init(con)
         database_schema.require_ready_sqlite(con)
 
@@ -10202,6 +10206,9 @@ def cargo_integrity_inventory(con, now, stations):
 
 cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity", airports=AIRPORTS,
                              station_inventory=cargo_integrity_inventory)
+import enterprise_api
+enterprise_api.register(app, db, settings, cargo_airborne_shipments)
+
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
 import investor_relations
@@ -10310,6 +10317,9 @@ def start_background_workers():
                      daemon=True).start()
     threading.Thread(target=schedules.otto_watcher, args=(db, app.logger),
                      kwargs={"context": globals()}, daemon=True).start()
+    stop_enterprise = enterprise_director.stop_event()
+    atexit.register(stop_enterprise.set)
+    threading.Thread(target=enterprise_director.watch, args=(db, app.logger, stop_enterprise), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     try:

@@ -63,7 +63,8 @@ EXPORT_COLUMNS = {
     "ledger": ("ts", "source", "id", "kind", "class", "amount", "treasury_amount", "revenue", "cost"),
     "trends": ("quarter", "period_start", "period_end_exclusive", "incomplete", "flights", "priced", "block_hours",
                "revenue", "flight_cost", "operating_expense", "operating_result", "operating_margin",
-                "cost_per_bh", "profit_per_bh", "treasury_movement", "treasury", "fuel", "maintenance",
+               "fixed_fleet_expense", "ground_expense", "corporate_expense", "other_company_operating_expense",
+               "enterprise_ground", "enterprise_corporate", "cost_per_bh", "profit_per_bh", "treasury_movement", "treasury", "fuel", "maintenance",
                "cargo_lbs", "capacity_lbs", "cargo_legs", "capacity_legs", "cargo_ton_nm", "load_factor",
                "yield_per_ton_nm", "cost_per_ton_nm", *EXPENSE_COLUMNS),
 }

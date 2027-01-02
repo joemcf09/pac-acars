@@ -58,7 +58,8 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
                     "tools/db02/mariadb-v1.json", "tools/db02/mariadb-v1-catalog.json", "planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
                     "planning_projection.py", "planning_snapshots.py", "static/app/09-planning-api.js",
                     "contracts/pac-planning/v1/openapi.json", "pirep_documents.py", "tools/migrate_pirep_telemetry.py",
-                    "static/app/09-pirep-storage.js", "deploy/rollback.sh"):
+                    "static/app/09-pirep-storage.js", "deploy/rollback.sh", "enterprise_expenses.py",
+                    "enterprise_director.py", "enterprise_api.py", "enterprise_expense_presets.json"):
             assert "pac-acars/" + rel in package.namelist()
         package.extractall(tmp_path)
     release = tmp_path / "pac-acars"
@@ -73,7 +74,31 @@ assert app.PUBLIC_MODE and uld_load.profile('MD11F')
 assert app.database_provider.BACKEND == 'sqlite'
 with app.db() as con:
     assert not app.pirep_documents.enabled(con) and app.pirep_documents.verify(con) == 0
+    assert app.enterprise_expenses.settings(con)[1]['mode'] == 'disabled'
+    assert app.enterprise_api.overview(con, 1800000000, True)['presets']['version'] == 1
 assert app.app.test_client().get('/up', base_url='https://pac.invalid').status_code == 200
+from contextlib import closing
+from datetime import date, timedelta
+import sqlite3
+from pathlib import Path
+
+e = app.enterprise_expenses
+now = e.stamp(date(2026, 3, 1))
+tomorrow = (date(2026, 3, 1) + timedelta(days=1)).isoformat()
+with closing(app.db()) as con, con:
+    site = e.save_center(con, dict(name='Engineering', description='Fixture', department='Corporate',
+        manager='CEO', region='US', model='contracted'), 'owner', now)['id']
+    e.save_contract(con, dict(center=site, cadence='daily', service='corporate_technology',
+        name='Technology', coverage='Distinct synthetic technology', effective=tomorrow, rate_cents=7500), 'owner', now)
+    settings = dict(mode='active', autonomy='manual', effective=tomorrow)
+    preview = e.preview(con, settings, now)
+    e.save_settings(con, {**settings, 'token': preview['token']}, 'owner', now)
+    assert e.settle(con, now+86400) == 1
+with closing(app.db()) as con, closing(sqlite3.connect(Path(app.DATA) / 'verified-copy.sqlite')) as restored:
+    con.backup(restored)
+    assert restored.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+    assert restored.execute('SELECT COUNT(*) FROM enterprise_postings p JOIN company_ledger l ON l.id=p.ledger_id WHERE ROUND(-l.amount*100)=p.cents').fetchone()[0] == 1
+
 assert hashlib.sha256(app.planning_api.CONTRACT_FILE.read_bytes()).hexdigest() == app.planning_api.CONTRACT_SHA256
 assert app.app.test_client().get('/api/planning/v1/manifest', base_url='https://pac.invalid').status_code == 401
 client = app.app.test_client()
@@ -143,3 +168,34 @@ def test_legacy_rollback_keeps_release_links_until_pirep_telemetry_is_reinlined(
     assert (tmp_path / "previous").resolve() == legacy
     with sqlite3.connect(shared / "logbook.db") as con:
         assert con.execute("SELECT pirep_id FROM pirep_telemetry").fetchall() == [(17,)]
+
+
+def test_rollback_preserves_recognized_enterprise_expenses(tmp_path):
+    import sqlite3
+
+    releases = tmp_path / "releases"
+    current = releases / "current-fin04"
+    older = releases / "older"
+    shared = tmp_path / "shared"
+    for path in (current, older, shared):
+        path.mkdir(parents=True)
+    (current / "enterprise_expenses.py").touch()
+    # Retain earlier feature support so only the FIN-04 rollback guard applies.
+    for filename in ("otto_queue.py", "pirep_telemetry.py", "pirep_documents.py"):
+        (older / filename).touch()
+    (tmp_path / "current").symlink_to(current)
+    (tmp_path / "previous").symlink_to(older)
+    with sqlite3.connect(shared / "logbook.db") as con:
+        con.execute("CREATE TABLE enterprise_postings (id TEXT PRIMARY KEY)")
+        con.execute("INSERT INTO enterprise_postings VALUES ('retained')")
+    environment = dict(os.environ, PAC_DEPLOY_ROOT=str(tmp_path), PAC_SHARED_DATA=str(shared),
+                       PAC_RELEASES_DIR=str(releases), PAC_SVC_DISCORD_RESTART="",
+                       PAC_SVC_RESTART="false", PAC_HEALTH_TIMEOUT="0")
+    result = subprocess.run(["bash", str(ROOT / "deploy" / "rollback.sh"), "older"],
+                            env=environment, capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    assert "cannot classify existing enterprise expense postings" in result.stderr
+    assert (tmp_path / "current").resolve() == current
+    assert (tmp_path / "previous").resolve() == older
+    with sqlite3.connect(shared / "logbook.db") as con:
+        assert con.execute("SELECT id FROM enterprise_postings").fetchone() == ("retained",)

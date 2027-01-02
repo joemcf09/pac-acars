@@ -95,6 +95,33 @@ PYTHON_TELEMETRY
   fi
 fi
 
+# Older releases do not recognize enterprise ledger categories or approved commitments.
+if [ ! -f "$TARGET/enterprise_expenses.py" ] && [ -f "$SHARED_DATA/logbook.db" ]; then
+  if ! python3 - "$SHARED_DATA/logbook.db" <<'PYTHON_ENTERPRISE'
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+try:
+    with closing(sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
+        con.execute("BEGIN")
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+        if "enterprise_postings" in tables and con.execute("SELECT 1 FROM enterprise_postings LIMIT 1").fetchone():
+            sys.exit("Rollback target cannot classify existing enterprise expense postings.")
+        if "enterprise_settings" in tables:
+            row = con.execute("SELECT data FROM enterprise_settings ORDER BY revision DESC LIMIT 1").fetchone()
+            if row and json.loads(row[0]).get("mode") == "active":
+                sys.exit("Rollback target cannot service active enterprise commitments.")
+except (sqlite3.Error, ValueError):
+    sys.exit("Could not verify enterprise expense rollback compatibility.")
+PYTHON_ENTERPRISE
+  then
+    die "enterprise expense rollback blocked before changing the release links. Use a FIN-04-compatible release."
+  fi
+fi
+
 require_pirep_document_reader "$TARGET" || die "PIREP document downgrade blocked. See docs/adm-03b/README.md."
 
 step 1 "Rolling back to $(basename "$TARGET")"

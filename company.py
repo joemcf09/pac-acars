@@ -166,6 +166,8 @@ def ledger_total(con):
 
 LEDGER_LINE = {"aircraft_purchase": "Aircraft purchases", "conversion": "Freighter conversions", "lease": "Aircraft leases",
                "wet_lease": "Wet leases (ACMI)", "goodwill": "Customer goodwill", "insurance": "Insurance premiums", "insurance_settlement": "Insurance settlements", "hotel": "Crew hotels", "exec_travel": "Executive travel", "hub_opening": "New hub setup", "hub_station": "Hub station costs", "aog_repair": "AOG repairs", "aog_overlap": "AOG repair overlap adjustments", "aog_contractor": "AOG contractor charters", "aircraft_sale": "Aircraft sales", "other": "Other"}
+LEDGER_LINE.update({"enterprise_corporate": "Enterprise corporate overhead",
+                    "enterprise_ground": "Enterprise ground operations"})
 COST_LINE = {"fuel": "Fuel", "crew": "Crew", "maintenance": "Maintenance", "ownership": "Aircraft ownership", "landing_fees": "Landing fees",
              "navigation": "Navigation", "handling": "Handling", "incidents": "Incidents"}
 

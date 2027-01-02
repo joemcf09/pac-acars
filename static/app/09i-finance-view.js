@@ -21,6 +21,12 @@ const FINANCE_FIELDS = {
   treasury_movement: ["Treasury movement", "$"], opening: ["Opening treasury", "$"], closing: ["Closing treasury", "$"],
   current_legacy_treasury: ["Current treasury on legacy basis", "$"], bridge_difference: ["Unexplained bridge difference", "$"],
   outside_as_of: ["Undated or future-dated legacy movements", "$"], stored_profit: ["Stored flight profit", "$"],
+  fixed_fleet_expense: ["Fixed fleet and contractual expenses", "$"],
+  ground_expense: ["Ground operations expenses", "$"],
+  corporate_expense: ["Corporate and administrative expenses", "$"],
+  other_company_operating_expense: ["Other company operating expenses", "$"],
+  enterprise_ground: ["Enterprise ground operations", "$"],
+  enterprise_corporate: ["Enterprise corporate overhead", "$"],
   profit_variance: ["Stored profit variance", "$"], operating_ledger: ["Signed operating postings", "$"],
   treasury_wallet: ["Treasury pilot and staff payouts", "$"], monthly_only_wallet: ["Legacy monthly-only payouts", "$"],
   investing: ["Signed investing movements", "$"], unclassified: ["Unclassified company postings", "$"],
@@ -64,6 +70,8 @@ function financeValue(key, value) {
 
 
 const FINANCE_LABELS = {
+  enterprise_ground: "Enterprise ground operations",
+  enterprise_corporate: "Enterprise corporate overhead",
   key: "Group", reg: "Registration", aircraft: "Aircraft type", type: "Type", contribution: "Contribution",
   flight_margin: "Contribution margin", operating_result: "Operating profit / loss", operating_expense: "Operating expenses",
   current_legacy_treasury: "Treasury balance", reserve_months: "Treasury reserve", load_factor: "Cargo load factor",
@@ -379,6 +387,11 @@ function financeStatementRows(keys, current, prior = null) {
 function financeStatements(data) {
   const statement = ["revenue", "flight_cost", "contribution", "operating_ledger", "treasury_wallet", "operating_expense",
     "operating_result", "operating_margin"];
+  for (const key of ["enterprise_ground", "enterprise_corporate"]) {
+    if (financeNumberIsSet(data.metrics[key]) || financeNumberIsSet(data.comparison?.[key])) {
+      statement.splice(statement.indexOf("operating_ledger") + 1, 0, key);
+    }
+  }
   const prior = data.metrics.expense_basis !== "mixed" && data.metrics.expense_basis === data.comparison?.expense_basis ? data.comparison : null;
   const columns = prior ? ["metric", "selected", "previous", "delta"] : ["metric", "selected"];
   const options = {layout: "statement", rowHead: true, labels: {metric: "Line item", selected: "Selected period",
@@ -386,12 +399,20 @@ function financeStatements(data) {
   const movement = ["opening", "contribution", "profit_variance", "operating_ledger", "treasury_wallet", "investing",
     "unclassified", "treasury_movement", "bridge_difference", "closing"];
   const balances = {...data.metrics, ...data.treasury};
-  return financeCoverageNote(data.metrics) + financeCards(balances, ["current_legacy_treasury", "closing", "reserve_months"], {
+  const rollout = data.enterprise_activation
+    ? '<p class="finance-caption">Enterprise posting began ' + esc(data.enterprise_activation) +
+      ' UTC. Enterprise lines are included in signed operating postings.</p>' : "";
+  const breakdown = ["fixed_fleet_expense", "ground_expense", "corporate_expense", "other_company_operating_expense"];
+  const enterpriseBreakdown = financeNumberIsSet(data.metrics.ground_expense)
+    ? financeTable("Company operating expense breakdown", financeStatementRows(breakdown, data.metrics, prior),
+      columns, "", options) : "";
+  return financeCoverageNote(data.metrics) + rollout + financeCards(balances, ["current_legacy_treasury", "closing", "reserve_months"], {
     captions: {current_legacy_treasury: "Legacy treasury basis", closing: "Selected period ending balance", reserve_months: "Modeled expense coverage"}
   }) + `<div class="finance-split finance-statements">
       ${financeTable("Management statement", financeStatementRows(statement, data.metrics, prior), columns, "", options)}
       ${financeTable("Simulated treasury bridge", financeStatementRows(movement, balances), ["metric", "selected"], "",
         {...options, description: "Investing includes acquisitions, conversions and sales."})}</div>`
+    + enterpriseBreakdown
     + financeTable("Financial position · current fleet", data.position.holdings, ["ownership", "status", "aircraft", "fuel_observed", "fuel_value"],
       "", {description: "Current fleet and observed fuel inventory. Historical valuations and liabilities are unavailable."})
     + financeDisclosure("Revenue by operating activity", "", 'data-fin-statement="activity"')
