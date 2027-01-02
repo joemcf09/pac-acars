@@ -32,6 +32,7 @@ def isolated():
     con.row_factory = sqlite3.Row
     con.execute("""CREATE TABLE company_ledger (id INTEGER PRIMARY KEY, time REAL, kind TEXT,
         amount REAL, description TEXT, ref TEXT, by_pilot TEXT)""")
+    con.execute("CREATE TABLE soc_sector(dep REAL, origin TEXT, state TEXT)")
     e.migrate(con)
     director.migrate(con)
     return con
@@ -39,7 +40,8 @@ def isolated():
 
 def center(con, code, model, index):
     return e.save_center(con, dict(name=f"Replay center {index}", airport=code, model=model, region="US",
-                                   description="Synthetic fixture", department="Operations", manager="CEO"),
+                                   description="Synthetic fixture", department="Operations", manager="CEO",
+                                   monthly_budget=50_000_000, annual_budget=600_000_000),
                          "fixture", e.stamp(START-timedelta(days=2)))["id"]
 
 
@@ -50,8 +52,10 @@ def obligation(con, site, service, cents, units, cadence="monthly", begin=START,
                            "fixture", e.stamp(START-timedelta(days=2)))
 
 
-def start(con):
-    body = dict(revision=0, mode="active", autonomy="advisory", effective=START.isoformat())
+def start(con, managed=False):
+    body = dict(revision=0, mode="active", autonomy="managed" if managed else "advisory",
+                effective=START.isoformat(), authority=1_500_000 if managed else 0,
+                monthly_budget=100_000_000, annual_budget=1_200_000_000)
     earlier = e.stamp(START-timedelta(days=1))
     p = e.preview(con, body, earlier)
     e.save_settings(con, {**body, "token": p["token"]}, "fixture", earlier)
@@ -71,12 +75,23 @@ def replay(name, days):
         if expansion:
             second = center(con, "PANC", "hybrid", 3)
             obligation(con, second, "temperature_control", 270_000, 1, begin=date(2027, 2, 1))
-        start(con)
+        manage = days == 365
+        if manage:
+            director.save_policy(con, {"center": station}, "fixture", e.stamp(START-timedelta(days=1)))
+        start(con, managed=manage)
         legs = 0
         with con:
             for offset in range(days):
-                now = e.stamp(START+timedelta(days=offset))
-                legs += daily_legs if name != "demand_downturn" or offset < 30 else max(1, daily_legs-offset//30)
+                today = START+timedelta(days=offset)
+                now = e.stamp(today)
+                flown = daily_legs if name != "demand_downturn" or offset < 30 else max(1, daily_legs-offset//30)
+                legs += flown
+                if manage and offset in (90, 150, 210, 270, 330):
+                    director.assess(con, now)
+                if manage:
+                    con.execute("INSERT INTO enterprise_observed_days VALUES (?)", (today.isoformat(),))
+                    con.execute("INSERT INTO enterprise_activity VALUES (?,'KCVG','otto','B748F','arr',?)",
+                                (today.isoformat(), flown))
                 if name == "restart_recovery" and offset == 0:
                     con.execute("SAVEPOINT interrupted")
                     e.settle(con, now)
@@ -95,13 +110,18 @@ def replay(name, days):
             JOIN enterprise_contracts c ON c.id=p.contract GROUP BY c.service"""))
         ledger_cents = con.execute("SELECT COALESCE(SUM(ROUND(-amount*100)),0) FROM company_ledger").fetchone()[0]
         total = sum(posted.values())
-        return dict(scenario=name, days=days, legs=legs, revenue_cents=revenue, direct_cost_cents=direct,
+        outcome = dict(con.execute("SELECT status,COUNT(*) FROM enterprise_decisions GROUP BY status"))
+        approved_fte = sum(c["units"] for c in e.commitments(con) if c["basis"] == "annual_salary")
+        human = legs * (86 if name == "human_dominant" else 34) // 100
+        system = legs // 20
+        return dict(scenario=name, days=days, legs=legs, legs_by_source=dict(human=human, system=system, otto=legs-human-system), revenue_cents=revenue, direct_cost_cents=direct,
                     direct_contribution_cents=revenue-direct, lease_cents=lease, insurance_cents=insurance,
                     baseline_result_cents=baseline, enterprise_result_cents=baseline-total,
                     operating_margin_percent=round((baseline-total)*100/revenue, 3),
                     treasury_movement_cents=baseline-int(ledger_cents), reconciliation_cents=int(ledger_cents)-total,
-                    new_expenses_cents=posted, approved_specialist_fte=fte,
-                    autonomous_changes=0, basis="synthetic matched settlement-only")
+                    new_expenses_cents=posted, initial_specialist_fte=fte, approved_specialist_fte=approved_fte,
+                    autonomous_changes=outcome.get("implemented", 0), decisions=outcome,
+                    basis="synthetic matched settlement inputs and decision replay" if manage else "synthetic matched settlement-only")
 
 
 def timings():

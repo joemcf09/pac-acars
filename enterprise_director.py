@@ -122,18 +122,20 @@ def save_policy(con, body, actor, now):
     defaults = dict(minimum=0, maximum=10, step=1, productive_hours=130, narrow_minutes=120,
                     wide_minutes=240, minimum_movements=30, cooldown_days=45, hire_load_pct=85, reduction_load_pct=45,
                     actual_days=90, trend_days=30, trend_weight_pct=50, movements_per_loader_day=8,
-                    ulds_per_forklift_day=30, manual_override=False)
+                    ulds_per_forklift_day=30, contractor_hour_cents=0, overtime_multiplier_pct=150,
+                    manual_override=False)
     limits = dict(minimum=500, maximum=500, step=25, productive_hours=300, narrow_minutes=1440,
                   wide_minutes=1440, minimum_movements=10000, cooldown_days=365, hire_load_pct=200, reduction_load_pct=100,
                   actual_days=90, trend_days=60, trend_weight_pct=100, movements_per_loader_day=60,
-                  ulds_per_forklift_day=300)
+                  ulds_per_forklift_day=300, contractor_hour_cents=1_000_000, overtime_multiplier_pct=400)
     data = {k: expenses.integer(body.get(k, defaults[k]), k.replace("_", " "), cap)
             for k, cap in limits.items()}
     data["manual_override"] = expenses.flag(body.get("manual_override", False), "Manual override")
-    if (data["minimum"] > data["maximum"] or any(not data[k] for k in limits if k not in ("minimum", "trend_weight_pct"))
+    if (data["minimum"] > data["maximum"] or any(not data[k] for k in limits if k not in ("minimum", "trend_weight_pct", "contractor_hour_cents"))
             or data["minimum_movements"] < 10 or data["cooldown_days"] < 30
             or data["reduction_load_pct"] >= data["hire_load_pct"]
-            or data["actual_days"] < 30 or not 7 <= data["trend_days"] <= data["actual_days"]):
+            or data["actual_days"] < 30 or not 7 <= data["trend_days"] <= data["actual_days"]
+            or data["overtime_multiplier_pct"] < 100):
         raise ValueError("Review policy limits, utilization thresholds, and the configured observation windows.")
     con.execute("INSERT INTO enterprise_director_policies VALUES (?,?,?,?,?)",
                 (center_id, revision+1, expenses.canonical(data), actor, now))
@@ -172,6 +174,7 @@ def workload(con, airport, today, policy):
     return dict(scheduled_departures_30=scheduled, cargo_custody=cargo, covered_days=covered,
                 actual_days=actual_days, trend_days=trend_days, movements=movement_count,
                 actual_minutes=actual_minutes, trend_minutes=trend_minutes, equipment=peaks,
+                estimated_monthly_hours=(monthly*policy["productive_hours"] + divisor-1)//divisor,
                 fte=min(policy["maximum"], max(policy["minimum"], fte)),
                 confidence="moderate" if enough else "limited")
 
@@ -254,7 +257,15 @@ def assess(con, now):
             reason = "Commitment ends before the proposed adjustment"
         elif proposed < contract["units"] and mode == "managed":
             mode = "assisted"  # Movement-only evidence cannot authorize an unattended reduction.
-        data = dict(evidence=evidence, mode=mode, previous=contract["units"], proposed=proposed,
+        surge_hours = max(0, evidence["estimated_monthly_hours"] - contract["units"]*policy["productive_hours"])
+        contractor_rate = policy.get("contractor_hour_cents", 0)
+        # Derive an overtime estimate from a single FTE's monthly fully burdened cost.
+        monthly_personnel = expenses.amount({**contract, "units": 1})
+        overtime_hours_cost = (monthly_personnel*surge_hours*policy.get("overtime_multiplier_pct", 150) +
+                               50*policy["productive_hours"]) // (100*policy["productive_hours"])
+        data = dict(evidence=evidence, mode=mode, surge_hours=surge_hours,
+                    contractor_estimate_cents=surge_hours*contractor_rate if contractor_rate else None,
+                    overtime_estimate_cents=overtime_hours_cost, previous=contract["units"], proposed=proposed,
                     effective=effective.isoformat(), center_revision=center_rev, policy_revision=policy_rev,
                     global_revision=global_rev, contract_revision=contract["revision"], reason=reason)
         fingerprint = expenses.canonical([mode, reason, proposed, contract["units"], center_rev, policy_rev,

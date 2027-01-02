@@ -6,12 +6,19 @@
       "baseline_result_cents": 647500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 684000000,
       "direct_cost_cents": 2196000000,
       "enterprise_result_cents": 645569500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 360,
+      "legs_by_source": {
+        "human": 122,
+        "otto": 220,
+        "system": 18
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -30,12 +37,19 @@
       "baseline_result_cents": 1942500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 2052000000,
       "direct_cost_cents": 6588000000,
       "enterprise_result_cents": 1937668500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 1080,
+      "legs_by_source": {
+        "human": 367,
+        "otto": 659,
+        "system": 54
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -54,12 +68,19 @@
       "baseline_result_cents": 476500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 513000000,
       "direct_cost_cents": 1647000000,
       "enterprise_result_cents": 475119750,
+      "initial_specialist_fte": 1,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 270,
+      "legs_by_source": {
+        "human": 232,
+        "otto": 25,
+        "system": 13
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -78,12 +99,19 @@
       "baseline_result_cents": 1429500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 1539000000,
       "direct_cost_cents": 4941000000,
       "enterprise_result_cents": 1426319250,
+      "initial_specialist_fte": 1,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 810,
+      "legs_by_source": {
+        "human": 696,
+        "otto": 74,
+        "system": 40
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -102,12 +130,19 @@
       "baseline_result_cents": -12500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 24000000,
       "direct_cost_cents": 183000000,
       "enterprise_result_cents": -14430500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 30,
+      "legs_by_source": {
+        "human": 10,
+        "otto": 19,
+        "system": 1
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -126,12 +161,19 @@
       "baseline_result_cents": -37500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 72000000,
       "direct_cost_cents": 549000000,
       "enterprise_result_cents": -42331500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 90,
+      "legs_by_source": {
+        "human": 30,
+        "otto": 56,
+        "system": 4
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -150,12 +192,19 @@
       "baseline_result_cents": 1388500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 1425000000,
       "direct_cost_cents": 4575000000,
       "enterprise_result_cents": 1385469000,
+      "initial_specialist_fte": 4,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 750,
+      "legs_by_source": {
+        "human": 255,
+        "otto": 458,
+        "system": 37
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -174,12 +223,19 @@
       "baseline_result_cents": 4165500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 4275000000,
       "direct_cost_cents": 13725000000,
       "enterprise_result_cents": 4156567000,
+      "initial_specialist_fte": 4,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 2250,
+      "legs_by_source": {
+        "human": 765,
+        "otto": 1373,
+        "system": 112
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -199,12 +255,19 @@
       "baseline_result_cents": 875500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 912000000,
       "direct_cost_cents": 2928000000,
       "enterprise_result_cents": 873019250,
+      "initial_specialist_fte": 3,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 480,
+      "legs_by_source": {
+        "human": 163,
+        "otto": 293,
+        "system": 24
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -223,12 +286,19 @@
       "baseline_result_cents": 2626500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 2736000000,
       "direct_cost_cents": 8784000000,
       "enterprise_result_cents": 2620017750,
+      "initial_specialist_fte": 3,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 1440,
+      "legs_by_source": {
+        "human": 489,
+        "otto": 879,
+        "system": 72
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -247,12 +317,19 @@
       "baseline_result_cents": 875500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 912000000,
       "direct_cost_cents": 2928000000,
       "enterprise_result_cents": 873019250,
+      "initial_specialist_fte": 3,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 480,
+      "legs_by_source": {
+        "human": 163,
+        "otto": 293,
+        "system": 24
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -271,12 +348,19 @@
       "baseline_result_cents": 2626500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 2736000000,
       "direct_cost_cents": 8784000000,
       "enterprise_result_cents": 2619477750,
+      "initial_specialist_fte": 3,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 1440,
+      "legs_by_source": {
+        "human": 489,
+        "otto": 879,
+        "system": 72
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -295,12 +379,19 @@
       "baseline_result_cents": 419500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 456000000,
       "direct_cost_cents": 1464000000,
       "enterprise_result_cents": 417019250,
+      "initial_specialist_fte": 3,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 240,
+      "legs_by_source": {
+        "human": 81,
+        "otto": 147,
+        "system": 12
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -319,12 +410,19 @@
       "baseline_result_cents": 1087500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 1197000000,
       "direct_cost_cents": 3843000000,
       "enterprise_result_cents": 1081017750,
+      "initial_specialist_fte": 3,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 630,
+      "legs_by_source": {
+        "human": 214,
+        "otto": 385,
+        "system": 31
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -343,12 +441,19 @@
       "baseline_result_cents": 100000000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 136500000,
       "direct_cost_cents": 2983500000,
       "enterprise_result_cents": 98069500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 390,
+      "legs_by_source": {
+        "human": 132,
+        "otto": 239,
+        "system": 19
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -367,12 +472,19 @@
       "baseline_result_cents": 300000000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 409500000,
       "direct_cost_cents": 8950500000,
       "enterprise_result_cents": 295168500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 1170,
+      "legs_by_source": {
+        "human": 397,
+        "otto": 715,
+        "system": 58
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -391,12 +503,19 @@
       "baseline_result_cents": 647500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 684000000,
       "direct_cost_cents": 2196000000,
       "enterprise_result_cents": 646295000,
+      "initial_specialist_fte": 0,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 360,
+      "legs_by_source": {
+        "human": 122,
+        "otto": 220,
+        "system": 18
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -414,12 +533,19 @@
       "baseline_result_cents": 1942500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 2052000000,
       "direct_cost_cents": 6588000000,
       "enterprise_result_cents": 1939845000,
+      "initial_specialist_fte": 0,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 1080,
+      "legs_by_source": {
+        "human": 367,
+        "otto": 659,
+        "system": 54
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -437,12 +563,19 @@
       "baseline_result_cents": 647500000,
       "basis": "synthetic matched settlement-only",
       "days": 30,
+      "decisions": {},
       "direct_contribution_cents": 684000000,
       "direct_cost_cents": 2196000000,
       "enterprise_result_cents": 645569500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 4500000,
       "lease_cents": 32000000,
       "legs": 360,
+      "legs_by_source": {
+        "human": 122,
+        "otto": 220,
+        "system": 18
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 150000,
@@ -461,12 +594,19 @@
       "baseline_result_cents": 1942500000,
       "basis": "synthetic matched settlement-only",
       "days": 90,
+      "decisions": {},
       "direct_contribution_cents": 2052000000,
       "direct_cost_cents": 6588000000,
       "enterprise_result_cents": 1937668500,
+      "initial_specialist_fte": 2,
       "insurance_cents": 13500000,
       "lease_cents": 96000000,
       "legs": 1080,
+      "legs_by_source": {
+        "human": 367,
+        "otto": 659,
+        "system": 54
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 450000,
@@ -480,34 +620,44 @@
       "treasury_movement_cents": 1937668500
     },
     {
-      "approved_specialist_fte": 3,
-      "autonomous_changes": 0,
+      "approved_specialist_fte": 5,
+      "autonomous_changes": 2,
       "baseline_result_cents": 1851500000,
-      "basis": "synthetic matched settlement-only",
+      "basis": "synthetic matched settlement inputs and decision replay",
       "days": 365,
+      "decisions": {
+        "implemented": 2,
+        "proposed": 1
+      },
       "direct_contribution_cents": 2289500000,
       "direct_cost_cents": 7350500000,
-      "enterprise_result_cents": 1827011000,
+      "enterprise_result_cents": 1818757250,
+      "initial_specialist_fte": 3,
       "insurance_cents": 54000000,
       "lease_cents": 384000000,
       "legs": 1205,
+      "legs_by_source": {
+        "human": 409,
+        "otto": 736,
+        "system": 60
+      },
       "new_expenses_cents": {
         "corporate_professional": 480000,
         "corporate_technology": 1800000,
-        "specialist_staff": 19809000,
+        "specialist_staff": 28062750,
         "temperature_control": 2400000
       },
-      "operating_margin_percent": 18.952,
+      "operating_margin_percent": 18.867,
       "reconciliation_cents": 0,
       "revenue_cents": 9640000000,
       "scenario": "demand_downturn",
-      "treasury_movement_cents": 1827011000
+      "treasury_movement_cents": 1818757250
     }
   ],
   "worker_microbenchmark": {
-    "max_batch_ms": 16.942,
-    "p50_batch_ms": 1.608,
-    "page_bytes": 745472,
+    "max_batch_ms": 13.164,
+    "p50_batch_ms": 6.351,
+    "page_bytes": 811008,
     "posted": 400,
     "scope": "in-memory SQLite, 400 cost centers, 40 charges per transaction",
     "serialized_batches": 10,

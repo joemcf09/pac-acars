@@ -216,6 +216,9 @@ def test_live_finance_ledger_and_staff_authority(tmp_path, monkeypatch):
     assert manager.post(endpoint+"/decision", json={"id": "unassigned", "decision": "approve"},
                         headers=valid).status_code == 403
     assert manager.post(endpoint+"/center", json={}, headers=valid).status_code == 403
+    assert owner.post(endpoint+"/station-access", json={"center": station, "pilot_id": "PAC0002", "active": False},
+                      headers=valid).status_code == 200
+    assert manager.get(endpoint).json["centers"] == []
 
 
 def test_worker_observes_retained_cargo_and_retries_without_posting(tmp_path, monkeypatch):
@@ -243,3 +246,30 @@ def test_worker_observes_retained_cargo_and_retries_without_posting(tmp_path, mo
         assert tuple(row) == (0, 1, 0)
         assert con.execute("SELECT attempted FROM enterprise_worker_retries").fetchone()[0] == date_now
         assert con.execute("SELECT COUNT(*) FROM enterprise_postings").fetchone()[0] == 0
+
+
+def test_preset_versioned_preview_and_atomic_application(tmp_path):
+    with closing(db(tmp_path / "fin04.sqlite")) as con:
+        with con:
+            seed(con)
+            corporate = site(con)["id"]
+            station = site(con, airport="KCVG")["id"]
+        body = dict(preset="balanced", corporate=corporate, station=station, effective="2027-02-01",
+                    evidence="Synthetic separately approved specialist services")
+        now = at("2027-01-01")
+        before = expenses.preset_preview(con, body, now)
+        assert before["monthly"] == 1_450_500 and before["annual"] == 17_406_000
+        assert not expenses.commitments(con)
+        with con:
+            expenses.apply_preset(con, {**body, "token": before["token"]}, "owner", now)
+        assert len(expenses.commitments(con)) == 3
+        assert expenses.settings(con)[1]["mode"] == "disabled"
+        assert con.execute("SELECT COUNT(*) FROM enterprise_postings").fetchone()[0] == 0
+        with pytest.raises(expenses.Conflict):
+            expenses.apply_preset(con, {**body, "token": before["token"]}, "owner", now)
+        revised = {**body, "preset": "detailed"}
+        later = expenses.preset_preview(con, revised, now)
+        with pytest.raises(ValueError, match="overlapping"), con:
+            expenses.apply_preset(con, {**revised, "token": later["token"]}, "owner", now)
+        assert len(expenses.commitments(con)) == 3
+        assert con.execute("SELECT COUNT(*) FROM enterprise_preset_applications").fetchone()[0] == 1

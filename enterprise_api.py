@@ -4,7 +4,6 @@ from datetime import timedelta
 
 from finance_periods import shift_month
 import json
-from pathlib import Path
 import sqlite3
 import time
 
@@ -20,15 +19,14 @@ import enterprise_director as director
 import enterprise_expenses as expenses
 import staff_capabilities as capabilities
 
-PRESETS = Path(__file__).with_name("enterprise_expense_presets.json")
 
 
 def overview(con, now, full, scope=None, load_settings=None, airborne=None, *, can_resolve=False):
     today = expenses.utc_day(now)
     revision, policy = expenses.settings(con)
     centers = []
-    projections = {days: expenses.forecast(con, today, days) for days in (30, 90, 365)}
-    fixed = {days: expenses.forecast(con, today, days, include_usage_limits=False) for days in projections}
+    projections = {days: expenses.forecast(con, today, days, future_only=True) for days in (30, 90, 365)}
+    fixed = {days: expenses.forecast(con, today, days, include_usage_limits=False, future_only=True) for days in projections}
     posted = dict(con.execute("""SELECT p.center,SUM(p.cents) FROM enterprise_postings p
         WHERE p.created>=? GROUP BY p.center""", (expenses.stamp(today.replace(day=1)),)))
     visible = lambda key: scope is None or key in scope
@@ -94,11 +92,12 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None, *, c
                 forecast = category_forecast.get(category, 0)
                 budgets.append(dict(period=period, category=name, approved=approved, posted=actual.get(category, 0),
                                     forecast=forecast, variance=None if approved is None else approved-forecast))
-        corporate = con.execute("""SELECT COALESCE(SUM(p.cents),0) FROM enterprise_postings p
-            JOIN enterprise_contracts c ON c.id=p.contract
-            WHERE p.created>=? AND c.service IN ('corporate_personnel','corporate_technology','corporate_professional')""",
-            (expenses.stamp(month),)).fetchone()[0]
-        allocation = director.allocate(con, corporate, month, today)
+        if policy.get("allocate_overhead"):
+            corporate = con.execute("""SELECT COALESCE(SUM(p.cents),0) FROM enterprise_postings p
+                JOIN enterprise_contracts c ON c.id=p.contract
+                WHERE p.created>=? AND c.service IN ('corporate_personnel','corporate_technology','corporate_professional')""",
+                (expenses.stamp(month),)).fetchone()[0]
+            allocation = director.allocate(con, corporate, month, today)
     health = con.execute("SELECT * FROM enterprise_health WHERE id=1").fetchone()
     if scope is not None:
         policy = {k: policy[k] for k in ("mode", "effective", "suspended", "autonomy")}
@@ -117,7 +116,7 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None, *, c
                 committed={k: sum(amount for key, amount in v.items() if visible(key)) for k, v in fixed.items()},
                 allocation=allocation, budgets=budgets, postings=postings, decisions=decisions, health=dict(health) if health else None,
                 last_assessment=con.execute("SELECT MAX(performed_at) FROM enterprise_assessments").fetchone()[0],
-                presets=json.loads(PRESETS.read_text()), manage=full, can_resolve=can_resolve or full, basis="Simulated USD · UTC")
+                presets=expenses.presets(), manage=full, can_resolve=can_resolve or full, basis="Simulated USD · UTC")
 
 
 def register(app, db, load_settings, airborne):
@@ -141,7 +140,7 @@ def register(app, db, load_settings, airborne):
             return jsonify(error="Invalid request size."), 413
         try:
             with closing(db()) as con, con:
-                con.execute("BEGIN IMMEDIATE" if action and action != "preview" else "BEGIN")
+                con.execute("BEGIN IMMEDIATE" if action and action not in ("preview", "preset-preview") else "BEGIN")
                 pilot = auth.session_pilot(con)
                 if not pilot:
                     return jsonify(error="Please sign in to the website."), 401
@@ -170,6 +169,10 @@ def register(app, db, load_settings, airborne):
                     return jsonify(error="Provide an expense configuration object."), 400
                 if action == "preview":
                     return jsonify(expenses.preview(con, body, now))
+                if action == "preset-preview":
+                    return jsonify(expenses.preset_preview(con, body, now))
+                if action == "preset":
+                    return jsonify(expenses.apply_preset(con, body, actor, now))
                 if action == "settings":
                     _, current = expenses.settings(con)
                     if actor != company.OWNER and (body.get("mode") == "active" or current["mode"] == "active"):

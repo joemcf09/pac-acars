@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import json
+from pathlib import Path
 import re
 import time
 from uuid import uuid4
@@ -23,6 +24,9 @@ SERVICES = {
     "overflow_storage": "enterprise_ground",
     "specialist_equipment": "enterprise_ground",
     "specialist_staff": "enterprise_ground",
+    "specialist_facility": "enterprise_ground",
+    "specialist_contract_labor": "enterprise_ground",
+    "separate_security_service": "enterprise_ground",
 }
 LEDGER_LABELS = {
     "enterprise_corporate": "Enterprise corporate overhead",
@@ -33,8 +37,9 @@ WORKFORCE_GROUPS = ("ramp", "warehouse", "uld", "cargo_administration", "supervi
                     "corporate_administration", "other")
 CADENCES = ("daily", "monthly", "annual", "once")
 DEFAULT = dict(mode="disabled", effective=None, suspended=False, autonomy="advisory",
-               monthly_budget=0, annual_budget=0, authority=0, poll_minutes=15, assessment_days=7)
+               monthly_budget=0, annual_budget=0, authority=0, poll_minutes=15, assessment_days=7, allocate_overhead=False)
 BATCH = 40
+PRESETS = Path(__file__).with_name("enterprise_expense_presets.json")
 
 
 class Conflict(ValueError):
@@ -71,6 +76,10 @@ def migrate(con):
         reversal_of VARCHAR(100) UNIQUE)""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_enterprise_posted_period
         ON enterprise_postings(billing_day,center)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_preset_applications (
+        token VARCHAR(64) PRIMARY KEY, preset VARCHAR(20) NOT NULL, revision INTEGER NOT NULL,
+        corporate VARCHAR(32) NOT NULL, station VARCHAR(32), effective VARCHAR(10) NOT NULL,
+        data TEXT NOT NULL, actor TEXT NOT NULL, approved_at REAL NOT NULL)""")
     con.execute("""CREATE TABLE IF NOT EXISTS enterprise_station_access (
         center VARCHAR(32) NOT NULL, subject VARCHAR(60) NOT NULL, revision INTEGER NOT NULL,
         active INTEGER NOT NULL, actor TEXT NOT NULL, changed_at REAL NOT NULL,
@@ -180,6 +189,7 @@ def save_center(con, body, actor, now):
 def amount(data):
     raw = (Decimal(data["rate_cents"]) * data["units"] * (10_000 + data["burden_bps"])
            * data["regional_bps"] / 100_000_000)
+    raw *= Decimal(10_000 + data.get("maintenance_bps", 0)) / 10_000
     if data["basis"] == "annual_salary":
         raw /= 12
     return int(raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -254,7 +264,11 @@ def save_contract(con, body, actor, now, decision=None):
             raise ValueError("The workforce group is fixed for an existing commitment.")
     if not site["airport"] and SERVICES[service] == "enterprise_ground":
         raise ValueError("Ground commitments require an airport cost center.")
+    maintenance = integer(body.get("maintenance_bps", 0), "Equipment maintenance allowance", 20000)
+    if maintenance and service != "specialist_equipment":
+        raise ValueError("Use the equipment maintenance allowance for a distinct equipment service.")
     terms = dict(name=label(body.get("name"), "Commitment name"), coverage=coverage, basis=basis, workforce_group=group,
+                 maintenance_bps=maintenance,
                  units=integer(body.get("units", 1), "Units", 10000),
                  rate_cents=integer(body.get("rate_cents"), "Rate in cents"),
                  burden_bps=integer(body.get("burden_bps", 0), "Employer burden", 20000),
@@ -298,16 +312,19 @@ def commitments(con):
         ON v.contract=c.id AND v.revision=c.revision ORDER BY c.center,c.service,c.id""")]
 
 
-def forecast(con, start, days, *, center_id=None, include_usage_limits=True, by_category=False):
+def forecast(con, start, days, *, center_id=None, include_usage_limits=True, by_category=False, future_only=False):
     end = start + timedelta(days=days)
     totals = {}
-    for key, center_key, cadence, first, service in con.execute("""SELECT id,center,cadence,start_day,service FROM enterprise_contracts
+    for key, center_key, cadence, first, service, next_day in con.execute("""SELECT id,center,cadence,start_day,
+        service,next_day FROM enterprise_contracts
         WHERE (end_day IS NULL OR end_day>?) AND start_day<? AND (? IS NULL OR center=?)""",
         (start.isoformat(), end.isoformat(), center_id, center_id)):
         points = [(date.fromisoformat(row[0]), json.loads(row[1])) for row in con.execute(
             """SELECT effective,data FROM enterprise_contract_versions WHERE contract=?
             ORDER BY effective,revision""", (key,))]
-        due = max(start, date.fromisoformat(first))
+        if future_only and next_day is None:
+            continue
+        due = max(start, date.fromisoformat(next_day if future_only else first))
         if cadence == "once" and due.isoformat() != first:
             continue
         if cadence == "monthly" and due.day != 1:
@@ -350,6 +367,7 @@ def preview(con, body, now):
                 autonomy=autonomy, monthly_budget=integer(body.get("monthly_budget", 0), "Monthly budget"),
                 annual_budget=integer(body.get("annual_budget", 0), "Annual budget"),
                 authority=integer(body.get("authority", 0), "Delegated spending authority"))
+    data["allocate_overhead"] = flag(body.get("allocate_overhead", False), "Management overhead allocation")
     data["poll_minutes"] = integer(body.get("poll_minutes") or 15, "Worker polling interval (minutes)", 120)
     data["assessment_days"] = integer(body.get("assessment_days") or 7, "Assessment interval (days)", 31)
     if data["poll_minutes"] < 5 or not data["assessment_days"]:
@@ -360,8 +378,9 @@ def preview(con, body, now):
             if body.get(key) is not None:
                 data[key] = integer(body[key], f"{LEDGER_LABELS[category]} {period} budget")
     start = max(effective or utc_day(now), utc_day(now))
-    projections = {days: sum(forecast(con, start, days).values()) for days in (30, 90, 365)}
-    committed = {days: sum(forecast(con, start, days, include_usage_limits=False).values()) for days in projections}
+    projections = {days: sum(forecast(con, start, days, future_only=True).values()) for days in (30, 90, 365)}
+    committed = {days: sum(forecast(con, start, days, include_usage_limits=False, future_only=True).values())
+                 for days in projections}
     arrears = 0
     if effective and effective < utc_day(now):
         overdue = (utc_day(now)-effective).days
@@ -480,3 +499,64 @@ def settle(con, now):
         con.execute("UPDATE enterprise_contracts SET next_day=? WHERE id=?",
                     (next_day.isoformat() if next_day else None, key))
     return count
+
+
+def presets():
+    return json.loads(PRESETS.read_text(encoding="utf-8"))
+
+
+def preset_components(catalog, selected):
+    lineage = []
+    while selected:
+        definition = catalog[selected]
+        lineage.extend(definition["expenses"])
+        selected = definition.get("includes")
+    return lineage
+
+
+def preset_preview(con, body, now):
+    source = presets()
+    definitions = {row["id"]: row for row in source["presets"]}
+    selected = choice(body.get("preset"), definitions, "preset")
+    effective = day(body.get("effective"))
+    boundary(effective, "monthly")
+    if effective <= utc_day(now):
+        raise ValueError("Use a future monthly boundary for the preset.")
+    corporate = body.get("corporate")
+    corporate_rev, organization = center(con, corporate)
+    if organization["airport"] or not organization["active"] or organization["model"] == "inactive":
+        raise ValueError("Select an active corporate cost center.")
+    components = preset_components(definitions, selected)
+    station = body.get("station") or None
+    station_rev = None
+    if any(c["scope"] == "station" for c in components):
+        station_rev, location = center(con, station)
+        if not location["airport"] or not location["active"] or location["model"] == "inactive":
+            raise ValueError("Select an active station cost center.")
+    else:
+        station = None
+    cost_centers = {"corporate": corporate, "station": station}
+    entries = [
+        {**item, "center": cost_centers[item["scope"]], "cadence": "monthly", "effective": effective.isoformat(),
+         "coverage": label(body.get("evidence"), "Owner-reviewed service coverage", 250) + " " + item["coverage"]}
+        for item in components
+    ]
+    monthly = sum(amount({"burden_bps": 0, "regional_bps": 10_000, "basis": "quantity", **item}) for item in entries)
+    settings_rev, _ = settings(con)
+    fingerprint = [settings_rev, source["version"], selected, corporate_rev, station_rev, entries, commitments(con)]
+    token = hashlib.sha256(canonical(fingerprint).encode()).hexdigest()
+    return dict(preset=selected, version=source["version"], corporate=corporate, station=station,
+                effective=effective.isoformat(), monthly=monthly, annual=12*monthly, expenses=entries, token=token)
+
+
+def apply_preset(con, body, actor, now):
+    if con.execute("SELECT 1 FROM enterprise_preset_applications WHERE token=?", (body.get("token"),)).fetchone():
+        raise Conflict("This preview has already been applied.")
+    preview = preset_preview(con, body, now)
+    if body.get("token") != preview["token"]:
+        raise Conflict("Confirm a fresh preset preview.")
+    ids = [save_contract(con, item, actor, now) for item in preview["expenses"]]
+    con.execute("INSERT INTO enterprise_preset_applications VALUES (?,?,?,?,?,?,?,?,?)",
+                (preview["token"], preview["preset"], preview["version"], preview["corporate"], preview["station"],
+                 preview["effective"], canonical(ids), actor, now))
+    return dict(contracts=ids)
