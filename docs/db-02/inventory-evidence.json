@@ -1,0 +1,998 @@
+{
+  "revision": "6cf2d2394c639dd006d243e9174c71f5c92d91b7",
+  "identity_or_geography_literal_lines": 2047,
+  "tracked_paths": 2094,
+  "candidate_files_by_area": {
+    ".github": 1,
+    "acars_client": 2,
+    "deploy": 12,
+    "docs": 14,
+    "launcher": 2,
+    "server": 170,
+    "static": 45,
+    "tests": 326,
+    "tools": 71
+  },
+  "operations_by_area": {
+    ".github": {
+      "Database file": 3
+    },
+    "server": {
+      "DDL": 531,
+      "execute": 3448,
+      "HTTP dependency": 581,
+      "SQL text": 2826,
+      "Database context": 646,
+      "SQLite API": 180,
+      "Transaction": 172,
+      "executemany": 34,
+      "commit": 37,
+      "Database file": 48,
+      "Connection": 38,
+      "rollback": 20,
+      "set_progress_handler": 17,
+      "backup": 4,
+      "executescript": 4,
+      "create_function": 2
+    },
+    "acars_client": {
+      "HTTP dependency": 19,
+      "SQL text": 2
+    },
+    "launcher": {
+      "Database file": 6,
+      "Embedded SQL": 1
+    },
+    "deploy": {
+      "Database file": 54,
+      "Connection": 13,
+      "SQLite API": 3,
+      "SQL text": 11,
+      "execute": 11,
+      "backup": 1
+    },
+    "docs": {
+      "HTTP dependency": 28,
+      "Connection": 9,
+      "Database file": 13,
+      "SQL text": 82,
+      "SQLite API": 10,
+      "execute": 75,
+      "Database context": 21,
+      "Transaction": 7,
+      "rollback": 4,
+      "set_trace_callback": 6,
+      "executemany": 15,
+      "DDL": 1
+    },
+    "static": {
+      "HTTP dependency": 281
+    },
+    "tests": {
+      "execute": 2441,
+      "SQL text": 2504,
+      "Database context": 1234,
+      "Connection": 106,
+      "Database file": 184,
+      "DDL": 71,
+      "commit": 22,
+      "SQLite API": 183,
+      "executemany": 89,
+      "HTTP dependency": 1730,
+      "Transaction": 46,
+      "rollback": 13,
+      "backup": 23,
+      "set_trace_callback": 9,
+      "executescript": 6
+    },
+    "tools": {
+      "Database file": 37,
+      "SQLite API": 79,
+      "SQL text": 396,
+      "execute": 408,
+      "Connection": 31,
+      "Database context": 81,
+      "HTTP dependency": 134,
+      "Transaction": 11,
+      "set_trace_callback": 14,
+      "executemany": 29,
+      "backup": 6,
+      "rollback": 2,
+      "DDL": 2,
+      "commit": 2,
+      "cursor": 1
+    }
+  },
+  "direct_connect_symbols_by_area": {
+    "deploy": [
+      [
+        "deploy/backup.sh",
+        "check"
+      ],
+      [
+        "deploy/lib.sh",
+        "<script>"
+      ],
+      [
+        "deploy/recovery.py",
+        "capture"
+      ],
+      [
+        "deploy/recovery.py",
+        "set_logbook_journal"
+      ],
+      [
+        "deploy/recovery.py",
+        "sqlite_ro"
+      ],
+      [
+        "deploy/refresh_staging_data.sh",
+        "<script>"
+      ],
+      [
+        "deploy/rollback.sh",
+        "<script>"
+      ],
+      [
+        "deploy/scrub_staging_data.py",
+        "scrub"
+      ]
+    ],
+    "docs": [
+      [
+        "docs/adm-03b/rehearse.py",
+        "nightly_backup"
+      ],
+      [
+        "docs/adm-03b/rehearse.py",
+        "seed"
+      ],
+      [
+        "docs/db-01/verify.py",
+        "snapshot"
+      ],
+      [
+        "docs/fin-00/benchmark_runtime.py",
+        "run"
+      ],
+      [
+        "docs/fin-00/benchmark_runtime.py",
+        "run.hold_exclusive"
+      ],
+      [
+        "docs/fin-00/benchmark_runtime.py",
+        "run.writer"
+      ],
+      [
+        "docs/uld-01b5/evidence/queue-lock-probe.py",
+        "<module>"
+      ]
+    ],
+    "server": [
+      [
+        "app.py",
+        "portable_logbook_snapshot"
+      ],
+      [
+        "cargo_experience.py",
+        "register.db"
+      ],
+      [
+        "cargo_integrity_api.py",
+        "register.cargo_integrity_scan"
+      ],
+      [
+        "cargo_programs.py",
+        "register.db"
+      ],
+      [
+        "crew_planning.py",
+        "register.db"
+      ],
+      [
+        "database_maintenance.py",
+        "connect"
+      ],
+      [
+        "database_maintenance.py",
+        "control"
+      ],
+      [
+        "database_provider.py",
+        "connect"
+      ],
+      [
+        "database_provider.py",
+        "connect_readonly"
+      ],
+      [
+        "diagnostic_backups.py",
+        "online_snapshot"
+      ],
+      [
+        "diagnostic_backups.py",
+        "project_database"
+      ],
+      [
+        "diagnostic_backups.py",
+        "readonly"
+      ],
+      [
+        "finance_reporting.py",
+        "snapshot"
+      ],
+      [
+        "group_flight.py",
+        "register.db"
+      ],
+      [
+        "mission_worker.py",
+        "_run_once"
+      ],
+      [
+        "mission_worker.py",
+        "_run_once.snapshot_db"
+      ],
+      [
+        "nav_import.py",
+        "build"
+      ],
+      [
+        "nav_reference.py",
+        "open_reference"
+      ],
+      [
+        "nav_store.py",
+        "Store.control"
+      ],
+      [
+        "network_dashboard.py",
+        "collect"
+      ],
+      [
+        "network_dashboard.py",
+        "register.staff_network_dashboard"
+      ],
+      [
+        "operations_health.py",
+        "board_health"
+      ],
+      [
+        "operations_health.py",
+        "register.health.logbook"
+      ],
+      [
+        "operations_health.py",
+        "register.up"
+      ],
+      [
+        "operations_health.py",
+        "vatsim_flights"
+      ],
+      [
+        "pirep_storage_audit.py",
+        "readonly"
+      ],
+      [
+        "problem_reports.py",
+        "register.db"
+      ],
+      [
+        "problem_reports.py",
+        "unresolved_count"
+      ],
+      [
+        "rotation_planner.py",
+        "register.connection"
+      ],
+      [
+        "seed_board.py",
+        "<module>"
+      ],
+      [
+        "seed_board.py",
+        "counts"
+      ],
+      [
+        "usage.py",
+        "_con"
+      ],
+      [
+        "va.py",
+        "_board_read"
+      ],
+      [
+        "va.py",
+        "jobs_today"
+      ]
+    ],
+    "tests": [
+      [
+        "tests/deploy/datatool.py",
+        "_db"
+      ],
+      [
+        "tests/test_academy_content.py",
+        "test_academy_publication_and_upload.db"
+      ],
+      [
+        "tests/test_acars_checkpoints.py",
+        "main"
+      ],
+      [
+        "tests/test_acars_checkpoints.py",
+        "make_old_backup"
+      ],
+      [
+        "tests/test_account_freight.py",
+        "<module>"
+      ],
+      [
+        "tests/test_accounts.py",
+        "<module>"
+      ],
+      [
+        "tests/test_acmi_04a.py",
+        "legacy_upgrade"
+      ],
+      [
+        "tests/test_acmi_admin.py",
+        "exercise_models"
+      ],
+      [
+        "tests/test_acmi_admin.py",
+        "migration"
+      ],
+      [
+        "tests/test_acmi_aircraft.py",
+        "lifecycle"
+      ],
+      [
+        "tests/test_acmi_aircraft.py",
+        "migration"
+      ],
+      [
+        "tests/test_acmi_operations.py",
+        "migration"
+      ],
+      [
+        "tests/test_acmi_operations.py",
+        "run"
+      ],
+      [
+        "tests/test_acmi_schema.py",
+        "development_upgrade"
+      ],
+      [
+        "tests/test_acmi_schema.py",
+        "exercise"
+      ],
+      [
+        "tests/test_acmi_schema.py",
+        "migration"
+      ],
+      [
+        "tests/test_acmi_schema.py",
+        "migration.initialize"
+      ],
+      [
+        "tests/test_aircraft_fuel.py",
+        "run"
+      ],
+      [
+        "tests/test_airspace_policy.py",
+        "test_revision_migration_and_backup"
+      ],
+      [
+        "tests/test_booking_expiration.py",
+        "test_policy_grace_prospective_and_extend"
+      ],
+      [
+        "tests/test_cargo_background.py",
+        "test_public_service_entry_starts_stocking_without_a_request"
+      ],
+      [
+        "tests/test_cargo_background.py",
+        "test_unattended_workers_recover_and_preserve_commits"
+      ],
+      [
+        "tests/test_cargo_capacity.py",
+        "exercise"
+      ],
+      [
+        "tests/test_cargo_capacity.py",
+        "fixture"
+      ],
+      [
+        "tests/test_cargo_health.py",
+        "fixture"
+      ],
+      [
+        "tests/test_cargo_integrity.py",
+        "exercise"
+      ],
+      [
+        "tests/test_cargo_revenue.py",
+        "open_db"
+      ],
+      [
+        "tests/test_cargo_revenue.py",
+        "test_historical_report_uses_readonly_snapshot"
+      ],
+      [
+        "tests/test_cargo_supply_calibration.py",
+        "test_native_queue_groups_by_next_sector"
+      ],
+      [
+        "tests/test_cargo_supply_calibration.py",
+        "test_published_frequency_counts_unique_eligible_departures"
+      ],
+      [
+        "tests/test_daily_cargo.py",
+        "test_retention_is_atomic_and_protects_references"
+      ],
+      [
+        "tests/test_database_maintenance.py",
+        "test_nightly_backup_verifies_and_preserves_preupgrade_archives"
+      ],
+      [
+        "tests/test_database_maintenance.py",
+        "test_offline_compaction_and_recovery"
+      ],
+      [
+        "tests/test_database_provider.py",
+        "test_app_closes_failed_preparation_and_prepares_replacement"
+      ],
+      [
+        "tests/test_database_provider.py",
+        "test_native_sqlite_defaults_and_transaction_lifecycle"
+      ],
+      [
+        "tests/test_dc03b_independent.py",
+        "test_census_and_diagnostic_apply_commercial_model_rules_read_only"
+      ],
+      [
+        "tests/test_deploy_package.py",
+        "test_legacy_rollback_keeps_release_links_until_pirep_telemetry_is_reinlined"
+      ],
+      [
+        "tests/test_ferry_premerge_review.py",
+        "migration_and_restore"
+      ],
+      [
+        "tests/test_finance_reporting.py",
+        "<module>"
+      ],
+      [
+        "tests/test_fuel_economy.py",
+        "exercise"
+      ],
+      [
+        "tests/test_holiday_theme.py",
+        "main"
+      ],
+      [
+        "tests/test_hoppie_reliability.py",
+        "StationTests.setUpClass"
+      ],
+      [
+        "tests/test_hoppie_reliability.py",
+        "StationTests.test_atomic_claims_and_conservative_legacy_migration"
+      ],
+      [
+        "tests/test_hotels.py",
+        "<module>"
+      ],
+      [
+        "tests/test_interline_network.py",
+        "check_writer"
+      ],
+      [
+        "tests/test_legacy_otto_rotations.py",
+        "test_instance_upgrade_preserves_existing_execution"
+      ],
+      [
+        "tests/test_messaging.py",
+        "<module>"
+      ],
+      [
+        "tests/test_network_dashboard.py",
+        "AnalyticsTests.setUp"
+      ],
+      [
+        "tests/test_network_dashboard.py",
+        "AnalyticsTests.test_yields_read_transaction_to_pending_writer.writer"
+      ],
+      [
+        "tests/test_operational_programmes.py",
+        "exercise_restore"
+      ],
+      [
+        "tests/test_otto_01a.py",
+        "verify_upgrade"
+      ],
+      [
+        "tests/test_pac_opt_01.py",
+        "test_inventory_is_read_only_and_accounts_for_indexes"
+      ],
+      [
+        "tests/test_pac_opt_01a.py",
+        "test_complete_recovery_is_private_and_validates_all_files"
+      ],
+      [
+        "tests/test_pac_opt_01a.py",
+        "test_read_snapshot_is_recomputed_when_concurrent_writer_changes_stock_basis.observed"
+      ],
+      [
+        "tests/test_pac_opt_01b.py",
+        "test_recovery_includes_committed_wal_pages_after_process_exit"
+      ],
+      [
+        "tests/test_pac_opt_01b.py",
+        "test_wal_cli_requires_fixed_runtime"
+      ],
+      [
+        "tests/test_pac_opt_01b.py",
+        "test_wal_restore_guard_and_self_contained_capture"
+      ],
+      [
+        "tests/test_payroll.py",
+        "<module>"
+      ],
+      [
+        "tests/test_payroll_coalesce.py",
+        "<module>"
+      ],
+      [
+        "tests/test_paystub.py",
+        "<module>"
+      ],
+      [
+        "tests/test_pirep_retry.py",
+        "main"
+      ],
+      [
+        "tests/test_pirep_retry.py",
+        "main.test_db"
+      ],
+      [
+        "tests/test_pirep_storage_audit.py",
+        "fixture"
+      ],
+      [
+        "tests/test_pirep_storage_audit.py",
+        "test_cli_exports_and_rejects_adm02_projection"
+      ],
+      [
+        "tests/test_pirep_telemetry.py",
+        "test_migration_preserves_document_values_across_resume_and_rollback"
+      ],
+      [
+        "tests/test_planned_admission.py",
+        "test_authoritative_validation_and_admission_share_the_writer.compete"
+      ],
+      [
+        "tests/test_planning_credentials.py",
+        "test_planning_credentials_and_operational_boundary"
+      ],
+      [
+        "tests/test_planning_snapshot_limits.py",
+        "test_history_sql_budget_keeps_the_same_read_transaction"
+      ],
+      [
+        "tests/test_planning_snapshot_limits.py",
+        "test_history_sql_budget_keeps_the_same_read_transaction.collect.expensive_history"
+      ],
+      [
+        "tests/test_programme_legacy_migration.py",
+        "exercise"
+      ],
+      [
+        "tests/test_programme_legacy_migration.py",
+        "exercise.legacy_db"
+      ],
+      [
+        "tests/test_role_stipend.py",
+        "<module>"
+      ],
+      [
+        "tests/test_rolled_freight.py",
+        "<module>"
+      ],
+      [
+        "tests/test_scoped_access.py",
+        "<module>"
+      ],
+      [
+        "tests/test_shop_catalogue.py",
+        "migration"
+      ],
+      [
+        "tests/test_site_administrator.py",
+        "<module>"
+      ],
+      [
+        "tests/test_soc_03a.py",
+        "exercise"
+      ],
+      [
+        "tests/test_soc_discovery.py",
+        "seed_soc01"
+      ],
+      [
+        "tests/test_staff_hoppie_audit.py",
+        "CenterTests.setUpClass"
+      ],
+      [
+        "tests/test_staff_hoppie_audit.py",
+        "CenterTests.test_native_journal_is_backed_up_and_observer_cannot_read_native_contents"
+      ],
+      [
+        "tests/test_staff_notifications.py",
+        "<module>"
+      ],
+      [
+        "tests/test_staff_personnel_browser.py",
+        "<module>"
+      ],
+      [
+        "tests/test_staff_role_management.py",
+        "<module>"
+      ],
+      [
+        "tests/test_staff_schedules.py",
+        "exercise"
+      ],
+      [
+        "tests/test_staff_schedules.py",
+        "exercise.connect"
+      ],
+      [
+        "tests/test_staging_mode.py",
+        "<module>"
+      ],
+      [
+        "tests/test_stock_diagnostics.py",
+        "test_rjaa_station_stock_and_automatic_stock_use_their_own_paths"
+      ],
+      [
+        "tests/test_system_flight_schema.py",
+        "<module>"
+      ],
+      [
+        "tests/test_uld_01a.py",
+        "test_shanghai_replays_and_klax_dispatch"
+      ],
+      [
+        "tests/test_uld_01b5.py",
+        "test_booking_writer_rolls_back_contention_and_allows_next_commit.connect"
+      ],
+      [
+        "tests/test_usage.py",
+        "<module>"
+      ],
+      [
+        "tests/test_warehouse_infrastructure.py",
+        "test_saved_capacity_and_tender_influence"
+      ]
+    ],
+    "tools": [
+      [
+        "tools/audit_unused_cargo.py",
+        "audit"
+      ],
+      [
+        "tools/benchmark_dc03b.py",
+        "run.contention"
+      ],
+      [
+        "tools/benchmark_finance_telemetry.py",
+        "backup_measure"
+      ],
+      [
+        "tools/benchmark_finance_telemetry.py",
+        "run"
+      ],
+      [
+        "tools/benchmark_finance_telemetry.py",
+        "timed"
+      ],
+      [
+        "tools/benchmark_finance_telemetry.py",
+        "writer.writes"
+      ],
+      [
+        "tools/benchmark_network_dashboard.py",
+        "connect_observing.open_db"
+      ],
+      [
+        "tools/benchmark_network_dashboard.py",
+        "measure_failover"
+      ],
+      [
+        "tools/cargo_capacity_baseline.py",
+        "read_backup"
+      ],
+      [
+        "tools/cargo_capacity_replay.py",
+        "snapshot_copy"
+      ],
+      [
+        "tools/cargo_health.py",
+        "analyze"
+      ],
+      [
+        "tools/cargo_integrity.py",
+        "analyze"
+      ],
+      [
+        "tools/cargo_inventory_audit.py",
+        "main"
+      ],
+      [
+        "tools/cargo_manifest_audit.py",
+        "main"
+      ],
+      [
+        "tools/cargo_revenue_impact.py",
+        "main"
+      ],
+      [
+        "tools/cargo_schema_audit.py",
+        "main"
+      ],
+      [
+        "tools/cargo_stock_benchmark.py",
+        "run.writer"
+      ],
+      [
+        "tools/compare_commodity_markets.py",
+        "stock_replay"
+      ],
+      [
+        "tools/diagnostic_snapshot_benchmark.py",
+        "main.writer"
+      ],
+      [
+        "tools/fix_renamed_text.py",
+        "<module>"
+      ],
+      [
+        "tools/migrate_pirep_telemetry.py",
+        "main"
+      ],
+      [
+        "tools/migrate_pirep_telemetry.py",
+        "verified_backup"
+      ],
+      [
+        "tools/otto_history_evidence.py",
+        "main"
+      ],
+      [
+        "tools/pac_db_inventory.py",
+        "readonly"
+      ],
+      [
+        "tools/profit_report.py",
+        "<module>"
+      ],
+      [
+        "tools/replay_dc07a.py",
+        "run"
+      ],
+      [
+        "tools/uld_inventory_assessment.py",
+        "main"
+      ],
+      [
+        "tools/update.py",
+        "backup"
+      ]
+    ]
+  },
+  "sql_feature_literal_sites_server_deploy_launcher_python_only": {
+    "ignore": 63,
+    "replace": 20,
+    "upsert": 34,
+    "autoincrement": 30,
+    "rowid": 41,
+    "pragma": 150,
+    "catalog": 33,
+    "immediate": 171,
+    "exclusive": 1,
+    "date": 10,
+    "concat": 60,
+    "temporary": 2,
+    "json": 275,
+    "blob": 8,
+    "cte": 32,
+    "window": 3,
+    "fts": 0,
+    "generated": 1,
+    "boolean": 0,
+    "collation": 8,
+    "affinity": 23,
+    "float": 156,
+    "placeholder": 1893,
+    "partial-index": 53,
+    "index-hint": 4,
+    "returning": 0,
+    "vacuum": 4,
+    "null-order": 0,
+    "operator/function": 22
+  },
+  "python_parse_errors": [],
+  "classified_rows": 19344,
+  "classified_counts": {
+    ".github/Database file": 3,
+    "server/DDL": 531,
+    "server/execute": 3448,
+    "server/HTTP dependency": 581,
+    "server/SQL text": 2826,
+    "server/Database context": 646,
+    "server/SQLite API": 180,
+    "acars_client/HTTP dependency": 19,
+    "acars_client/SQL text": 2,
+    "server/Transaction": 172,
+    "server/executemany": 34,
+    "server/commit": 37,
+    "server/Database file": 48,
+    "server/Connection": 38,
+    "server/rollback": 20,
+    "server/set_progress_handler": 17,
+    "server/backup": 4,
+    "launcher/Database file": 6,
+    "launcher/Embedded SQL": 1,
+    "server/executescript": 4,
+    "deploy/Database file": 54,
+    "deploy/Connection": 13,
+    "deploy/SQLite API": 3,
+    "deploy/SQL text": 11,
+    "deploy/execute": 11,
+    "deploy/backup": 1,
+    "docs/HTTP dependency": 28,
+    "docs/Connection": 9,
+    "docs/Database file": 13,
+    "docs/SQL text": 82,
+    "docs/SQLite API": 10,
+    "docs/execute": 75,
+    "docs/Database context": 21,
+    "docs/Transaction": 7,
+    "docs/rollback": 4,
+    "docs/set_trace_callback": 6,
+    "docs/executemany": 15,
+    "docs/DDL": 1,
+    "server/create_function": 2,
+    "static/HTTP dependency": 281,
+    "tests/execute": 2441,
+    "tests/SQL text": 2504,
+    "tests/Database context": 1234,
+    "tests/Connection": 106,
+    "tests/Database file": 184,
+    "tests/DDL": 71,
+    "tests/commit": 22,
+    "tests/SQLite API": 183,
+    "tests/executemany": 89,
+    "tests/HTTP dependency": 1730,
+    "tests/Transaction": 46,
+    "tests/rollback": 13,
+    "tests/backup": 23,
+    "tests/set_trace_callback": 9,
+    "tests/executescript": 6,
+    "tools/Database file": 37,
+    "tools/SQLite API": 79,
+    "tools/SQL text": 396,
+    "tools/execute": 408,
+    "tools/Connection": 31,
+    "tools/Database context": 81,
+    "tools/HTTP dependency": 134,
+    "tools/Transaction": 11,
+    "tools/set_trace_callback": 14,
+    "tools/executemany": 29,
+    "tools/backup": 6,
+    "tools/rollback": 2,
+    "tools/DDL": 2,
+    "tools/commit": 2,
+    "tools/cursor": 1,
+    "server/Import": 55,
+    "server/Provider use": 6,
+    "deploy/Import": 2,
+    "docs/Import": 11,
+    "tests/Import": 75,
+    "tests/Provider use": 5,
+    "tools/Import": 32
+  },
+  "db02_candidate_dependencies": [
+    {
+      "file": "app.py",
+      "symbol": "prepare_database / database_prepared",
+      "operation": "SQLite preparation markers and file identity",
+      "store": "primary logbook",
+      "engine_dependency": "SQLite",
+      "risk": "Medium",
+      "modernization_phase": "DB-02"
+    },
+    {
+      "file": "database_schema.py",
+      "symbol": "component_versions / require_ready_sqlite",
+      "operation": "Version and anchor validation",
+      "store": "primary logbook",
+      "engine_dependency": "SQLite",
+      "risk": "Medium",
+      "modernization_phase": "DB-02"
+    },
+    {
+      "file": "operations_health.py",
+      "symbol": "up",
+      "operation": "Read-only readiness and file identity checks",
+      "store": "primary logbook",
+      "engine_dependency": "SQLite",
+      "risk": "Medium",
+      "modernization_phase": "DB-02"
+    },
+    {
+      "file": "pilot_dashboard.py",
+      "symbol": "register",
+      "operation": "Reuse the existing PIREP count statement",
+      "store": "primary logbook",
+      "engine_dependency": "SQLite",
+      "risk": "Low",
+      "modernization_phase": "DB-02"
+    },
+    {
+      "file": "database_provider.py",
+      "symbol": "select_rows",
+      "operation": "DB-API read cursor and row ownership",
+      "store": "primary logbook and laboratory",
+      "engine_dependency": "SQLite / PyMySQL",
+      "risk": "Low",
+      "modernization_phase": "DB-02"
+    },
+    {
+      "file": "database_reads.py",
+      "symbol": "read_projection",
+      "operation": "Explicit matched projections",
+      "store": "primary logbook and laboratory",
+      "engine_dependency": "SQLite / MariaDB 11.8",
+      "risk": "Medium",
+      "modernization_phase": "DB-02 / DB-04"
+    },
+    {
+      "file": "tools/db02/compile_schema.py",
+      "symbol": "build",
+      "operation": "Compile reviewed MariaDB physical plan from the SQLite catalog",
+      "store": "laboratory",
+      "engine_dependency": "SQLite catalog / InnoDB",
+      "risk": "High",
+      "modernization_phase": "DB-02 / DB-04"
+    },
+    {
+      "file": "tools/db02/lab.py",
+      "symbol": "connect / initialize / read_snapshot",
+      "operation": "Private socket, journal, DDL and SELECT-only snapshots",
+      "store": "laboratory",
+      "engine_dependency": "MariaDB 11.8 / PyMySQL",
+      "risk": "High",
+      "modernization_phase": "DB-02 / DB-04"
+    },
+    {
+      "file": "tools/db02/fixtures.py",
+      "symbol": "load_fixture / create_sqlite",
+      "operation": "Typed fixture insert and frozen schema",
+      "store": "isolated synthetic fixtures",
+      "engine_dependency": "SQLite / MariaDB 11.8",
+      "risk": "Medium",
+      "modernization_phase": "DB-02"
+    },
+    {
+      "file": "tools/db02/verify.py",
+      "symbol": "benchmark / readiness_experiments",
+      "operation": "Disposable schemas and matched comparison",
+      "store": "isolated synthetic fixtures",
+      "engine_dependency": "SQLite / MariaDB 11.8",
+      "risk": "Low",
+      "modernization_phase": "DB-02"
+    }
+  ]
+}

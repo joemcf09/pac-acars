@@ -54,7 +54,8 @@ def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
     archive = tmp_path / "deploy.zip"
     deploy.package(archive)
     with ZipFile(archive) as package:
-        for rel in ("database_provider.py", "planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
+        for rel in ("database_provider.py", "database_schema.py", "database_reads.py",
+                    "tools/db02/mariadb-v1.json", "tools/db02/mariadb-v1-catalog.json", "planning_api.py", "planning_data.py", "planning_credentials.py", "planning_history.py",
                     "planning_projection.py", "planning_snapshots.py", "static/app/09-planning-api.js",
                     "contracts/pac-planning/v1/openapi.json", "pirep_documents.py", "tools/migrate_pirep_telemetry.py",
                     "static/app/09-pirep-storage.js", "deploy/rollback.sh"):

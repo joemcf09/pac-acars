@@ -22,3 +22,13 @@ def connect_readonly(path, *, timeout):
     connection = sqlite3.connect(uri, uri=True, timeout=timeout)
     connection.row_factory = sqlite3.Row
     return connection
+
+
+def select_rows(connection, statement, parameters=()):
+    """Materialize a bounded, owned read as named fields, closing its DB-API cursor."""
+    from contextlib import closing
+
+    with closing(connection.cursor()) as cursor:
+        cursor.execute(statement, parameters)
+        names = tuple(column[0] for column in cursor.description)
+        return [dict(zip(names, row)) for row in cursor.fetchall()]

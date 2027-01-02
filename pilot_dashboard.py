@@ -8,6 +8,7 @@ from flask import jsonify
 import acmi_fleet
 import aircraft_performance
 import database_provider
+from database_reads import PILOT_FILED_COUNT
 
 
 def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, offer=None):
@@ -77,7 +78,7 @@ def register(app, context):
             booking = json.loads(held[0]) if held else None
             rated = set(ratings)
             direct_types = set(va.rated_types(pid, ratings=ratings))
-            filed = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND COALESCE(demo,0)=0", (pid,)).fetchone()[0]
+            filed = con.execute(PILOT_FILED_COUNT, (pid,)).fetchone()[0]
             fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
             staff_playbook = company.playbook_for(con, pid)
             soc_active = dated.mode(con)["mode"] == "soc"
