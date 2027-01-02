@@ -25,7 +25,7 @@ AIRCRAFT = "MD11F"
 ROUTE = "PAC7003"
 
 
-def station_stock(app, now, final="PANC", equipment=False):
+def station_stock(app, now, final="PANC", equipment=False, controlled=False):
     items = fixture()
     if equipment:
         items = items[:1]
@@ -34,6 +34,16 @@ def station_stock(app, now, final="PANC", equipment=False):
         item["data"]["destination"] = {"icao": final}
         if final != "PANC":
             item["data"]["organic_export_path"] = ["PANC", final]
+        if controlled:
+            import shipments
+            import uld_compatibility as compatibility
+
+            data = item["data"]
+            data.update(shc=["CRT"], handling=[shipments.HANDLING["CRT"]], **{compatibility.EVIDENCE: dict(
+                version=compatibility.VERSION, source="pac_reviewed_evidence", temperature_profile="room",
+                required_c=[15, 25], packaging="validated_room_carton", active=False, refrigerant="none")})
+            for unit in data["unit_details"]:
+                unit["shc"] = ["CRT"]
     return stock_items(app, now, items, AIRCRAFT, equipment=equipment)
 
 
@@ -119,6 +129,7 @@ def human(app, staff, pilot, records, mode, now, total_cents, kilograms):
     parsed = app.parse_ofp(ofp(app, frame, expected, now, kilograms=mode == "combined"))
     if mode == "combined":
         assert len(sheet["positions"]) == 12
+        assert all("Controlled room temperature" in unit["compatibility_group"] for unit in sheet["positions"])
         net_only = app.parse_ofp(ofp(app, frame, FREIGHT, now))
         refusal = pilot.post("/api/booking", json=dict(body, ofp=net_only))
         assert refusal.status_code == 409 and "ULD equipment" in refusal.json["error"]
@@ -269,6 +280,7 @@ def through(app, staff, records, rotation, clock, headers, cents, kilograms):
     sheet = review["release"]["loadsheet"]
     assert sheet["totals"]["loaded_payload_lbs"] == LOADED
     assert sheet["commercial_unload"] == "KCVG"
+    assert all("Controlled room temperature" in unit["compatibility_group"] for unit in sheet["positions"])
     json_ok(staff.post(path, headers=headers, json=dict(body, action="dispatch", review=review["review"])))
     otto.advance(app.db, app.app.logger, clock=clock, context=vars(app))
 
@@ -317,10 +329,10 @@ def test_legacy_and_consolidated_md11_lifecycle():
         results = {}
         for mode in ("baseline", "combined"):
             with packing(mode):
-                records, cents, kg = station_stock(app, clock.return_value)
+                records, cents, kg = station_stock(app, clock.return_value, controlled=mode == "combined")
                 human_result = human(app, staff, pilot, records, mode, clock.return_value, cents, kg)
                 clock.return_value += 2
-                records, cents, kg = station_stock(app, clock.return_value)
+                records, cents, kg = station_stock(app, clock.return_value, controlled=mode == "combined")
                 otto_result = otto_flight(app, staff, records, mode, clock, headers, cents, kg)
                 results[mode] = dict(human=human_result, otto=otto_result)
                 clock.return_value += 2
@@ -332,7 +344,7 @@ def test_legacy_and_consolidated_md11_lifecycle():
             clock.return_value += 2
             day = datetime.fromtimestamp(clock.return_value, timezone.utc).date()
             rotation = publish_through_rotation(app, staff, day)
-            records, cents, kg = station_stock(app, clock.return_value, final="KCVG")
+            records, cents, kg = station_stock(app, clock.return_value, final="KCVG", controlled=True)
             sectors = through(app, staff, records, rotation, clock, headers, cents, kg)
 
         end = clock.return_value + 100

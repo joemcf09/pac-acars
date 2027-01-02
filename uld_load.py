@@ -185,6 +185,15 @@ def generated_handling_instructions():
     return {instruction: code for code, instruction in shipments.HANDLING.items()}
 
 
+def corroborated_handling(item, recorded, codes):
+    if recorded - KNOWN_HANDLING and not item.get("preserve_admission_envelope") and native_warehouse_order(item):
+        # Native AWBs store both SHCs and their generated handling sentences.
+        # Recognize exact duplicates, and retain inconsistent instructions for review.
+        instructions = generated_handling_instructions()
+        return {instructions[value] if instructions.get(value) in codes else value for value in recorded}
+    return recorded
+
+
 def shipment_codes(item):
     data = item["data"]
     handling = item.get("handling")
@@ -195,20 +204,23 @@ def shipment_codes(item):
             handling = ["UNVERIFIED"]
     codes = handling_code_set(data.get("shc"))
     recorded = handling_code_set(data.get("handling")) | handling_code_set(handling)
-    if recorded - KNOWN_HANDLING and not item.get("preserve_admission_envelope") and native_warehouse_order(item):
-        # Native AWBs store both SHCs and their generated handling sentences.
-        # Recognize exact duplicates, and retain inconsistent instructions for review.
-        instructions = generated_handling_instructions()
-        recorded = {instructions[value] if instructions.get(value) in codes else value for value in recorded}
-    return codes | recorded
+    return codes | corroborated_handling(item, recorded, codes)
 
 
 def source_codes(item, source, shipment=None):
     entry = source.get("dg_entry")
     if not isinstance(entry, dict):
         entry = {}
-    return ((shipment if shipment is not None else shipment_codes(item)) | handling_code_set(source.get("shc")) |
-            {code for code in (source.get("dg"), entry.get("imp")) if isinstance(code, str)})
+    codes = ((shipment if shipment is not None else shipment_codes(item)) | handling_code_set(source.get("shc")) |
+             {code for code in (source.get("dg"), entry.get("imp")) if isinstance(code, str)})
+    if not item.get("preserve_admission_envelope"):
+        if "handling" in source:
+            codes |= corroborated_handling(item, handling_code_set(source["handling"]), codes)
+        if "VAL" not in codes and any(
+                isinstance(record, dict) and record.get("security") == "controlled"
+                for record in (source.get("electronics_classification"), item["data"].get("electronics_classification"))):
+            codes.add("VAL")
+    return codes
 
 
 def handling_codes(item):

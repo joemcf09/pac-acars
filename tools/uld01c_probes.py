@@ -41,6 +41,22 @@ HANDLING = {
     "pharma": ("COL", "PIL"), "chilled": ("COL",), "produce": ("COL", "PER", "EAT"),
     "physical": ("HEA", "FRA"), "heavy": ("HEA", "BIG"), "secured": ("VAL",), "food": ("EAT",),
 }
+COMMODITIES = {
+    "room": "Battery-free semiconductor devices in CRT cartons",
+    "legacy_room": "Semiconductor devices with unverified co-load packaging",
+    "review_room": "Semiconductor products with a retained DG review",
+    "partner": "Battery-free electronic components for partner onward carriage",
+    "external": "Partner-controlled electronic assemblies",
+    "battery": "Declared lithium batteries in equipment",
+    "pharma": "Generic medicines in qualified passive packs",
+    "chilled": "Compatible pharmaceutical samples in passive packs",
+    "produce": "Fresh produce in compatible chilled packaging",
+    "physical": "Verified industrial and precision components on restrained skids",
+    "heavy": "Verified outsized industrial machinery",
+    "secured": "Declared valuables in controlled packaging",
+    "food": "Shelf-stable food in closed cartons",
+    "sealed": "Sealed ULD for intact transfer",
+}
 
 
 def model(item, kind, dest):
@@ -80,10 +96,11 @@ def route_stock(case):
 
     origin, dest, _, kinds = case
     for index, kind in enumerate(kinds, 1):
+        ordinary = "Automotive components and precision parts" if origin == "RJAA" else "Ordinary mixed freight"
         item = consignment(
-            index, kind, 2690 if index == 1 and origin == "RCTP" else 500 + index * 50,
+            index, COMMODITIES.get(kind, ordinary), 2690 if index == 1 and origin == "RCTP" else 500 + index * 50,
             6.24 if index == 1 and origin == "RCTP" else .7 + index * .2,
-            shc=HANDLING.get(kind, ("GEN",)), origin=origin, destination="OMDB" if kind == "partner" else dest,
+            shc=HANDLING.get(kind, ("GEN",)), origin=origin, destination="EDDF" if kind == "partner" else dest,
             dg="rli" if kind == "battery" else None, pieces=1 if kind in ("physical", "heavy") else 15,
             verified=([[110, 80, 55]] if kind == "physical" else [[440, 220, 180]] if kind == "heavy" else None),
             packaging="sealed" if kind == "sealed" else "repackable")
@@ -152,6 +169,15 @@ def route_report(app, con, case):
     diagnostics = {}
     auto = app.automatic_cargo(con, mission, code, room=room, now=NOW, eligible=items, diagnostics=diagnostics)
     automatic = build(auto)
+    unselected = {}
+    for item in items:
+        if item not in auto:
+            try:
+                build([*auto, item], preliminary=True)
+            except ValueError as exc:
+                unselected[item["awb"]] = dict(code=getattr(exc, "reason", "release_validation"), detail=str(exc))
+            else:
+                unselected[item["awb"]] = dict(code="not_selected", detail="Fits with final selection in a separate manual trial.")
     summary = {}
     for name, sheet in (("manual", final), ("automatic", automatic)):
         envelopes = sheet["uld_position_limits"]
@@ -164,14 +190,16 @@ def route_report(app, con, case):
                              volume.effective_capacity_m3(app.FLEET[code]),
                              occupied=len(pos), main=sum(p["pos"] in sheet["deck"]["main"] for p in pos),
                              lower=sum(p["pos"] in sheet["deck"]["lower"] for p in pos),
+                             deck_positions={name: len(sheet["deck"][name]) for name in ("main", "lower")},
                              position_limits_ok=all(p["loaded_weight_lbs"] <= p["gross_limit_lbs"]
                                  and p["volume_m3"] <= p["volume_limit_m3"]
                                  and p["uld"] in envelopes[p["pos"]]["equipment"] for p in pos),
                              checks=checks, notoc=sheet["dg"], positions=pos,
                              sharing=uld_load.consolidation_space(sheet, room, volume.effective_capacity_m3(app.FLEET[code])))
-    return dict(aircraft=code, available={item["awb"]: uld_load.consolidation_status(item) for item in items},
-                manual_rejections=rejected, automatic_rejected=[item["awb"] for item in items if item not in auto],
-                automatic_rejection_reasons=diagnostics, preliminary_matches_final=True, **summary)
+    return dict(aircraft=code, available={item["awb"]: dict(commodity=item["commodity"], final=item["destination"],
+                         **uld_load.consolidation_status(item)) for item in items}, manual_rejections=rejected,
+                automatic_rejection_counts=diagnostics, unselected_fit_against_final=unselected,
+                preliminary_matches_final=True, **summary)
 
 
 def main():
