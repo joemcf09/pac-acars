@@ -395,6 +395,7 @@ EXTERNAL_MUTATIONS = frozenset({
     ("POST", "/api/staff/mail/diagnose"),
 })
 PRIVILEGED_OPERATIONS = frozenset({
+    ("POST", "/api/staff/cargo-demand/warehouse-pressure/preview"),
     ("POST", "/api/staff/fleet-types/artwork/preview"),
     ("POST", "/api/staff/fuel/preview"),
     ("POST", "/api/staff/hoppie/preview"),

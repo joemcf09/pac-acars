@@ -257,6 +257,7 @@ POST cargo-demand/management
 POST cargo-demand
 GET cargo-demand/preview
 POST cargo-demand/preview
+POST cargo-demand/warehouse-pressure/preview
 GET cargo-demand/performance
 GET cargo-demand/integrity
 GET cargo-demand/integrity/classification

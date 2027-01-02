@@ -239,6 +239,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     demand_routes = {(method, "/api/staff/cargo-demand" + suffix) for method, suffix in (
         ("GET", ""), ("POST", ""), ("GET", "/management"), ("GET", "/status"), ("POST", "/management"),
         ("GET", "/airport/<code>"), ("GET", "/preview"), ("POST", "/preview"), ("GET", "/performance"),
+        ("POST", "/warehouse-pressure/preview"),
         ("GET", "/recommendations"), ("GET", "/recommendations/forecast"))}
     assert demand_routes <= staff_routes
     assert all(observer_access.observer_read_allowed(rule, method) == (method == "GET") for method, rule in demand_routes)

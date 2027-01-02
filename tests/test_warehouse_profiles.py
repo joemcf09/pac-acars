@@ -146,6 +146,33 @@ def test_profile_does_not_change_transfer_or_departure_pressure():
     assert transfer_pressure("PANC", {"PANC": (1, 25_000)}, live) == pytest.approx((.55, 40, .82))
 
 
+def test_profile_ceiling_keeps_proportional_ordinary_and_strategic_admission(stock_fixture):
+    import cargo_admission
+
+    app = stock_fixture
+    app.save_json(app.SETTINGS_PATH, app.settings() | {pressure.SETTING: True})
+    stock(app, 1, now=NOW-100, origin="VHHH", destination="RKSI", weight_lbs=23_000)
+    with closing(app.db()) as con, con:
+        settings = app.settings()
+        prior = app.cargo_management.current(con, settings, app.cargo_orders.policy(settings))[0]
+        assignments = pressure.empty_profiles() | {"airports": {"VHHH": "custom-room"},
+            "custom": {"custom-room": {"name": "110 total", "curve": [[0, 1], [100, .75], [110, 0]]}}}
+        proposed = app.cargo_management.proposed(prior, {pressure.PROFILES: assignments}, app.AIRPORTS)
+        app.cargo_management.persist(con, "PAC0001", prior, proposed, "save", "Shared ceiling fixture")
+    with patch.object(app.time, "time", return_value=NOW):
+        outcome = cargo_admission.stock(app)
+    report = outcome["proportional_allowances"]["VHHH"]
+    ordinary, strategic = report["ordinary_requirement_lbs"], report["strategic_requirement_lbs"]
+    assert ordinary > 0 and strategic > 0
+    room = report["capacity_lbs"]
+    assert room == 2_300 and ordinary+strategic > room
+    assert (report["ordinary_initial_lbs"], report["strategic_initial_lbs"]) == cargo_admission.proportional(
+        ordinary, strategic, room)
+    assert report["ordinary_admitted_lbs"] + report["strategic_admitted_lbs"] <= room
+    with closing(app.db()) as con:
+        assert 23_000 <= app.warehouses.admission_inventory(con, "VHHH")["VHHH"][1] <= 25_300
+
+
 def test_lower_ceiling_revalidates_interrupted_worker_and_preserves_admissions(stock_fixture, monkeypatch):
     import cargo_admission
 

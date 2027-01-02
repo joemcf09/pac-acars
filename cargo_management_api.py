@@ -686,7 +686,7 @@ def register(app, context):
                         GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
                     warehouse = warehouses.station_capacity(origin, config, physical, occupied, unified=True)
                     capacity = warehouse["capacity_lbs"]
-                    ceiling = warehouse.get("soft_admission_lbs", warehouse["admission_lbs"])
+                    ceiling = warehouses.native_ceiling(origin, config, curve)
                     factor = warehouse.get("warehouse_pressure_factor")
                     projected = physical + enroute + sum(inbound.get(key, 0) for key in ("human_committed_lbs", "otto_committed_lbs"))
                     headroom = max(0, ceiling - occupied)
@@ -698,9 +698,11 @@ def register(app, context):
                         admitted = record["generated_lbs"]
                         remaining = max(0, min(daily-admitted, record["target_lbs"]-ready[destination]-committed[destination]))
                         after_pressure = daily * (1 if factor is None else factor)
-                        admissible = min(remaining, max(0, after_pressure-admitted), headroom)
+                        after_daily_credit = min(remaining, max(0, after_pressure-admitted))
+                        admissible = min(after_daily_credit, headroom)
                         allowance = dict(before_pressure_lbs=daily, after_pressure_lbs=after_pressure, admitted_lbs=admitted,
-                            remaining_lbs=remaining, admissible_lbs=admissible, withheld_lbs=remaining-admissible)
+                            remaining_lbs=remaining, admissible_lbs=admissible,
+                            pressure_withheld_lbs=remaining-after_daily_credit, headroom_withheld_lbs=after_daily_credit-admissible)
                     return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record, proposed=proposed,
                         available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
                         admission_headroom_lbs=headroom, warehouse=warehouse, allowance=allowance)), 200, PRIVATE

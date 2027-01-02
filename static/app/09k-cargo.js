@@ -65,7 +65,8 @@ async function staffCargoStock() {
           cargoLb(Math.round(region.eligible_existing_lbs_day)),
           cargoLb(Math.round(Math.max(0, region.supplemental_lbs_day - (source.remaining_lbs[code] || 0)))),
           cargoLb(Math.round(Math.max(0, source.remaining_lbs[code] || 0))),
-          cargoLb(Math.round(region.queue_and_transfer_lbs_day)), cargoLb(source.origin_headroom_lbs)]));
+          cargoLb(Math.round(region.origin_pressure_lbs_day || 0)), cargoLb(Math.round(region.transfer_pressure_lbs_day || 0)),
+          cargoLb(Math.round(region.queue_pressure_lbs_day || 0)), cargoLb(source.origin_headroom_lbs)]));
       const stamp = value => esc(cargoClock(value));
       const heartbeatAge = data.worker.heartbeat_age_seconds;
       const stockCheck = data.worker.stocking || {};
@@ -109,7 +110,7 @@ async function staffCargoStock() {
         ${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
         ${strategicRows.length ? `<details><summary>Strategic allowances at last stock</summary>${cargoTable([
           "Source", "Final region", "Allocated per day", "Credited stock", "Admitted today", "Supplement remaining",
-          "Queue and transfer pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;
+          "Origin pressure", "Transfer pressure", "Queue pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
     } finally { stockHealthPending = false; }
@@ -187,9 +188,12 @@ async function staffCargoStock() {
         && (changedShare || strategyFields.some(key => JSON.stringify(previous[key]) !== JSON.stringify(proposed[key])));
     }).map(([code]) => code);
     if (changedSources.length && !window.confirm(`Apply strategic export changes for ${changedSources.join(", ")}?`)) return;
-    const edits = {fields:draft.fields, participation:draft.participation, overrides:draft.overrides};
-    if (snapshot.warehouse_experiment?.available && draft.warehouse_pressure) edits.warehouse_pressure = draft.warehouse_pressure;
-    if (draft.warehouse_pressure_profiles) edits.warehouse_pressure_profiles = draft.warehouse_pressure_profiles;
+    const edits = {};
+    for (const key of ["fields", "participation", "overrides", "warehouse_pressure_profiles"])
+      if (JSON.stringify(draft[key]) !== JSON.stringify(saved[key])) edits[key] = draft[key];
+    if (snapshot.warehouse_experiment?.available && draft.warehouse_pressure
+        && JSON.stringify(draft.warehouse_pressure) !== JSON.stringify(saved.warehouse_pressure))
+      edits.warehouse_pressure = draft.warehouse_pressure;
     save({action:"save", confirmed:removing, edits});
   });
   root.querySelector("[data-cargo-discard]")?.addEventListener("click", () => {
@@ -672,7 +676,8 @@ async function staffCargoStock() {
               <p>${cargoLb(roll.target_lbs)} ordinary daily target · ${cargoLb(view.allowance.before_pressure_lbs)} daily allowance before pressure
                 · ${cargoLb(view.allowance.after_pressure_lbs)} after pressure · ${cargoLb(view.allowance.admitted_lbs)} admitted today</p>
               <p>${cargoLb(view.allowance.remaining_lbs)} remaining before pressure · ${cargoLb(view.allowance.admissible_lbs)} estimated remaining for admission
-                · ${cargoLb(view.allowance.withheld_lbs)} constrained by warehouse pressure or headroom</p>
+                · ${cargoLb(view.allowance.pressure_withheld_lbs)} suppressed by pressure
+                · ${cargoLb(view.allowance.headroom_withheld_lbs)} limited by headroom</p>
               ${diagnostics.warehouse_pressure_factor == null ? "" : `<p>Last stocked at ${pressurePct(100 * diagnostics.warehouse_pressure_factor)} warehouse factor · ${cargoLb(diagnostics.effective_admission_remaining_lbs)} admissible · ${cargoLb(diagnostics.warehouse_withheld_lbs)} constrained then</p>`}
               <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>
               <p>${factors.join(" · ")}${view.proposed && view.proposed.target_lbs !== roll.target_lbs ? ` · Draft target ${cargoLb(view.proposed.target_lbs)}` : ""}</p>
