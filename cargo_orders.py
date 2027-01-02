@@ -392,9 +392,12 @@ def rollover_candidates(con, now, *, intermediate_only=False, shipment_ids=None)
     rows = con.execute("""WITH waiting AS (
         SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
             s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,s.status,
-            (SELECT m.details FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
-                ORDER BY m.event_time,m.id LIMIT 1) AS receipt
-        FROM cargo_shipments s WHERE s.booking_key LIKE 'ORDER:%'
+            receipt.details AS receipt
+        FROM cargo_shipments s
+        LEFT JOIN cargo_movements receipt ON receipt.id=(
+            SELECT m.id FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
+            ORDER BY m.event_time,m.id LIMIT 1)
+        WHERE s.booking_key LIKE 'ORDER:%'
         AND (s.status='AT_STATION' OR (s.status='HELD_AT_STATION'
          AND CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.unified_persistent_cargo')=1 END))
         AND s.reserved_booking_key IS NULL """ + clause + """

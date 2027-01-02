@@ -85,7 +85,7 @@ def group_matches(group, awbs, arrived, unload):
     for awb in awbs:
         item, sources = arrived[awb]
         routing = item.get("routing") or {}
-        if (any(source[-1] is not None for source in sources) or item.get("truck")
+        if (any(source.reason is not None for source in sources) or item.get("truck")
                 or routing.get("route_compatible") is False
                 or (routing.get("unload_station") or unload) != unload
                 or mixed and recorded_onward(item, item.get("current_station")) != unload

@@ -6600,7 +6600,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             continue
         if not cargo_network.automatic_progress(item, origin, unload):
             continue
-        if source_problem(item) or not uld_load.open_space_allows(item, packing):
+        if source_problem(item) or not uld_load.open_space_allows(item, packing, allocation):
             continue
         units = item["data"]["unit_details"]
         if not buildup and (len(units) > packing["positions"] or any(

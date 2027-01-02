@@ -6,6 +6,7 @@ from functools import lru_cache
 import json
 import math
 from pathlib import Path
+from typing import NamedTuple
 
 import cargo_manifest
 import uld_compatibility
@@ -424,7 +425,7 @@ def _sharing_group(item, across_awbs, commercial_unload=None, conditional=None):
     return (*group, "packaged_food") if packaged_food(item["data"]) else group
 
 
-def open_space_allows(item, packing):
+def open_space_allows(item, packing, allocation=None):
     """Rule out an AWB only when every deterministic trial would fail."""
     if item.get("commercial_uld"):
         # Adding the missing member can make a complete intact unit available.
@@ -436,12 +437,17 @@ def open_space_allows(item, packing):
     cube = (data.get("awb_doc") or {}).get("vol_m3")
     if not cube:
         return False
-    sources = data["unit_details"]
-    weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
-    groups_needed = [
-        (shared_key(item, source, packing["across_awbs"], packing.get("unload")), weight, unit_cube, source["pieces"])
-        for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True)
-    ]
+    unload = packing.get("unload")
+    if allocation is not None:
+        groups_needed = [(unit.group, unit.weight, unit.cube, unit.source["pieces"])
+                         for unit in allocation.units(item, unload)]
+    else:
+        sources = data["unit_details"]
+        weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
+        groups_needed = [
+            (shared_key(item, source, packing["across_awbs"], unload), weight, unit_cube, source["pieces"])
+            for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True)
+        ]
 
     def could_fit(spaces, weight, cube, pieces):
         if any(weight <= net and (volume is None or cube <= volume) for net, volume in spaces):
@@ -624,6 +630,10 @@ def consolidation_space(manifest, room_lbs, cube_limit):
                 compatible_m3=cargo_manifest.pounds(min(cube_left, shareable_cube)))
 
 
+class TrialOverPayload(Exception):
+    """An alternate cannot beat an already packed overweight layout."""
+
+
 class AllocationTrials:
     """Keep deterministic packing prefixes for one automatic allocation request.
 
@@ -637,7 +647,7 @@ class AllocationTrials:
         self.empty_sheet = None
         self.layout = None
         self.pending = {}
-        self.candidate = None
+        self.checked_sources = None
         self.validated = set()
         self.checked_item = None
         self.checked_problem = None
@@ -650,36 +660,39 @@ class AllocationTrials:
         if self.checked_item is not item:
             self.checked_item = item
             self.checked_problem = cargo_manifest.problem(item)
+            self.checked_sources = None
         return self.checked_problem
 
     def begin(self):
         self.pending.clear()
-        self.candidate = None
 
     def accept(self, item):
         self.validated.add(id(item))
         self.prefixes.update(self.pending)
-        if self.candidate is not None:
-            self.sources[id(item)] = self.candidate
+        if self.checked_item is item and self.checked_sources is not None:
+            unload, units = self.checked_sources
+            self.sources[id(item), unload] = units
 
-    def prepare(self, aircraft, items):
+    def units(self, item, unload):
+        key = id(item), unload
+        units = self.sources.get(key)
+        if units is None:
+            if self.checked_item is item:
+                if self.checked_sources is None or self.checked_sources[0] != unload:
+                    self.checked_sources = unload, prepare_sources(item, True, sharing=(True, unload))
+                return self.checked_sources[1]
+            units = self.sources[key] = prepare_sources(item, True, sharing=(True, unload))
+        return units
+
+    def prepare(self, aircraft, items, unload):
         if self.layout is None:
             positions = snapshot(aircraft)
             self.layout = positions, compartment_limits(aircraft, positions)
-        prepared = []
-        for item in items:
-            identity = id(item)
-            sources = self.sources.get(identity)
-            if sources is None:
-                sources = prepare_sources(item, True)
-                if item is not items[-1]:
-                    self.sources[identity] = sources
-            prepared.append((item, sources))
-        self.candidate = prepared[-1][1]
+        prepared = [(item, self.units(item, unload)) for item in items]
         limits, compartments = self.layout
         return limits, compartments, prepared
 
-    def pack(self, key, create, dispatch, prepared):
+    def pack(self, key, create, dispatch, prepared, payload_limit=None):
         from dispatch import PackingError
 
         # The last AWB is tentative. Any prefix work done to catch a strategy
@@ -700,9 +713,17 @@ class AllocationTrials:
                 self.prefixes[key] = accepted, prefix, (str(error), error.awb, error.reason)
                 return prefix, error
         self.prefixes[key] = accepted, prefix, None
+        item, sources = prepared[-1]
+        tare_room = None
+        if payload_limit is not None and all(unit.reason != "sealed" for unit in sources):
+            # Split pieces preserve their unit weight. Round each term down
+            # and the payload limit up for a conservative whole-pound bound.
+            tare_room = math.ceil(payload_limit) - math.floor(prefix.payload) - sum(int(unit.weight) for unit in sources)
+            if tare_room < 0:
+                raise TrialOverPayload
         trial = prefix.fork(dispatch)
         try:
-            trial.add(*prepared[-1])
+            trial.add(item, sources, tare_room=tare_room)
         except PackingError as error:
             self.pending[key] = len(prepared), trial, (str(error), error.awb, error.reason)
             return trial, error
@@ -718,25 +739,39 @@ def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
     selected_mode = mode.get()
     # A newly available AWB can complete an arriving ULD and change the
     # initial placement. Re-run the original paths for any such inventory.
-    if selected_mode != "combined" or any(item.get("commercial_uld") for item in items):
+    has_intact_evidence = any(item.get("commercial_uld") for item in items)
+    if selected_mode != "combined" or has_intact_evidence:
         allocation = None
+    unload = commercial_unload(dispatch, booking)
     if allocation is not None:
-        limits, compartments, prepared = allocation.prepare(dispatch["aircraft"], items)
+        limits, compartments, prepared = allocation.prepare(dispatch["aircraft"], items, unload)
     else:
         limits = snapshot(dispatch["aircraft"]) if selected_mode in ("calibrated", "combined") else None
         compartments = compartment_limits(dispatch["aircraft"], limits) if limits is not None else None
-        prepared = [(item, prepare_sources(item, limits is not None)) for item in items]
-    by_awb = {item["awb"]: (item, sources) for item, sources in prepared}
-    unload = commercial_unload(dispatch, booking)
-    intact = list(uld_transfer.arriving_groups(prepared, unload)) if selected_mode == "combined" else []
+        sharing = ((selected_mode in ("consolidated", "combined"), unload)
+                   if selected_mode in ("intra", "consolidated", "combined") else None)
+        prepared = [(item, prepare_sources(item, limits is not None, sharing=sharing)) for item in items]
+    intact = list(uld_transfer.arriving_groups(prepared, unload)) if selected_mode == "combined" and has_intact_evidence else []
+    by_awb = {item["awb"]: (item, sources) for item, sources in prepared} if intact else None
+    room = booking.get("cargo_room_lbs")
+    gross_limited = packing_state is not None and room is not None and not booking.get("offload_units")
+    skipped_over_payload = False
 
-    def attempt(prefer_destinations, strategy, narrow_positions=False, preserve=True):
+    def attempt(prefer_destinations, strategy, narrow_positions=False, preserve=True, previous=None):
+        nonlocal skipped_over_payload
+
         def create():
             return Buildup(dict(dispatch, positions=[], dg=list(dispatch["dg"])), booking, unit_id,
                            prefer_destinations, strategy, selected_mode, limits, compartments, narrow_positions)
 
         if allocation is not None:
-            trial, error = allocation.pack((prefer_destinations, strategy, narrow_positions), create, dispatch, prepared)
+            payload_limit = room if gross_limited and previous is not None and not previous.within_payload(room) else None
+            try:
+                trial, error = allocation.pack((prefer_destinations, strategy, narrow_positions), create, dispatch,
+                                               prepared, payload_limit)
+            except TrialOverPayload as error:
+                skipped_over_payload = True
+                return None, error
             if error is None:
                 completed.append(trial)
             return trial, error
@@ -759,29 +794,29 @@ def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
     strategy = packing_strategy.get() if selected_mode in ("combined", "consolidated", "intra") else "first_fit"
     destination_first = destination_preference.get()
     preferred, error = attempt(destination_first, "partial" if strategy == "best_fit" else strategy)
-    room = booking.get("cargo_room_lbs")
     # Preserve stable assignments when consolidation passes without fragmentation.
     # A competing layout may only replace a complete layout if it improves the
     # position/tare tradeoff or is the only one within the payload ceiling.
     full_prefix = not preferred.free
     if strategy == "best_fit" and (error or full_prefix or preferred.used_partial_space or preferred.reordered_at is not None):
-        alternative, alternative_error = attempt(False, "best_fit")
+        alternative, alternative_error = attempt(False, "best_fit", previous=preferred if error is None else None)
         if alternative_error is None and (error or alternative.better_than(preferred, room)):
             preferred, error = alternative, None
         if full_prefix or preferred.used_partial_space or preferred.reordered_at is not None or error:
-            ordinary, ordinary_error = attempt(False, "first_fit")
+            ordinary, ordinary_error = attempt(False, "first_fit", previous=preferred if error is None else None)
             if ordinary_error is None and (error or ordinary.better_than(preferred, room)
                     or ordinary.within_payload(room) and not preferred.within_balance() and ordinary.within_balance()):
                 preferred, error = ordinary, None
     elif strategy == "first_fit" and preferred.reordered_at is not None and (error
             or len(preferred.d["positions"]) > preferred.reordered_at
             or full_prefix):
-        ordinary, ordinary_error = attempt(False, "first_fit")
+        ordinary, ordinary_error = attempt(False, "first_fit", previous=preferred if error is None else None)
         if ordinary_error is None and (error or ordinary.better_than(preferred, room)):
             preferred, error = ordinary, None
     if strategy == "best_fit" and limits and (error or full_prefix):
         if any(layout["compartment"] != "main_deck" for layout in limits.values()):
-            narrow, narrow_error = attempt(True, "partial", narrow_positions=True)
+            narrow, narrow_error = attempt(True, "partial", narrow_positions=True,
+                                           previous=preferred if error is None else None)
             if narrow_error is None and (error or narrow.better_than(preferred, room)):
                 preferred, error = narrow, None
     if intact and (error or not preferred.within_payload(room) or not preferred.within_balance()):
@@ -794,7 +829,7 @@ def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
     # The trial already chose among every applicable placement strategy. A
     # positional rebalance cannot reduce its loaded weight. Check the budget
     # before publishing or copying a prefix that the allocator cannot accept.
-    if packing_state is not None and room is not None and not booking.get("offload_units") and not preferred.within_payload(room):
+    if gross_limited and not preferred.within_payload(room):
         raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
     dispatch.update(preferred.d)
     if allocation is not None:
@@ -811,7 +846,9 @@ def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
             # A faster rejection is only safe when all three prefix layouts
             # were actually tried. An untried alternate may still open a ULD.
             packing_state["space_alternatives"] = (
-                [trial.room()["open_uld_space"] for trial in completed] if full_prefix else [None])
+                [trial.room()["open_uld_space"] for trial in completed] if full_prefix and not skipped_over_payload else [None])
+        elif skipped_over_payload:
+            packing_state["space_alternatives"] = [None]
         elif len(completed) > 1:
             packing_state["space_alternatives"] = [trial.room()["open_uld_space"] for trial in completed]
     units = {item["awb"]: [] for item in items}
@@ -826,7 +863,17 @@ def commercial_unload(dispatch, booking):
     return rotation.get("unload") or dispatch["destination"]["icao"]
 
 
-def prepare_sources(item, calibrated):
+class PreparedSource(NamedTuple):
+    source: dict
+    weight: Decimal
+    cube: Decimal
+    codes: frozenset
+    conditional: uld_compatibility.Profile | None
+    reason: str | None
+    group: tuple | None
+
+
+def prepare_sources(item, calibrated, *, sharing):
     data = item["data"]
     sources = data["unit_details"]
     cube = (data.get("awb_doc") or {}).get("vol_m3") or 0
@@ -836,13 +883,18 @@ def prepare_sources(item, calibrated):
         cube = round(data["weight_lbs"] / KG_TO_LB / shipments._goods(data.get("contents"))[3], 6)
     weights = [cargo_manifest.weight(source["weight_lbs"]) for source in sources]
     shipment = shipment_codes(item)
+    unload = sharing[1] if sharing else None
+    has_unload = (item.get("routing") or {}).get("unload_station") or unload
     result = []
     for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True):
         codes = source_codes(item, source, shipment)
         conditional = compatibility(item, source, codes) if calibrated else None
-        result.append((source, weight, unit_cube, codes or {"GEN"}, conditional,
-                       restriction(item, source, codes, conditional)))
-    return result
+        reason = restriction(item, source, codes, conditional)
+        if conditional and sharing and not has_unload and reason is None:
+            reason = "unknown_unloading"
+        group = _sharing_group(item, *sharing, conditional) if sharing and reason is None else None
+        result.append(PreparedSource(source, weight, unit_cube, frozenset(codes or {"GEN"}), conditional, reason, group))
+    return tuple(result)
 
 
 def narrow_position_order(limits):
@@ -873,7 +925,11 @@ class Buildup:
         self.destinations = {}
         self.onward_targets = {}
         self.groups = {}
-        self.by_awb = {}
+        self.position_indices = {}
+        self.allocation_indices = {}
+        self.editable = set()
+        self.payload = Decimal(0)
+        self.tare = 0
         self.space = {}
         self.main = set(dispatch["deck"]["main"])
         self.main_left = main_deck_budget(dispatch["aircraft"])
@@ -890,31 +946,42 @@ class Buildup:
         self.free = dict(self.limits)
         self.narrow_positions = narrow_position_order(self.limits) if narrow_positions else ()
         self.ids = {p["unit"] for p in dispatch["positions"] if p.get("unit") and p["unit"] != "BULK"}
-        for p in dispatch["positions"]:
+        for index, p in enumerate(dispatch["positions"]):
+            self.position_indices[p["pos"]] = index
+            self.allocation_indices[p["pos"]] = {line["awb"]: i for i, line in enumerate(p["allocations"])}
+            self.payload += cargo_manifest.weight(loaded_weight(p))
+            self.tare += p["tare_lbs"]
             self.free.pop(p["pos"], None)
             if self.main_left is not None and p["pos"] in self.main:
                 self.main_left -= loaded_weight(p)
 
     def fork(self, dispatch):
-        """Copy mutable trial fields while sharing frozen equipment limits."""
+        """Share unchanged positions and copy them when a trial edits them."""
         trial = copy(self)
-        positions = [dict(p, allocations=[dict(line) for line in p["allocations"]]) for p in self.d["positions"]]
-        trial.d = dict(dispatch, positions=positions, dg=list(self.d["dg"]),
+        trial.d = dict(dispatch, positions=list(self.d["positions"]), dg=list(self.d["dg"]),
                        uld_catalogue_version=VERSION, uld_position_limits=self.limits,
                        uld_compartment_limits=self.d["uld_compartment_limits"])
-        by_position = {p["pos"]: p for p in positions}
-        trial.groups = {key: [by_position[p["pos"]] for p in group] for key, group in self.groups.items()}
-        trial.by_awb = {}
-        for pos, position in by_position.items():
-            for line in position["allocations"]:
-                trial.by_awb.setdefault(line["awb"], {})[pos] = line
-        trial.destinations = {pos: set(values) for pos, values in self.destinations.items()}
-        trial.onward_targets = {pos: set(values) for pos, values in self.onward_targets.items()}
-        trial.holds = dict(self.holds)
-        trial.free = dict(self.free)
-        trial.space = dict(self.space)
-        trial.ids = set(self.ids)
+        trial.groups = self.groups.copy()
+        trial.position_indices = self.position_indices.copy()
+        trial.allocation_indices = self.allocation_indices.copy()
+        trial.editable = set()
+        trial.destinations = self.destinations.copy()
+        trial.onward_targets = self.onward_targets.copy()
+        trial.holds = self.holds.copy()
+        trial.free = self.free.copy()
+        trial.space = self.space.copy()
+        trial.ids = self.ids.copy()
         return trial
+
+    def _edit(self, position):
+        pos = position["pos"]
+        if pos in self.editable:
+            return position
+        position = dict(position, allocations=list(position["allocations"]))
+        self.d["positions"][self.position_indices[pos]] = position
+        self.allocation_indices[pos] = self.allocation_indices[pos].copy()
+        self.editable.add(pos)
+        return position
 
     def _hold_room(self, pos):
         return self.holds.get(self.limits[pos].get("compartment"), math.inf)
@@ -941,10 +1008,7 @@ class Buildup:
 
     def better_than(self, other, room):
         def metrics(build):
-            positions = build.d["positions"]
-            tare = sum(p["tare_lbs"] for p in positions)
-            over = not build.within_payload(room)
-            return over, len(positions), tare
+            return not build.within_payload(room), len(build.d["positions"]), build.tare
 
         over, positions, tare = metrics(self)
         other_over, other_positions, other_tare = metrics(other)
@@ -954,7 +1018,7 @@ class Buildup:
         return not over and (self.within_balance() or not other.within_balance())
 
     def within_payload(self, room):
-        return room is None or cargo_manifest.total(loaded_weight(p) for p in self.d["positions"]) <= room
+        return room is None or cargo_manifest.pounds(self.payload) <= room
 
     def within_balance(self):
         import dispatch
@@ -977,23 +1041,29 @@ class Buildup:
 
     def _existing(self, key, weight, cube, pieces, final, onward, row_length=0):
         first = best = None
-        for position in self.groups.get(key, ()):
+        for index in self.groups.get(key, ()):
+            position = self.d["positions"][index]
             spare_lbs, spare_cube = self._open_space(position)
-            count = self._piece_limit(spare_lbs, spare_cube, weight, cube, pieces)
-            if row_length and (count < pieces or position["floor_run_left_cm"] < row_length):
+            if row_length and position["floor_run_left_cm"] < row_length:
                 continue
-            if count <= 0 or (self.strategy == "first_fit" and count < pieces):
-                continue
+            if weight <= spare_lbs and (spare_cube is None or cube <= spare_cube):
+                count = pieces
+            else:
+                if row_length or pieces == 1 or self.strategy == "first_fit" or spare_lbs <= 0:
+                    continue
+                count = self._piece_limit(spare_lbs, spare_cube, weight, cube, pieces)
+                if count <= 0:
+                    continue
             candidate = (position, count)
             if self.strategy == "first_fit" and not self.prefer_destinations:
                 return candidate
             if first is None:
                 first = candidate
-            destinations = self.destinations[position["pos"]]
             priority = 0
             if self.prefer_destinations and final:
+                destinations = self.destinations[position["pos"]]
                 common = final in destinations or onward in self.onward_targets[position["pos"]]
-                priority = 0 if destinations == {final} else 1 if common else 2
+                priority = 0 if len(destinations) == 1 and final in destinations else 1 if common else 2
             tightness = 0
             if self.strategy == "best_fit":
                 # Use the larger fraction of either remaining resource first.
@@ -1002,6 +1072,8 @@ class Buildup:
             rank = (priority, -count, tightness)
             if best is None or rank < best[0]:
                 best = rank, candidate
+            if priority == 0 and count == pieces and self.strategy != "best_fit":
+                break
         if best is None:
             return None
         candidate = best[1]
@@ -1035,15 +1107,20 @@ class Buildup:
                  "insufficient_compatible_space" if self.groups.get(key) else
                  "different_unloading_point" if key and any(group[0] == key[0] and group[1] != key[1] for group in self.groups)
                  else "no_compatible_uld")
+        index = len(self.d["positions"])
         self.d["positions"].append(p)
+        self.position_indices[pos] = index
+        self.allocation_indices[pos] = {}
+        self.editable.add(pos)
         del self.free[pos]
         if key is not None:
-            self.groups.setdefault(key, []).append(p)
-            self.destinations[pos] = set()
-            self.onward_targets[pos] = set()
+            self.groups[key] = (*self.groups.get(key, ()), index)
+            self.destinations[pos] = frozenset()
+            self.onward_targets[pos] = frozenset()
         cube = limits["cube_m3"]
         self.space[pos] = (limits["gross_lbs"] - limits["tare_lbs"], None if cube is None else Decimal(str(cube)))
         self._consume(pos, p["tare_lbs"])
+        self.tare += p["tare_lbs"]
         if verified_dims:
             p["dimensioned"] = True
             p["max_piece_height_in"] = max(float(dim[2]) / 2.54 for dim in verified_dims)
@@ -1051,16 +1128,21 @@ class Buildup:
 
     def _place(self, p, item, source, weight, cube, pieces, codes):
         awb = item["awb"]
-        existing = self.by_awb.setdefault(awb, {}).get(p["pos"])
-        if existing is None:
+        indices = self.allocation_indices[p["pos"]]
+        index = indices.get(awb)
+        if index is None:
             contents = source.get("contents") or item["data"].get("contents") or "Warehouse freight"
             existing = dict(awb=awb, pieces=0, weight_lbs=0, volume_m3=0, contents=contents, shc=[])
             if source.get("indivisible"):
                 existing["indivisible"] = True
             if source.get("dg"):
                 existing["dg"] = source["dg"]
-            self.by_awb[awb][p["pos"]] = existing
+            indices[awb] = len(p["allocations"])
             p["allocations"].append(existing)
+        else:
+            existing = p["allocations"][index].copy()
+            p["allocations"][index] = existing
+        old_loaded_weight = cargo_manifest.weight(p["loaded_weight_lbs"])
         for row in (p, existing):
             row["weight_lbs"] = cargo_manifest.pounds(cargo_manifest.weight(row["weight_lbs"]) + weight)
             row["volume_m3"] = cargo_manifest.pounds(Decimal(str(row["volume_m3"])) + cube)
@@ -1071,6 +1153,7 @@ class Buildup:
         if p["warehouse_action"] == "built" and item.get("commercial_uld"):
             p["warehouse_action"] = "rebuilt"
         p["loaded_weight_lbs"] = cargo_manifest.total((p["weight_lbs"], p["tare_lbs"]))
+        self.payload += cargo_manifest.weight(p["loaded_weight_lbs"]) - old_loaded_weight
         net, volume = self.space[p["pos"]]
         self.space[p["pos"]] = (net - weight, None if volume is None else volume - cube)
         self._consume(p["pos"], weight)
@@ -1107,23 +1190,22 @@ class Buildup:
             p["dimensioned"] = True
             for line in unit["allocations"]:
                 item, sources = by_awb[line["awb"]]
-                codes = set().union(*(source[3] for source in sources))
+                codes = set().union(*(source.codes for source in sources))
                 self._place(p, item, {}, cargo_manifest.weight(line["weight_lbs"]),
                             cargo_manifest.weight(line["volume_m3"]), line["pieces"], codes)
         return True
 
-    def add(self, item, sources):
+    def add(self, item, sources, *, tare_room=None):
         from dispatch import PackingError
 
         final = item.get("destination")
         unload = (item.get("routing") or {}).get("unload_station") or self.unload
         onward = uld_transfer.recorded_onward(item, unload)
-        for source, weight, unit_cube, codes, conditional, reason in sources:
+        for source, weight, unit_cube, codes, conditional, reason, key in sources:
             pieces = source["pieces"]
             if conditional and not unload and not reason:
                 reason = "unknown_unloading"
             active = conditional if self.calibrated and reason is None else None
-            key = _sharing_group(item, self.across, self.unload, active) if self.combine and reason is None else None
             dg_entry = source.get("dg_entry")
             if dg_entry and not isinstance(dg_entry, dict):
                 raise PackingError(f"AWB {item['awb']} has invalid dangerous-goods documentation.",
@@ -1149,6 +1231,7 @@ class Buildup:
                 existing = self._existing(key, weight, unit_cube, pieces, final, onward, row_length)
                 if existing:
                     p, count = existing
+                    p = self._edit(p)
                     self.used_partial_space |= count < pieces
                 else:
                     choice = None
@@ -1200,6 +1283,10 @@ class Buildup:
                         raise PackingError(f"AWB {item['awb']} does not fit the remaining ULD position envelopes. {explanation}",
                                            item["awb"], failure)
                     pos, equipment, limits, count = choice
+                    if tare_room is not None:
+                        tare_room -= limits["tare_lbs"]
+                        if tare_room < 0:
+                            raise TrialOverPayload
                     p = self._open(pos, equipment, limits, key, source, item, reason, verified_dims)
                     if reason == "unverified_handling":
                         p["consolidation_detail"] = handling_review(item, source, codes)
@@ -1215,9 +1302,9 @@ class Buildup:
                 if row_length:
                     p["floor_run_left_cm"] -= row_length
                 if final and key is not None:
-                    self.destinations[p["pos"]].add(final)
+                    self.destinations[p["pos"]] |= {final}
                     if onward:
-                        self.onward_targets[p["pos"]].add(onward)
+                        self.onward_targets[p["pos"]] |= {onward}
                 chunk = weight if count == pieces else (weight * count / pieces).quantize(Decimal("0.000001"), rounding="ROUND_DOWN")
                 cube_part = unit_cube if count == pieces else shares(unit_cube, [Decimal(count), Decimal(pieces - count)])[0]
                 self._place(p, item, source, chunk, cube_part, count, codes)
@@ -1231,7 +1318,9 @@ class Buildup:
     def room(self):
         open_uld_space = None
         if not self.free:
-            open_uld_space = {key: [self._open_space(p) for p in positions] for key, positions in self.groups.items()}
+            positions = self.d["positions"]
+            open_uld_space = {key: [self._open_space(positions[i]) for i in group]
+                              for key, group in self.groups.items()}
         return dict(positions=len(self.free), max_unit_lbs=None, physically_available_lbs=None,
                     open_uld_space=open_uld_space, across_awbs=self.across, unload=self.unload)
 
