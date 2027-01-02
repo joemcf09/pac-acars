@@ -1,0 +1,16 @@
+=== main ===
+  speedup: on (start-up data cached briefly, browser caching for fonts and images)
+[2026-12-30 07:30:00,000] WARNING in app: Booking writer rolled back sqlite=SQLITE_BUSY
+[2026-12-30 07:30:00,000] WARNING in app: Booking writer rolled back sqlite=SQLITE_BUSY
+Benchmark window 1/3: Otto no release, 0/0 reviewed AWBs reserved
+Benchmark window 2/3: Otto released, 24/24 reviewed AWBs reserved
+Benchmark window 3/3: Otto released, 23/23 reviewed AWBs reserved
+  speedup: on (start-up data cached briefly, browser caching for fonts and images)
+
+=== candidate ===
+  speedup: on (start-up data cached briefly, browser caching for fonts and images)
+[2026-12-30 07:30:00,000] WARNING in app: Booking writer rolled back sqlite=SQLITE_BUSY
+Benchmark window 1/3: Otto no release, 0/0 reviewed AWBs reserved
+Benchmark window 2/3: Otto released, 25/25 reviewed AWBs reserved
+Benchmark window 3/3: Otto released, 22/22 reviewed AWBs reserved
+  speedup: on (start-up data cached briefly, browser caching for fonts and images)

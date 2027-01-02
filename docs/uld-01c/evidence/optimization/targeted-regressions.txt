@@ -1,0 +1,41 @@
+=== test-uld_01b2_trials ===
+...........................                                              [100%]
+27 passed in 70.46s (0:01:10)
+
+=== test-uld_01c ===
+..................................                                       [100%]
+34 passed in 2.98s
+
+=== test-uld_buildup ===
+........................                                                 [100%]
+24 passed in 0.43s
+
+=== queue-readback-regression-rerun ===
+Running 1 test files (1 at a time, then 0 on their own)
+
+  ok   test_otto_queue (30.1 s)
+
+1 of 1 test files passed. All green.
+
+=== test-uld_lifecycle ===
+.                                                                        [100%]
+1 passed in 12.39s
+
+=== test-otto_interline ===
+.                                                                        [100%]
+1 passed in 12.31s
+
+=== test-stock_performance_equivalence ===
+....                                                                     [100%]
+4 passed in 4.51s
+
+=== test-planned_admission ===
+...............                                                          [100%]
+15 passed in 36.13s
+
+=== checkpoint-regression ===
+Running 1 test files (1 at a time, then 0 on their own)
+
+  ok   test_acars_checkpoints (20.1 s)
+
+1 of 1 test files passed. All green.

@@ -1,0 +1,683 @@
+[
+  {
+    "arm": "candidate",
+    "bridge": [
+      {
+        "fixture_windows": 3,
+        "handoffs": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "intakes": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "published": 3,
+        "received": 3
+      },
+      {
+        "fixture_windows": 3,
+        "handoffs": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "intakes": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "published": 3,
+        "received": 3
+      }
+    ],
+    "commit_peak_ms": 249.041,
+    "cpu_ms": {
+      "acars_checkpoint": {
+        "n": 24,
+        "p50": 28.657954500000027,
+        "p95": 62.74589300000001,
+        "p99": 69.85054900000002
+      },
+      "acars_live": {
+        "n": 24,
+        "p50": 24.676249000000006,
+        "p95": 57.22121599999999,
+        "p99": 64.11197299999999
+      },
+      "bridge_handoff": {
+        "n": 6,
+        "p50": 8.724412999999998,
+        "p95": 10.640913000000001,
+        "p99": 10.640913000000001
+      },
+      "bridge_handoff_retry": {
+        "n": 6,
+        "p50": 6.493373999999999,
+        "p95": 14.181044999999996,
+        "p99": 14.181044999999996
+      },
+      "bridge_intake": {
+        "n": 6,
+        "p50": 20.8856055,
+        "p95": 53.908967,
+        "p99": 53.908967
+      },
+      "bridge_intake_retry": {
+        "n": 6,
+        "p50": 14.3608385,
+        "p95": 89.69550400000001,
+        "p99": 89.69550400000001
+      },
+      "human_auto": {
+        "n": 120,
+        "p50": 1004.5908040000002,
+        "p95": 1623.2732330000001,
+        "p99": 1910.4691960000002
+      },
+      "human_booking": {
+        "n": 12,
+        "p50": 97.767719,
+        "p95": 180.67262,
+        "p99": 180.67262
+      },
+      "human_preview": {
+        "n": 240,
+        "p50": 139.76993849999997,
+        "p95": 328.28801899999996,
+        "p99": 386.05587800000006
+      },
+      "human_release": {
+        "n": 4,
+        "p50": 37.072121499999994,
+        "p95": 58.25897599999996,
+        "p99": 58.25897599999996
+      },
+      "live_position": {
+        "n": 24,
+        "p50": 23.273628000000002,
+        "p95": 40.544627,
+        "p99": 46.56745900000001
+      },
+      "otto_plan": {
+        "n": 6,
+        "p50": 941.6483404999999,
+        "p95": 1562.121767,
+        "p99": 1562.121767
+      },
+      "otto_queue": {
+        "n": 31,
+        "p50": 11.477492000000034,
+        "p95": 19.729606999999927,
+        "p99": 24.641606999999954
+      },
+      "stock": {
+        "n": 6,
+        "p50": 3036.245077,
+        "p95": 5800.972478999999,
+        "p99": 5800.972478999999
+      },
+      "stock_recovery": {
+        "n": 1,
+        "p50": 2706.3395200000004,
+        "p95": 2706.3395200000004,
+        "p99": 2706.3395200000004
+      }
+    },
+    "errors": {
+      "missing_otto_reservation": 5,
+      "otto_http_503": 5,
+      "request_assertion": 20
+    },
+    "latency_ms": {
+      "acars_checkpoint": {
+        "n": 24,
+        "p50": 3549.6754405030515,
+        "p95": 6246.858002996305,
+        "p99": 9058.371646002342
+      },
+      "acars_live": {
+        "n": 24,
+        "p50": 531.5848900027049,
+        "p95": 1646.15948300343,
+        "p99": 2024.1488750034478
+      },
+      "bridge_handoff": {
+        "n": 6,
+        "p50": 332.5585519996821,
+        "p95": 743.9908019950963,
+        "p99": 743.9908019950963
+      },
+      "bridge_handoff_retry": {
+        "n": 6,
+        "p50": 216.8381164992752,
+        "p95": 359.29106399999,
+        "p99": 359.29106399999
+      },
+      "bridge_intake": {
+        "n": 6,
+        "p50": 516.8797650003398,
+        "p95": 1412.7553930011345,
+        "p99": 1412.7553930011345
+      },
+      "bridge_intake_retry": {
+        "n": 6,
+        "p50": 433.1641890021274,
+        "p95": 1395.418863001396,
+        "p99": 1395.418863001396
+      },
+      "human_auto": {
+        "n": 120,
+        "p50": 23806.03093050013,
+        "p95": 35324.51603699883,
+        "p99": 37529.36514100293
+      },
+      "human_booking": {
+        "n": 12,
+        "p50": 6075.436585499119,
+        "p95": 12077.880267999717,
+        "p99": 12077.880267999717
+      },
+      "human_preview": {
+        "n": 240,
+        "p50": 3133.3849455004383,
+        "p95": 9304.042297000706,
+        "p99": 10262.368504998449
+      },
+      "human_release": {
+        "n": 4,
+        "p50": 443.7307629996212,
+        "p95": 662.3615930002416,
+        "p99": 662.3615930002416
+      },
+      "live_position": {
+        "n": 24,
+        "p50": 409.30018999642925,
+        "p95": 1643.067549004627,
+        "p99": 3115.001869999105
+      },
+      "otto_plan": {
+        "n": 6,
+        "p50": 13022.850191999169,
+        "p95": 25411.031760995684,
+        "p99": 25411.031760995684
+      },
+      "otto_queue": {
+        "n": 31,
+        "p50": 1604.761927999789,
+        "p95": 1722.445986000821,
+        "p99": 2165.2262510033324
+      },
+      "stock": {
+        "n": 6,
+        "p50": 30412.215721000393,
+        "p95": 41149.668287995155,
+        "p99": 41149.668287995155
+      },
+      "stock_recovery": {
+        "n": 1,
+        "p50": 2753.8259899956756,
+        "p95": 2753.8259899956756,
+        "p99": 2753.8259899956756
+      }
+    },
+    "release": [
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 13282.829495001351
+      },
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 13050.74112299917
+      },
+      {
+        "ack_to_completion_ms": 9936.911112003145,
+        "commit_ms": 146.32239299680805,
+        "issue": null,
+        "planning_ms": 8982.838715004618,
+        "queue_correlation": "97d97de03da2416bb1a08001cb0944ec",
+        "retries": 0,
+        "state": "released",
+        "submission_to_ack_ms": 100.33380499953637
+      },
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 13266.955367995251
+      },
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 13125.529201002792
+      },
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 12821.970168995904
+      }
+    ],
+    "runs": 2,
+    "sqlite_busy": [
+      {
+        "actor": "acars_checkpoint",
+        "calls": 12,
+        "code": "SQLITE_BUSY"
+      },
+      {
+        "actor": "human_booking",
+        "calls": 8,
+        "code": "SQLITE_BUSY"
+      },
+      {
+        "actor": "otto_queue",
+        "calls": 30,
+        "code": "SQLITE_BUSY"
+      },
+      {
+        "actor": "stock",
+        "calls": 1,
+        "code": "SQLITE_BUSY"
+      }
+    ],
+    "stock_writer_peak_ms": 33847.980983002344,
+    "successes": {
+      "acars_checkpoint": 12,
+      "acars_live": 24,
+      "bridge_handoff": 6,
+      "bridge_handoff_retry": 6,
+      "bridge_intake": 6,
+      "bridge_intake_retry": 6,
+      "human_auto": 120,
+      "human_booking": 4,
+      "human_preview": 240,
+      "human_release": 4,
+      "live_position": 24,
+      "otto_plan": 6,
+      "otto_queue": 1,
+      "stock": 6,
+      "stock_recovery": 1
+    },
+    "successes_per_min": {
+      "acars_checkpoint": 2.871762308854227,
+      "acars_live": 5.743524617708454,
+      "bridge_handoff": 1.4358811544271135,
+      "bridge_handoff_retry": 1.4358811544271135,
+      "bridge_intake": 1.4358811544271135,
+      "bridge_intake_retry": 1.4358811544271135,
+      "human_auto": 28.717623088542272,
+      "human_booking": 0.957254102951409,
+      "human_preview": 57.435246177084544,
+      "human_release": 0.957254102951409,
+      "live_position": 5.743524617708454,
+      "otto_plan": 1.4358811544271135,
+      "otto_queue": 0.23931352573785225,
+      "stock": 1.4358811544271135,
+      "stock_recovery": 0.23931352573785225
+    },
+    "timed_wall_s": 250.7171285660006,
+    "users": 20,
+    "windows": {
+      "reserved": 25,
+      "reviewed": 25,
+      "stock_admitted_awbs": 178,
+      "stock_completed": 6
+    },
+    "write_acquisition_peak_ms": 198.0039259942714
+  },
+  {
+    "arm": "main",
+    "bridge": [
+      {
+        "fixture_windows": 3,
+        "handoffs": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "intakes": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "published": 3,
+        "received": 3
+      },
+      {
+        "fixture_windows": 3,
+        "handoffs": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "intakes": [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "published": 3,
+        "received": 3
+      }
+    ],
+    "commit_peak_ms": 870.555,
+    "cpu_ms": {
+      "acars_checkpoint": {
+        "n": 24,
+        "p50": 35.12794949999998,
+        "p95": 64.26793300000001,
+        "p99": 67.55408099999998
+      },
+      "acars_live": {
+        "n": 24,
+        "p50": 23.422058499999995,
+        "p95": 61.184070000000034,
+        "p99": 280.910169
+      },
+      "bridge_handoff": {
+        "n": 6,
+        "p50": 9.749343,
+        "p95": 37.70083,
+        "p99": 37.70083
+      },
+      "bridge_handoff_retry": {
+        "n": 6,
+        "p50": 6.016163500000001,
+        "p95": 7.977785000000001,
+        "p99": 7.977785000000001
+      },
+      "bridge_intake": {
+        "n": 6,
+        "p50": 21.607607,
+        "p95": 32.593697999999996,
+        "p99": 32.593697999999996
+      },
+      "bridge_intake_retry": {
+        "n": 6,
+        "p50": 14.375539000000003,
+        "p95": 27.010881,
+        "p99": 27.010881
+      },
+      "human_auto": {
+        "n": 120,
+        "p50": 951.9769375000001,
+        "p95": 1379.956382,
+        "p99": 1908.7911910000003
+      },
+      "human_booking": {
+        "n": 12,
+        "p50": 89.42447650000003,
+        "p95": 228.48647299999996,
+        "p99": 228.48647299999996
+      },
+      "human_preview": {
+        "n": 240,
+        "p50": 145.88306500000004,
+        "p95": 302.6271859999998,
+        "p99": 658.7668950000001
+      },
+      "human_release": {
+        "n": 3,
+        "p50": 35.602872000000005,
+        "p95": 56.874399999999994,
+        "p99": 56.874399999999994
+      },
+      "live_position": {
+        "n": 24,
+        "p50": 22.863277500000017,
+        "p95": 64.76873300000003,
+        "p99": 90.253539
+      },
+      "otto_plan": {
+        "n": 6,
+        "p50": 946.894412,
+        "p95": 1201.4857670000001,
+        "p99": 1201.4857670000001
+      },
+      "otto_queue": {
+        "n": 29,
+        "p50": 11.485399999999979,
+        "p95": 37.68955200000001,
+        "p99": 275.4511070000001
+      },
+      "stock": {
+        "n": 6,
+        "p50": 3226.0052255,
+        "p95": 4114.216621,
+        "p99": 4114.216621
+      }
+    },
+    "errors": {
+      "missing_otto_reservation": 2,
+      "otto_http_503": 2,
+      "request_assertion": 23
+    },
+    "latency_ms": {
+      "acars_checkpoint": {
+        "n": 24,
+        "p50": 5229.118651997851,
+        "p95": 5716.097033997357,
+        "p99": 5754.683914005
+      },
+      "acars_live": {
+        "n": 24,
+        "p50": 473.7865619972581,
+        "p95": 2034.838398998545,
+        "p99": 4648.341189997154
+      },
+      "bridge_handoff": {
+        "n": 6,
+        "p50": 516.1128105028183,
+        "p95": 2845.6540160041186,
+        "p99": 2845.6540160041186
+      },
+      "bridge_handoff_retry": {
+        "n": 6,
+        "p50": 118.72482450053212,
+        "p95": 342.863480997039,
+        "p99": 342.863480997039
+      },
+      "bridge_intake": {
+        "n": 6,
+        "p50": 534.5556924985431,
+        "p95": 1860.6252829995356,
+        "p99": 1860.6252829995356
+      },
+      "bridge_intake_retry": {
+        "n": 6,
+        "p50": 517.8103590005776,
+        "p95": 987.1275659970706,
+        "p99": 987.1275659970706
+      },
+      "human_auto": {
+        "n": 120,
+        "p50": 23941.912744001456,
+        "p95": 29562.56620800559,
+        "p99": 30606.299375998788
+      },
+      "human_booking": {
+        "n": 12,
+        "p50": 6711.903623498074,
+        "p95": 7994.847888003278,
+        "p99": 7994.847888003278
+      },
+      "human_preview": {
+        "n": 240,
+        "p50": 3142.951443496713,
+        "p95": 7171.188475993404,
+        "p99": 9537.589911997202
+      },
+      "human_release": {
+        "n": 3,
+        "p50": 1821.360273999744,
+        "p95": 1873.26718300028,
+        "p99": 1873.26718300028
+      },
+      "live_position": {
+        "n": 24,
+        "p50": 659.2811405025714,
+        "p95": 1851.5138980001211,
+        "p99": 2277.550719001738
+      },
+      "otto_plan": {
+        "n": 6,
+        "p50": 17755.878340500203,
+        "p95": 27133.77257600223,
+        "p99": 27133.77257600223
+      },
+      "otto_queue": {
+        "n": 29,
+        "p50": 1594.2836169997463,
+        "p95": 2091.7186590013443,
+        "p99": 2131.2264290027088
+      },
+      "stock": {
+        "n": 6,
+        "p50": 31464.339431502594,
+        "p95": 36680.66500999703,
+        "p99": 36680.66500999703
+      }
+    },
+    "release": [
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 12986.91121199954
+      },
+      {
+        "ack_to_completion_ms": 14258.305340001243,
+        "admission_busy": 3,
+        "commit_ms": 33.19915400061291,
+        "issue": null,
+        "planning_ms": 12429.33584599814,
+        "queue_correlation": "6ecf02ddaf394876817a39f3a7a5e112",
+        "retries": 1,
+        "state": "released",
+        "submission_to_ack_ms": 7044.577243003005
+      },
+      {
+        "ack_to_completion_ms": 830.1458019996062,
+        "admission_busy": 5,
+        "commit_ms": 16.561272997932974,
+        "issue": null,
+        "planning_ms": 583.4761200021603,
+        "queue_correlation": "67543ff42fe041ed97fd891a900ca147",
+        "retries": 0,
+        "state": "released",
+        "submission_to_ack_ms": 12812.48569500167
+      },
+      {
+        "ack_to_completion_ms": 1534.890467999503,
+        "admission_busy": 5,
+        "commit_ms": 13.43227899633348,
+        "issue": null,
+        "planning_ms": 1257.8027350027696,
+        "queue_correlation": "6b1795e8e40e40958116c31611bfd2f5",
+        "retries": 0,
+        "state": "released",
+        "submission_to_ack_ms": 12435.264458996244
+      },
+      {
+        "ack_to_completion_ms": 3161.9365450023906,
+        "commit_ms": 12.452036004106048,
+        "issue": null,
+        "planning_ms": 2701.170168002136,
+        "queue_correlation": "83e6a1f081764387a49623b20aacdac3",
+        "retries": 0,
+        "state": "released",
+        "submission_to_ack_ms": 413.1519619986648
+      },
+      {
+        "admission_busy": 6,
+        "error": "Otto queue is temporarily busy. Resubmit this request.",
+        "submission_to_ack_ms": 13407.882441002585
+      }
+    ],
+    "runs": 2,
+    "sqlite_busy": [
+      {
+        "actor": "acars_checkpoint",
+        "calls": 14,
+        "code": "SQLITE_BUSY"
+      },
+      {
+        "actor": "human_booking",
+        "calls": 9,
+        "code": "SQLITE_BUSY"
+      },
+      {
+        "actor": "otto_queue",
+        "calls": 25,
+        "code": "SQLITE_BUSY"
+      }
+    ],
+    "stock_writer_peak_ms": 29637.721831000817,
+    "successes": {
+      "acars_checkpoint": 10,
+      "acars_live": 24,
+      "bridge_handoff": 6,
+      "bridge_handoff_retry": 6,
+      "bridge_intake": 6,
+      "bridge_intake_retry": 6,
+      "human_auto": 120,
+      "human_booking": 3,
+      "human_preview": 240,
+      "human_release": 3,
+      "live_position": 24,
+      "otto_plan": 6,
+      "otto_queue": 4,
+      "stock": 6
+    },
+    "successes_per_min": {
+      "acars_checkpoint": 2.832675412583166,
+      "acars_live": 6.798420990199598,
+      "bridge_handoff": 1.6996052475498995,
+      "bridge_handoff_retry": 1.6996052475498995,
+      "bridge_intake": 1.6996052475498995,
+      "bridge_intake_retry": 1.6996052475498995,
+      "human_auto": 33.99210495099799,
+      "human_booking": 0.8498026237749498,
+      "human_preview": 67.98420990199598,
+      "human_release": 0.8498026237749498,
+      "live_position": 6.798420990199598,
+      "otto_plan": 1.6996052475498995,
+      "otto_queue": 1.1330701650332664,
+      "stock": 1.6996052475498995
+    },
+    "timed_wall_s": 211.81389061899245,
+    "users": 20,
+    "windows": {
+      "reserved": 94,
+      "reviewed": 94,
+      "stock_admitted_awbs": 178,
+      "stock_completed": 6
+    },
+    "write_acquisition_peak_ms": 1352.4104860043735
+  }
+]
