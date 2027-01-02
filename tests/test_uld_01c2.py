@@ -12,7 +12,7 @@ import cargo_manifest
 import dispatch
 import native_cargo
 import uld_load
-from tools.audit_native_cargo import Case, audit, catalogue, fixture_route, inspect, item_for, tender
+from tools.audit_native_cargo import Case, NOW, audit, catalogue, fixture_route, inspect, item_for, tender
 
 
 FLEET = json.loads((Path(__file__).resolve().parents[1] / "data/fleet.json").read_text())
@@ -114,3 +114,39 @@ def test_generated_crt_and_ordinary_loads_agree_on_every_aircraft(code):
     assert preliminary["positions"] == final["positions"]
     assert preliminary["totals"] == final["totals"]
     assert sorted(s["awb"] for s in final["shipments"]) == sorted(item["awb"] for item in stock)
+
+
+@pytest.mark.parametrize("code", ["B748F", "B738F"])
+def test_recorded_volume_trials_match_authoritative_cargo_selection(code, tmp_path, monkeypatch):
+    import app
+
+    monkeypatch.setattr(app, "DB_PATH", tmp_path / "packing.sqlite")
+    route = dict(fixture_route("KCVG", "KORD", aircraft=code), unified_persistent_cargo=True)
+    cases = {case.identifier: case for case in catalogue()}
+    profiles = ("electronics", "semis", "medicines", "produce", "seafood", "general")
+    available = []
+    for number, profile in enumerate(profiles * 4):
+        data, _ = tender(cases["profile:" + profile], FLEET, route=route, seed=294 + number, weight=1100)
+        available.append(item_for(data))
+    initial = available[:1]
+    original = deepcopy(available)
+    builds = []
+    build = app.build_dispatch_with_transfers
+
+    def record(*args, **kwargs):
+        builds.append(len(args[1]))
+        return build(*args, **kwargs)
+
+    with closing(app.db()) as con:
+        monkeypatch.setattr(app, "build_dispatch_with_transfers", record)
+        trial_diagnostics = {}
+        selected = app.automatic_cargo(con, route, code, room=17000, eligible=available,
+                                        initial=initial, now=NOW, diagnostics=trial_diagnostics)
+        assert builds == [1, len(selected)]
+        full_diagnostics = {}
+        reference = app.automatic_cargo(con, route, code, room=17000, eligible=available, initial=initial,
+                                         now=NOW, diagnostics=full_diagnostics, check_manifest=lambda _: None)
+    assert selected == reference
+    assert selected[:1] == initial
+    assert trial_diagnostics == full_diagnostics
+    assert available == original

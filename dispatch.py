@@ -693,6 +693,26 @@ def copy_empty_transfer_sheet(template):
     return result
 
 
+def calibrated_transfer_deck(dispatch):
+    positions = uld_load.profile(dispatch["aircraft"])
+    main = [name for name in positions if name.startswith("M")]
+    lower = [name for name in positions if not name.startswith("M")]
+    dispatch["deck"] = dict(dispatch["deck"], main=main, lower=lower, main_count=len(main))
+    if dispatch.get("load_control"):
+        dispatch["load_control"] = dict(dispatch["load_control"], movable=[pos for pos in main if pos != "M12"])
+
+
+def transfer_trial(template, booking, selected, packing_state, allocation, net_weight):
+    """Fit detached warehouse freight without building pilot-facing paperwork."""
+    if allocation.trial_sheet is None:
+        allocation.trial_sheet = copy_empty_transfer_sheet(template)
+        calibrated_transfer_deck(allocation.trial_sheet)
+    buildup = uld_load.choose_buildup(allocation.trial_sheet, booking, selected, _unit_id, packing_state, allocation)
+    if uld_load.matches_allocation(buildup, selected, net_weight):
+        return cargo_manifest.pounds(buildup.payload)
+    return None
+
+
 def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=None):
     """Put previously manifested warehouse shipments into free positions on this flight."""
     if not shipments:
@@ -708,12 +728,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=No
     if (not retained and not d["positions"] and uses_buildup(booking)
             and any(uld_load.buildup_evidence(item) for item in shipments)):
         if uld_load.mode.get() in ("calibrated", "combined"):
-            positions = uld_load.profile(d["aircraft"])
-            main = [name for name in positions if name.startswith("M")]
-            lower = [name for name in positions if name not in main]
-            d["deck"] = dict(d["deck"], main=main, lower=lower, main_count=len(main))
-            if d.get("load_control"):
-                d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
+            calibrated_transfer_deck(d)
         buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state, allocation)
     if (buildup or retained) and technical:
         d["technical_stop"] = True

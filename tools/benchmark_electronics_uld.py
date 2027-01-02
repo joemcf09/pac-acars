@@ -1,7 +1,7 @@
 """Run the PAC-PERF ULD probes against equivalent disposable electronics stock."""
 
 import argparse
-from contextlib import closing, nullcontext
+from contextlib import closing, ExitStack, nullcontext
 from copy import deepcopy
 import gzip
 import json
@@ -90,6 +90,7 @@ def generation_probes(repeats):
 def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_load_quality=False):
     import app
     import cargo_network
+    import dispatch
     from verify_electronics_uld import NOW, ROUTES, flight
 
     results = []
@@ -98,7 +99,9 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_lo
     mission = booking["mission"]
     room = min(ROUTES["PAC7001"], app.FLEET[aircraft]["max_payload_lbs"])
     build_dispatch = app.build_dispatch_with_transfers
+    transfer_trial = getattr(dispatch, "transfer_trial", None)
     builds = 0
+    trials = 0
 
     def count_build(*args, **kwargs):
         nonlocal builds
@@ -108,6 +111,11 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_lo
     def build(selected, *, preliminary):
         return app.build_dispatch_with_transfers(dict(booking), selected, preliminary=preliminary, room_lbs=room,
                                                  captain=CAPTAIN)
+
+    def count_trial(*args, **kwargs):
+        nonlocal trials
+        trials += 1
+        return transfer_trial(*args, **kwargs)
 
     for size in sizes:
         samples = {}
@@ -124,12 +132,15 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_lo
             if report_load_quality:
                 phases += ("repacking",)
             for phase in phases:
-                wall, cpu, query_counts, attempts = [], [], [], []
+                wall, cpu, query_counts, attempts, placement_trials = [], [], [], [], []
                 statements = []
                 con.set_trace_callback(statements.append)
-                with patch.object(app, "build_dispatch_with_transfers", count_build):
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(app, "build_dispatch_with_transfers", count_build))
+                    if transfer_trial is not None:
+                        stack.enter_context(patch.object(dispatch, "transfer_trial", count_trial))
                     for _ in range(stress_repeats if size >= 1000 else repeats):
-                        builds = 0
+                        builds = trials = 0
                         statements.clear()
                         start, start_cpu = time.perf_counter(), time.process_time()
                         if phase == "automatic":
@@ -145,9 +156,11 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_lo
                         cpu.append(1000 * (time.process_time() - start_cpu))
                         query_counts.append(len(statements))
                         attempts.append(builds)
+                        placement_trials.append(trials)
                 samples[phase] = dict(wall=distribution(wall), cpu=distribution(cpu),
                                       sqlite_statement_count=max(query_counts), packing_attempts=max(attempts),
-                                      raw=dict(wall_ms=wall, cpu_ms=cpu, statements=query_counts, builds=attempts))
+                                      raw=dict(wall_ms=wall, cpu_ms=cpu, statements=query_counts, builds=attempts,
+                                               placement_trials=placement_trials))
             con.set_trace_callback(None)
             quality = {}
             if report_load_quality:
@@ -157,7 +170,7 @@ def release_probes(repeats, mixed, sizes, aircraft, stress_repeats, *, report_lo
                                                  occupied=len(load["positions"]), volume=load["usable_cube"])
             with con:
                 con.executemany("DELETE FROM cargo_shipments WHERE id=?", ((item["id"],) for item in stock))
-        results.append(dict(inventory=size, phases=samples, **quality))
+        results.append(dict(inventory=size, phases=samples, control_awbs=[item["awb"] for item in selected], **quality))
         print(f"Completed {aircraft} packing probes for {size:,} candidates", file=sys.stderr, flush=True)
     return dict(samples=results, aircraft=aircraft, room_lb=room,
                 peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
