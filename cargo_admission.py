@@ -123,9 +123,9 @@ def allocate(con, markets, routes, fleet, pilot, rules, config, cycle, payload_l
         return plan
 
     opening_strategy = strategy_for(project([], {}), requirements_only=True)
-    curve = warehouse_pressure.active_curve(config)
     reports, ordinary_budget = {}, {}
     for origin, report in opening_strategy.get("strategic_allowances", {}).items():
+        curve = warehouse_pressure.active_curve(config, origin)
         capacity = max(0, math.floor(warehouses.native_ceiling(origin, config, curve)
                                     - occupancy.get(origin, (0, 0))[1]))
         ordinary, strategic = ordinary_requirements[origin], report["eligible_requirement_lbs"]
@@ -509,12 +509,15 @@ def apply_group(con, plan, origins, strategic, batch, check):
         origin = row[0].origin
         if origin in actual:
             actual[origin] += sum(data["weight_lbs"] for data, _ in row[4])
-    curve = warehouse_pressure.active_curve(plan.config)
+    limits = {}
     for data, receipt in exports:
         check()
         origin = data["origin"]["icao"]
         weight = data["weight_lbs"]
-        if actual.get(origin, 0) + weight > warehouses.native_ceiling(origin, plan.config, curve):
+        if origin not in limits:
+            limits[origin] = warehouses.native_ceiling(origin, plan.config,
+                warehouse_pressure.active_curve(plan.config, origin))
+        if actual.get(origin, 0) + weight > limits[origin]:
             raise StalePlan("Authoritative strategic warehouse bounds changed")
         cargo_orders.receive_order(con, origin, data, receipt, plan.cycle,
                                    revised_tariff=cargo_tariffs.enabled(plan.settings), awb=next(awbs))

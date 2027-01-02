@@ -299,11 +299,11 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, sna
     inventory, templates, batch = {}, {}, []
     selected = eligible_rows(con, markets, period) if selected is None else selected
     occupied = dict(snapshot) if snapshot is not None else warehouses.admission_inventory(con) if selected else {}
-    curve = warehouse_pressure.active_curve(config)
     opening_pressure = {}
     remaining_by_origin = defaultdict(set)
     for market, _ in selected:
         remaining_by_origin[market.origin].add(market.destination)
+    curves = {origin: warehouse_pressure.active_curve(config, origin) for origin in remaining_by_origin}
     start, cpu = time.monotonic(), time.thread_time()
 
     def time_left():
@@ -344,6 +344,7 @@ def plan_batch(con, markets, routes, fleet, pilot, settings, config, now, *, sna
             old_credit = (original.get("initial_ready_lbs", 0) + original.get("initial_committed_lbs", 0)
                           if original else max(0, previous["target_lbs"]-previous["allowance_lbs"]))
             allowance = max(consumed, target - old_credit) if target != previous["target_lbs"] else previous["allowance_lbs"]
+        curve = curves[origin]
         ceiling = warehouses.native_ceiling(origin, config, curve)
         available = min(allowance - consumed, target - credited)
         station_lbs = occupied.get(origin, (0, 0))[1]
@@ -436,7 +437,7 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
     batch, queued = work if work is not None else plan_batch(con, markets, routes, fleet, pilot, settings, config, now)
     start = time.monotonic()
     occupancy, created, visited = {}, 0, 0
-    curve = warehouse_pressure.active_curve(config)
+    curves = {}
     opening_pressure = {}
     airport_allowed = cargo_orders.stock_airport_filter(con, settings, now)
     onboard = warehouses.onboard_cargo(con) if batch and snapshot is None else {}
@@ -448,10 +449,12 @@ def replenish(con, markets, routes, fleet, pilot, settings, config, now, *, work
         origin, destination = market.origin, market.destination
         key = period, origin, destination
         if origin not in occupancy:
+            curve = curves[origin] = warehouse_pressure.active_curve(config, origin)
             occupancy[origin] = (snapshot.get(origin, (0, 0)) if snapshot is not None
                                  else warehouses.admission_inventory(con, origin, onboard=onboard)[origin])[1]
             if curve:
                 opening_pressure[origin] = warehouses.native_pressure(origin, occupancy[origin], config, curve)
+        curve = curves[origin]
         ceiling = warehouses.native_ceiling(origin, config, curve)
         if airport_allowed and any(not airport_allowed(code) for reference in market.references
                                    for leg in reference["path"] for code in leg):

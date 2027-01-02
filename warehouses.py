@@ -227,9 +227,10 @@ def station_capacity(station, config, physical_lbs, admission_used_lbs, *, unifi
                 physical_lbs=physical_lbs, occupancy_pct=round(100*physical_lbs/cap, 1),
                 admission_used_lbs=admission_used_lbs, admission_pct=round(100*ceiling, 1),
                 admission_lbs=round(ceiling*cap), admission_headroom_lbs=round(max(0, ceiling*cap-admission_used_lbs)))
-    if unified and (curve := warehouse_pressure.active_curve(config)):
+    if unified and (curve := warehouse_pressure.active_curve(config, station)):
         limit = native_ceiling(station, config, curve)
         result.update(warehouse_pressure_factor=native_pressure(station, admission_used_lbs, config, curve),
+                      pressure_profile=warehouse_pressure.description(config, station),
                       soft_admission_pct=curve[-1][0], soft_admission_lbs=limit,
                       soft_admission_headroom_lbs=max(0, limit-admission_used_lbs),
                       contracted_overflow_used_lbs=max(0, admission_used_lbs-cap),

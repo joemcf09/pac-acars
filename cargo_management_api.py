@@ -51,6 +51,40 @@ def metadata(airport):
                 hub=code in cargo_orders.HUBS)
 
 
+def pressure_preview_rows(con, config, proposed, stations, occupied, now, *, daily):
+    """Estimate current ledgers in one read, using independent per-origin headroom."""
+    ledgers = {}
+    if daily:
+        for row in con.execute("""SELECT origin,allowance_lbs,generated_lbs,target_lbs,available_lbs,committed_lbs
+                FROM cargo_daily_markets WHERE period=?""", (int(now // cargo_daily.DAY),)):
+            ledgers.setdefault(row["origin"], []).append(row)
+    rows = []
+    for code in stations:
+        pounds = occupied.get(code, (0, 0))[1]
+        capacity = warehouses.capacity(code, config)
+
+        def estimate(profile):
+            curve = warehouse_pressure.active_curve(profile, code)
+            factor = warehouses.native_pressure(code, pounds, profile, curve) if curve else None
+            ceiling = warehouses.native_ceiling(code, profile, curve)
+            headroom = max(0, ceiling - pounds)
+            markets = ledgers.get(code, ())
+            remaining = sum(max(0, min(
+                row["target_lbs"] - row["available_lbs"] - row["committed_lbs"],
+                warehouse_pressure.daily_remaining(row["allowance_lbs"], row["generated_lbs"],
+                                                   1 if factor is None else factor))) for row in markets)
+            return dict(profile=warehouse_pressure.description(profile, code), factor=factor,
+                        ceiling_pct=curve[-1][0] if curve else 100 * warehouses.admission_fraction(code, profile),
+                        ceiling_lbs=ceiling, overflow_lbs=max(0, ceiling - capacity), headroom_lbs=headroom,
+                        remaining_lbs=min(headroom, remaining) if markets else None)
+
+        current, draft = estimate(config), estimate(proposed)
+        rows.append(dict(icao=code, capacity_lbs=capacity, admission_used_lbs=pounds, current=current,
+                         proposed=draft, affected=current != draft,
+                         change_lbs=draft["remaining_lbs"]-current["remaining_lbs"] if current["remaining_lbs"] is not None else None))
+    return rows
+
+
 def stock_clock(con, now, unified):
     last, prior_unified = cargo_orders._stock_clock(con)
     since = last
@@ -441,7 +475,7 @@ def register(app, context):
             if not pilot:
                 return jsonify(error="Sign in on the PAC website."), 403
             st, legacy, (config, revision, invalid) = read(con, effective=False)
-            live = warehouse_pressure.effective_config(config, st)
+            live = warehouse_pressure.effective_config(config, st, con)
             can_edit = can_manage(con, pilot)
             modes = dict(unified=cargo_orders.enabled(st), daily=cargo_daily.enabled(st),
                          ordinary=st.get(cargo_daily.ORDINARY, True), strategic=st.get(cargo_daily.STRATEGIC, True),
@@ -452,6 +486,9 @@ def register(app, context):
                            confirmation=auth.ensure_website_csrf_scope() if can_edit else None,
                            modes=modes, legacy=legacy, airports=airport_rows,
                            warehouse_mode=warehouse_mode(st, live),
+                           pressure_profiles=dict(presets=warehouse_pressure.PRESETS, groups=warehouse_pressure.GROUPS,
+                               max_custom=warehouse_pressure.MAX_PROFILES, min_points=warehouse_pressure.MIN_POINTS,
+                               max_points=warehouse_pressure.MAX_POINTS),
                            warehouse_experiment={"available": warehouse_pressure.experiment_available(st),
                                "active": bool(warehouse_pressure.active_curve(config)) and warehouse_pressure.experiment_available(st),
                                "default_curve": warehouse_pressure.DEFAULT_CURVE}, **management.metadata(),
@@ -504,7 +541,7 @@ def register(app, context):
                 if not auth.scheduling_administrator(con, pilot) and management.export_activation_changed(saved, updated):
                     return jsonify(error="A Site Administrator or CEO must approve enabling or changing an active export strategy."), 403
                 if request_data.get("confirm_capacity") is not True:
-                    live = warehouse_pressure.effective_config(updated, st)
+                    live = warehouse_pressure.effective_config(updated, st, con)
                     warnings = warehouses.capacity_reductions(con, saved, live, unified=cargo_orders.enabled(st))
                     if warnings:
                         return jsonify(error="Confirm the warehouse capacity reduction against current inventory.",
@@ -517,6 +554,62 @@ def register(app, context):
                                participation=config["participation"]), 200, PRIVATE
         except ValueError as error:
             return jsonify(error=str(error)), 400
+
+    @app.post(BASE + "/warehouse-pressure/preview")
+    def preview_warehouse_pressure():
+        try:
+            with closing(database()) as con, con:
+                con.execute("PRAGMA query_only=ON")
+                con.execute("BEGIN")
+                pilot = auth.session_pilot(con)
+                if not pilot or not can_manage(con, pilot) or not auth.same_origin_browser_request(app):
+                    return jsonify(error="Cargo demand management authority is required."), 403
+                st, _, (saved, revision, _) = read(con, effective=False)
+                data = body()
+                if data.get("revision") != revision:
+                    return jsonify(error="Cargo demand changed. Reload the saved profile before previewing."), 409
+                airports = context["AIRPORTS"]
+                draft = warehouse_pressure.clean_profiles(data.get("profiles"), airports)
+                query = data.get("airport", "")
+                page = data.get("page", 1)
+                if (not isinstance(query, str) or len(query) > 80 or type(page) is not int or not 1 <= page <= 10_000
+                        or type(data.get("affected_only", False)) is not bool):
+                    raise ValueError("Enter an airport filter and a valid preview page.")
+                known_hubs = warehouse_pressure.hub_codes(con)
+                live = dict(warehouse_pressure.effective_config(saved, st),
+                            **{warehouse_pressure.EFFECTIVE_HUBS: known_hubs})
+                proposed = dict(saved, **{warehouse_pressure.PROFILES: draft,
+                    warehouse_pressure.EFFECTIVE_CURVE: warehouse_pressure.DEFAULT_CURVE,
+                    warehouse_pressure.EFFECTIVE_HUBS: known_hubs})
+                now = time.time()
+                con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
+                routes = context["daily_stock_routes"](con, now, st, context["database_identity"](context["DB_PATH"]))
+                occupied = warehouses.admission_inventory(con)
+                stations = (context["cargo_warehouse_stations"](routes) | known_hubs | occupied.keys()
+                    | saved["overrides"].keys() | draft["airports"].keys()
+                    | saved.get(warehouse_pressure.PROFILES, {}).get("airports", {}).keys())
+                query = query.strip()
+                if query.upper() in airports:
+                    stations.add(query.upper())
+                rows = pressure_preview_rows(con, live, proposed, sorted(stations & airports.keys()), occupied, now,
+                                             daily=cargo_daily.enabled(st))
+                affected = sum(row["affected"] for row in rows)
+                query = query.casefold()
+                filtered = [row for row in rows
+                            if (not data.get("affected_only") or row["affected"])
+                            and query in " ".join(str(airports[row["icao"]].get(key) or "")
+                                                  for key in ("icao", "iata", "name", "city")).casefold()]
+                size = 25
+                pages = max(1, ceil(len(filtered) / size))
+                page = min(page, pages)
+                return jsonify(affected=affected, stations=len(rows), total=len(filtered), page=page, pages=pages,
+                    rows=filtered[(page-1)*size:page*size], active_production=warehouse_pressure.enabled(st)), 200, PRIVATE
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        except sqlite3.OperationalError as error:
+            if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_INTERRUPT:
+                raise
+            return jsonify(error="The warehouse snapshot timed out. Try the preview again."), 503
 
     @app.get(BASE + "/preview")
     @app.post(BASE + "/preview")
@@ -541,7 +634,7 @@ def register(app, context):
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 if cargo_daily.enabled(st):
                     record = cargo_daily.market_state(con, origin, destination, now)
-                    curve = warehouse_pressure.active_curve(config)
+                    curve = warehouse_pressure.active_curve(config, origin)
                     if record and not curve:
                         for key in ("warehouse_pressure_factor", "effective_admission_remaining_lbs",
                                     "warehouse_withheld_lbs"):
@@ -568,27 +661,49 @@ def register(app, context):
                             if lane is not None:
                                 record = dict(reference_lbs=lane.reference, roll=lane.roll,
                                     directional=lane.directional, seasonal=lane.seasonal, target_lbs=lane.target,
-                                    generated_lbs=0, remaining_lbs=max(0,lane.target-ready[destination]-committed[destination]),
+                                    generated_lbs=0, allowance_lbs=max(0,lane.target-ready[destination]-committed[destination]),
+                                    remaining_lbs=max(0,lane.target-ready[destination]-committed[destination]),
                                     schedules=lane.schedule, reason="Market not yet visited", completion="unvisited",
                                     diagnostics=dict(factors=lane.factors, references=lane.references, attempts=0))
                         if record:
                             roll, direction, season, factors, target = cargo_daily.target_for(draft, period, route,
                                 model.lane(origin, destination, route), record["reference_lbs"])
                             proposed = dict(roll=roll, directional=direction, seasonal=season, factors=factors, target_lbs=target)
-                    occupied = warehouses.admission_inventory(con, origin)[origin][1]
+                    onboard = warehouses.onboard_cargo(con)
+                    counted = warehouses.admission_inventory(con, origin, onboard=onboard)
+                    occupied = counted[origin][1]
+                    physical = warehouses.physical_inventory(con, conservative=counted, onboard=onboard,
+                        human_airborne=context["cargo_airborne_shipments"](con, now)).get(origin, (0, 0))[1]
+                    inbound = intelligence.known_inbound(con).get(origin, {})
+                    enroute = con.execute("""SELECT COALESCE(SUM(s.gross_weight_lbs),0) FROM otto_flights f
+                        JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
+                        WHERE f.arr=? AND f.status='Enroute' AND s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED')""",
+                        (origin,)).fetchone()[0]
                     intake = dict(con.execute("""SELECT COALESCE(json_extract(m.details,'$.generation_source'),
                             'historic_native') source, SUM(s.gross_weight_lbs) pounds
                         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
                         WHERE m.event_type='ORDER_RECEIVED' AND m.event_time>=? AND s.origin=? AND s.destination=?
                         GROUP BY source""", (int(now // 86400) * 86400, origin, destination)))
-                    capacity = warehouses.capacity(origin, config)
-                    ceiling = warehouses.native_ceiling(origin, config, curve)
-                    warehouse = dict(mode="soft" if curve else "hard", capacity_lbs=capacity, admission_used_lbs=occupied,
-                                     overflow_lbs=max(0, ceiling - capacity), generation_factor=(
-                                         warehouses.native_pressure(origin, occupied, config, curve) if curve else None))
+                    warehouse = warehouses.station_capacity(origin, config, physical, occupied, unified=True)
+                    capacity = warehouse["capacity_lbs"]
+                    ceiling = warehouse.get("soft_admission_lbs", warehouse["admission_lbs"])
+                    factor = warehouse.get("warehouse_pressure_factor")
+                    projected = physical + enroute + sum(inbound.get(key, 0) for key in ("human_committed_lbs", "otto_committed_lbs"))
+                    headroom = max(0, ceiling - occupied)
+                    warehouse.update(mode="soft" if curve else "hard", overflow_lbs=max(0, ceiling-capacity),
+                                     generation_factor=factor, projected_pct=round(100 * projected / capacity, 1))
+                    allowance = None
+                    if record:
+                        daily = record["allowance_lbs"]
+                        admitted = record["generated_lbs"]
+                        remaining = max(0, min(daily-admitted, record["target_lbs"]-ready[destination]-committed[destination]))
+                        after_pressure = daily * (1 if factor is None else factor)
+                        admissible = min(remaining, max(0, after_pressure-admitted), headroom)
+                        allowance = dict(before_pressure_lbs=daily, after_pressure_lbs=after_pressure, admitted_lbs=admitted,
+                            remaining_lbs=remaining, admissible_lbs=admissible, withheld_lbs=remaining-admissible)
                     return jsonify(revision=revision, daily=dict(origin=origin, destination=destination, market=record, proposed=proposed,
                         available_lbs=ready[destination], reserved_lbs=committed[destination], intake=intake,
-                        admission_headroom_lbs=max(0, ceiling - occupied), warehouse=warehouse)), 200, PRIVATE
+                        admission_headroom_lbs=headroom, warehouse=warehouse, allowance=allowance)), 200, PRIVATE
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
                 physical = warehouses.physical_inventory(con, conservative=occupied,

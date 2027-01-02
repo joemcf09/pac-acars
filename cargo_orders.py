@@ -631,7 +631,6 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     import schedule_planning
 
     fields = config["fields"]
-    curve = warehouse_pressure.active_curve(config)
     model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
                                      season_factor=1 + fields["season_pct"] / 100)
     result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
@@ -689,6 +688,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None,
               strategic_native=False, tender_outcomes=None):
         count, lbs = occupied.get(origin, (0, 0))
+        curve = warehouse_pressure.active_curve(config, origin)
         cap = warehouses.native_ceiling(origin, config, curve)
         organic = budget is not None
         if frequencies is None:
@@ -843,10 +843,11 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if daily_mode:
         result["strategic_allowances"] = {}
     for origin, (target, ordinary, reference) in sources.items():
+        curve = warehouse_pressure.active_curve(config, origin)
         opening = admission_plan.opening.get(origin) if admission_plan is not None else None
         opening_lbs = opening[1] if opening is not None else None
         pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1]
-                                         if opening_lbs is None else opening_lbs, config)
+                                         if opening_lbs is None else opening_lbs, config, native=True)
         budget = target - sum(credited[origin].values())
         if not daily_mode and (pressure <= 0 or budget <= 0):
             continue
