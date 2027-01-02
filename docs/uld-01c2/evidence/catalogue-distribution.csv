@@ -1,0 +1,11 @@
+arm,category,awbs,freight_lbs
+main,ordinary,309,865200
+main,conditional,22,61600
+main,dedicated,107,299600
+main,dg_or_specialized,135,376608
+main,review,106,296800
+candidate,ordinary,332,929600
+candidate,conditional,102,285600
+candidate,dedicated,81,226800
+candidate,dg_or_specialized,164,457808
+candidate,review,0,0
