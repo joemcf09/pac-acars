@@ -41,7 +41,7 @@ import accounts
 import seasons
 import warehouses
 import shipments
-import uld_compatibility
+import native_cargo
 import volume
 from sim_sources import gc_distance_nm
 
@@ -274,13 +274,9 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
         promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
         deadline = now + max(promise_seconds, transit_minutes * 60)
-        # Store prospective handling evidence after the existing admission and
-        # commercial checks have accepted the unchanged consignment.
-        evidence = uld_compatibility.catalogue_evidence(s, units) if admission and not departure and not customer else None
         data = dict(s, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
                     destination=terminal,
-                    **({uld_compatibility.EVIDENCE: evidence} if evidence else {}),
                     **({SETTING: True, "origin": route["origin"],
                         "packaging_state": "equipment" if s.get("non_commercial") else "repackable"} if admission else {}),
                     **({"customer_ref": customer["ref"]} if customer else {}),
@@ -291,6 +287,9 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"truck_from": dest} if final else {}),
                     **({"departure_cargo": departure} if departure else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
+        # These are newly built orders. Complete handling after sizing,
+        # admission and commercial paperwork, before either writer saves them.
+        native_cargo.complete(data, units, f"{seed}|{s['awb']}", authored=authored, description=route.get("cargo") or "")
         if problem := cargo_manifest.problem({"id": sid, "awb": s["awb"], "data": data}):
             raise ValueError(problem)
         if admission:
@@ -528,6 +527,9 @@ def withdraw_order(con, row, now, actor, event, event_key, details):
 
 
 def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, templates=None, stored_item=None):
+    if stored_item is not None and shipment.get("stock_fit_reference"):
+        shipment, units = native_cargo.stock_fit(shipment, units)
+        stored_item = dict(stored_item, handling=shipment.get("handling"))
     weight = shipment["weight_lbs"]
     cube = (shipment.get("awb_doc") or {}).get("vol_m3")
     fake = {"mission": empty_offer(route), "ofp": None, "flight_number": route["id"],

@@ -4,6 +4,7 @@ from decimal import Decimal
 import math
 
 from electronics_classification import VARIANTS
+import native_cargo
 
 def weight(value):
     """Interpret stored JSON/SQLite quantities as decimal pounds, without per-unit rounding."""
@@ -24,6 +25,13 @@ def handling_document(data):
     """Expose the operational handling fields from the retained AWB."""
     doc = data.get("awb_doc") or {}
     result = {name: doc[name] for name in ("temp", "handling_info") if isinstance(doc.get(name), str) and doc[name]}
+    native = native_cargo.model(data)
+    if native:
+        result.update(native=native.get("product"), provenance="PAC simulated catalogue")
+        for name in ("battery", "security", "required_uld", "review"):
+            if isinstance(native.get(name), str) and native[name]:
+                result[name] = native[name]
+        return result
     classification = data.get("electronics_classification")
     if isinstance(classification, dict) and isinstance(classification.get("variant"), str):
         if profile := VARIANTS.get(classification["variant"]):

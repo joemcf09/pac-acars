@@ -103,6 +103,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     body.innerHTML = subset.map(item => `<tr role="row"><td role="cell"><input type="checkbox" name="cargo" value="${esc(item.id)}"
       aria-label="Select AWB ${esc(item.awb)}" ${picked.has(item.id) ? "checked" : ""}></td>
       <td role="cell"><b>${esc(item.awb)}</b><small>${esc(item.commodity)}</small>
+        ${item.handling_document?.native && item.handling_document.native !== item.commodity ?
+          `<small>${esc(item.handling_document.native)}</small>` : ""}
         ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
         ${item.commercial ? `<small>${item.commercial.amount_cents == null ? "Unknown · " : esc(ottoMoney(item.commercial.amount_cents / 100, 2)) + " · "}${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
       </td><td role="cell" class="otto-shipment-weight" data-cargo-label="Weight">${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td>

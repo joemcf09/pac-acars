@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import cargo_manifest
+import native_cargo
 import uld_compatibility
 import uld_transfer
 
@@ -316,7 +317,7 @@ def restriction_reasons(item, source, codes=None, *, detailed=False, conditional
         yield "dangerous_goods"
     electronics = (source.get("electronics_classification"), data.get("electronics_classification"))
     if (any(entry is not None and (not isinstance(entry, dict) or entry.get("battery") != "none")
-            for entry in electronics)
+            for entry in electronics) and not native_cargo.battery_confirmed(data, source)
             or codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
             or codes & {"ICE", "CAO"} and not (source.get("dg_entry") or data.get("dg_entry"))):
         yield "unverified_handling"
@@ -334,7 +335,9 @@ def restriction_reasons(item, source, codes=None, *, detailed=False, conditional
             yield "special_handling"
     if packages & DEDICATED_PACKAGING or data.get("contract") or data.get("contract_id") or data.get("non_commercial"):
         yield "dedicated"
-    if data.get("temperature_review") or source.get("temperature_review"):
+    native = native_cargo.model(data)
+    if data.get("temperature_review") or source.get("temperature_review") or (
+            native and native.get("review") and codes & uld_compatibility.TEMPERATURE_CODES):
         yield "temperature_review"
     if (not conditional and not item.get("preserve_admission_envelope")
             and (uld_compatibility.EVIDENCE in data or uld_compatibility.EVIDENCE in source)):

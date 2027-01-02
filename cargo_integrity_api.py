@@ -17,6 +17,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 import auth
 import cargo_manifest
 import cargo_network
+import native_cargo
 import cargo_integrity_bulk as bulk
 import cargo_reconciliation as reconciliation
 from cargo_management_api import can_manage
@@ -63,7 +64,8 @@ def classification_rows(con, station=None):
             if len(sources) != len(raw_units) and "unverified_handling" not in reasons:
                 reasons = [*reasons, "unverified_handling"]
                 messages = [*messages, "Review the original handling-unit manifest."]
-        if not reasons:
+        native = native_cargo.model(data) if custody != "External" else None
+        if not reasons and not native:
             continue
         states = tuple(sorted({str(unit.get("packaging_state") or data.get("packaging_state") or "Unrecorded")
                                for unit in sources or ({},)}))
@@ -76,12 +78,21 @@ def classification_rows(con, station=None):
                       and bool(sources) and len(sources) == len(raw_units) and not declared
                       and set(reasons) <= {"temperature", "perishable_food"}
                       and bool(uld_compatibility.catalogue_evidence(dict(data, shc=codes), sources)))
+        if native:
+            classification = ("Native evidence review" if set(reasons) & uld_load.EVIDENCE_REASONS else
+                              "Native restricted or dedicated" if reasons else "Native fully classified")
+            evidence = "PAC simulated catalogue"
+        else:
+            classification = ("External evidence review" if custody == "External" and set(reasons) & uld_load.EVIDENCE_REASONS
+                              else "Legacy restricted" if sources else "Evidence review")
+        needs_review = not native or bool(set(reasons) & uld_load.EVIDENCE_REASONS)
         yield dict(awb=row["awb"], station=row["current_station"], commodity=row["commodity"] or "Unknown",
                    profile=str(data.get("commodity_id") or row["commodity"] or "Unknown"),
-                   version=str(data.get("commodity_version") or "Legacy"), classification="Restricted" if sources else "Evidence review",
+                   version=str(native["version"] if native else data.get("commodity_version") or "Legacy"),
+                   classification=classification,
                    codes=tuple(codes), packaging=states, custody=custody, reason_codes=tuple(reasons), reasons=tuple(messages),
                    evidence=evidence, policy_version=uld_load.HANDLING_POLICY_VERSION,
-                   correction_candidate=correction, manual_review=custody == "Station stock",
+                   correction_candidate=correction, manual_review=custody == "Station stock" and needs_review,
                    pounds=cargo_manifest.pounds(cargo_manifest.positive(row["gross_weight_lbs"]) or 0))
 
 
@@ -96,7 +107,8 @@ def classification_review(con, station):
         groups[key][1] += cargo_manifest.weight(pounds)
     return [dict(key, awbs=count, pounds=float(pounds),
                  disposition=("Candidate for a separately approved dry run" if dict(key)["correction_candidate"] else
-                              "Manual evidence review" if dict(key)["manual_review"] else "Protected custody"))
+                              "Manual evidence review" if dict(key)["manual_review"] else
+                              "Recorded native handling" if dict(key)["custody"] == "Station stock" else "Protected custody"))
             for key, (count, pounds) in sorted(groups.items(), key=lambda entry: (-entry[1][0], entry[0]))]
 
 
