@@ -209,7 +209,7 @@ if __name__ == "__main__":
                 review = choices.get_by_role("row").filter(has_text=freight[-2][2])
                 expect(review.locator(".otto-handling-codes abbr")).to_have_text(["DGR"])
                 review.get_by_text("Classification review required", exact=True).click()
-                expect(review.get_by_text("handling classification needs verification", exact=False)).to_be_visible()
+                expect(review.get_by_text("Confirm the battery configuration", exact=False)).to_be_visible()
                 review.locator("details.cargo-handling-details summary").click()
                 expect(review.get_by_text("Handsets with battery details pending", exact=True)).to_be_visible()
                 protected = choices.get_by_role("row").filter(has_text=freight[-1][2])

@@ -8,11 +8,12 @@ import math
 from pathlib import Path
 
 import cargo_manifest
+import uld_compatibility
 import uld_transfer
 
 REFERENCE = json.loads(Path(__file__).with_name("data").joinpath("uld_configurations.json").read_text())
 VERSION = REFERENCE["catalogue_version"]
-HANDLING_POLICY_VERSION = "2027.01.2"
+HANDLING_POLICY_VERSION = uld_compatibility.VERSION
 # The replay can hold calibration and consolidation independent. Dispatch has one policy.
 MODES = ("baseline", "calibrated", "intra", "consolidated", "combined")
 mode = ContextVar("warehouse_packing", default="combined")
@@ -41,7 +42,9 @@ DEDICATED_PACKAGING = frozenset(("equipment", "dedicated"))
 LOCKED_PACKAGING = SEALED_PACKAGING | DEDICATED_PACKAGING
 KNOWN_PACKAGING = LOCKED_PACKAGING | {None, "repackable"}
 KNOWN_HANDLING = ORDINARY_CODES | SPECIAL_HANDLING_CODES | DG_REVIEW_CODES
-EVIDENCE_REASONS = frozenset(("unverified_handling", "unknown_packaging", "unknown_volume", "temperature_review"))
+UNASSESSED = object()
+EVIDENCE_REASONS = frozenset(("unverified_handling", "unknown_packaging", "unknown_volume", "temperature_review",
+                              "compatibility_review"))
 CONDITIONAL_REASONS = frozenset(("temperature", "perishable_food"))
 COMPARTMENT_LABELS = {
     "main_deck": "Main deck", "lower_hold": "Lower hold", "forward_hold": "Forward lower hold",
@@ -135,6 +138,7 @@ def shares(cube, weights):
 RESTRICTIONS = {
     "sealed": "Sealed or prebuilt equipment must remain intact.",
     "dedicated": "Dedicated cargo or equipment requires its own position.",
+    "required_equipment": "This shipment requires its declared equipment in a compatible aircraft position.",
     "dangerous_goods": "Dangerous goods require separate handling and NOTOC review.",
     "special_handling": "Special-handling cargo requires its own position.",
     "unverified_handling": "The shipment’s handling classification needs verification.",
@@ -152,6 +156,7 @@ RESTRICTIONS = {
     "unknown_packaging": "Repackable PAC warehouse packaging is unverified.",
     "unknown_volume": "A measured AWB cargo volume is required.",
     "temperature_review": "Confirm the product temperature range, packaging and equipment before consolidating.",
+    "compatibility_review": "Verify the recorded sharing profile, qualification, package condition and custody.",
     "retained": "Through cargo remains intact aboard during the technical stop.",
     "intact_transfer": "The warehouse transferred this built ULD intact.",
     "packing_policy": "This loading policy assigns separate positions.",
@@ -160,6 +165,8 @@ RESTRICTIONS = {
     "weight_full": "The position has reached its gross weight limit.",
     "aircraft_weight": "The aircraft, deck or compartment has reached its weight limit.",
     "aircraft_volume": "The aircraft has reached its usable cargo volume limit.",
+    "footprint_full": "No verified upright package footprint remains in the available floor row.",
+    "unknown_unloading": "Confirm a common commercial unloading point before sharing this position.",
 }
 
 
@@ -171,6 +178,13 @@ def handling_code_set(raw):
     return set(raw)
 
 
+@lru_cache(maxsize=1)
+def generated_handling_instructions():
+    import shipments
+
+    return {instruction: code for code, instruction in shipments.HANDLING.items()}
+
+
 def shipment_codes(item):
     data = item["data"]
     handling = item.get("handling")
@@ -179,7 +193,14 @@ def shipment_codes(item):
             handling = json.loads(handling)
         except ValueError:
             handling = ["UNVERIFIED"]
-    return handling_code_set(data.get("shc")) | handling_code_set(data.get("handling")) | handling_code_set(handling)
+    codes = handling_code_set(data.get("shc"))
+    recorded = handling_code_set(data.get("handling")) | handling_code_set(handling)
+    if recorded - KNOWN_HANDLING and not item.get("preserve_admission_envelope") and native_warehouse_order(item):
+        # Native AWBs store both SHCs and their generated handling sentences.
+        # Recognize exact duplicates, and retain inconsistent instructions for review.
+        instructions = generated_handling_instructions()
+        recorded = {instructions[value] if instructions.get(value) in codes else value for value in recorded}
+    return codes | recorded
 
 
 def source_codes(item, source, shipment=None):
@@ -236,11 +257,31 @@ def partner_handoff_repackable(item, packages):
             and "repackable" in packages and not packages & LOCKED_PACKAGING)
 
 
-def restriction(item, source, codes=None):
-    return next(restriction_reasons(item, source, codes), None)
+def compatibility(item, source, codes):
+    data = item["data"]
+    if uld_compatibility.EVIDENCE not in data and uld_compatibility.EVIDENCE not in source:
+        return None
+    if (item.get("preserve_admission_envelope") or not native_warehouse_order(item)
+            or item.get("status") not in ("AT_STATION", "HELD_AT_STATION") or item.get("reserved_booking_key")
+            or item.get("security_status") not in uld_compatibility.SCREENED
+            or data.get("customer_ref")
+            or data.get("packaging_state") != "repackable"
+            or source.get("packaging_state") not in (None, "repackable")):
+        return None
+    return uld_compatibility.assess(data, source, codes, item["security_status"])
 
 
-def restriction_reasons(item, source, codes=None, *, detailed=False):
+def restriction(item, source, codes=None, conditional=UNASSESSED):
+    return next(restriction_reasons(item, source, codes, conditional=conditional), None)
+
+
+def declared_equipment(data, source):
+    unit = source.get("uld")
+    return source.get("required_uld") or data.get("required_uld") or (
+        unit if unit in uld_compatibility.ACTIVE_EQUIPMENT else None)
+
+
+def restriction_reasons(item, source, codes=None, *, detailed=False, conditional=UNASSESSED):
     """Evaluate in equipment-handling order, with optional independent diagnostics."""
     data = item["data"]
     packages = {state if state is None or isinstance(state, str) else "unverified"
@@ -251,6 +292,8 @@ def restriction_reasons(item, source, codes=None, *, detailed=False):
         codes = source_codes(item, source)
     if packages & SEALED_PACKAGING:
         yield "sealed"
+    if declared_equipment(data, source) and not item.get("preserve_admission_envelope"):
+        yield "required_equipment"
     if (booking_key.startswith(("INTERLINE:", "ACMI:")) or data.get("interline") or data.get("acmi")
             or ((item.get("onward_partner") or routing.get("partner") or routing.get("classification") == "partner")
                 and not partner_handoff_repackable(item, packages))):
@@ -264,7 +307,11 @@ def restriction_reasons(item, source, codes=None, *, detailed=False):
             or codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
             or codes & {"ICE", "CAO"} and not (source.get("dg_entry") or data.get("dg_entry"))):
         yield "unverified_handling"
+    if conditional is UNASSESSED:
+        conditional = compatibility(item, source, codes)
     special = codes & SPECIAL_HANDLING_CODES
+    if conditional:
+        special -= conditional.cleared
     if special == {"EAT"} and packaged_food(data):
         special = None
     if special:
@@ -276,7 +323,10 @@ def restriction_reasons(item, source, codes=None, *, detailed=False):
         yield "dedicated"
     if data.get("temperature_review") or source.get("temperature_review"):
         yield "temperature_review"
-    if source.get("verified_piece_dimensions_cm"):
+    if (not conditional and not item.get("preserve_admission_envelope")
+            and (uld_compatibility.EVIDENCE in data or uld_compatibility.EVIDENCE in source)):
+        yield "compatibility_review"
+    if source.get("verified_piece_dimensions_cm") and not (conditional and conditional.footprint):
         yield "dimensions"
     if source.get("indivisible") or data.get("indivisible"):
         yield "indivisible"
@@ -295,33 +345,70 @@ def consolidation_status(item):
     return dict(selection_handling(item)["consolidation"], policy_version=HANDLING_POLICY_VERSION)
 
 
+def handling_review(item, source, codes):
+    data = item["data"]
+    if codes - KNOWN_HANDLING:
+        return "Verify unrecognized handling markings: " + ", ".join(sorted(codes - KNOWN_HANDLING)) + "."
+    if codes & {"ELI", "ELM"} or any(
+            evidence is not None and (not isinstance(evidence, dict) or evidence.get("battery") != "none")
+            for evidence in (source.get("electronics_classification"), data.get("electronics_classification"))):
+        return "Confirm the battery configuration and resolve any conflicting unit and AWB declarations."
+    if codes & {"ICE", "CAO"}:
+        return "Confirm the declared refrigerant or cargo-aircraft-only restriction against the NOTOC."
+    if data.get("temperature_review") or source.get("temperature_review"):
+        return RESTRICTIONS["temperature_review"]
+    if "DGR" in codes:
+        return "Verify the unresolved dangerous-goods marking against the original shipment declaration."
+    return RESTRICTIONS["unverified_handling"]
+
+
 def selection_handling(item, *, assess=True):
     shipment = shipment_codes(item)
     entries = [(source, source_codes(item, source, shipment)) for source in item["data"]["unit_details"]]
     codes = sorted(set().union(*(codes for _, codes in entries)))
     if not assess:
         return dict(shc=codes, consolidation=None)
-    groups = [tuple(restriction_reasons(item, source, codes, detailed=True)) for source, codes in entries]
+    profiles = [compatibility(item, source, codes) for source, codes in entries]
+    groups = [tuple(restriction_reasons(item, source, codes, detailed=True, conditional=profile))
+              for (source, codes), profile in zip(entries, profiles, strict=True)]
     reasons = list(dict.fromkeys(reason for group in groups for reason in group))
     eligible = bool(groups) and not all(groups)
-    compatible_with = "Shelf-stable packaged food for the same unloading point." if eligible and packaged_food(item["data"]) else None
+    sharing = sorted({uld_compatibility.describe(profile.group) for blockers, profile in zip(groups, profiles, strict=True)
+                      if not blockers and profile})
+    compatible_with = ("Matching " + " / ".join(sharing) + " at the same unloading point."
+                       if sharing else "Shelf-stable packaged food for the same unloading point."
+                       if eligible and packaged_food(item["data"]) else None)
     kinds = list(dict.fromkeys("review" if reason in EVIDENCE_REASONS else
                               "conditional" if reason in CONDITIONAL_REASONS else "dedicated" for reason in reasons))
+    messages = list(dict.fromkeys(handling_review(item, source, codes)
+                                  for (source, codes), blockers in zip(entries, groups, strict=True)
+                                  if "unverified_handling" in blockers))
+    details = [message for reason in reasons for message in (
+        messages if reason == "unverified_handling" and messages else (RESTRICTIONS[reason],))]
     return dict(shc=codes, consolidation=dict(eligible=eligible, partial=bool(reasons) and eligible,
                                                compatible_with=compatible_with, restriction_kinds=kinds,
                                                **({"classification_review": True} if "unverified_handling" in reasons else {}),
-                                               reason_codes=reasons, reasons=[RESTRICTIONS[reason] for reason in reasons]))
+                                               reason_codes=reasons, reasons=details))
 
 
 def shared_key(item, source, across_awbs, unload=None):
-    return None if restriction(item, source) else _sharing_group(item, across_awbs, unload)
+    codes = source_codes(item, source)
+    conditional = compatibility(item, source, codes) if mode.get() == "combined" else None
+    if conditional and not ((item.get("routing") or {}).get("unload_station") or unload):
+        return None
+    return (None if restriction(item, source, codes, conditional) else
+            _sharing_group(item, across_awbs, unload, conditional))
 
 
-def _sharing_group(item, across_awbs, commercial_unload=None):
+def _sharing_group(item, across_awbs, commercial_unload=None, conditional=None):
     # A mixed ULD must have one commercial breakdown point and custody mode.
     routing = item.get("routing") or {}
     unload = routing.get("unload_station") or commercial_unload
     group = (bool(item.get("truck")), unload, None if across_awbs else item["awb"])
+    if conditional and conditional.group != ("packaged_food",):
+        return (*group, conditional.group, conditional.footprint)
+    if conditional:
+        return (*group, "packaged_food")
     return (*group, "packaged_food") if packaged_food(item["data"]) else group
 
 
@@ -502,17 +589,22 @@ def consolidation_space(manifest, room_lbs, cube_limit):
         usable_cube = min(cube, cube_left)
         physical = [reason for reason, blocked in (
             ("weight_full", not weight), ("volume_full", not cube),
-            ("aircraft_weight", holds[hold] <= 0 or not payload_left), ("aircraft_volume", not cube_left))
+            ("aircraft_weight", holds[hold] <= 0 or not payload_left), ("aircraft_volume", not cube_left),
+            ("footprint_full", p.get("floor_run_left_cm", math.inf) < p.get("package_run_cm", 0)))
             if blocked]
         eligible = not (policy or physical)
         if eligible:
             shareable_lbs[hold] = shareable_lbs.get(hold, 0) + weight
             shareable_cube += cube
-        rows[pos] = dict(eligible=eligible, restriction=RESTRICTIONS.get(policy),
+        detail = p.get("consolidation_detail") if policy == p.get("consolidation_restriction") else None
+        rows[pos] = dict(eligible=eligible, restriction=detail or RESTRICTIONS.get(policy),
                          limit=RESTRICTIONS[physical[0]] if physical else None,
                          capacity_reasons=[RESTRICTIONS[reason] for reason in physical],
                          usable_lbs=cargo_manifest.pounds(usable_weight) if eligible else 0,
                          usable_m3=cargo_manifest.pounds(usable_cube) if eligible else 0)
+        if group := p.get("compatibility_group"):
+            rows[pos].update(group=group, equipment=p["uld"], physical_lbs=cargo_manifest.pounds(weight),
+                             physical_m3=cargo_manifest.pounds(cube))
     compatible_lbs = sum((min(holds[hold], net) for hold, net in shareable_lbs.items()), Decimal(0))
     return dict(positions=rows, occupied=len(positions),
                 available=len(manifest["deck"]["main"]) + len(manifest["deck"]["lower"]) - len(positions),
@@ -730,7 +822,9 @@ def prepare_sources(item, calibrated):
     result = []
     for source, weight, unit_cube in zip(sources, weights, shares(cube, weights), strict=True):
         codes = source_codes(item, source, shipment)
-        result.append((source, weight, unit_cube, codes or {"GEN"}, restriction(item, source, codes)))
+        conditional = compatibility(item, source, codes) if calibrated else None
+        result.append((source, weight, unit_cube, codes or {"GEN"}, conditional,
+                       restriction(item, source, codes, conditional)))
     return result
 
 
@@ -864,11 +958,13 @@ class Buildup:
             count = min(count, int(spare_cube * pieces / cube))
         return count
 
-    def _existing(self, key, weight, cube, pieces, final, onward):
+    def _existing(self, key, weight, cube, pieces, final, onward, row_length=0):
         first = best = None
         for position in self.groups.get(key, ()):
             spare_lbs, spare_cube = self._open_space(position)
             count = self._piece_limit(spare_lbs, spare_cube, weight, cube, pieces)
+            if row_length and (count < pieces or position["floor_run_left_cm"] < row_length):
+                continue
             if count <= 0 or (self.strategy == "first_fit" and count < pieces):
                 continue
             candidate = (position, count)
@@ -1005,20 +1101,35 @@ class Buildup:
         final = item.get("destination")
         unload = (item.get("routing") or {}).get("unload_station") or self.unload
         onward = uld_transfer.recorded_onward(item, unload)
-        for source, weight, unit_cube, codes, reason in sources:
+        for source, weight, unit_cube, codes, conditional, reason in sources:
             pieces = source["pieces"]
-            key = _sharing_group(item, self.across, self.unload) if self.combine and reason is None else None
+            if conditional and not unload and not reason:
+                reason = "unknown_unloading"
+            active = conditional if self.calibrated and reason is None else None
+            key = _sharing_group(item, self.across, self.unload, active) if self.combine and reason is None else None
             dg_entry = source.get("dg_entry")
             if dg_entry and not isinstance(dg_entry, dict):
                 raise PackingError(f"AWB {item['awb']} has invalid dangerous-goods documentation.",
                                    item["awb"], "dg_document")
-            equipment_required = source.get("uld") if reason == "sealed" else None
+            equipment_required = None if item.get("preserve_admission_envelope") else declared_equipment(item["data"], source)
+            if reason == "sealed":
+                if equipment_required and equipment_required != source.get("uld"):
+                    raise PackingError(f"AWB {item['awb']} has conflicting equipment for its sealed ULD.",
+                                       item["awb"], "equipment")
+                equipment_required = source.get("uld")
+            if equipment_required and (not isinstance(equipment_required, str)
+                    or equipment_required not in REFERENCE["equipment"]
+                    or any(other and other != equipment_required for other in (
+                        source.get("required_uld"), item["data"].get("required_uld")))):
+                raise PackingError(f"AWB {item['awb']} has an unknown or conflicting equipment requirement.",
+                                   item["awb"], "equipment")
             if reason == "sealed" and not equipment_required:
                 raise PackingError(f"AWB {item['awb']} has no equipment designation for its sealed ULD.",
                                    item["awb"], "sealed_uld")
             verified_dims = source.get("verified_piece_dimensions_cm")
+            row_length = active.footprint[0] * pieces if active and active.footprint else 0
             while pieces:
-                existing = self._existing(key, weight, unit_cube, pieces, final, onward)
+                existing = self._existing(key, weight, unit_cube, pieces, final, onward, row_length)
                 if existing:
                     p, count = existing
                     self.used_partial_space |= count < pieces
@@ -1034,12 +1145,18 @@ class Buildup:
                         for equipment in equipment_choices:
                             if equipment not in options or not dimension_fits(verified_dims, equipment, layout):
                                 continue
+                            if active and equipment not in active.equipment:
+                                continue
+                            if row_length:
+                                length, width = sorted(REFERENCE["equipment"][equipment]["base_in"], reverse=True)
+                                if row_length > length * 2.54 or active.footprint[1] > width * 2.54:
+                                    continue
                             limits = options[equipment]
                             tare = limits["tare_lbs"]
                             if self._fits(pos, limits, weight, unit_cube, tare):
                                 choice = (pos, equipment, limits, pieces)
                                 break
-                            if pieces <= 1 or reason not in (None, "unknown_volume"):
+                            if row_length or pieces <= 1 or reason not in (None, "unknown_volume"):
                                 continue
                             # Source weights and volumes are proportional within each
                             # undimensioned, repackable source grouping.
@@ -1056,11 +1173,30 @@ class Buildup:
                     choice = choice or partial
                     if choice is None:
                         failure = "positions" if not self.free else "position_envelope"
-                        explanation = RESTRICTIONS.get(reason, "The remaining pieces need more compatible weight and volume in a position.")
+                        issue = reason
+                        if self.free and active and not any(active.equipment.intersection(layout["equipment"])
+                                                            for layout in self.free.values()):
+                            issue = "required_equipment"
+                        elif self.free and row_length:
+                            issue = "dimensions"
+                        explanation = RESTRICTIONS.get(issue, "The remaining pieces need more compatible weight and volume in a position.")
                         raise PackingError(f"AWB {item['awb']} does not fit the remaining ULD position envelopes. {explanation}",
                                            item["awb"], failure)
                     pos, equipment, limits, count = choice
                     p = self._open(pos, equipment, limits, key, source, item, reason, verified_dims)
+                    if reason == "unverified_handling":
+                        p["consolidation_detail"] = handling_review(item, source, codes)
+                    elif reason == "special_handling":
+                        remaining = codes - conditional.cleared if conditional else codes
+                        p["consolidation_detail"] = " ".join(RESTRICTIONS[name] for name, marks in SPECIAL_REASONS
+                                                            if remaining & marks)
+                    if active:
+                        p["compatibility_group"] = uld_compatibility.describe(active.group)
+                    if row_length:
+                        p["floor_run_left_cm"] = max(REFERENCE["equipment"][equipment]["base_in"]) * 2.54
+                        p["package_run_cm"] = active.footprint[0]
+                if row_length:
+                    p["floor_run_left_cm"] -= row_length
                 if final and key is not None:
                     self.destinations[p["pos"]].add(final)
                     if onward:
@@ -1092,9 +1228,11 @@ def dimension_fits(dims, equipment, layout):
     length, width = sorted(spec["base_in"], reverse=True)
     # Upright verified dimensions may be turned on the floor; do not assume
     # a package can be tipped to clear an aircraft door or a tapered contour.
-    return all(len(dim) == 3 and 0 < max(dim[:2]) <= 2.54 * length
-               and 0 < min(dim[:2]) <= 2.54 * width and 0 < dim[2] <= 2.54 * layout["height_in"]
-               for dim in dims)
+    return isinstance(dims, (tuple, list)) and all(
+        isinstance(dim, (tuple, list)) and len(dim) == 3 and all(type(value) in (int, float) for value in dim)
+        and 0 < max(dim[:2]) <= 2.54 * length
+        and 0 < min(dim[:2]) <= 2.54 * width and 0 < dim[2] <= 2.54 * layout["height_in"]
+        for dim in dims)
 
 
 def retained_units(dispatch, awb):

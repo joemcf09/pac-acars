@@ -22,7 +22,7 @@ import cargo_reconciliation as reconciliation
 from cargo_management_api import can_manage
 from finance_api import report_access
 from staff_roles import text as staff_text
-import shipments
+import uld_compatibility
 import uld_load
 
 AUDIT = Lock()
@@ -35,46 +35,69 @@ SNAPSHOT_SINGLE_PASS_BYTES = 128 * 1024 * 1024
 PREVIEW_SECONDS = 300
 
 
-def classification_review(con, station):
-    """Aggregate retained AWB evidence without changing any recorded declaration."""
-    groups = defaultdict(lambda: [0, 0])
-    affected_profiles = {"luxury", "machinery", "medicines", "vaccines", "biologics", "reagents",
-                         "produce", "specialty_food", "beverages", "seafood", "meat", "dairy"}
-    affected_contents = {*shipments.LEGACY_REFRIGERANT_TEMPLATES, "Luxury goods",
-                         "Industrial machinery", "Fresh produce"}
-    for row in con.execute("""SELECT id,awb,booking_key,reserved_booking_key,claimed_by,commodity,data,handling,
-                                    security_status,status,gross_weight_lbs
-                               FROM cargo_shipments WHERE current_station=?""", (station,)):
+def classification_rows(con, station=None):
+    """Stream the recorded restrictions of current warehouse stock and protected stock."""
+    query = """SELECT id,awb,current_station,booking_key,reserved_booking_key,claimed_by,commodity,data,handling,
+                     security_status,status,gross_weight_lbs
+                FROM cargo_shipments WHERE current_station IS NOT NULL
+                 AND (status IN ('AT_STATION','HELD_AT_STATION','BOOKED','AWAITING_PARTNER','EXCEPTION')
+                      OR reserved_booking_key IS NOT NULL)"""
+    if station is not None:
+        query += " AND current_station=?"
+    for row in con.execute(query, (station,) if station is not None else ()):
         item = dict(row)
         data = item["data"] = cargo_network.shipment_data(row["data"])
-        if data.get("warehouse_classification") or (
-                str(data.get("commodity_id")) not in affected_profiles and row["commodity"] not in affected_contents):
-            continue
         raw_units = data.get("unit_details")
         sources = [u for u in raw_units if isinstance(u, dict)] if isinstance(raw_units, list) else []
         custody = ("External" if cargo_network.external_custody(row["booking_key"], data) or data.get("acmi")
                    or (row["booking_key"] or "").startswith("ACMI:") else
                    "Committed or held" if row["reserved_booking_key"] or row["claimed_by"] or
                    row["status"] not in ("AT_STATION", "HELD_AT_STATION") else "Station stock")
-        reason_codes, codes = ("unverified_handling",), sorted(uld_load.shipment_codes(item))
+        reasons, codes = ["unverified_handling"], sorted(uld_load.shipment_codes(item))
+        messages = ["Review the original handling-unit manifest."]
         if sources:
             assessed = uld_load.selection_handling(dict(item, data=dict(data, unit_details=sources),
                                                        claimed_by_me=bool(row["claimed_by"])))
-            reason_codes, codes = assessed["consolidation"]["reason_codes"], assessed["shc"]
+            result = assessed["consolidation"]
+            reasons, codes, messages = result["reason_codes"], assessed["shc"], result["reasons"]
+            if len(sources) != len(raw_units) and "unverified_handling" not in reasons:
+                reasons = [*reasons, "unverified_handling"]
+                messages = [*messages, "Review the original handling-unit manifest."]
+        if not reasons:
+            continue
         states = tuple(sorted({str(unit.get("packaging_state") or data.get("packaging_state") or "Unrecorded")
                                for unit in sources or ({},)}))
         declared = any(unit.get("dg_entry") for unit in sources) or data.get("dg_entry")
         evidence = ("Incomplete unit evidence" if not sources or len(sources) != len(raw_units) else
                     "Stored declaration" if declared else "Stored markings and package groups")
-        key = (str(data.get("commodity_id") or row["commodity"] or "Unknown"), str(data.get("commodity_version") or "Legacy"),
-               tuple(codes), states, custody, tuple(reason_codes), evidence)
+        correction = (custody == "Station stock" and "repackable" in states and len(states) == 1
+                      and uld_load.native_warehouse_order(item) and row["security_status"] in uld_compatibility.SCREENED
+                      and not data.get("customer_ref") and not data.get(uld_compatibility.EVIDENCE)
+                      and bool(sources) and len(sources) == len(raw_units) and not declared
+                      and set(reasons) <= {"temperature", "perishable_food"}
+                      and bool(uld_compatibility.catalogue_evidence(dict(data, shc=codes), sources)))
+        yield dict(awb=row["awb"], station=row["current_station"], commodity=row["commodity"] or "Unknown",
+                   profile=str(data.get("commodity_id") or row["commodity"] or "Unknown"),
+                   version=str(data.get("commodity_version") or "Legacy"), classification="Restricted" if sources else "Evidence review",
+                   codes=tuple(codes), packaging=states, custody=custody, reason_codes=tuple(reasons), reasons=tuple(messages),
+                   evidence=evidence, policy_version=uld_load.HANDLING_POLICY_VERSION,
+                   correction_candidate=correction, manual_review=custody == "Station stock",
+                   pounds=cargo_manifest.pounds(cargo_manifest.positive(row["gross_weight_lbs"]) or 0))
+
+
+def classification_review(con, station):
+    """Aggregate the per-AWB assessment for the existing paged Staff table."""
+    groups = defaultdict(lambda: [0, 0])
+    for row in classification_rows(con, station):
+        pounds = row.pop("pounds")
+        row.pop("awb")
+        key = tuple(row.items())
         groups[key][0] += 1
-        groups[key][1] += cargo_manifest.positive(row["gross_weight_lbs"]) or 0
-    return [dict(profile=profile, version=version, codes=codes, packaging=states, custody=custody,
-                 reason_codes=reasons, reasons=[uld_load.RESTRICTIONS[key] for key in reasons], evidence=evidence,
-                 awbs=count, pounds=float(pounds), disposition="Preserve records. Verify against original handling evidence.")
-            for (profile, version, codes, states, custody, reasons, evidence), (count, pounds) in
-            sorted(groups.items(), key=lambda entry: (-entry[1][0], entry[0]))]
+        groups[key][1] += cargo_manifest.weight(pounds)
+    return [dict(key, awbs=count, pounds=float(pounds),
+                 disposition=("Candidate for a separately approved dry run" if dict(key)["correction_candidate"] else
+                              "Manual evidence review" if dict(key)["manual_review"] else "Protected custody"))
+            for key, (count, pounds) in sorted(groups.items(), key=lambda entry: (-entry[1][0], entry[0]))]
 
 
 def comparison_digest(comparison):

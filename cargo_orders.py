@@ -41,6 +41,7 @@ import accounts
 import seasons
 import warehouses
 import shipments
+import uld_compatibility
 import volume
 from sim_sources import gc_distance_nm
 
@@ -273,9 +274,13 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
         promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
         deadline = now + max(promise_seconds, transit_minutes * 60)
+        # Store prospective handling evidence after the existing admission and
+        # commercial checks have accepted the unchanged consignment.
+        evidence = uld_compatibility.catalogue_evidence(s, units) if admission and not departure and not customer else None
         data = dict(s, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
                     destination=terminal,
+                    **({uld_compatibility.EVIDENCE: evidence} if evidence else {}),
                     **({SETTING: True, "origin": route["origin"],
                         "packaging_state": "equipment" if s.get("non_commercial") else "repackable"} if admission else {}),
                     **({"customer_ref": customer["ref"]} if customer else {}),
@@ -525,7 +530,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit, *, 
     fake = {"mission": empty_offer(route), "ofp": None, "flight_number": route["id"],
             "requested_at": now, "manifest_seed": "stock-capacity"}
     item = dict(stored_item or {"id": "stock", "awb": shipment["awb"], "destination": shipment["destination"]["icao"]},
-                data=dict(shipment, unit_details=units))
+                data=dict(shipment, unit_details=units), preserve_admission_envelope=True)
     if templates is not None and stored_item is None:
         item["data"].setdefault("packaging_state", "repackable")
     for code in route["aircraft"]:
