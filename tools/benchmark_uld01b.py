@@ -716,8 +716,12 @@ def run(args, data):
     with closing(app.db()) as con:
         remaining = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
         duplicates = con.execute("SELECT COUNT(*)-COUNT(DISTINCT awb) FROM cargo_shipments").fetchone()[0]
-        original_route_awbs = con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE id>=? AND id<=?",
-                                          (ids[0], ids[-1])).fetchone()[0]
+        original_route_awbs = 0
+        for start in range(0, len(ids), 500):
+            batch = ids[start:start + 500]
+            parameters = ",".join("?" for _ in batch)
+            original_route_awbs += con.execute(
+                f"SELECT COUNT(*) FROM cargo_shipments WHERE id IN ({parameters})", batch).fetchone()[0]
         pending = con.execute("SELECT COUNT(*) FROM otto_dispatch_queue WHERE state NOT IN ('released','failed','cancelled')").fetchone()[0]
         if duplicates or original_route_awbs != len(ids) or pending:
             errors.update({key: count for key, count in {"duplicate_awbs": duplicates,
