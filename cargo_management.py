@@ -105,7 +105,7 @@ def current(con, settings, legacy):
 
 def runtime(con, settings, legacy):
     saved, revision, invalid = current(con, settings, legacy)
-    return warehouse_pressure.effective_config(saved, settings), revision, invalid
+    return warehouse_pressure.effective_config(saved, settings, con), revision, invalid
 
 
 def inherited(settings, legacy):
@@ -204,7 +204,8 @@ def export_configuration(code, row, airports, reason):
 
 
 def proposed(state, edits, airports):
-    if not isinstance(edits, dict) or set(edits) - {"fields", "participation", "overrides", warehouse_pressure.KEY}:
+    if not isinstance(edits, dict) or set(edits) - {
+            "fields", "participation", "overrides", warehouse_pressure.KEY, warehouse_pressure.PROFILES}:
         raise ValueError("Choose supported demand configuration fields.")
     fields = edits.get("fields", {})
     if not isinstance(fields, dict) or set(fields) - FIELDS.keys():
@@ -222,6 +223,9 @@ def proposed(state, edits, airports):
         if not warehouse_pressure.available():
             raise ValueError("Experimental warehouse pressure requires an isolated runtime.")
         result[warehouse_pressure.KEY] = warehouse_pressure.clean(edits[warehouse_pressure.KEY])
+    if warehouse_pressure.PROFILES in edits:
+        result[warehouse_pressure.PROFILES] = warehouse_pressure.clean_profiles(
+            edits[warehouse_pressure.PROFILES], airports)
     return result
 
 

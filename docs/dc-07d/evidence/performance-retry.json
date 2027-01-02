@@ -1,0 +1,56 @@
+{
+  "upstream": {
+    "windows": [
+      {
+        "index": 0,
+        "first_attempt_committed": true,
+        "retry_committed": false,
+        "checkpoint": 1798846200.0
+      },
+      {
+        "index": 1,
+        "first_attempt_committed": true,
+        "retry_committed": false,
+        "checkpoint": 1798848000.0
+      },
+      {
+        "index": 2,
+        "first_attempt_committed": false,
+        "retry_committed": true,
+        "checkpoint": 1798849800.0
+      }
+    ],
+    "treasury": {
+      "completed": 2,
+      "difference_cents": 0
+    },
+    "custody_mismatches": 0
+  },
+  "mixed": {
+    "windows": [
+      {
+        "index": 0,
+        "first_attempt_committed": true,
+        "retry_committed": false,
+        "checkpoint": 1798846200.0
+      },
+      {
+        "index": 1,
+        "first_attempt_committed": true,
+        "retry_committed": false,
+        "checkpoint": 1798848000.0
+      },
+      {
+        "index": 2,
+        "first_attempt_committed": true,
+        "retry_committed": false,
+        "checkpoint": 1798849800.0
+      }
+    ],
+    "treasury": {
+      "completed": 1,
+      "difference_cents": 0
+    },
+    "custody_mismatches": 0
+  }
+}

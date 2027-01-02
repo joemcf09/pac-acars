@@ -3250,6 +3250,23 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .cargo-panel h3,.cargo-panel h4 {margin-top:1.1rem}
 .cargo-actions {justify-content:flex-start;margin:1rem 0;padding-top:.8rem;border-top:1px solid var(--line)}
 .cargo-management [hidden] {display:none!important}
+.warehouse-pressure-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.75rem}
+.warehouse-pressure .cargo-field h4 {margin-top:0}
+.warehouse-pressure label,.warehouse-pressure input,.warehouse-pressure select {min-width:0;max-width:100%}
+.warehouse-pressure-assignments {display:grid;gap:.55rem}
+.warehouse-pressure-assignments select {display:block;width:min(100%,22rem);margin-top:.2rem}
+.warehouse-pressure-assignments label,.warehouse-pressure [data-pressure-overrides] li {overflow-wrap:anywhere}
+.warehouse-pressure-chart {margin:.75rem 0;color:var(--accent);max-width:27rem}
+.warehouse-pressure-chart svg {display:block;width:100%;height:auto}
+.warehouse-pressure-chart text {font-size:10px;fill:var(--muted)}
+.warehouse-pressure-chart figcaption {color:var(--muted);font-size:.9em}
+.warehouse-pressure-grid,.warehouse-pressure-normal {fill:none;stroke:var(--line)}
+.warehouse-pressure-normal {stroke:var(--muted);stroke-dasharray:4 4}
+.warehouse-pressure-points {display:grid;grid-template-columns:minmax(0,7rem) minmax(0,7rem) auto;gap:.25rem;align-items:center;margin-top:.75rem}
+.warehouse-pressure-points input {width:100%}
+.warehouse-pressure-points button {justify-self:start}
+.warehouse-pressure .warehouse-pressure-check {display:flex;align-items:center;min-height:2rem}
+.warehouse-pressure [data-pressure-results] {min-width:0}
 .cargo-export-editor {border:1px solid var(--line);border-radius:8px;margin-block:.75rem;padding:.75rem;background:var(--card)}
 .cargo-export-editor summary {cursor:pointer}
 .cargo-custody-filter {display:block;min-width:0}

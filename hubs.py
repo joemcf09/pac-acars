@@ -5,6 +5,7 @@ and a monthly station cost from then on, both on the company ledger. Every part 
 missions, trips, cargo orders, AOG spares, warehouses, the CEO desk, crew bases) reads the same list from here."""
 from __future__ import annotations
 
+import sqlite3
 import time
 
 CORE = {"KCVG": "Cincinnati", "LIMC": "Milan Malpensa", "KMIA": "Miami", "OMDW": "Dubai World Central",
@@ -31,8 +32,18 @@ def names():
     return {**CORE, **_OPENED}
 
 
-def codes():
-    return list(names())
+def codes(con=None):
+    if con is None:
+        return list(names())
+    # Separate worker processes need the memberships from their own database snapshot.
+    try:
+        opened = [row[0] for row in con.execute(
+            "SELECT icao FROM hubs_opened WHERE closed_at IS NULL ORDER BY opened_at")]
+    except sqlite3.OperationalError as error:
+        if str(error) != "no such table: hubs_opened":
+            raise
+        opened = []  # A newly restored or initialized logbook may only have founding hubs.
+    return list(dict.fromkeys((*CORE, *opened)))
 
 
 def apply():

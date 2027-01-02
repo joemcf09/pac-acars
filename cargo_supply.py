@@ -357,8 +357,8 @@ def recurring_legs(reputations, published, now, fields=None):
     return frozenset(recurring | {leg for leg, frequency in published.items() if frequency >= 2/7})
 
 
-def pressure(station, pounds, config=None):
-    if curve := warehouse_pressure.active_curve(config):
+def pressure(station, pounds, config=None, *, native=False):
+    if curve := warehouse_pressure.active_curve(config, station if native else None):
         return warehouses.native_pressure(station, pounds, config, curve)
     # Keep routine staging space usable while tapering tenders more sharply
     # as the shed approaches the existing 85% embargo.
@@ -654,7 +654,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
         normal_by_region[graph.regions.get(final)] += rate
     choices, details, shortfall = [], {}, {}
     gateways = set()
-    shed = pressure(origin, occupied.get(origin, (0, 0))[1] if opening_lbs is None else opening_lbs, config)
+    shed = pressure(origin, occupied.get(origin, (0, 0))[1] if opening_lbs is None else opening_lbs, config, native=True)
     for region, pct in shares.items():
         portfolio = sorted(candidates[region], key=lambda row: (-row[2], row[0].final))[:MAX_EXPORT_MARKETS_PER_REGION]
         denominator = math.fsum(weight for _, _, weight, _ in portfolio)
@@ -714,7 +714,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                                combined_lbs_day=normal_by_region[region]+supplement,
                                expected_supplemental_lbs_day=expected,
                                **({"origin_pressure_lbs_day": before_origin-expected}
-                                  if warehouse_pressure.active_curve(config) else {}),
+                                  if warehouse_pressure.active_curve(config, origin) else {}),
                                queue_and_transfer_lbs_day=max(0, supplement-before_origin),
                                transfer_pressure_lbs_day=blocked_at_transfer, queue_pressure_lbs_day=blocked_in_queue,
                                uncaptured_lbs_day=max(0, budgets[region]-normal_by_region[region]-expected))

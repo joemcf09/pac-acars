@@ -6,6 +6,10 @@ const cargoMoney = value => value == null ? "—" : "$" + fmt(value);
 const cargoLb = value => value == null ? "—" : fmt(value) + " lb";
 const cargoNumber = (value, digits = 2) => value == null ? "—" :
   new Intl.NumberFormat(undefined, {maximumFractionDigits: digits}).format(value);
+const pressurePct = value => value == null ? "—" : cargoNumber(value) + "%";
+const pressureSource = source => ({airport:"Airport override", hub:"PAC hubs", outstation:"Other stations",
+  default:"Network default", fallback:"Legacy fallback", experiment:"Staging experiment"}[source] || "");
+const pressureLabel = profile => profile ? `${profile.name} · ${pressureSource(profile.source)}` : "Hard admission";
 const cargoTable = (labels, rows) => `<div class="aar-wrap"><table class="aar-table"><thead><tr>
   ${labels.map(label => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead><tbody>
   ${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}
@@ -28,7 +32,7 @@ async function staffCargoStock() {
   let section = "overview", proposal = null, explorerMarket = ["VHHH","KCVG"];
   let airports = {...snapshot.airports};
   let busy = false;
-  const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
+  const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides", pressure:"Warehouse Pressure",
     advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Cargo Integrity"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
@@ -61,7 +65,8 @@ async function staffCargoStock() {
           cargoLb(Math.round(region.eligible_existing_lbs_day)),
           cargoLb(Math.round(Math.max(0, region.supplemental_lbs_day - (source.remaining_lbs[code] || 0)))),
           cargoLb(Math.round(Math.max(0, source.remaining_lbs[code] || 0))),
-          cargoLb(Math.round(region.queue_and_transfer_lbs_day)), cargoLb(source.origin_headroom_lbs)]));
+          cargoLb(Math.round(region.origin_pressure_lbs_day || 0)), cargoLb(Math.round(region.transfer_pressure_lbs_day || 0)),
+          cargoLb(Math.round(region.queue_pressure_lbs_day || 0)), cargoLb(source.origin_headroom_lbs)]));
       const stamp = value => esc(cargoClock(value));
       const heartbeatAge = data.worker.heartbeat_age_seconds;
       const stockCheck = data.worker.stocking || {};
@@ -105,7 +110,7 @@ async function staffCargoStock() {
         ${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}
         ${strategicRows.length ? `<details><summary>Strategic allowances at last stock</summary>${cargoTable([
           "Source", "Final region", "Allocated per day", "Credited stock", "Admitted today", "Supplement remaining",
-          "Queue and transfer pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;
+          "Origin pressure", "Transfer pressure", "Queue pressure", "Origin headroom"], strategicRows)}</details>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
     } finally { stockHealthPending = false; }
@@ -183,8 +188,12 @@ async function staffCargoStock() {
         && (changedShare || strategyFields.some(key => JSON.stringify(previous[key]) !== JSON.stringify(proposed[key])));
     }).map(([code]) => code);
     if (changedSources.length && !window.confirm(`Apply strategic export changes for ${changedSources.join(", ")}?`)) return;
-    const edits = {fields:draft.fields, participation:draft.participation, overrides:draft.overrides};
-    if (snapshot.warehouse_experiment?.available && draft.warehouse_pressure) edits.warehouse_pressure = draft.warehouse_pressure;
+    const edits = {};
+    for (const key of ["fields", "participation", "overrides", "warehouse_pressure_profiles"])
+      if (JSON.stringify(draft[key]) !== JSON.stringify(saved[key])) edits[key] = draft[key];
+    if (snapshot.warehouse_experiment?.available && draft.warehouse_pressure
+        && JSON.stringify(draft.warehouse_pressure) !== JSON.stringify(saved.warehouse_pressure))
+      edits.warehouse_pressure = draft.warehouse_pressure;
     save({action:"save", confirmed:removing, edits});
   });
   root.querySelector("[data-cargo-discard]")?.addEventListener("click", () => {
@@ -655,13 +664,21 @@ async function staffCargoStock() {
           const factors = Object.entries(diagnostics.factors || {}).map(([name, factor]) => `${esc(name)} ${cargoPct(factor * 100)}`);
           target.innerHTML = `<h4>${esc(view.origin)} → ${esc(view.destination)}</h4>
             <p>${cargoLb(view.available_lbs)} eligible stock · ${cargoLb(view.reserved_lbs)} reserved or held</p>
-            <p>${view.warehouse.mode === "soft" ? "Soft" : "Hard"} admission · ${cargoLb(view.warehouse.capacity_lbs)} modeled capacity
-              · ${cargoLb(view.warehouse.admission_used_lbs)} counted for admission · ${cargoLb(view.warehouse.overflow_lbs)} maximum overflow
-              ${view.warehouse.generation_factor == null ? "" : ` · ${cargoPct(100 * view.warehouse.generation_factor)} generation factor`}
-              · ${cargoLb(view.admission_headroom_lbs)} admissible headroom</p>
+            <p><strong>${esc(pressureLabel(view.warehouse.pressure_profile))}</strong> · ${cargoLb(view.warehouse.capacity_lbs)} modeled capacity
+              · ${cargoLb(view.warehouse.physical_lbs)} physically occupied (${pressurePct(view.warehouse.occupancy_pct)})
+              · ${pressurePct(view.warehouse.projected_pct)} projected · ${cargoLb(view.warehouse.admission_used_lbs)} counted for admission</p>
+            <p>${pressurePct(view.warehouse.soft_admission_pct ?? view.warehouse.admission_pct)} total native ceiling
+              (${cargoLb(view.warehouse.soft_admission_lbs ?? view.warehouse.admission_lbs)})
+              · ${cargoLb(view.warehouse.overflow_lbs)} additional overflow
+              ${view.warehouse.generation_factor == null ? "" : ` · ${pressurePct(100 * view.warehouse.generation_factor)} current generation factor`}
+              · ${cargoLb(view.admission_headroom_lbs)} native headroom</p>
             ${roll ? `<p>${cargoLb(roll.reference_lbs)} reference lift · ${cargoPct(roll.roll)} roll · ${fmt(roll.directional)}× directional · ${fmt(roll.seasonal)}× seasonal</p>
-              <p>${cargoLb(roll.target_lbs)} daily target · ${cargoLb(roll.generated_lbs)} admitted · ${cargoLb(roll.remaining_lbs)} remaining</p>
-              ${diagnostics.warehouse_pressure_factor == null ? "" : `<p>Last stocked at ${cargoPct(100 * diagnostics.warehouse_pressure_factor)} warehouse factor · ${cargoLb(diagnostics.effective_admission_remaining_lbs)} admissible · ${cargoLb(diagnostics.warehouse_withheld_lbs)} constrained</p>`}
+              <p>${cargoLb(roll.target_lbs)} ordinary daily target · ${cargoLb(view.allowance.before_pressure_lbs)} daily allowance before pressure
+                · ${cargoLb(view.allowance.after_pressure_lbs)} after pressure · ${cargoLb(view.allowance.admitted_lbs)} admitted today</p>
+              <p>${cargoLb(view.allowance.remaining_lbs)} remaining before pressure · ${cargoLb(view.allowance.admissible_lbs)} estimated remaining for admission
+                · ${cargoLb(view.allowance.pressure_withheld_lbs)} suppressed by pressure
+                · ${cargoLb(view.allowance.headroom_withheld_lbs)} limited by headroom</p>
+              ${diagnostics.warehouse_pressure_factor == null ? "" : `<p>Last stocked at ${pressurePct(100 * diagnostics.warehouse_pressure_factor)} warehouse factor · ${cargoLb(diagnostics.effective_admission_remaining_lbs)} admissible · ${cargoLb(diagnostics.warehouse_withheld_lbs)} constrained then</p>`}
               <p>${esc(roll.reason)} · ${esc(roll.schedules.join(", "))}</p>
               <p>${factors.join(" · ")}${view.proposed && view.proposed.target_lbs !== roll.target_lbs ? ` · Draft target ${cargoLb(view.proposed.target_lbs)}` : ""}</p>
               <details><summary>Capacity and stocking evidence</summary>
@@ -770,6 +787,7 @@ async function staffCargoStock() {
     if (section === "overview") overview();
     else if (section === "general" || section === "advanced") fields(section);
     else if (section === "airports") airportOverrides();
+    else if (section === "pressure") renderWarehousePressure(panel, snapshot, draft, refreshChrome);
     else if (section === "preview") explorer();
     else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion,(origin,destination) => {
       explorerMarket = [origin,destination]; section = "preview"; render();
@@ -778,6 +796,253 @@ async function staffCargoStock() {
     else finance();
   }
   render();
+}
+
+function renderWarehousePressure(panel, snapshot, draft, refreshChrome) {
+  const {presets, groups, min_points:minimum, max_points:maximum, max_custom:maxCustom} = snapshot.pressure_profiles;
+  const canEdit = snapshot.can_edit;
+  const settings = structuredClone(draft.warehouse_pressure_profiles || {default:null, groups:{}, airports:{}, custom:{}});
+  const profiles = () => ({...presets, ...settings.custom});
+  const options = (selected, inherit) => (inherit ? `<option value="">${inherit}</option>` : "") +
+    Object.entries(profiles()).map(([id, row]) =>
+      `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(row.name)}</option>`).join("");
+  const mode = snapshot.warehouse_mode;
+  const locked = canEdit ? "" : "disabled";
+  panel.innerHTML = `<section class="warehouse-pressure"><h3>Warehouse Pressure</h3>
+    <p>${mode.experimental ? "The isolated staging experiment is active. These profiles are saved for production soft admission."
+      : mode.active ? "Soft admission is active. Saved profiles apply at the next eligible stocking decision."
+      : "Hard admission is active. Profiles apply when Soft warehouse capacity and simplified daily demand are enabled."}</p>
+    <p class="muted">An airport override takes precedence over its group, the network default, and the legacy fallback.</p>
+    <div class="warehouse-pressure-columns">
+      <section class="cargo-field"><h4>Curve profiles</h4>
+        <div class="row cargo-inline">
+          <label>Pressure profile <select aria-label="Pressure profile" data-pressure-profile>${options("legacy")}</select></label>
+          ${canEdit ? `<button class="btn ghost small" type="button" data-pressure-create
+            ${Object.keys(settings.custom).length >= maxCustom ? "disabled" : ""}>Create custom from profile</button>` : ""}
+        </div><div data-pressure-editor></div>
+      </section>
+      <section class="cargo-field"><h4>Assignments</h4>
+        <div class="warehouse-pressure-assignments">
+          <label>Network default <select aria-label="Network default" data-pressure-assignment="default" ${locked}>${options(settings.default, "Legacy fallback")}</select></label>
+          ${Object.entries(groups).map(([id, label]) =>
+            `<label>${esc(label)} <select aria-label="${esc(label)}" data-pressure-assignment="${esc(id)}" ${locked}>${options(settings.groups[id], "Inherit network default")}</select></label>`).join("")}
+        </div>
+        ${canEdit ? `<form class="row cargo-inline" data-pressure-airport>
+          <label>Airport ICAO <input name="airport" required maxlength="4" minlength="4" autocomplete="off" autocapitalize="characters"></label>
+          <label>Airport profile <select name="profile">${options(null, "Inherit group or network")}</select></label>
+          <button type="submit" class="btn ghost small">Set airport assignment</button>
+        </form>` : ""}
+        <div data-pressure-overrides></div>
+        ${canEdit ? '<button type="button" class="btn ghost small" data-pressure-restore>Restore legacy assignments in draft</button>' : ""}
+      </section>
+    </div>
+    ${canEdit ? `<h4>Inventory preview</h4><p class="muted">Estimates use current inventory and today's visited market ledgers. Strategic allocations, changing inventory and whole-AWB fit can affect actual admissions.</p>
+      <form class="row cargo-inline" data-pressure-preview>
+        <label>Filter preview airports <input name="airport" type="search" maxlength="80" placeholder="ICAO or name"></label>
+        <label class="warehouse-pressure-check"><input name="affected" type="checkbox"> Changed airports only</label>
+        <button type="submit" class="btn small">Preview draft</button>
+      </form><p role="status" data-pressure-status></p><div data-pressure-results></div>` : ""}
+    </section>`;
+  const editor = panel.querySelector("[data-pressure-editor]");
+  const chooser = panel.querySelector("[data-pressure-profile]");
+  const results = panel.querySelector("[data-pressure-results]");
+  const status = panel.querySelector("[data-pressure-status]");
+  let request = 0;
+  function changed() {
+    draft.warehouse_pressure_profiles = structuredClone(settings);
+    refreshChrome();
+    ++request;
+    if (results) results.replaceChildren();
+    if (status) status.textContent = "";
+  }
+  function refreshOptions(selected = chooser.value) {
+    chooser.innerHTML = options(selected);
+    for (const item of panel.querySelectorAll("[data-pressure-assignment]")) {
+      const group = item.dataset.pressureAssignment;
+      item.innerHTML = group === "default" ? options(settings.default, "Legacy fallback")
+        : options(settings.groups[group], "Inherit network default");
+    }
+    const airportSelect = panel.querySelector("[data-pressure-airport] select");
+    if (airportSelect) airportSelect.innerHTML = options(airportSelect.value, "Inherit group or network");
+    const create = panel.querySelector("[data-pressure-create]");
+    if (create) create.disabled = Object.keys(settings.custom).length >= maxCustom;
+  }
+  const overrideList = panel.querySelector("[data-pressure-overrides]");
+  function drawOverrides() {
+    const codes = Object.keys(settings.airports).sort();
+    overrideList.innerHTML = codes.length ? `<details open><summary>${codes.length} airport override${codes.length === 1 ? "" : "s"}</summary>
+      <ul>${codes.map(code => `<li>${esc(code)} · ${esc(profiles()[settings.airports[code]].name)}
+        ${canEdit ? `<button type="button" class="btn ghost small" data-pressure-remove-airport="${esc(code)}"
+          aria-label="Remove ${esc(code)} pressure override">Inherit</button>` : ""}</li>`).join("")}</ul></details>` : '<p class="muted">No individual airport overrides.</p>';
+  }
+  function drawEditor() {
+    const id = chooser.value;
+    const row = profiles()[id];
+    const editable = canEdit && !!settings.custom[id];
+    const last = row.curve.length - 1;
+    const assigned = [settings.default, ...Object.values(settings.groups), ...Object.values(settings.airports)].includes(id);
+    editor.innerHTML = `${editable ? `<label>Custom profile name <input type="text" maxlength="60" data-pressure-name value="${esc(row.name)}"></label>` : ""}
+      <figure class="warehouse-pressure-chart"><svg viewBox="0 0 380 162" role="img" aria-label="Generation factor by warehouse occupancy">
+        <path d="M40 14V124H354 M40 14H354 M40 69H354" class="warehouse-pressure-grid"/>
+        <path d="M165.6 14V124" class="warehouse-pressure-normal"/>
+        <polyline data-pressure-line fill="none" stroke="currentColor" stroke-width="2.5" />
+        <text x="34" y="18" text-anchor="end">100%</text><text x="34" y="73" text-anchor="end">50%</text>
+        <text x="34" y="128" text-anchor="end">0%</text><text x="40" y="142" text-anchor="middle">0%</text>
+        <text x="166" y="142" text-anchor="middle">100% modeled</text><text x="354" y="142" text-anchor="end">250%</text>
+        <text x="197" y="158" text-anchor="middle">Warehouse occupancy</text>
+      </svg><figcaption data-pressure-taper></figcaption></figure>
+      <label>Total native admission ceiling (%)
+        <input type="number" step="any" min="100" max="250" ${editable ? "" : "readonly"} data-pressure-ceiling value="${row.curve[last][0] ?? ""}">
+      </label>
+      <div class="warehouse-pressure-points"><span>Occupancy (%)</span><span>Generation (%)</span><span></span>
+      ${row.curve.slice(0, last).map(([pct, factor], index) => `
+        <input type="number" aria-label="Occupancy breakpoint ${index + 1}" step="any" min="0" max="250"
+          ${editable && index ? "" : "readonly"} data-pressure-point="${index}" value="${pct ?? ""}">
+        <input type="number" aria-label="Generation breakpoint ${index + 1}" step="any" min="0" max="100"
+          ${editable && index ? "" : "readonly"} data-pressure-factor="${index}" value="${factor == null ? "" : Number((factor * 100).toPrecision(14))}">
+        ${editable && index && row.curve.length > minimum ? `<button class="btn ghost small" type="button" data-pressure-remove-point="${index}"
+          aria-label="Remove breakpoint ${index + 1}">Remove</button>` : "<span></span>"}`).join("")}
+      </div>
+      <p class="muted">Generation reaches zero at the ceiling. The ceiling is a percentage of normal modeled capacity.</p>
+      ${editable ? `<div class="row cargo-inline">
+        <button type="button" class="btn ghost small" data-pressure-add ${row.curve.length >= maximum ? "disabled" : ""}>Add breakpoint</button>
+        <label>Built-in curve <select data-pressure-template>${Object.entries(presets).map(([key, preset]) =>
+          `<option value="${esc(key)}">${esc(preset.name)}</option>`).join("")}</select></label>
+        <button type="button" class="btn ghost small" data-pressure-reset>Load preset into custom</button>
+        <button type="button" class="btn ghost small" data-pressure-delete ${assigned ? "disabled" : ""}>Remove custom profile</button>
+      </div>` : ""}`;
+    chart(row.curve);
+  }
+  function chart(curve) {
+    const line = editor.querySelector("[data-pressure-line]");
+    const taper = editor.querySelector("[data-pressure-taper]");
+    const valid = curve.every(([x,y], index) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 250
+      && y >= 0 && y <= 1 && (!index || (x > curve[index-1][0] && y <= curve[index-1][1]))
+      && (index === curve.length - 1 || y > 0)) && curve.at(-1)[0] > 100;
+    line.setAttribute("points", valid ? curve.map(([x,y]) => `${40+x*1.256},${14+(1-y)*110}`).join(" ") : "");
+    const first = curve.findIndex(([, factor]) => factor < 1);
+    taper.textContent = valid ? `Generation starts to taper above ${pressurePct(curve[first-1][0])} occupancy.`
+      : "Enter increasing occupancies and decreasing generation factors to preview the curve.";
+  }
+  chooser.onchange = drawEditor;
+  panel.querySelector("[data-pressure-create]")?.addEventListener("click", () => {
+    let count = 1;
+    while (settings.custom[`custom-${count}`] ||
+        Object.values(settings.custom).some(profile => profile.name.toLowerCase() === `custom pressure ${count}`)) ++count;
+    const id = `custom-${count}`;
+    settings.custom[id] = {name:`Custom pressure ${count}`, curve:structuredClone(profiles()[chooser.value].curve)};
+    changed();
+    refreshOptions(id);
+    drawEditor();
+    editor.querySelector("[data-pressure-name]").focus();
+  });
+  editor.oninput = event => {
+    const input = event.target;
+    const row = settings.custom[chooser.value];
+    if (!row || !canEdit) return;
+    const value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+    if (input.hasAttribute("data-pressure-name")) {
+      row.name = input.value;
+      refreshOptions();
+      drawOverrides();
+    } else if (input.hasAttribute("data-pressure-ceiling")) row.curve.at(-1)[0] = value;
+    else if (input.dataset.pressurePoint != null) row.curve[Number(input.dataset.pressurePoint)][0] = value;
+    else if (input.dataset.pressureFactor != null) row.curve[Number(input.dataset.pressureFactor)][1] = value == null ? null : value / 100;
+    else return;
+    chart(row.curve);
+    changed();
+  };
+  editor.onclick = event => {
+    const button = event.target.closest("button");
+    const row = settings.custom[chooser.value];
+    if (!button || !row || !canEdit) return;
+    if (button.hasAttribute("data-pressure-add")) {
+      const [lastX, lastY] = row.curve.at(-2), [ceiling] = row.curve.at(-1);
+      row.curve.splice(-1, 0, [lastX == null || ceiling == null ? null : (lastX+ceiling)/2,
+        lastY == null ? null : lastY/2]);
+    } else if (button.dataset.pressureRemovePoint) row.curve.splice(Number(button.dataset.pressureRemovePoint),1);
+    else if (button.hasAttribute("data-pressure-reset"))
+      row.curve = structuredClone(presets[editor.querySelector("[data-pressure-template]").value].curve);
+    else if (button.hasAttribute("data-pressure-delete")) {
+      delete settings.custom[chooser.value];
+      refreshOptions("legacy");
+    } else return;
+    changed();
+    drawEditor();
+  };
+  for (const control of panel.querySelectorAll("[data-pressure-assignment]")) control.onchange = () => {
+    const group = control.dataset.pressureAssignment;
+    if (group === "default") settings.default = control.value || null;
+    else if (control.value) settings.groups[group] = control.value;
+    else delete settings.groups[group];
+    changed();
+    drawEditor();
+  };
+  panel.querySelector("[data-pressure-restore]")?.addEventListener("click", () => {
+    Object.assign(settings, {default:null, groups:{}, airports:{}});
+    changed();
+    refreshOptions("legacy");
+    drawEditor();
+    drawOverrides();
+  });
+  panel.querySelector("[data-pressure-airport]")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const code = form.elements.airport.value.trim().toUpperCase();
+    const profile = form.elements.profile.value;
+    try {
+      await api(CARGO_STAFF + "/airport/" + encodeURIComponent(code));
+      if (!form.isConnected) return;
+      if (profile && !profiles()[profile]) return;
+      if (profile) settings.airports[code] = profile;
+      else delete settings.airports[code];
+      changed();
+      drawOverrides();
+      drawEditor();
+      status.textContent = `${code} assignment updated in the draft.`;
+    } catch (error) { if (form.isConnected) status.textContent = error.message; }
+  });
+  overrideList.onclick = event => {
+    const code = event.target.closest("[data-pressure-remove-airport]")?.dataset.pressureRemoveAirport;
+    if (!code || !canEdit) return;
+    delete settings.airports[code];
+    changed();
+    drawOverrides();
+    drawEditor();
+  };
+  drawEditor();
+  drawOverrides();
+  const form = panel.querySelector("[data-pressure-preview]");
+  if (!form) return;
+  async function preview(page) {
+    const attempt = ++request;
+    status.textContent = "Reading warehouse inventory…";
+    results.replaceChildren();
+    try {
+      const data = await api(CARGO_STAFF + "/warehouse-pressure/preview", {method:"POST", body:{
+        revision:snapshot.revision, profiles:settings, page, airport:form.elements.airport.value,
+        affected_only:form.elements.affected.checked}});
+      if (!form.isConnected || attempt !== request) return;
+      status.textContent = `Estimate · ${data.affected} of ${data.stations} airports affected · ${data.total} matching${data.active_production ? "" : " · Proposed soft admission requires feature activation"}`;
+      const limits = row => `${esc(pressureLabel(row.profile))}<br>Generation ${row.factor == null ? "—" : pressurePct(row.factor*100)}
+        · ${pressurePct(row.ceiling_pct)} total ceiling (${cargoLb(row.ceiling_lbs)})<br>${cargoLb(row.overflow_lbs)} additional overflow
+        · ${cargoLb(row.headroom_lbs)} headroom`;
+      results.innerHTML = cargoTable(["Airport", "Current", "Proposed", "Remaining ordinary allowance"],
+        data.rows.map(row => [`${esc(row.icao)}<br>${cargoLb(row.capacity_lbs)} modeled<br>${cargoLb(row.admission_used_lbs)} counted`,
+        limits(row.current), limits(row.proposed), row.change_lbs == null ? "No visited market ledger"
+          : `${cargoLb(row.current.remaining_lbs)} → ${cargoLb(row.proposed.remaining_lbs)}<br>${row.change_lbs > 0 ? "+" : ""}${cargoLb(row.change_lbs)}`]))
+        + (data.pages > 1 ? `<div class="row cargo-inline"><button type="button" class="btn ghost small" data-pressure-page="-1"
+          ${data.page === 1 ? "disabled" : ""}>Previous</button><span>Page ${data.page} of ${data.pages}</span>
+          <button type="button" class="btn ghost small" data-pressure-page="1" ${data.page === data.pages ? "disabled" : ""}>Next</button></div>` : "");
+      results.querySelectorAll("[data-pressure-page]").forEach(button => {
+        button.onclick = () => preview(data.page + Number(button.dataset.pressurePage));
+      });
+    } catch (error) { if (form.isConnected && attempt === request) status.textContent = error.message; }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    preview(1);
+  };
 }
 
 async function renderCargoIntegrity(panel) {
@@ -1325,7 +1590,9 @@ function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {})
       summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} normal modeled capacity
         · ${cargoLb(data.soft_admission_lbs ?? data.admission_lbs)} native ceiling (${cargoPct(data.soft_admission_pct ?? data.admission_pct)})
         · ${cargoLb(data.admission_used_lbs)} counted for admission</p>
-        ${data.warehouse_pressure_factor == null ? "" : `<p>${cargoPct(100 * data.warehouse_pressure_factor)} generation factor · ${cargoLb(data.soft_admission_lbs - data.capacity_lbs)} maximum overflow · ${cargoLb(data.contracted_overflow_used_lbs)} overflow filled · ${cargoLb(data.contracted_overflow_headroom_lbs)} overflow headroom</p>`}
+        ${data.warehouse_pressure_factor == null ? "" : `<p>${esc(pressureLabel(data.pressure_profile))}
+          · ${pressurePct(100 * data.warehouse_pressure_factor)} generation factor · ${cargoLb(data.soft_admission_lbs - data.capacity_lbs)} additional overflow
+          · ${cargoLb(data.contracted_overflow_used_lbs)} overflow filled · ${cargoLb(data.contracted_overflow_headroom_lbs)} overflow headroom</p>`}
         <p>Local eligible ${amounts(data.eligible_local)} · Eligible transfers ${amounts(data.eligible_transfer)}
         · Protected ${amounts(data.protected)}</p>
         <p>Saved strategic source ${data.strategic.enabled ? "enabled" : "disabled"} ·
