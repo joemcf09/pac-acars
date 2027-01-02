@@ -1,5 +1,5 @@
 {
-  "fixture_sha256": "f87d9c8cce3878decedb8ea9193480c54785e8bf539e4488639f802527d89116",
+  "fixture_sha256": "7b371249861d7bff7178f68256427b048bc763aba1b637657c9738d30859c112",
   "routes": {
     "KCVG-KMIA": {
       "aircraft": "B738F",
@@ -44,6 +44,10 @@
             "value": 4500
           }
         ],
+        "deck_positions": {
+          "lower": 2,
+          "main": 11
+        },
         "lower": 0,
         "main": 4,
         "metrics": {
@@ -66,7 +70,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "legacy_room",
+                "contents": "Semiconductor devices with unverified co-load packaging",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -79,7 +83,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KMIA",
             "consolidation_restriction": "unverified_handling",
-            "contents": "legacy_room",
+            "contents": "Semiconductor devices with unverified co-load packaging",
             "dg": null,
             "gross_limit_lbs": 6499,
             "indivisible": false,
@@ -104,7 +108,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -117,7 +121,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KMIA",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 6499,
             "indivisible": false,
@@ -142,7 +146,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -154,7 +158,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KMIA",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 6499,
             "indivisible": false,
@@ -178,7 +182,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -191,7 +195,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KMIA",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 5498,
             "indivisible": false,
@@ -255,13 +259,14 @@
         },
         "volume_utilization": 0.02879893985728848
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KMIA",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -279,8 +284,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KMIA",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -297,8 +304,10 @@
           ]
         },
         "901-10000034": {
+          "commodity": "Ordinary mixed freight",
           "compatible_with": null,
           "eligible": true,
+          "final": "KMIA",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -307,8 +316,10 @@
         },
         "901-10000045": {
           "classification_review": true,
+          "commodity": "Semiconductor devices with unverified co-load packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "KMIA",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -366,6 +377,10 @@
             "value": 4500
           }
         ],
+        "deck_positions": {
+          "lower": 2,
+          "main": 11
+        },
         "lower": 0,
         "main": 4,
         "metrics": {
@@ -388,7 +403,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "legacy_room",
+                "contents": "Semiconductor devices with unverified co-load packaging",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -401,7 +416,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KMIA",
             "consolidation_restriction": "unverified_handling",
-            "contents": "legacy_room",
+            "contents": "Semiconductor devices with unverified co-load packaging",
             "dg": null,
             "gross_limit_lbs": 6499,
             "indivisible": false,
@@ -426,7 +441,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -439,7 +454,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KMIA",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 6499,
             "indivisible": false,
@@ -464,7 +479,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -476,7 +491,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KMIA",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 6499,
             "indivisible": false,
@@ -500,7 +515,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -513,7 +528,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KMIA",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 5498,
             "indivisible": false,
@@ -578,7 +593,8 @@
         "volume_utilization": 0.02879893985728848
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "KJFK-KCVG": {
       "aircraft": "B763F",
@@ -623,6 +639,10 @@
             "value": 3516
           }
         ],
+        "deck_positions": {
+          "lower": 8,
+          "main": 24
+        },
         "lower": 0,
         "main": 4,
         "metrics": {
@@ -645,7 +665,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -658,7 +678,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -683,7 +703,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -696,7 +716,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -721,7 +741,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "pharma",
+                "contents": "Generic medicines in qualified passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -736,7 +756,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "pharma",
+            "contents": "Generic medicines in qualified passive packs",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -763,7 +783,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "chilled",
+                "contents": "Compatible pharmaceutical samples in passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -776,7 +796,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "chilled",
+            "contents": "Compatible pharmaceutical samples in passive packs",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -840,13 +860,14 @@
         },
         "volume_utilization": 0.011978190451963027
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KCVG",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -864,8 +885,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KCVG",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -883,8 +906,10 @@
         },
         "901-10000034": {
           "classification_review": true,
+          "commodity": "Generic medicines in qualified passive packs",
           "compatible_with": null,
           "eligible": false,
+          "final": "KCVG",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -902,8 +927,10 @@
         },
         "901-10000045": {
           "classification_review": true,
+          "commodity": "Compatible pharmaceutical samples in passive packs",
           "compatible_with": null,
           "eligible": false,
+          "final": "KCVG",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -961,6 +988,10 @@
             "value": 3516
           }
         ],
+        "deck_positions": {
+          "lower": 8,
+          "main": 24
+        },
         "lower": 0,
         "main": 4,
         "metrics": {
@@ -983,7 +1014,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -996,7 +1027,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -1021,7 +1052,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -1034,7 +1065,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -1059,7 +1090,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "pharma",
+                "contents": "Generic medicines in qualified passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -1074,7 +1105,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "pharma",
+            "contents": "Generic medicines in qualified passive packs",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -1101,7 +1132,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "chilled",
+                "contents": "Compatible pharmaceutical samples in passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -1114,7 +1145,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KCVG",
             "consolidation_restriction": "unverified_handling",
-            "contents": "chilled",
+            "contents": "Compatible pharmaceutical samples in passive packs",
             "dg": null,
             "gross_limit_lbs": 12000,
             "indivisible": false,
@@ -1179,7 +1210,8 @@
         "volume_utilization": 0.011978190451963027
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "LIMC-KJFK": {
       "aircraft": "B77F",
@@ -1225,6 +1257,10 @@
             "value": 4575
           }
         ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -1247,7 +1283,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "pharma",
+                "contents": "Generic medicines in qualified passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -1262,7 +1298,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "pharma",
+            "contents": "Generic medicines in qualified passive packs",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1289,7 +1325,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "chilled",
+                "contents": "Compatible pharmaceutical samples in passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -1302,7 +1338,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "chilled",
+            "contents": "Compatible pharmaceutical samples in passive packs",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1327,7 +1363,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "secured",
+                "contents": "Declared valuables in controlled packaging",
                 "pieces": 15,
                 "shc": [
                   "VAL",
@@ -1340,7 +1376,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "secured",
+            "contents": "Declared valuables in controlled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1365,7 +1401,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "secured",
+                "contents": "Declared valuables in controlled packaging",
                 "pieces": 15,
                 "shc": [
                   "VAL",
@@ -1378,7 +1414,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "secured",
+            "contents": "Declared valuables in controlled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1403,7 +1439,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "physical",
+                "contents": "Verified industrial and precision components on restrained skids",
                 "pieces": 1,
                 "shc": [
                   "FRA",
@@ -1417,7 +1453,7 @@
             "awb": "901-10000056",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "physical",
+            "contents": "Verified industrial and precision components on restrained skids",
             "dg": null,
             "dimensioned": true,
             "gross_limit_lbs": 15000,
@@ -1492,13 +1528,14 @@
         },
         "volume_utilization": 0.011064622407319036
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Generic medicines in qualified passive packs",
           "compatible_with": null,
           "eligible": false,
+          "final": "KJFK",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -1516,8 +1553,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Compatible pharmaceutical samples in passive packs",
           "compatible_with": null,
           "eligible": false,
+          "final": "KJFK",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -1535,8 +1574,10 @@
         },
         "901-10000034": {
           "classification_review": true,
+          "commodity": "Declared valuables in controlled packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "KJFK",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -1554,8 +1595,10 @@
         },
         "901-10000045": {
           "classification_review": true,
+          "commodity": "Declared valuables in controlled packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "KJFK",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -1573,8 +1616,10 @@
         },
         "901-10000056": {
           "classification_review": true,
+          "commodity": "Verified industrial and precision components on restrained skids",
           "compatible_with": null,
           "eligible": false,
+          "final": "KJFK",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -1637,6 +1682,10 @@
             "value": 4575
           }
         ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -1659,7 +1708,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "pharma",
+                "contents": "Generic medicines in qualified passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -1674,7 +1723,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "pharma",
+            "contents": "Generic medicines in qualified passive packs",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1701,7 +1750,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "chilled",
+                "contents": "Compatible pharmaceutical samples in passive packs",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -1714,7 +1763,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "chilled",
+            "contents": "Compatible pharmaceutical samples in passive packs",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1739,7 +1788,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "secured",
+                "contents": "Declared valuables in controlled packaging",
                 "pieces": 15,
                 "shc": [
                   "VAL",
@@ -1752,7 +1801,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "secured",
+            "contents": "Declared valuables in controlled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1777,7 +1826,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "secured",
+                "contents": "Declared valuables in controlled packaging",
                 "pieces": 15,
                 "shc": [
                   "VAL",
@@ -1790,7 +1839,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "secured",
+            "contents": "Declared valuables in controlled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -1815,7 +1864,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "physical",
+                "contents": "Verified industrial and precision components on restrained skids",
                 "pieces": 1,
                 "shc": [
                   "FRA",
@@ -1829,7 +1878,7 @@
             "awb": "901-10000056",
             "commercial_unload": "KJFK",
             "consolidation_restriction": "unverified_handling",
-            "contents": "physical",
+            "contents": "Verified industrial and precision components on restrained skids",
             "dg": null,
             "dimensioned": true,
             "gross_limit_lbs": 15000,
@@ -1905,7 +1954,8 @@
         "volume_utilization": 0.011064622407319036
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "PANC-KORD": {
       "aircraft": "B744F",
@@ -1951,6 +2001,10 @@
             "value": 4564
           }
         ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -1973,7 +2027,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -1986,7 +2040,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KORD",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2011,7 +2065,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "external",
+                "contents": "Partner-controlled electronic assemblies",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2023,7 +2077,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KORD",
             "consolidation_restriction": "external_custody",
-            "contents": "external",
+            "contents": "Partner-controlled electronic assemblies",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2047,7 +2101,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "sealed",
+                "contents": "Sealed ULD for intact transfer",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2059,7 +2113,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KORD",
             "consolidation_restriction": "sealed",
-            "contents": "sealed",
+            "contents": "Sealed ULD for intact transfer",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2083,7 +2137,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2095,7 +2149,7 @@
             "awb": "901-10000056",
             "commercial_unload": "KORD",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2119,7 +2173,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "partner",
+                "contents": "Battery-free electronic components for partner onward carriage",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -2132,7 +2186,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KORD",
             "consolidation_restriction": "unverified_handling",
-            "contents": "partner",
+            "contents": "Battery-free electronic components for partner onward carriage",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2204,13 +2258,14 @@
         },
         "volume_utilization": 0.009792690002346366
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KORD",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -2228,8 +2283,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Battery-free electronic components for partner onward carriage",
           "compatible_with": null,
           "eligible": false,
+          "final": "EDDF",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -2246,8 +2303,10 @@
           ]
         },
         "901-10000034": {
+          "commodity": "Partner-controlled electronic assemblies",
           "compatible_with": null,
           "eligible": false,
+          "final": "KORD",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -2261,8 +2320,10 @@
           ]
         },
         "901-10000045": {
+          "commodity": "Sealed ULD for intact transfer",
           "compatible_with": null,
           "eligible": false,
+          "final": "KORD",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -2276,8 +2337,10 @@
           ]
         },
         "901-10000056": {
+          "commodity": "Ordinary mixed freight",
           "compatible_with": null,
           "eligible": true,
+          "final": "KORD",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -2327,6 +2390,10 @@
             "value": 4564
           }
         ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -2349,7 +2416,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -2362,7 +2429,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KORD",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2387,7 +2454,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "partner",
+                "contents": "Battery-free electronic components for partner onward carriage",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -2400,7 +2467,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KORD",
             "consolidation_restriction": "unverified_handling",
-            "contents": "partner",
+            "contents": "Battery-free electronic components for partner onward carriage",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2425,7 +2492,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "external",
+                "contents": "Partner-controlled electronic assemblies",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2437,7 +2504,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KORD",
             "consolidation_restriction": "external_custody",
-            "contents": "external",
+            "contents": "Partner-controlled electronic assemblies",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2461,7 +2528,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "sealed",
+                "contents": "Sealed ULD for intact transfer",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2473,7 +2540,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KORD",
             "consolidation_restriction": "sealed",
-            "contents": "sealed",
+            "contents": "Sealed ULD for intact transfer",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2497,7 +2564,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2509,7 +2576,7 @@
             "awb": "901-10000056",
             "commercial_unload": "KORD",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2581,7 +2648,8 @@
         "volume_utilization": 0.009792690002346366
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "PHNL-KLAX": {
       "aircraft": "B77F",
@@ -2628,6 +2696,10 @@
             "value": 5640
           }
         ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
         "lower": 0,
         "main": 6,
         "metrics": {
@@ -2650,7 +2722,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "produce",
+                "contents": "Fresh produce in compatible chilled packaging",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -2666,7 +2738,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "unverified_handling",
-            "contents": "produce",
+            "contents": "Fresh produce in compatible chilled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2694,7 +2766,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "produce",
+                "contents": "Fresh produce in compatible chilled packaging",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -2710,7 +2782,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "unverified_handling",
-            "contents": "produce",
+            "contents": "Fresh produce in compatible chilled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2738,7 +2810,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "food",
+                "contents": "Shelf-stable food in closed cartons",
                 "pieces": 15,
                 "shc": [
                   "EAT"
@@ -2750,7 +2822,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "special_handling",
-            "contents": "food",
+            "contents": "Shelf-stable food in closed cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2774,7 +2846,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "food",
+                "contents": "Shelf-stable food in closed cartons",
                 "pieces": 15,
                 "shc": [
                   "EAT"
@@ -2786,7 +2858,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "special_handling",
-            "contents": "food",
+            "contents": "Shelf-stable food in closed cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2810,7 +2882,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "partner",
+                "contents": "Battery-free electronic components for partner onward carriage",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -2823,7 +2895,7 @@
             "awb": "901-10000056",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "unverified_handling",
-            "contents": "partner",
+            "contents": "Battery-free electronic components for partner onward carriage",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2848,7 +2920,7 @@
             "allocations": [
               {
                 "awb": "901-10000060",
-                "contents": "external",
+                "contents": "Partner-controlled electronic assemblies",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -2860,7 +2932,7 @@
             "awb": "901-10000060",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "external_custody",
-            "contents": "external",
+            "contents": "Partner-controlled electronic assemblies",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -2939,13 +3011,14 @@
         },
         "volume_utilization": 0.014298896649458447
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Fresh produce in compatible chilled packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "KLAX",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -2965,8 +3038,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Fresh produce in compatible chilled packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "KLAX",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -2985,8 +3060,10 @@
           ]
         },
         "901-10000034": {
+          "commodity": "Shelf-stable food in closed cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KLAX",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3000,8 +3077,10 @@
           ]
         },
         "901-10000045": {
+          "commodity": "Shelf-stable food in closed cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "KLAX",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3016,8 +3095,10 @@
         },
         "901-10000056": {
           "classification_review": true,
+          "commodity": "Battery-free electronic components for partner onward carriage",
           "compatible_with": null,
           "eligible": false,
+          "final": "EDDF",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3034,8 +3115,10 @@
           ]
         },
         "901-10000060": {
+          "commodity": "Partner-controlled electronic assemblies",
           "compatible_with": null,
           "eligible": false,
+          "final": "KLAX",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3092,6 +3175,10 @@
             "value": 5640
           }
         ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
         "lower": 0,
         "main": 6,
         "metrics": {
@@ -3114,7 +3201,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "produce",
+                "contents": "Fresh produce in compatible chilled packaging",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -3130,7 +3217,7 @@
             "awb": "901-10000012",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "unverified_handling",
-            "contents": "produce",
+            "contents": "Fresh produce in compatible chilled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3158,7 +3245,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "produce",
+                "contents": "Fresh produce in compatible chilled packaging",
                 "pieces": 15,
                 "shc": [
                   "COL",
@@ -3174,7 +3261,7 @@
             "awb": "901-10000023",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "unverified_handling",
-            "contents": "produce",
+            "contents": "Fresh produce in compatible chilled packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3202,7 +3289,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "food",
+                "contents": "Shelf-stable food in closed cartons",
                 "pieces": 15,
                 "shc": [
                   "EAT"
@@ -3214,7 +3301,7 @@
             "awb": "901-10000034",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "special_handling",
-            "contents": "food",
+            "contents": "Shelf-stable food in closed cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3238,7 +3325,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "food",
+                "contents": "Shelf-stable food in closed cartons",
                 "pieces": 15,
                 "shc": [
                   "EAT"
@@ -3250,7 +3337,7 @@
             "awb": "901-10000045",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "special_handling",
-            "contents": "food",
+            "contents": "Shelf-stable food in closed cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3274,7 +3361,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "partner",
+                "contents": "Battery-free electronic components for partner onward carriage",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3287,7 +3374,7 @@
             "awb": "901-10000056",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "unverified_handling",
-            "contents": "partner",
+            "contents": "Battery-free electronic components for partner onward carriage",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3312,7 +3399,7 @@
             "allocations": [
               {
                 "awb": "901-10000060",
-                "contents": "external",
+                "contents": "Partner-controlled electronic assemblies",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -3324,7 +3411,7 @@
             "awb": "901-10000060",
             "commercial_unload": "KLAX",
             "consolidation_restriction": "external_custody",
-            "contents": "external",
+            "contents": "Partner-controlled electronic assemblies",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3404,7 +3491,8 @@
         "volume_utilization": 0.014298896649458447
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "RCTP-PANC": {
       "aircraft": "B744F",
@@ -3450,6 +3538,10 @@
             "value": 6704
           }
         ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -3472,7 +3564,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3485,7 +3577,7 @@
             "awb": "901-10000012",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3510,7 +3602,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3523,7 +3615,7 @@
             "awb": "901-10000023",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3548,7 +3640,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "legacy_room",
+                "contents": "Semiconductor devices with unverified co-load packaging",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3561,7 +3653,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "legacy_room",
+            "contents": "Semiconductor devices with unverified co-load packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3586,7 +3678,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "review_room",
+                "contents": "Semiconductor products with a retained DG review",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3600,7 +3692,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "review_room",
+            "contents": "Semiconductor products with a retained DG review",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3626,7 +3718,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -3638,7 +3730,7 @@
             "awb": "901-10000056",
             "commercial_unload": "PANC",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3709,13 +3801,14 @@
         },
         "volume_utilization": 0.017837761481197072
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3733,8 +3826,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3752,8 +3847,10 @@
         },
         "901-10000034": {
           "classification_review": true,
+          "commodity": "Semiconductor devices with unverified co-load packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3771,8 +3868,10 @@
         },
         "901-10000045": {
           "classification_review": true,
+          "commodity": "Semiconductor products with a retained DG review",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -3789,8 +3888,10 @@
           ]
         },
         "901-10000056": {
+          "commodity": "Ordinary mixed freight",
           "compatible_with": null,
           "eligible": true,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -3840,6 +3941,10 @@
             "value": 6704
           }
         ],
+        "deck_positions": {
+          "lower": 9,
+          "main": 30
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -3862,7 +3967,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3875,7 +3980,7 @@
             "awb": "901-10000012",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3900,7 +4005,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3913,7 +4018,7 @@
             "awb": "901-10000023",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3938,7 +4043,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "legacy_room",
+                "contents": "Semiconductor devices with unverified co-load packaging",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3951,7 +4056,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "legacy_room",
+            "contents": "Semiconductor devices with unverified co-load packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -3976,7 +4081,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "review_room",
+                "contents": "Semiconductor products with a retained DG review",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -3990,7 +4095,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "review_room",
+            "contents": "Semiconductor products with a retained DG review",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4016,7 +4121,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -4028,7 +4133,7 @@
             "awb": "901-10000056",
             "commercial_unload": "PANC",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4100,7 +4205,8 @@
         "volume_utilization": 0.017837761481197072
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "RJAA-PANC": {
       "aircraft": "B77F",
@@ -4145,6 +4251,10 @@
             "value": 3295
           }
         ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
         "lower": 0,
         "main": 3,
         "metrics": {
@@ -4167,7 +4277,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "physical",
+                "contents": "Verified industrial and precision components on restrained skids",
                 "pieces": 1,
                 "shc": [
                   "FRA",
@@ -4181,7 +4291,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "physical",
+            "contents": "Verified industrial and precision components on restrained skids",
             "dg": null,
             "dimensioned": true,
             "gross_limit_lbs": 15000,
@@ -4209,7 +4319,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "physical",
+                "contents": "Verified industrial and precision components on restrained skids",
                 "pieces": 1,
                 "shc": [
                   "FRA",
@@ -4223,7 +4333,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "physical",
+            "contents": "Verified industrial and precision components on restrained skids",
             "dg": null,
             "dimensioned": true,
             "gross_limit_lbs": 15000,
@@ -4251,7 +4361,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "ordinary",
+                "contents": "Automotive components and precision parts",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -4261,7 +4371,7 @@
               },
               {
                 "awb": "901-10000023",
-                "contents": "ordinary",
+                "contents": "Automotive components and precision parts",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -4328,16 +4438,15 @@
         },
         "volume_utilization": 0.008170798085404826
       },
-      "automatic_rejected": [
-        "901-10000056"
-      ],
-      "automatic_rejection_reasons": {
+      "automatic_rejection_counts": {
         "position_envelope": 1
       },
       "available": {
         "901-10000012": {
+          "commodity": "Automotive components and precision parts",
           "compatible_with": null,
           "eligible": true,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -4345,8 +4454,10 @@
           "restriction_kinds": []
         },
         "901-10000023": {
+          "commodity": "Automotive components and precision parts",
           "compatible_with": null,
           "eligible": true,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -4355,8 +4466,10 @@
         },
         "901-10000034": {
           "classification_review": true,
+          "commodity": "Verified industrial and precision components on restrained skids",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -4378,8 +4491,10 @@
         },
         "901-10000045": {
           "classification_review": true,
+          "commodity": "Verified industrial and precision components on restrained skids",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -4401,8 +4516,10 @@
         },
         "901-10000056": {
           "classification_review": true,
+          "commodity": "Verified outsized industrial machinery",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -4464,6 +4581,10 @@
             "value": 3295
           }
         ],
+        "deck_positions": {
+          "lower": 10,
+          "main": 27
+        },
         "lower": 0,
         "main": 3,
         "metrics": {
@@ -4486,7 +4607,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "physical",
+                "contents": "Verified industrial and precision components on restrained skids",
                 "pieces": 1,
                 "shc": [
                   "FRA",
@@ -4500,7 +4621,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "physical",
+            "contents": "Verified industrial and precision components on restrained skids",
             "dg": null,
             "dimensioned": true,
             "gross_limit_lbs": 15000,
@@ -4528,7 +4649,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "physical",
+                "contents": "Verified industrial and precision components on restrained skids",
                 "pieces": 1,
                 "shc": [
                   "FRA",
@@ -4542,7 +4663,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "physical",
+            "contents": "Verified industrial and precision components on restrained skids",
             "dg": null,
             "dimensioned": true,
             "gross_limit_lbs": 15000,
@@ -4570,7 +4691,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "ordinary",
+                "contents": "Automotive components and precision parts",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -4580,7 +4701,7 @@
               },
               {
                 "awb": "901-10000023",
-                "contents": "ordinary",
+                "contents": "Automotive components and precision parts",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -4653,7 +4774,13 @@
           "detail": "AWB 901-10000056 does not fit the remaining ULD position envelopes. The shipment\u2019s handling classification needs verification."
         }
       },
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {
+        "901-10000056": {
+          "code": "position_envelope",
+          "detail": "AWB 901-10000056 does not fit the remaining ULD position envelopes. The shipment\u2019s handling classification needs verification."
+        }
+      }
     },
     "VHHH-PANC": {
       "aircraft": "B748F",
@@ -4699,6 +4826,10 @@
             "value": 4575
           }
         ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -4734,7 +4865,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -4747,7 +4878,7 @@
             "awb": "901-10000012",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4772,7 +4903,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -4785,7 +4916,7 @@
             "awb": "901-10000023",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4810,7 +4941,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "battery",
+                "contents": "Declared lithium batteries in equipment",
                 "dg": "RLI",
                 "pieces": 15,
                 "shc": [
@@ -4824,7 +4955,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "dangerous_goods",
-            "contents": "battery",
+            "contents": "Declared lithium batteries in equipment",
             "dg": "RLI",
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4849,7 +4980,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -4861,7 +4992,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4885,7 +5016,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "review_room",
+                "contents": "Semiconductor products with a retained DG review",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -4899,7 +5030,7 @@
             "awb": "901-10000056",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "review_room",
+            "contents": "Semiconductor products with a retained DG review",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -4972,13 +5103,14 @@
         },
         "volume_utilization": 0.00844762225460755
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -4996,8 +5128,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5014,8 +5148,10 @@
           ]
         },
         "901-10000034": {
+          "commodity": "Declared lithium batteries in equipment",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5029,8 +5165,10 @@
           ]
         },
         "901-10000045": {
+          "commodity": "Ordinary mixed freight",
           "compatible_with": null,
           "eligible": true,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -5039,8 +5177,10 @@
         },
         "901-10000056": {
           "classification_review": true,
+          "commodity": "Semiconductor products with a retained DG review",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5099,6 +5239,10 @@
             "value": 4575
           }
         ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -5134,7 +5278,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5147,7 +5291,7 @@
             "awb": "901-10000012",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5172,7 +5316,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5185,7 +5329,7 @@
             "awb": "901-10000023",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5210,7 +5354,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "battery",
+                "contents": "Declared lithium batteries in equipment",
                 "dg": "RLI",
                 "pieces": 15,
                 "shc": [
@@ -5224,7 +5368,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "dangerous_goods",
-            "contents": "battery",
+            "contents": "Declared lithium batteries in equipment",
             "dg": "RLI",
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5249,7 +5393,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -5261,7 +5405,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5285,7 +5429,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "review_room",
+                "contents": "Semiconductor products with a retained DG review",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5299,7 +5443,7 @@
             "awb": "901-10000056",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "review_room",
+            "contents": "Semiconductor products with a retained DG review",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5373,7 +5517,8 @@
         "volume_utilization": 0.00844762225460755
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     },
     "ZSPD-PANC": {
       "aircraft": "B748F",
@@ -5419,6 +5564,10 @@
             "value": 4575
           }
         ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -5454,7 +5603,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5467,7 +5616,7 @@
             "awb": "901-10000012",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5492,7 +5641,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5505,7 +5654,7 @@
             "awb": "901-10000023",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5530,7 +5679,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "battery",
+                "contents": "Declared lithium batteries in equipment",
                 "dg": "RLI",
                 "pieces": 15,
                 "shc": [
@@ -5544,7 +5693,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "dangerous_goods",
-            "contents": "battery",
+            "contents": "Declared lithium batteries in equipment",
             "dg": "RLI",
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5569,7 +5718,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -5581,7 +5730,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5605,7 +5754,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "legacy_room",
+                "contents": "Semiconductor devices with unverified co-load packaging",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5618,7 +5767,7 @@
             "awb": "901-10000056",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "legacy_room",
+            "contents": "Semiconductor devices with unverified co-load packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5690,13 +5839,14 @@
         },
         "volume_utilization": 0.00844762225460755
       },
-      "automatic_rejected": [],
-      "automatic_rejection_reasons": {},
+      "automatic_rejection_counts": {},
       "available": {
         "901-10000012": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5714,8 +5864,10 @@
         },
         "901-10000023": {
           "classification_review": true,
+          "commodity": "Battery-free semiconductor devices in CRT cartons",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5732,8 +5884,10 @@
           ]
         },
         "901-10000034": {
+          "commodity": "Declared lithium batteries in equipment",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5747,8 +5901,10 @@
           ]
         },
         "901-10000045": {
+          "commodity": "Ordinary mixed freight",
           "compatible_with": null,
           "eligible": true,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [],
@@ -5757,8 +5913,10 @@
         },
         "901-10000056": {
           "classification_review": true,
+          "commodity": "Semiconductor devices with unverified co-load packaging",
           "compatible_with": null,
           "eligible": false,
+          "final": "PANC",
           "partial": false,
           "policy_version": "2027.01.2",
           "reason_codes": [
@@ -5817,6 +5975,10 @@
             "value": 4575
           }
         ],
+        "deck_positions": {
+          "lower": 14,
+          "main": 34
+        },
         "lower": 0,
         "main": 5,
         "metrics": {
@@ -5852,7 +6014,7 @@
             "allocations": [
               {
                 "awb": "901-10000012",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5865,7 +6027,7 @@
             "awb": "901-10000012",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5890,7 +6052,7 @@
             "allocations": [
               {
                 "awb": "901-10000023",
-                "contents": "room",
+                "contents": "Battery-free semiconductor devices in CRT cartons",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -5903,7 +6065,7 @@
             "awb": "901-10000023",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "room",
+            "contents": "Battery-free semiconductor devices in CRT cartons",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5928,7 +6090,7 @@
             "allocations": [
               {
                 "awb": "901-10000034",
-                "contents": "battery",
+                "contents": "Declared lithium batteries in equipment",
                 "dg": "RLI",
                 "pieces": 15,
                 "shc": [
@@ -5942,7 +6104,7 @@
             "awb": "901-10000034",
             "commercial_unload": "PANC",
             "consolidation_restriction": "dangerous_goods",
-            "contents": "battery",
+            "contents": "Declared lithium batteries in equipment",
             "dg": "RLI",
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -5967,7 +6129,7 @@
             "allocations": [
               {
                 "awb": "901-10000045",
-                "contents": "ordinary",
+                "contents": "Ordinary mixed freight",
                 "pieces": 15,
                 "shc": [
                   "GEN"
@@ -5979,7 +6141,7 @@
             "awb": "901-10000045",
             "commercial_unload": "PANC",
             "consolidation_restriction": null,
-            "contents": "ordinary",
+            "contents": "Ordinary mixed freight",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -6003,7 +6165,7 @@
             "allocations": [
               {
                 "awb": "901-10000056",
-                "contents": "legacy_room",
+                "contents": "Semiconductor devices with unverified co-load packaging",
                 "pieces": 15,
                 "shc": [
                   "CONTROLLED ROOM TEMPERATURE +15 TO +25 C.",
@@ -6016,7 +6178,7 @@
             "awb": "901-10000056",
             "commercial_unload": "PANC",
             "consolidation_restriction": "unverified_handling",
-            "contents": "legacy_room",
+            "contents": "Semiconductor devices with unverified co-load packaging",
             "dg": null,
             "gross_limit_lbs": 15000,
             "indivisible": false,
@@ -6089,7 +6251,8 @@
         "volume_utilization": 0.00844762225460755
       },
       "manual_rejections": {},
-      "preliminary_matches_final": true
+      "preliminary_matches_final": true,
+      "unselected_fit_against_final": {}
     }
   }
 }

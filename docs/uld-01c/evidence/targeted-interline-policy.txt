@@ -1,0 +1,6 @@
+Running 2 test files (1 at a time, then 0 on their own)
+
+  ok   test_otto_interline (8.4 s)
+  ok   test_uld_01c (3.4 s)
+
+2 of 2 test files passed. All green.

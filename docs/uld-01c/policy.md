@@ -47,3 +47,11 @@ python tools/benchmark_electronics_uld.py --checkout path-to-checkout \
 ```
 
 Repeat the packing comparison for electronics, temperature, mixed special handling and mixed native/interline inventories. Use the same host, CPU assignment, frozen stock and policy settings. The operational comparison preserves the 10% incremental p95 objective and 8.56 s absolute writer-hold ceiling. The fixture records are synthetic, and the tools do not need production inventory.
+
+The sustained comparison uses two disposable SQLite databases, equivalent pinned cores on one host, the same stored mixed fixture, and a real Otto queue worker in each arm. Both use the existing legacy stock worker in WAL. Twenty authenticated Human planning sessions repeat their requests in paced bursts across three 30-minute stocking windows. ACARS live-position and checkpoint traffic, Human booking and cancellation, and Otto planning and release overlap with stocking. Additional controls use ordinary inventory and the existing dedicated/planned stock configuration. The separate interline integration test holds synthetic Bridge intake and handoff calls open during a Human preview and then checks idempotent retry, custody and settlement.
+
+## Upgrade and guarded rollback
+
+Build candidate and upstream server ZIPs with the existing `tools/deploy.py --dry-run` package builder in separate checkout and temporary directories. Inspect the archive for the candidate `uld_compatibility.py`, current reference data and the deploy scripts. Keep the ZIP hash with the test record.
+
+Use the `tests/deploy` loopback harness with an isolated release root, shared data directory, and fake service hooks. The actual `deploy/update.sh` and `deploy/rollback.sh` then operate only on the disposable release root. Start the upstream ZIP, seed a booking, a committed ULD, a checkpoint, an interline handoff, a historical PIREP, a reserved AWB and feature settings, then capture their logical digest. Upgrade to the candidate ZIP and check `/up` and the digest. Exercise an application restart, automatic rollback from a deliberately broken fixture, a blocked dependency build and manual rollback to the upstream ZIP. Keep the prior data digest and both ZIP hashes with the lifecycle evidence. Operational staging and production release remain owner decisions.

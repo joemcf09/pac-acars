@@ -32,7 +32,17 @@ The same two CRT orders share one position at the common unload point in the Tai
 | Otto desktop | [Before](evidence/otto-rctp-before.png) | [After](evidence/otto-rctp-after.png) |
 | Otto mobile | [Before](evidence/otto-rctp-mobile-before.png) | [After](evidence/otto-rctp-mobile-after.png) |
 
-[Targeted Chromium results](evidence/browser-targeted.txt)
+[Targeted Chromium results](evidence/browser-targeted.txt) · [Final inspector retest](evidence/browser-final.txt)
+
+## Inventory, custody and financial verification
+
+The [synthetic network inventory output](evidence/inventory-synthetic.jsonl) contains a native legacy CRT correction candidate, an external DG shipment, unverified chilled produce and a protected reservation. The read-only exporter left the fixture database byte-for-byte unchanged. No historical correction is authorized by this assessment. An authorized production export and dry-run review remain necessary for an operational correction.
+
+The targeted suites cover all 13 modeled aircraft with conditional packing trials, the existing 26-case allocator differential, and frozen loads and financial fields. The legacy frozen oracle permits only the new, explicitly checked Staff explanations. The [targeted lifecycle suite](evidence/targeted-lifecycle.txt) and [concurrent interline suite](evidence/targeted-interline-policy.txt) cover preliminary/final consistency, whole-AWB custody, protected transfer and release, retryable Bridge failures, and replay-safe settlement. The Human and Otto controlled-CRT settlement paths match the original baseline economics in the test fixture. In the technical-stop fixture the identical loaded ULDs stayed aboard, the first landing recognized zero freight, and final delivery recognized the outstanding cents once. The fixture Treasury bridge difference was **$0.00**. [Recorded settlement and Treasury results](evidence/treasury.json)
+
+## Package, upgrade and rollback
+
+The normal server ZIP builder compiled and packaged clean Git snapshots from upstream and the candidate implementation. The candidate package contains the versioned compatibility module. Nineteen loopback release checks passed. They exercised startup, upgrade, restart, automatic rollback and manual rollback. The logical digest of the seeded historical PIREP, booking, committed ULD, reservation, checkpoint, interline handoff and feature overrides matched through every transition. The targeted worker, queue, stocking and ACARS recovery suite also passed all six files. [Package hashes and lifecycle log](evidence/package-lifecycle.txt) · [Worker recovery](evidence/worker-recovery.txt) · [Upgrade and rollback procedure](policy.md#upgrade-and-guarded-rollback)
 
 ## Staff acceptance checklist
 
@@ -44,7 +54,24 @@ The same two CRT orders share one position at the common unload point in the Tai
 
 ## Release status
 
-The PR is a draft pending exact-head verification and matched operational acceptance. The SQLite exception accepted for #281 continues to apply to that historical decision. Compare ULD-01C on current upstream and record absolute and incremental outcomes separately. Shared SQLite remediation remains under [PAC-PERF and database modernization](https://github.com/joemcf09/pac-acars/issues/288).
+The PR remains a draft. The [packing and operational report](performance.md) records measured failures of both the 10% incremental latency margin and the 8.56 s absolute writer-hold gate. The SQLite exception accepted for #281 applies to that historical decision. Shared SQLite remediation remains under [PAC-PERF and database modernization](https://github.com/joemcf09/pac-acars/issues/288). [Hosted verification on application head `7623adc`](https://github.com/joemcf09/pac-acars/actions/runs/53238751541)
+
+| Acceptance area | Recommendation | Basis |
+| --- | --- | --- |
+| Commodity classification | GO | Prospective catalogue evidence and the parser are verified in controlled fixtures. |
+| Special-handling compatibility | GO | Independent policy and equipment guards passed. |
+| Packing efficiency | CONDITIONAL GO | All nine route fixtures preserve selected AWBs and save positions. The broad mixed runs have documented AWB and load-quality tradeoffs. |
+| Aircraft limit compliance | GO | Calibrated constraints, frozen reference and all-aircraft differential checks passed. |
+| Human and Otto consistency | GO | Manual, automatic, browser and authoritative loadsheets use the same policy. |
+| Interline custody integrity | GO | Native handoff, protected custody, transfer and retry controls passed. |
+| Financial reconciliation | GO | The controlled Treasury reconciliation difference was $0.00. |
+| Historical inventory correction | NO-GO | Historical changes require primary evidence, a dry run and separate owner approval. |
+| Incremental packing performance | NO-GO | Repeated temperature, special-handling and interline cases missed the 10% margin. |
+| Concurrent operational performance | NO-GO | The normal and repeated overflow pairs show relative service regressions on the candidate. |
+| Absolute production performance | NO-GO | Both arms exceeded the 8.56 s writer-hold ceiling at overflow scale. |
+| Technical merge readiness | NO-GO | Required performance gates remain unmet. |
+| Owner staging | NO-GO | Review the measured tradeoffs, pending representative-host evidence and production Taipei export. |
+| Production deployment | NO-GO | Owner approval and performance acceptance are outstanding. |
 
 ### PAC Roadmap entry
 
