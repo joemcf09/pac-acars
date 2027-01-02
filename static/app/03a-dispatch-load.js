@@ -12,7 +12,7 @@ function cargoHandlingDetails(item) {
   const doc = item.handling_document || {};
   const notes = [...new Set([...extra, doc.native || doc.electronics, CARGO_BATTERY_LABELS[doc.battery],
     doc.temp, doc.security, doc.required_uld ? `Required equipment · ${doc.required_uld}` : null,
-    doc.review, doc.handling_info, doc.provenance].filter(Boolean))];
+    doc.review, doc.native ? null : doc.handling_info, doc.provenance].filter(Boolean))];
   const indicators = codes.map(code => `<abbr title="${esc(CARGO_HANDLING_NAMES[code] || code)}"
     ${DANGEROUS_HANDLING_CODES.has(code) ? 'class="cargo-handling-danger"' : ""}>${esc(code)}</abbr>`).join("");
   return {indicators, notes};
