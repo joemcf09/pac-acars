@@ -65,9 +65,11 @@ function openLive() {
     root.innerHTML = `<div class="profile-bar"><h1>Live map</h1><span class="muted" id="liveCount">Looking for PAC flights…</span></div>
       <div class="live-wrap"><div id="liveMap" class="live-map"></div><aside class="live-list"><section id="occLiveDetails" hidden></section><div id="liveList"></div></aside></div>
       <p class="muted" style="font-size:13px;margin-top:8px">Human positions come from PAC ACARS. Otto positions follow the released route and modeled flight time. Positions refresh every 10 seconds.</p>`;
-    const base = makeBaseMap($("#liveMap"), { theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: S.settings?.map_style });
+    const base = makeBaseMap($("#liveMap"), { theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: S.settings?.map_style, wrapWorld: true, zoomAnimation: false });
     base.map.setView([39.05, -84.66], 3);
-    S.live = { base, markers: {}, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat", ottoPlans: {} };
+    S.live = { base, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat", ottoPlans: {} };
+    S.live.flightCopies = worldCopyLayer(base.map, S.live.layer);
+    restoreLiveMapView(S.live);
     liveViewSwitch();
   }
   const current = currentView("live");
@@ -188,7 +190,7 @@ function syncOttoLiveRoute(flights) {
   const layer = mountOccRoute(live.base.map, data, options, f.lon);
   live.ottoRoute = {id:f.id, key:liveFlightKey(f), data, options, near:f.lon, layer};
   const points = layer.geometry.route.flat().map(point => point.slice(0,2));
-  if (points.length > 1 && live.view === "flat") live.base.map.fitBounds(points, {padding:[32,32], maxZoom:7});
+  if (points.length > 1 && live.view === "flat") liveFit(points, { padding: [32,32], maxZoom: 7 });
 }
 function ottoMapDetails(f) {
   if (f.status === "Ground") return `<div>${esc(f.dep)} · ${esc(f.stop)} stop</div>
@@ -212,21 +214,24 @@ function renderLiveFlights() {
   $("#liveCount").textContent = activeCount ?
     `${humanCount} human flight${humanCount === 1 ? "" : "s"} · ${ottoCount} Otto flight${ottoCount === 1 ? "" : "s"}` :
     "Nobody's flying for PAC right now.";
-  L_.layer.clearLayers(); L_.markers = {};
+  const items = [];
   flights.forEach(f => {
     const key = liveFlightKey(f), sel = L_.sel === key, occ = sel && L_.occ;
-    if (!occ && f.track?.length > 1) L.polyline(liveTrack(f), { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 }).addTo(L_.layer);
-    if (sel && !occ && f.arr_pos) L.polyline(unwrap([[f.lat, f.lon], f.arr_pos]), { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 }).addTo(L_.layer);
-    const mk = L.marker([f.lat, f.lon], { icon: planeIcon(f, sel), zIndexOffset: sel ? 1000 : 0 }).addTo(L_.layer);
-    mk.bindTooltip(`<b>${esc(f.flight)}</b> ${esc(f.aircraft)}<br>${esc(f.dep || "")} → ${esc(f.arr || "")}${f.automated ? "<br>" + esc(f.phase_label) : ""}`, { direction: "top", offset: [0, -12] });
-    mk.on("click", () => selectLiveFlight(f, { toggle: true }));
-    L_.markers[key] = mk;
+    if (!occ && f.track?.length > 1) items.push(worldLine(liveTrack(f), path => L.polyline(path, { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 })));
+    if (sel && !occ && f.arr_pos) items.push(worldLine(unwrap([[f.lat, f.lon], f.arr_pos]), path => L.polyline(path, { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 })));
+    items.push(worldPoint(f.lat, f.lon, position => {
+      const mk = L.marker(position, { icon: planeIcon(f, sel), zIndexOffset: sel ? 1000 : 0 });
+      mk.bindTooltip(`<b>${esc(f.flight)}</b> ${esc(f.aircraft)}<br>${esc(f.dep || "")} → ${esc(f.arr || "")}${f.automated ? "<br>" + esc(f.phase_label) : ""}`, { direction: "top", offset: [0, -12] });
+      mk.on("click", () => selectLiveFlight(f, { toggle: true }));
+      return mk;
+    }));
   });
+  L_.flightCopies.replace(items);
   if (!L_.fitted && flights.length) {
     L_.fitted = true;
     if (!L_.occ) {
-      if (flights.length === 1) map.setView([flights[0].lat, flights[0].lon], 5);
-      else map.fitBounds(flights.map(f => [f.lat, f.lon]), { padding: [60, 60], maxZoom: 6 });
+      if (flights.length === 1) map.setView([flights[0].lat, worldNearest(flights[0].lon, map.getCenter().lng)], 5);
+      else map.fitBounds(worldFitBounds(flights.map(f => [f.lat, f.lon]), map.getCenter().lng), { padding: [60, 60], maxZoom: 6 });
     }
   }
   const fl = ft => ft >= 18000 ? `FL${String(Math.round(ft / 100)).padStart(3, "0")}` : `${fmt(ft)} ft`;

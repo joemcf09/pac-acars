@@ -174,12 +174,24 @@ async function addZoneOverlay(map) {
   if (!data?.features?.length || !mapIsActive(map)) return;
   zoneHatchDefs();
   map.createPane("zones").style.zIndex = 350;
-  const layer = L.geoJSON(data, { pane: "zones", renderer: L.svg({ pane: "zones" }),
+  const renderer = L.svg({ pane: "zones", padding: map.liveWorld ? .4 : .1 });
+  const geoLayer = (geo, offset = 0) => L.geoJSON(geo, { pane: "zones", renderer,
+    coordsToLatLng: ([lon, lat, alt]) => L.latLng(lat, lon + offset, alt),
     style: f => ({ color: ZONE_COL[f.properties.level], weight: 1.4, dashArray: f.properties.level === "caution" ? "5 4" : null, opacity: 0.9,
                    fillColor: `url(#zh-${f.properties.level})`, fillOpacity: 1 }),
     pointToLayer: (feature, position) => L.circleMarker(position, { pane:"zones", radius:5,
       color:ZONE_COL[feature.properties.level], fillOpacity:.9 }),
     onEachFeature: (f, l) => l.bindTooltip(zoneTip(f.properties), { sticky: true, className: "zone-tip" }) });
+  let layer;
+  if (map.liveWorld) {
+    layer = L.layerGroup();
+    const copies = worldCopyLayer(map, layer);
+    copies.replace(data.features.filter(f => f.geometry).map(f => {
+      const feature = { ...f, geometry: worldZoneGeometry(f.geometry) };
+      const bounds = geoLayer(feature).getBounds();
+      return { west: bounds.getWest(), east: bounds.getEast(), create: offset => geoLayer(feature, offset) };
+    }));
+  } else layer = geoLayer(data);
   if (zonesShown()) layer.addTo(map);
   const ctl = L.control({ position: "bottomright" });
   ctl.onAdd = () => { const d = L.DomUtil.create("div", "leaflet-bar zone-legend-wrap"); d.innerHTML = zoneLegendHtml(zonesShown());
@@ -224,18 +236,30 @@ function loadWorld() { return worldData ||= fetch("/static/vendor/world.json").t
 
 /* Builds a base map that always works: an offline Natural Earth outline underneath,
    with online tiles on top. If the tiles fail to load, the map falls back to the outline. */
-function makeBaseMap(el, { theme = "dark", style, zoomAnimation = true } = {}) {
-  const map = L.map(el, { worldCopyJump: true, minZoom: 2, zoomAnimation });
+function makeBaseMap(el, { theme = "dark", style, zoomAnimation = true, wrapWorld = false } = {}) {
+  const map = L.map(el, { worldCopyJump: !wrapWorld, minZoom: wrapWorld ? 1 : 2, zoomAnimation,
+    ...(wrapWorld ? { maxBounds: L.latLngBounds([-85, -1e9], [85, 1e9]), maxBoundsViscosity: 1,
+      renderer: L.svg({ padding: .4 }), zoomSnap: .25, zoomDelta: .5 } : {}) });
+  if (wrapWorld) enableLiveWorld(map);
   map.createPane("world").style.zIndex = 150;
   const dark = theme === "dark";
   el.style.background = dark ? "#14171b" : "#dfe6ec";
   loadWorld().then(w => {
     if (!w || !mapIsActive(map)) return;
-    const r = new MapCanvas({ pane: "world" });
-    L.geoJSON(w.land, { pane: "world", renderer: r, interactive: false,
-      style: { color: dark ? "#4a515c" : "#aab2bc", weight: 0.8, fillColor: dark ? "#262a31" : "#f4f5f7", fillOpacity: 1 } }).addTo(map);
-    L.geoJSON(w.borders, { pane: "world", renderer: r, interactive: false,
-      style: { color: dark ? "#3a4049" : "#c3c9d0", weight: 0.6, dashArray: "2 3" } }).addTo(map);
+    const r = new MapCanvas({ pane: "world", padding: wrapWorld ? .4 : .1 });
+    const region = offset => {
+      const coordsToLatLng = ([lon, lat]) => L.latLng(lat, lon + offset);
+      return L.layerGroup([
+        L.geoJSON(w.land, { pane: "world", renderer: r, interactive: false, coordsToLatLng,
+          style: { color: dark ? "#4a515c" : "#aab2bc", weight: 0.8, fillColor: dark ? "#262a31" : "#f4f5f7", fillOpacity: 1 } }),
+        L.geoJSON(w.borders, { pane: "world", renderer: r, interactive: false, coordsToLatLng,
+          style: { color: dark ? "#3a4049" : "#c3c9d0", weight: 0.6, dashArray: "2 3" } })
+      ]);
+    };
+    if (wrapWorld) {
+      const copies = worldCopyLayer(map, L.layerGroup().addTo(map));
+      copies.replace([{ west: -180, east: 180, create: region }]);
+    } else region(0).getLayers().forEach(layer => layer.addTo(map));
   });
   const base = { map, tiles: [], note: null };
   base.setStyle = key => {
@@ -245,7 +269,7 @@ function makeBaseMap(el, { theme = "dark", style, zoomAnimation = true } = {}) {
     if (base.note) { base.note.remove(); base.note = null; }
     let loaded = 0, failed = 0;
     st.layers.forEach(([url, maxNativeZoom], i) => {
-      const t = L.tileLayer(url, { maxNativeZoom, maxZoom: 18, attribution: i ? "" : st.attr, crossOrigin: false });
+      const t = L.tileLayer(url, { maxNativeZoom, maxZoom: 18, attribution: i ? "" : st.attr, crossOrigin: false, noWrap: false });
       t.on("tileload", () => loaded++);
       t.on("tileerror", () => {
         failed++;

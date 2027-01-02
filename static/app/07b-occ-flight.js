@@ -129,6 +129,7 @@ function occVisibleLabels(fixes, project, width, height) {
 
 function mountOccRoute(map, flight, options, near) {
   const geometry = occMapGeometry(flight, near);
+  if (map.liveWorld) return mountWrappedOccRoute(map, flight, options, near, geometry);
   const plan = L.layerGroup().addTo(map), labels = L.layerGroup().addTo(map), actual = L.layerGroup().addTo(map);
   let track = flight.actual;
   geometry.airports.forEach(apt => L.circleMarker([apt.lat, apt.lon], { radius: apt.kind === "Alternate" ? 5 : 7,
@@ -164,6 +165,44 @@ function mountOccRoute(map, flight, options, near) {
       draw();
     },
     close() { map.off("moveend zoomend", drawLabels); plan.remove(); labels.remove(); actual.remove(); }
+  };
+}
+
+function mountWrappedOccRoute(map, flight, options, near, geometry) {
+  const airports = L.layerGroup().addTo(map), plan = L.layerGroup().addTo(map);
+  const actual = L.layerGroup().addTo(map), labels = L.layerGroup().addTo(map);
+  const airportCopies = worldCopyLayer(map, airports), planCopies = worldCopyLayer(map, plan), actualCopies = worldCopyLayer(map, actual);
+  let track = flight.actual;
+  airportCopies.replace(geometry.airports.map(apt => worldPoint(apt.lat, apt.lon, position =>
+    L.circleMarker(position, { radius: apt.kind === "Alternate" ? 5 : 7, color: "#fff", weight: 1.5,
+      fillColor: apt.color, fillOpacity: 1, className: "occ-airport" })
+      .bindTooltip(`${esc(apt.label)} · ${apt.kind}`, { permanent: true, direction: "top", className: "apt-tip" }))));
+  const drawLabels = () => {
+    labels.clearLayers();
+    if (!options.labels) return;
+    const frame = map.liveWorld.frame(), size = map.getSize();
+    const fixes = geometry.fixes.flatMap(([lat,lon,label]) => worldOffsets(lon,lon,frame).map(offset => [lat,lon+offset,label]));
+    for (const [lat, lon, label] of occVisibleLabels(fixes, fix => map.latLngToContainerPoint(fix.slice(0, 2)), size.x, size.y))
+      L.circleMarker([lat, lon], { radius: 2.5, color: "#2475c4", fillOpacity: 1 })
+        .bindTooltip(esc(label), { permanent: true, direction: "top", className: "occ-waypoint" }).addTo(labels);
+  };
+  const drawActual = () => actualCopies.replace(options.actual ? occPath(track, near).filter(line => line.length > 1)
+    .map(line => worldLine(line, path => L.polyline(path, { color:"#d4111e", weight:3, className:"occ-actual", interactive:false }))) : []);
+  const draw = () => {
+    planCopies.replace(options.planned ? geometry.route.filter(line => line.length > 1)
+      .map(line => worldLine(line, path => L.polyline(path, { color:"#2475c4", dashArray:"7 6", weight:3,
+        className:"occ-planned", interactive:false }))) : []);
+    drawActual(); drawLabels();
+  };
+  map.on("moveend zoomend resize", drawLabels);
+  draw();
+  return { geometry, draw,
+    updateTrack(points) { if (points !== track) { track = points; drawActual(); } },
+    close() {
+      map.off("moveend zoomend resize", drawLabels);
+      airportCopies.close(); planCopies.close(); actualCopies.close();
+      airports.remove(); plan.remove(); actual.remove(); labels.remove();
+    }
   };
 }
 
@@ -287,7 +326,7 @@ function syncOccLiveSelection(flights) {
     liveFocus(f.lat, f.lon, 5, { animate: false });
     selected.focus = false;
   }
-  if (selected.layer && selected.near != null && Math.abs(f.lon - selected.near) > 180) {
+  if (!live.base.map.liveWorld && selected.layer && selected.near != null && Math.abs(f.lon - selected.near) > 180) {
     selected.layer.close();
     selected.near = f.lon;
     selected.layer = mountOccRoute(live.base.map, selected.data, selected.options, f.lon);
