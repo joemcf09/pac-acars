@@ -1,0 +1,6 @@
+Running 2 test files (1 at a time, then 2 on their own)
+
+  ok   test_uld_01c_browser (23.9 s)
+  ok   test_uld_buildup_browser (57.4 s)
+
+2 of 2 test files passed. All green.
