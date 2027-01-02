@@ -57,7 +57,8 @@ def frozen_general(fleet):
         item = consignment(2000 + i, "Partner-supplied freight", weights[i], 5,
                            shc=("GEN",), origin="VHHH", destination="PANC", pieces=5)
         item.update(origin="VHHH", current_station="VHHH", booking_key=f"INTERLINE:fixture-{i}")
-        item["data"]["interline"] = {"from_va": "SYNTH"}
+        item["customer_deadline"] = NOW + 86400
+        item["data"].update(interline={"from_va": "SYNTH"}, deadline=item["customer_deadline"])
         mixes["interline"][i] = item
     return mixes
 

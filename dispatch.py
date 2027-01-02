@@ -728,7 +728,11 @@ def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=No
 
     unit_ids = {p["unit"] for p in d["positions"] if p.get("unit") and p["unit"] != "BULK"}
     for item in shipments:
-        shipment = deepcopy(item["data"])
+        source_data = item["data"]
+        # Manifest units are rebuilt below. Warehouse-only admission evidence
+        # is retained on the source AWB and has no role in the flight manifest.
+        shipment = deepcopy({key: value for key, value in source_data.items()
+                             if key not in ("unit_details", "stock_fit_reference")})
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
         shipment["cargo_source_awb"] = item.get("source_awb") or shipment.get("cargo_source_awb") or item["awb"]
@@ -740,7 +744,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=No
             loaded_units = buildup[item["awb"]]
         else:
             loaded_units = []
-            for source in shipment["unit_details"]:
+            for source in source_data["unit_details"]:
                 remaining_weight = cargo_manifest.weight(source["weight_lbs"])
                 remaining_pieces = source["pieces"]
                 dg_entry = source.get("dg_entry")
