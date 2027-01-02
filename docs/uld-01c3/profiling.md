@@ -2,7 +2,7 @@
 
 Upstream main was `6cf2d2394c639dd006d243e9174c71f5c92d91b7`. The unmodified ULD-01C.2 oracle was `615bf052043b797c768c72072fb4759cf2b3fc92`. The initial profiling runs used the generated, frozen warehouse inputs from ULD-01C.2, the same B747-8F and route, and one pinned Cloud CPU. These are instrumented samples. The final acceptance uses separate matched latency samples. Main uses its original handling evidence for the same commercial fixtures.
 
-| Rank by special-handling cumulative cost | Oracle function or phase | Calls | Exclusive CPU-profile time | Cumulative profile time |
+| Rank by special-handling cumulative cost | Oracle function or phase | Calls | Exclusive profile time | Cumulative profile time |
 |---|---|---:|---:|---:|
 | 1 | `attach_transfers`, including packing and manifest reconstruction | 640 | 0.375 s | 5.534 s |
 | 2 | `deepcopy`, including recursive copy work | 716,976 | 1.890 s | 3.516 s |

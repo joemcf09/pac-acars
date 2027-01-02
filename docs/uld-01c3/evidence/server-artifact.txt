@@ -1,0 +1,51 @@
+  every .py compiles
+  1184 files, 38.8 MB
+  every .py compiles
+  1190 files, 38.8 MB
+e6257bb50db5fb2351aa0bee83aa8a5d59fe0086a5eafb47b4537bba12025475  upstream.zip
+6df94f04e0b9be3099e058201eeb17ba246a74446089c12f952aecbf90d3afc8  candidate.zip
+Archive:  candidate.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+     8323  2027-01-02 11:01   pac-acars/uld_compatibility.py
+---------                     -------
+     8323                     1 file
+
+== T1 first deploy ==
+  PASS first deploy healthy, /up 200 (release 20270102-160325)
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (95f37d2f3b22a845cf349cca754446ffc39fbd16b38dac22a395b58d992a9893)
+  PASS pilot data seeded and verifiable
+
+== T2 second deploy, data survives ==
+  PASS second deploy healthy (release 20270102-160349)
+  PASS current advanced to a new release
+  PASS previous points at the prior release
+  PASS all pilot data intact across deploy
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (95f37d2f3b22a845cf349cca754446ffc39fbd16b38dac22a395b58d992a9893)
+
+== T3 additive DB migration tolerated ==
+  PASS app serves /up after an additive column was added
+  PASS DB still reads (pilots + reservation)
+
+== T4 broken release is auto-rolled-back ==
+  PASS deploy of a broken release failed (as it should)
+  PASS site is up after auto-rollback
+  PASS current rolled back to the last good release
+  PASS pilot data intact after auto-rollback
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (95f37d2f3b22a845cf349cca754446ffc39fbd16b38dac22a395b58d992a9893)
+
+== T5 dependency-install failure aborts before any switch ==
+  PASS deploy aborted when dependency install failed
+  PASS current unchanged (old release still serving)
+  PASS site still up on the previous release
+
+== T6 manual rollback to an explicit earlier release ==
+  PASS rolled back to the chosen release 20270102-160325
+  PASS site healthy after manual rollback
+  PASS pilot data intact after manual rollback
+Verified linked booking, existing ULD, checkpoint, PIREP, reserved AWB, interline AWB, handoff and feature settings (95f37d2f3b22a845cf349cca754446ffc39fbd16b38dac22a395b58d992a9893)
+  PASS rollback --list works
+
+==== 19 passed, 0 failed ====
+
+All 1,190 archive entries matched the reconciled source tree.

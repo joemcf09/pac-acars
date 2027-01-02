@@ -2,6 +2,8 @@
 
 [Draft PR #294](https://github.com/joemcf09/pac-acars/pull/294) | [Owner verification](owner-verification.md) | [Machine-readable evidence](evidence/README.md)
 
+This report preserves the ULD-01C.2 results at `615bf05`. The [ULD-01C.3 addendum](../uld-01c3/acceptance.md) records the computational changes and the current acceptance decisions for the draft.
+
 ## Root cause and correction
 
 The deployed generic consumer-electronics assortment could generate handsets and portable computers without defining their battery configuration. Two of its five generic outcomes had this gap. The warehouse generator marked unresolved units `DGR`, and the packer correctly declined to share their positions. Older AWBs carrying ELI, RLI or VAL can also require segregation or review according to their own records. The source mix, exact battery states and fit of individual unselected pieces from the reported PAC7001 loadsheet require an authorized inventory export to verify.
