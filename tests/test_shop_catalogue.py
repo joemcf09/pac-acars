@@ -27,7 +27,8 @@ def migration(app):
     now = time.time()
     with closing(sqlite3.connect(app.DATA / "legacy.db")) as con:
         con.row_factory = sqlite3.Row
-        with patch.object(store, "migrate"):
+        # Build the pre-catalogue fixture without claiming current-schema readiness.
+        with patch.object(store, "migrate"), patch.object(app.database_schema, "require_ready_sqlite"):
             app.prepare_database(con)
         prefs = dict(frame="carbon", featured_patches=["night_cargo"], shelf=["model737"])
         con.execute("UPDATE pilots SET prefs=?, joined=?", (json.dumps(prefs), now - 100))

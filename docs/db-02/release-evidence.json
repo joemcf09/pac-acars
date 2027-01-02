@@ -1,0 +1,79 @@
+{
+  "health_gate_seconds": 30,
+  "artifacts": {
+    "previous.zip": {
+      "bytes": 40643823,
+      "sha256": "9980f799befa28f89ff5d9b0fcacad21d282c2b9d3d5eac32a68ff0f97b93dd0",
+      "introduced_file_in_archive": false
+    },
+    "candidate.zip": {
+      "bytes": 40688749,
+      "sha256": "72c9eca4169aea85b1ab6dd4df788bcb5f935c6ffeb6973135aa264dbed4e952",
+      "introduced_file_in_archive": true
+    }
+  },
+  "fresh": {
+    "wall_seconds": 80.424,
+    "app_launch_to_up_seconds": 14.143,
+    "http": {
+      "/up": 200,
+      "/api/pilot/dashboard": 200,
+      "/api/staff/operations-health": 200
+    },
+    "workers": {
+      "cargo-worker-health.json": "live",
+      "otto-worker-health.json": "live"
+    }
+  },
+  "previous": {
+    "wall_seconds": 45.65,
+    "app_launch_to_up_seconds": 2.654,
+    "http": {
+      "/up": 200,
+      "/api/pilot/dashboard": 200,
+      "/api/staff/operations-health": 200
+    }
+  },
+  "upgrade": {
+    "wall_seconds": 48.382,
+    "app_launch_to_up_seconds": 12.61,
+    "http": {
+      "/up": 200,
+      "/api/pilot/dashboard": 200,
+      "/api/staff/operations-health": 200
+    }
+  },
+  "restart_to_up_seconds": 11.072,
+  "restart_http": {
+    "/up": 200,
+    "/api/pilot/dashboard": 200,
+    "/api/staff/operations-health": 200
+  },
+  "verified_pre_upgrade_archive_count": 2,
+  "manual_backup_http": 200,
+  "rollback": {
+    "wall_seconds": 16.213,
+    "app_launch_to_up_seconds": 11.377,
+    "http": {
+      "/up": 200,
+      "/api/pilot/dashboard": 200,
+      "/api/staff/operations-health": 200
+    }
+  },
+  "logical_state_equal": true,
+  "verified_offline_restore_equal": true,
+  "restored_integrity": [
+    [
+      "ok"
+    ]
+  ],
+  "final_candidate_archive": {
+    "bytes": 40688874,
+    "sha256": "a50d8795fe2b7df5e5202fe12c29a4770d207f78317c418f0018652657a88aa4",
+    "changed_members_since_installation_rehearsal": [
+      "pac-acars/tests/test_shop_catalogue.py",
+      "pac-acars/tests/test_staff_schedules.py"
+    ],
+    "zip_integrity": "ok"
+  }
+}

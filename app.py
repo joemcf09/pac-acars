@@ -98,6 +98,7 @@ import pirep_telemetry
 import pirep_documents
 import database_maintenance
 import database_provider
+import database_schema
 from maintenance_lock import Busy as MaintenanceBusy, hold as hold_maintenance
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
@@ -561,6 +562,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
     """Serialize schema changes across processes and commit before publishing readiness."""
     with con:
         con.execute("BEGIN IMMEDIATE")
+        database_schema.require_supported_sqlite(con)
         con.execute("""CREATE TABLE IF NOT EXISTS pireps (
             id INTEGER PRIMARY KEY AUTOINCREMENT, filed_at REAL, mission_id TEXT, mission_title TEXT, category TEXT,
             flight_number TEXT, aircraft TEXT, registration TEXT, dep TEXT, arr TEXT, planned_arr TEXT,
@@ -673,6 +675,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import finance_reporting
         finance_reporting.migrate(con)
         _hoppie_inbox_init(con)
+        database_schema.require_ready_sqlite(con)
 
 
 
@@ -704,6 +707,11 @@ def db():
 
 
 _MIGRATED = {}
+
+
+def database_prepared():
+    path = Path(DB_PATH).resolve()
+    return _MIGRATED.get(path) == database_identity(path)
 
 
 # ---------------------------------------------------------------- SimBrief

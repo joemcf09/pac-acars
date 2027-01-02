@@ -1,0 +1,1200 @@
+{
+  "read_results": {
+    "pilot_dashboard": [
+      {
+        "pilot_id": "LAB0001",
+        "name": "\u00c9lodie \u822a\u7a7a \u2708\ufe0f",
+        "location": "KCVG",
+        "flights_filed": 2,
+        "flight_number": "LAB010"
+      }
+    ],
+    "pilot_filed_count": [
+      {
+        "flights_filed": 2
+      }
+    ],
+    "wallet": [
+      {
+        "pilot_id": "LAB0001",
+        "kind": "adjustment",
+        "entries": 1,
+        "amount": "-0.03"
+      },
+      {
+        "pilot_id": "LAB0001",
+        "kind": "flight_pay",
+        "entries": 2,
+        "amount": "122.43"
+      }
+    ],
+    "treasury": [
+      {
+        "kind": "aog_repair",
+        "entries": 1,
+        "amount": "-98.01"
+      },
+      {
+        "kind": "cargo",
+        "entries": 1,
+        "amount": "232.15"
+      },
+      {
+        "kind": "lease",
+        "entries": 1,
+        "amount": "-50.03"
+      }
+    ],
+    "operating_finance": [
+      {
+        "source": "human",
+        "flights": 1,
+        "revenue": "203.15",
+        "operating_expense": "102.12",
+        "contribution": "101.03"
+      }
+    ],
+    "flight_history": [
+      {
+        "source": "human",
+        "identity": "41",
+        "asset_id": "asset/02",
+        "registration": "N-DB02",
+        "filed_at": 1800000000.25,
+        "flight_number": "LAB010",
+        "dep": "KCVG",
+        "arr": "KLAX"
+      },
+      {
+        "source": "human",
+        "identity": "42",
+        "asset_id": null,
+        "registration": null,
+        "filed_at": 1800000001.0,
+        "flight_number": "LAB011",
+        "dep": null,
+        "arr": null
+      }
+    ],
+    "planning": [
+      {
+        "service_id": "svc-a",
+        "sector_id": "sector-a",
+        "origin": "KCVG",
+        "destination": "KLAX",
+        "dep": 1800000010,
+        "arr": 1800000200,
+        "service_name": "\u00d6resund",
+        "schedule_model": "advanced"
+      },
+      {
+        "service_id": "svc-a",
+        "sector_id": "sector-b",
+        "origin": "KCVG",
+        "destination": "KLAX",
+        "dep": 1800000011,
+        "arr": 1800000201,
+        "service_name": "\u00d6resund",
+        "schedule_model": "advanced"
+      }
+    ],
+    "soc_board": [
+      {
+        "service": "svc-a",
+        "id": "sector-a",
+        "dep": 1800000010,
+        "arr": 1800000200,
+        "number": 10,
+        "origin": "KCVG",
+        "destination": "KLAX",
+        "service_order": 1
+      },
+      {
+        "service": "svc-a",
+        "id": "sector-b",
+        "dep": 1800000011,
+        "arr": 1800000201,
+        "number": 11,
+        "origin": "KCVG",
+        "destination": "KLAX",
+        "service_order": 2
+      }
+    ],
+    "fleet": [
+      {
+        "reg": "N-DB02",
+        "asset_id": "asset/02",
+        "type": "B738F",
+        "location": "KCVG",
+        "status": "Available",
+        "fuel_onboard_lbs": 321.125,
+        "committed": 1
+      },
+      {
+        "reg": "n-db02",
+        "asset_id": "case-distinct",
+        "type": "B738F",
+        "location": null,
+        "status": "Available",
+        "fuel_onboard_lbs": null,
+        "committed": 0
+      }
+    ],
+    "cargo": [
+      {
+        "current_station": "KCVG",
+        "status": "AT_STATION",
+        "awbs": 1,
+        "pieces": 2,
+        "gross_weight_lbs": 50.125
+      },
+      {
+        "current_station": "KCVG",
+        "status": "BOOKED",
+        "awbs": 1,
+        "pieces": 4,
+        "gross_weight_lbs": 100.25
+      }
+    ],
+    "manifest": [
+      {
+        "pilot_id": "LAB0001",
+        "net_freight_lbs": 101.125,
+        "uld_tare_lbs": 13.375
+      }
+    ],
+    "commercial": [
+      {
+        "disposition": "pending",
+        "shipments": 1,
+        "pending_cents": 2001
+      }
+    ],
+    "cargo_revenue": [
+      {
+        "effects": 1,
+        "cargo_revenue_cents": 12345
+      }
+    ],
+    "maintenance": [
+      {
+        "state": "in_maintenance",
+        "orders": 1,
+        "quoted_cents": 4571
+      }
+    ],
+    "operations_health": [
+      {
+        "missions": 1,
+        "urgent": 1,
+        "jobs": 1
+      }
+    ]
+  },
+  "data_matches": {
+    "account_identifiers": {
+      "rows": 5,
+      "digest": "36b0fecdc27c06a201b389b5a9634697eb3d2bf756fd1fae0350a69421a78cb5"
+    },
+    "airframe_limits": {
+      "rows": 2,
+      "digest": "e7c277fea7eb6d6fcecbfd960239b89d1d12ea0d55f27ca0b493e2cd5bf4bb2c"
+    },
+    "bookings": {
+      "rows": 2,
+      "digest": "a76250de850340e4aa671c58e89a9ef302bd5d93727d395e6e8982bf9a63b563"
+    },
+    "checkpoints": {
+      "rows": 1,
+      "digest": "722a5db6d9789864ad6b8e4137e5588ed606019c55555cebee00586f96e667ea"
+    },
+    "retained_pireps": {
+      "rows": 3,
+      "digest": "ccb9a724489e3150540685d7e2614cbb8c0c182ef4c47413f9d30fb0606f1a99"
+    },
+    "awb_identities": {
+      "rows": 3,
+      "digest": "b2dc81391ff1f7523a52419b519b2d201a6771aa6f829aeef43e995c8634a7e9"
+    },
+    "aircraft_commitments": {
+      "rows": 1,
+      "digest": "ad12583820c47675b531293568c0472c28c787c333152aa7b470bb17447ee3c6"
+    },
+    "pirep_evidence": {
+      "rows": 1,
+      "digest": "202a372359d9db5d77e3192499e59f33f0ad069b18d6acc217ef4e3cb6c4e683"
+    },
+    "recorder": {
+      "rows": 1,
+      "digest": "a912a37c46615f1e59c0d30cfd24d916b39caedd2d4123431b0aba70d02e65fb"
+    },
+    "ledger_lines": {
+      "rows": 3,
+      "digest": "a8c38d661ca8665e40be4de35f100678362fb9163d7b7f04880a57d59ce7c1a8"
+    },
+    "wallet_lines": {
+      "rows": 3,
+      "digest": "73e3a461b77a3b49528f89b6f6f7da3be14f82524598bbcb5a50f1dc58a570a8"
+    }
+  },
+  "plans": {
+    "pilot_dashboard": {
+      "sqlite": [
+        {
+          "id": 5,
+          "parent": 0,
+          "notused": 46,
+          "detail": "SEARCH p USING INDEX sqlite_autoindex_pilots_1 (id=?)"
+        },
+        {
+          "id": 12,
+          "parent": 0,
+          "notused": 47,
+          "detail": "SEARCH b USING INDEX sqlite_autoindex_bookings_1 (pilot_id=?) LEFT-JOIN"
+        },
+        {
+          "id": 24,
+          "parent": 0,
+          "notused": 0,
+          "detail": "CORRELATED SCALAR SUBQUERY 1"
+        },
+        {
+          "id": 29,
+          "parent": 24,
+          "notused": 53,
+          "detail": "SEARCH f USING COVERING INDEX idx_pireps_pilot (pilot_id=?)"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"const_condition\": \"1\",\n    \"nested_loop\": [\n      {\n        \"table\": {\n          \"table_name\": \"p\",\n          \"access_type\": \"const\",\n          \"possible_keys\": [\"PRIMARY\"],\n          \"key\": \"PRIMARY\",\n          \"key_length\": \"642\",\n          \"used_key_parts\": [\"id\"],\n          \"ref\": [\"const\"],\n          \"rows\": 1,\n          \"filtered\": 100\n        }\n      },\n      {\n        \"table\": {\n          \"table_name\": \"b\",\n          \"access_type\": \"const\",\n          \"possible_keys\": [\"PRIMARY\"],\n          \"key\": \"PRIMARY\",\n          \"key_length\": \"642\",\n          \"used_key_parts\": [\"pilot_id\"],\n          \"ref\": [\"const\"],\n          \"rows\": 1,\n          \"filtered\": 100\n        }\n      }\n    ],\n    \"subqueries\": [\n      {\n        \"query_block\": {\n          \"select_id\": 2,\n          \"cost\": 0.002085975,\n          \"nested_loop\": [\n            {\n              \"table\": {\n                \"table_name\": \"f\",\n                \"access_type\": \"ref\",\n                \"possible_keys\": [\n                  \"idx_pireps_booking_key\",\n                  \"idx_cargo_pilot_reports\",\n                  \"idx_pireps_personnel\",\n                  \"idx_pireps_pilot\",\n                  \"idx_relief_pireps_pilot\",\n                  \"pending_manual_booking_pirep\"\n                ],\n                \"key\": \"idx_cargo_pilot_reports\",\n                \"key_length\": \"643\",\n                \"used_key_parts\": [\"pilot_id\"],\n                \"ref\": [\"const\"],\n                \"loops\": 1,\n                \"rows\": 3,\n                \"cost\": 0.002085975,\n                \"filtered\": 100,\n                \"attached_condition\": \"coalesce(f.demo,0) = 0\",\n                \"using_index\": true\n              }\n            }\n          ]\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "pilot_filed_count": {
+      "sqlite": [
+        {
+          "id": 3,
+          "parent": 0,
+          "notused": 53,
+          "detail": "SEARCH pireps USING COVERING INDEX idx_pireps_pilot (pilot_id=?)"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.002085975,\n    \"nested_loop\": [\n      {\n        \"table\": {\n          \"table_name\": \"pireps\",\n          \"access_type\": \"ref\",\n          \"possible_keys\": [\n            \"idx_pireps_booking_key\",\n            \"idx_cargo_pilot_reports\",\n            \"idx_pireps_personnel\",\n            \"idx_pireps_pilot\",\n            \"idx_relief_pireps_pilot\",\n            \"pending_manual_booking_pirep\"\n          ],\n          \"key\": \"idx_cargo_pilot_reports\",\n          \"key_length\": \"643\",\n          \"used_key_parts\": [\"pilot_id\"],\n          \"ref\": [\"const\"],\n          \"loops\": 1,\n          \"rows\": 3,\n          \"cost\": 0.002085975,\n          \"filtered\": 100,\n          \"attached_condition\": \"pireps.pilot_id = 'LAB0001' and coalesce(pireps.demo,0) = 0\",\n          \"using_index\": true\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "wallet": {
+      "sqlite": [
+        {
+          "id": 8,
+          "parent": 0,
+          "notused": 165,
+          "detail": "SEARCH wallet USING INDEX idx_finance_wallet_time (time>? AND time<?)"
+        },
+        {
+          "id": 20,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR GROUP BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.008135234,\n    \"filesort\": {\n      \"sort_key\": \"wallet.pilot_id, wallet.kind\",\n      \"temporary_table\": {\n        \"nested_loop\": [\n          {\n            \"table\": {\n              \"table_name\": \"wallet\",\n              \"access_type\": \"range\",\n              \"possible_keys\": [\"idx_finance_wallet_time\"],\n              \"key\": \"idx_finance_wallet_time\",\n              \"key_length\": \"9\",\n              \"used_key_parts\": [\"time\"],\n              \"loops\": 1,\n              \"rows\": 3,\n              \"cost\": 0.00623656,\n              \"filtered\": 100,\n              \"index_condition\": \"wallet.`time` >= 1800000000 and wallet.`time` < 1800003600\",\n              \"attached_condition\": \"wallet.pilot_id = 'LAB0001'\"\n            }\n          }\n        ]\n      }\n    }\n  }\n}"
+        }
+      ]
+    },
+    "treasury": {
+      "sqlite": [
+        {
+          "id": 7,
+          "parent": 0,
+          "notused": 152,
+          "detail": "SEARCH company_ledger USING COVERING INDEX idx_finance_company_time (time>? AND time<?)"
+        },
+        {
+          "id": 16,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR GROUP BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.004775769,\n    \"filesort\": {\n      \"sort_key\": \"company_ledger.kind\",\n      \"temporary_table\": {\n        \"nested_loop\": [\n          {\n            \"table\": {\n              \"table_name\": \"company_ledger\",\n              \"access_type\": \"range\",\n              \"possible_keys\": [\"idx_finance_company_time\"],\n              \"key\": \"idx_finance_company_time\",\n              \"key_length\": \"9\",\n              \"used_key_parts\": [\"time\"],\n              \"loops\": 1,\n              \"rows\": 3,\n              \"cost\": 0.002877095,\n              \"filtered\": 100,\n              \"attached_condition\": \"company_ledger.`time` >= 1800000000 and company_ledger.`time` < 1800003600\",\n              \"using_index\": true\n            }\n          }\n        ]\n      }\n    }\n  }\n}"
+        }
+      ]
+    },
+    "operating_finance": {
+      "sqlite": [
+        {
+          "id": 2,
+          "parent": 0,
+          "notused": 0,
+          "detail": "CO-ROUTINE flight_operations"
+        },
+        {
+          "id": 3,
+          "parent": 2,
+          "notused": 0,
+          "detail": "COMPOUND QUERY"
+        },
+        {
+          "id": 4,
+          "parent": 3,
+          "notused": 0,
+          "detail": "LEFT-MOST SUBQUERY"
+        },
+        {
+          "id": 6,
+          "parent": 4,
+          "notused": 216,
+          "detail": "SCAN p"
+        },
+        {
+          "id": 52,
+          "parent": 3,
+          "notused": 0,
+          "detail": "UNION ALL"
+        },
+        {
+          "id": 63,
+          "parent": 52,
+          "notused": 163,
+          "detail": "SEARCH s USING INDEX idx_system_flight_time (completed_at>? AND completed_at<?)"
+        },
+        {
+          "id": 106,
+          "parent": 3,
+          "notused": 0,
+          "detail": "UNION ALL"
+        },
+        {
+          "id": 117,
+          "parent": 106,
+          "notused": 152,
+          "detail": "SEARCH o USING INDEX idx_finance_otto_cash (completed_at>? AND completed_at<?)"
+        },
+        {
+          "id": 164,
+          "parent": 0,
+          "notused": 212,
+          "detail": "SCAN flight_operations"
+        },
+        {
+          "id": 181,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR GROUP BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.01401924,\n    \"filesort\": {\n      \"sort_key\": \"flight_operations.`source`\",\n      \"temporary_table\": {\n        \"nested_loop\": [\n          {\n            \"table\": {\n              \"table_name\": \"<derived2>\",\n              \"access_type\": \"ALL\",\n              \"loops\": 1,\n              \"rows\": 4,\n              \"cost\": 0.011484192,\n              \"filtered\": 100,\n              \"attached_condition\": \"flight_operations.filed_at >= 1800000000 and flight_operations.filed_at < 1800003600 and coalesce(flight_operations.demo,0) = 0 and (flight_operations.`source` <> 'human' or flight_operations.review_status = 'Accepted')\",\n              \"materialized\": {\n                \"query_block\": {\n                  \"union_result\": {\n                    \"query_specifications\": [\n                      {\n                        \"query_block\": {\n                          \"select_id\": 2,\n                          \"cost\": 0.004452,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"p\",\n                                \"access_type\": \"ref\",\n                                \"possible_keys\": [\n                                  \"idx_cargo_campaign_reports\",\n                                  \"idx_pireps_finance_summary\",\n                                  \"idx_pireps_home_totals\"\n                                ],\n                                \"key\": \"idx_cargo_campaign_reports\",\n                                \"key_length\": \"643\",\n                                \"used_key_parts\": [\"review_status\"],\n                                \"ref\": [\"const\"],\n                                \"loops\": 1,\n                                \"rows\": 2,\n                                \"cost\": 0.004452,\n                                \"filtered\": 66.66666412,\n                                \"index_condition\": \"p.review_status = 'Accepted' and p.filed_at >= 1800000000 and p.filed_at < 1800003600 and coalesce(p.demo,0) = 0\"\n                              }\n                            }\n                          ]\n                        }\n                      },\n                      {\n                        \"query_block\": {\n                          \"select_id\": 3,\n                          \"operation\": \"UNION\",\n                          \"cost\": 0.00424968,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"s\",\n                                \"access_type\": \"range\",\n                                \"possible_keys\": [\"idx_system_flight_time\"],\n                                \"key\": \"idx_system_flight_time\",\n                                \"key_length\": \"8\",\n                                \"used_key_parts\": [\"completed_at\"],\n                                \"loops\": 1,\n                                \"rows\": 1,\n                                \"cost\": 0.00424968,\n                                \"filtered\": 100,\n                                \"index_condition\": \"s.completed_at >= 1800000000 and s.completed_at < 1800003600\",\n                                \"attached_condition\": \"s.`status` = 'Completed'\"\n                              }\n                            }\n                          ]\n                        }\n                      },\n                      {\n                        \"query_block\": {\n                          \"select_id\": 4,\n                          \"operation\": \"UNION\",\n                          \"cost\": 0.00424968,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"o\",\n                                \"access_type\": \"range\",\n                                \"possible_keys\": [\n                                  \"idx_finance_otto_cash\",\n                                  \"otto_history\"\n                                ],\n                                \"key\": \"idx_finance_otto_cash\",\n                                \"key_length\": \"9\",\n                                \"used_key_parts\": [\"completed_at\"],\n                                \"loops\": 1,\n                                \"rows\": 1,\n                                \"cost\": 0.00424968,\n                                \"filtered\": 100,\n                                \"index_condition\": \"o.completed_at >= 1800000000 and o.completed_at < 1800003600\",\n                                \"attached_condition\": \"o.`status` = 'Completed'\"\n                              }\n                            }\n                          ]\n                        }\n                      }\n                    ]\n                  }\n                }\n              }\n            }\n          }\n        ]\n      }\n    }\n  }\n}"
+        }
+      ]
+    },
+    "flight_history": {
+      "sqlite": [
+        {
+          "id": 2,
+          "parent": 0,
+          "notused": 0,
+          "detail": "CO-ROUTINE flight_operations"
+        },
+        {
+          "id": 3,
+          "parent": 2,
+          "notused": 0,
+          "detail": "COMPOUND QUERY"
+        },
+        {
+          "id": 4,
+          "parent": 3,
+          "notused": 0,
+          "detail": "LEFT-MOST SUBQUERY"
+        },
+        {
+          "id": 6,
+          "parent": 4,
+          "notused": 216,
+          "detail": "SCAN p"
+        },
+        {
+          "id": 47,
+          "parent": 3,
+          "notused": 0,
+          "detail": "UNION ALL"
+        },
+        {
+          "id": 56,
+          "parent": 47,
+          "notused": 163,
+          "detail": "SEARCH s USING INDEX idx_system_flight_time (completed_at>? AND completed_at<?)"
+        },
+        {
+          "id": 97,
+          "parent": 3,
+          "notused": 0,
+          "detail": "UNION ALL"
+        },
+        {
+          "id": 106,
+          "parent": 97,
+          "notused": 152,
+          "detail": "SEARCH o USING INDEX idx_finance_otto_cash (completed_at>? AND completed_at<?)"
+        },
+        {
+          "id": 151,
+          "parent": 0,
+          "notused": 213,
+          "detail": "SCAN flight_operations"
+        },
+        {
+          "id": 182,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.011484192,\n    \"nested_loop\": [\n      {\n        \"read_sorted_file\": {\n          \"filesort\": {\n            \"sort_key\": \"flight_operations.filed_at, flight_operations.`source`, cast(flight_operations.`id` as char charset utf8mb4)\",\n            \"table\": {\n              \"table_name\": \"<derived2>\",\n              \"access_type\": \"ALL\",\n              \"loops\": 1,\n              \"rows\": 4,\n              \"cost\": 0.011484192,\n              \"filtered\": 100,\n              \"attached_condition\": \"flight_operations.filed_at >= 1800000000 and flight_operations.filed_at < 1800003600 and coalesce(flight_operations.demo,0) = 0\",\n              \"materialized\": {\n                \"query_block\": {\n                  \"union_result\": {\n                    \"query_specifications\": [\n                      {\n                        \"query_block\": {\n                          \"select_id\": 2,\n                          \"cost\": 0.00524312,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"p\",\n                                \"access_type\": \"range\",\n                                \"possible_keys\": [\n                                  \"idx_pireps_finance_summary\",\n                                  \"idx_pireps_home_totals\"\n                                ],\n                                \"key\": \"idx_pireps_finance_summary\",\n                                \"key_length\": \"9\",\n                                \"used_key_parts\": [\"filed_at\"],\n                                \"loops\": 1,\n                                \"rows\": 2,\n                                \"cost\": 0.00524312,\n                                \"filtered\": 100,\n                                \"index_condition\": \"p.filed_at >= 1800000000 and p.filed_at < 1800003600 and coalesce(p.demo,0) = 0\"\n                              }\n                            }\n                          ]\n                        }\n                      },\n                      {\n                        \"query_block\": {\n                          \"select_id\": 3,\n                          \"operation\": \"UNION\",\n                          \"cost\": 0.00424968,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"s\",\n                                \"access_type\": \"range\",\n                                \"possible_keys\": [\"idx_system_flight_time\"],\n                                \"key\": \"idx_system_flight_time\",\n                                \"key_length\": \"8\",\n                                \"used_key_parts\": [\"completed_at\"],\n                                \"loops\": 1,\n                                \"rows\": 1,\n                                \"cost\": 0.00424968,\n                                \"filtered\": 100,\n                                \"index_condition\": \"s.completed_at >= 1800000000 and s.completed_at < 1800003600\",\n                                \"attached_condition\": \"s.`status` = 'Completed'\"\n                              }\n                            }\n                          ]\n                        }\n                      },\n                      {\n                        \"query_block\": {\n                          \"select_id\": 4,\n                          \"operation\": \"UNION\",\n                          \"cost\": 0.00424968,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"o\",\n                                \"access_type\": \"range\",\n                                \"possible_keys\": [\n                                  \"idx_finance_otto_cash\",\n                                  \"otto_history\"\n                                ],\n                                \"key\": \"idx_finance_otto_cash\",\n                                \"key_length\": \"9\",\n                                \"used_key_parts\": [\"completed_at\"],\n                                \"loops\": 1,\n                                \"rows\": 1,\n                                \"cost\": 0.00424968,\n                                \"filtered\": 100,\n                                \"index_condition\": \"o.completed_at >= 1800000000 and o.completed_at < 1800003600\",\n                                \"attached_condition\": \"o.`status` = 'Completed'\"\n                              }\n                            }\n                          ]\n                        }\n                      }\n                    ]\n                  }\n                }\n              }\n            }\n          }\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "planning": {
+      "sqlite": [
+        {
+          "id": 9,
+          "parent": 0,
+          "notused": 163,
+          "detail": "SEARCH s USING INDEX soc_sector_departures (dep>? AND dep<?)"
+        },
+        {
+          "id": 21,
+          "parent": 0,
+          "notused": 45,
+          "detail": "SEARCH r USING PRIMARY KEY (service=? AND rev=?)"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.00973908,\n    \"nested_loop\": [\n      {\n        \"table\": {\n          \"table_name\": \"s\",\n          \"access_type\": \"range\",\n          \"possible_keys\": [\n            \"uq_soc_sector_2\",\n            \"soc_sector_departures\",\n            \"soc_sector_recurrence\",\n            \"fk_soc_sector_0\"\n          ],\n          \"key\": \"soc_sector_departures\",\n          \"key_length\": \"8\",\n          \"used_key_parts\": [\"dep\"],\n          \"loops\": 1,\n          \"rows\": 3,\n          \"cost\": 0.00623656,\n          \"filtered\": 100,\n          \"index_condition\": \"s.dep >= 1800000000 and s.dep < 1800003600\",\n          \"attached_condition\": \"s.state = 'planned'\"\n        }\n      },\n      {\n        \"table\": {\n          \"table_name\": \"r\",\n          \"access_type\": \"eq_ref\",\n          \"possible_keys\": [\"PRIMARY\"],\n          \"key\": \"PRIMARY\",\n          \"key_length\": \"650\",\n          \"used_key_parts\": [\"service\", \"rev\"],\n          \"ref\": [\"pac_db02_f0f01c7c0924.s.service\", \"pac_db02_f0f01c7c0924.s.rev\"],\n          \"loops\": 3,\n          \"rows\": 1,\n          \"cost\": 0.00350252,\n          \"filtered\": 100,\n          \"attached_condition\": \"r.state = 'published'\"\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "soc_board": {
+      "sqlite": [
+        {
+          "id": 2,
+          "parent": 0,
+          "notused": 0,
+          "detail": "CO-ROUTINE departures"
+        },
+        {
+          "id": 5,
+          "parent": 2,
+          "notused": 0,
+          "detail": "CO-ROUTINE (subquery-3)"
+        },
+        {
+          "id": 9,
+          "parent": 5,
+          "notused": 163,
+          "detail": "SEARCH soc_sector USING INDEX soc_sector_departures (dep>? AND dep<?)"
+        },
+        {
+          "id": 34,
+          "parent": 5,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        },
+        {
+          "id": 57,
+          "parent": 2,
+          "notused": 155,
+          "detail": "SCAN (subquery-3)"
+        },
+        {
+          "id": 118,
+          "parent": 0,
+          "notused": 155,
+          "detail": "SCAN departures"
+        },
+        {
+          "id": 137,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.010134054,\n    \"nested_loop\": [\n      {\n        \"read_sorted_file\": {\n          \"filesort\": {\n            \"sort_key\": \"departures.dep, departures.`id`\",\n            \"table\": {\n              \"table_name\": \"<derived2>\",\n              \"access_type\": \"ALL\",\n              \"loops\": 1,\n              \"rows\": 3,\n              \"cost\": 0.010134054,\n              \"filtered\": 100,\n              \"materialized\": {\n                \"query_block\": {\n                  \"select_id\": 2,\n                  \"cost\": 0.00623656,\n                  \"window_functions_computation\": {\n                    \"sorts\": [\n                      {\n                        \"filesort\": {\n                          \"sort_key\": \"soc_sector.service, soc_sector.dep, soc_sector.`id`\"\n                        }\n                      }\n                    ],\n                    \"temporary_table\": {\n                      \"nested_loop\": [\n                        {\n                          \"table\": {\n                            \"table_name\": \"soc_sector\",\n                            \"access_type\": \"range\",\n                            \"possible_keys\": [\"soc_sector_departures\"],\n                            \"key\": \"soc_sector_departures\",\n                            \"key_length\": \"8\",\n                            \"used_key_parts\": [\"dep\"],\n                            \"loops\": 1,\n                            \"rows\": 3,\n                            \"cost\": 0.00623656,\n                            \"filtered\": 100,\n                            \"index_condition\": \"soc_sector.dep >= 1800000000 and soc_sector.dep < 1800003600\",\n                            \"attached_condition\": \"soc_sector.state = 'planned'\"\n                          }\n                        }\n                      ]\n                    }\n                  }\n                }\n              }\n            }\n          }\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "fleet": {
+      "sqlite": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 223,
+          "detail": "SCAN a USING INDEX sqlite_autoindex_airframes_1"
+        },
+        {
+          "id": 15,
+          "parent": 0,
+          "notused": 0,
+          "detail": "CORRELATED SCALAR SUBQUERY 1"
+        },
+        {
+          "id": 20,
+          "parent": 15,
+          "notused": 46,
+          "detail": "SEARCH c USING INDEX idx_acmi_active_asset (asset_id=?)"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.012444337,\n    \"nested_loop\": [\n      {\n        \"table\": {\n          \"table_name\": \"a\",\n          \"access_type\": \"index\",\n          \"key\": \"PRIMARY\",\n          \"key_length\": \"642\",\n          \"used_key_parts\": [\"reg\"],\n          \"loops\": 1,\n          \"rows\": 2,\n          \"cost\": 0.0111808,\n          \"filtered\": 100\n        }\n      }\n    ],\n    \"subqueries\": [\n      {\n        \"subquery_cache\": {\n          \"state\": \"uninitialized\",\n          \"query_block\": {\n            \"select_id\": 2,\n            \"cost\": 0.00345856,\n            \"outer_ref_condition\": \"a.asset_id is not null\",\n            \"nested_loop\": [\n              {\n                \"table\": {\n                  \"table_name\": \"c\",\n                  \"access_type\": \"ref\",\n                  \"possible_keys\": [\"fk_acmi_aircraft_commitments_3\"],\n                  \"key\": \"fk_acmi_aircraft_commitments_3\",\n                  \"key_length\": \"642\",\n                  \"used_key_parts\": [\"asset_id\"],\n                  \"ref\": [\"pac_db02_f0f01c7c0924.a.asset_id\"],\n                  \"loops\": 1,\n                  \"rows\": 1,\n                  \"cost\": 0.00345856,\n                  \"filtered\": 100,\n                  \"attached_condition\": \"c.released_at is null\"\n                }\n              }\n            ]\n          }\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "cargo": {
+      "sqlite": [
+        {
+          "id": 8,
+          "parent": 0,
+          "notused": 71,
+          "detail": "SEARCH cargo_shipments USING INDEX idx_cargo_status_updated (status=?)"
+        },
+        {
+          "id": 27,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR GROUP BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.007333377,\n    \"filesort\": {\n      \"sort_key\": \"cargo_shipments.current_station, cargo_shipments.`status`\",\n      \"temporary_table\": {\n        \"nested_loop\": [\n          {\n            \"table\": {\n              \"table_name\": \"cargo_shipments\",\n              \"access_type\": \"range\",\n              \"possible_keys\": [\"idx_cargo_status_updated\"],\n              \"key\": \"idx_cargo_status_updated\",\n              \"key_length\": \"642\",\n              \"used_key_parts\": [\"status\"],\n              \"loops\": 1,\n              \"rows\": 2,\n              \"cost\": 0.00606984,\n              \"filtered\": 100,\n              \"index_condition\": \"cargo_shipments.`status` in ('AT_STATION','BOOKED')\"\n            }\n          }\n        ]\n      }\n    }\n  }\n}"
+        }
+      ]
+    },
+    "manifest": {
+      "sqlite": [
+        {
+          "id": 3,
+          "parent": 0,
+          "notused": 39,
+          "detail": "SEARCH b USING INDEX sqlite_autoindex_bookings_1 (pilot_id=?)"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"nested_loop\": [\n      {\n        \"table\": {\n          \"table_name\": \"b\",\n          \"access_type\": \"const\",\n          \"possible_keys\": [\"PRIMARY\"],\n          \"key\": \"PRIMARY\",\n          \"key_length\": \"642\",\n          \"used_key_parts\": [\"pilot_id\"],\n          \"ref\": [\"const\"],\n          \"rows\": 1,\n          \"filtered\": 100\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "commercial": {
+      "sqlite": [
+        {
+          "id": 2,
+          "parent": 0,
+          "notused": 0,
+          "detail": "CO-ROUTINE cargo_effective_commercial_reviews"
+        },
+        {
+          "id": 3,
+          "parent": 2,
+          "notused": 0,
+          "detail": "COMPOUND QUERY"
+        },
+        {
+          "id": 4,
+          "parent": 3,
+          "notused": 0,
+          "detail": "LEFT-MOST SUBQUERY"
+        },
+        {
+          "id": 6,
+          "parent": 4,
+          "notused": 216,
+          "detail": "SCAN r"
+        },
+        {
+          "id": 9,
+          "parent": 4,
+          "notused": 0,
+          "detail": "CORRELATED SCALAR SUBQUERY 5"
+        },
+        {
+          "id": 13,
+          "parent": 9,
+          "notused": 54,
+          "detail": "SEARCH d USING COVERING INDEX idx_commercial_decision_awb (shipment_id=?)"
+        },
+        {
+          "id": 33,
+          "parent": 3,
+          "notused": 0,
+          "detail": "UNION ALL"
+        },
+        {
+          "id": 35,
+          "parent": 33,
+          "notused": 216,
+          "detail": "SCAN d"
+        },
+        {
+          "id": 39,
+          "parent": 33,
+          "notused": 0,
+          "detail": "CORRELATED SCALAR SUBQUERY 3"
+        },
+        {
+          "id": 44,
+          "parent": 39,
+          "notused": 54,
+          "detail": "SEARCH later USING COVERING INDEX idx_commercial_decision_awb (shipment_id=?)"
+        },
+        {
+          "id": 76,
+          "parent": 0,
+          "notused": 71,
+          "detail": "SEARCH s USING INDEX idx_cargo_status_updated (status=?)"
+        },
+        {
+          "id": 113,
+          "parent": 0,
+          "notused": 54,
+          "detail": "SEARCH r USING AUTOMATIC COVERING INDEX (shipment_id=?)"
+        },
+        {
+          "id": 118,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR GROUP BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.006856325,\n    \"filesort\": {\n      \"sort_key\": \"r.disposition\",\n      \"temporary_table\": {\n        \"nested_loop\": [\n          {\n            \"table\": {\n              \"table_name\": \"s\",\n              \"access_type\": \"range\",\n              \"possible_keys\": [\n                \"PRIMARY\",\n                \"cargo_retention_terminal\",\n                \"idx_cargo_status_updated\"\n              ],\n              \"key\": \"idx_cargo_status_updated\",\n              \"key_length\": \"642\",\n              \"used_key_parts\": [\"status\"],\n              \"loops\": 1,\n              \"rows\": 2,\n              \"cost\": 0.00355713,\n              \"filtered\": 100,\n              \"attached_condition\": \"s.`status` in ('AT_STATION','BOOKED')\",\n              \"using_index\": true\n            }\n          },\n          {\n            \"table\": {\n              \"table_name\": \"<derived2>\",\n              \"access_type\": \"ref\",\n              \"possible_keys\": [\"key0\"],\n              \"key\": \"key0\",\n              \"key_length\": \"642\",\n              \"used_key_parts\": [\"shipment_id\"],\n              \"ref\": [\"pac_db02_f0f01c7c0924.s.id\"],\n              \"loops\": 2,\n              \"rows\": 1,\n              \"cost\": 0.002035658,\n              \"filtered\": 100,\n              \"materialized\": {\n                \"query_block\": {\n                  \"union_result\": {\n                    \"query_specifications\": [\n                      {\n                        \"query_block\": {\n                          \"select_id\": 2,\n                          \"cost\": 0.0110178,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"r\",\n                                \"access_type\": \"ALL\",\n                                \"loops\": 1,\n                                \"rows\": 1,\n                                \"cost\": 0.0110178,\n                                \"filtered\": 100,\n                                \"attached_condition\": \"!<in_optimizer>(r.shipment_id,<exists>(subquery#3))\"\n                              }\n                            }\n                          ],\n                          \"subqueries\": [\n                            {\n                              \"query_block\": {\n                                \"select_id\": 3,\n                                \"cost\": 0.001792605,\n                                \"nested_loop\": [\n                                  {\n                                    \"table\": {\n                                      \"table_name\": \"d\",\n                                      \"access_type\": \"index_subquery\",\n                                      \"possible_keys\": [\n                                        \"idx_commercial_decision_awb\"\n                                      ],\n                                      \"key\": \"idx_commercial_decision_awb\",\n                                      \"key_length\": \"642\",\n                                      \"used_key_parts\": [\"shipment_id\"],\n                                      \"ref\": [\"func\"],\n                                      \"loops\": 1,\n                                      \"rows\": 1,\n                                      \"cost\": 0.001792605,\n                                      \"filtered\": 100,\n                                      \"using_index\": true\n                                    }\n                                  }\n                                ]\n                              }\n                            }\n                          ]\n                        }\n                      },\n                      {\n                        \"query_block\": {\n                          \"select_id\": 4,\n                          \"operation\": \"UNION\",\n                          \"cost\": 0.0110178,\n                          \"nested_loop\": [\n                            {\n                              \"table\": {\n                                \"table_name\": \"d\",\n                                \"access_type\": \"ALL\",\n                                \"loops\": 1,\n                                \"rows\": 1,\n                                \"cost\": 0.0110178,\n                                \"filtered\": 100,\n                                \"attached_condition\": \"d.`sequence` = (subquery#5)\"\n                              }\n                            }\n                          ],\n                          \"subqueries\": [\n                            {\n                              \"subquery_cache\": {\n                                \"state\": \"uninitialized\",\n                                \"query_block\": {\n                                  \"select_id\": 5,\n                                  \"cost\": 0.001792605,\n                                  \"nested_loop\": [\n                                    {\n                                      \"table\": {\n                                        \"table_name\": \"later\",\n                                        \"access_type\": \"ref\",\n                                        \"possible_keys\": [\n                                          \"idx_commercial_decision_awb\"\n                                        ],\n                                        \"key\": \"idx_commercial_decision_awb\",\n                                        \"key_length\": \"642\",\n                                        \"used_key_parts\": [\"shipment_id\"],\n                                        \"ref\": [\n                                          \"pac_db02_f0f01c7c0924.d.shipment_id\"\n                                        ],\n                                        \"loops\": 1,\n                                        \"rows\": 1,\n                                        \"cost\": 0.001792605,\n                                        \"filtered\": 100,\n                                        \"using_index\": true\n                                      }\n                                    }\n                                  ]\n                                }\n                              }\n                            }\n                          ]\n                        }\n                      }\n                    ]\n                  }\n                }\n              }\n            }\n          }\n        ]\n      }\n    }\n  }\n}"
+        }
+      ]
+    },
+    "cargo_revenue": {
+      "sqlite": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 214,
+          "detail": "SCAN cargo_commercial_effects USING INDEX idx_cargo_commercial_coverage"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.0110178,\n    \"nested_loop\": [\n      {\n        \"table\": {\n          \"table_name\": \"cargo_commercial_effects\",\n          \"access_type\": \"ALL\",\n          \"loops\": 1,\n          \"rows\": 1,\n          \"cost\": 0.0110178,\n          \"filtered\": 100,\n          \"attached_condition\": \"cargo_commercial_effects.recorded_at >= 1800000000 and cargo_commercial_effects.recorded_at < 1800003600 and cargo_commercial_effects.voided_at is null\"\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    "maintenance": {
+      "sqlite": [
+        {
+          "id": 8,
+          "parent": 0,
+          "notused": 214,
+          "detail": "SCAN mx_orders USING INDEX mx_orders_open_check"
+        },
+        {
+          "id": 11,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR GROUP BY"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"cost\": 0.011647987,\n    \"filesort\": {\n      \"sort_key\": \"mx_orders.state\",\n      \"temporary_table\": {\n        \"nested_loop\": [\n          {\n            \"table\": {\n              \"table_name\": \"mx_orders\",\n              \"access_type\": \"ALL\",\n              \"loops\": 1,\n              \"rows\": 1,\n              \"cost\": 0.0110178,\n              \"filtered\": 100,\n              \"attached_condition\": \"mx_orders.state not in ('completed','cancelled')\"\n            }\n          }\n        ]\n      }\n    }\n  }\n}"
+        }
+      ]
+    },
+    "operations_health": {
+      "sqlite": [
+        {
+          "id": 1,
+          "parent": 0,
+          "notused": 0,
+          "detail": "SCAN CONSTANT ROW"
+        },
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 0,
+          "detail": "SCALAR SUBQUERY 1"
+        },
+        {
+          "id": 9,
+          "parent": 4,
+          "notused": 216,
+          "detail": "SCAN live_missions"
+        },
+        {
+          "id": 25,
+          "parent": 0,
+          "notused": 0,
+          "detail": "SCALAR SUBQUERY 2"
+        },
+        {
+          "id": 30,
+          "parent": 25,
+          "notused": 216,
+          "detail": "SCAN urgent"
+        },
+        {
+          "id": 46,
+          "parent": 0,
+          "notused": 0,
+          "detail": "SCALAR SUBQUERY 3"
+        },
+        {
+          "id": 51,
+          "parent": 46,
+          "notused": 216,
+          "detail": "SCAN jobs"
+        }
+      ],
+      "mariadb": [
+        {
+          "EXPLAIN": "{\n  \"query_block\": {\n    \"select_id\": 1,\n    \"table\": {\n      \"message\": \"No tables used\"\n    },\n    \"subqueries\": [\n      {\n        \"query_block\": {\n          \"select_id\": 4,\n          \"cost\": 0.0113438,\n          \"nested_loop\": [\n            {\n              \"table\": {\n                \"table_name\": \"jobs\",\n                \"access_type\": \"ALL\",\n                \"loops\": 1,\n                \"rows\": 3,\n                \"cost\": 0.0113438,\n                \"filtered\": 100,\n                \"attached_condition\": \"jobs.`status` = 'open' and jobs.`day` = '2027-01-15' and jobs.kind <> 'contract' and (cast(case when json_valid(jobs.`data`) then case when json_type(json_extract(jobs.`data`,'$.expires')) <> 'NULL' then json_unquote(json_extract(jobs.`data`,'$.expires')) end end as double) is null or cast(case when json_valid(jobs.`data`) then case when json_type(json_extract(jobs.`data`,'$.expires')) <> 'NULL' then json_unquote(json_extract(jobs.`data`,'$.expires')) end end as double) >= 1800000000)\"\n              }\n            }\n          ]\n        }\n      },\n      {\n        \"query_block\": {\n          \"select_id\": 3,\n          \"cost\": 0.0110178,\n          \"nested_loop\": [\n            {\n              \"table\": {\n                \"table_name\": \"urgent\",\n                \"access_type\": \"ALL\",\n                \"loops\": 1,\n                \"rows\": 1,\n                \"cost\": 0.0110178,\n                \"filtered\": 100,\n                \"attached_condition\": \"urgent.`status` = 'open' and urgent.expires >= 1800000000\"\n              }\n            }\n          ]\n        }\n      },\n      {\n        \"query_block\": {\n          \"select_id\": 2,\n          \"cost\": 0.0110178,\n          \"nested_loop\": [\n            {\n              \"table\": {\n                \"table_name\": \"live_missions\",\n                \"access_type\": \"ALL\",\n                \"loops\": 1,\n                \"rows\": 1,\n                \"cost\": 0.0110178,\n                \"filtered\": 100,\n                \"attached_condition\": \"live_missions.`status` = 'open' and live_missions.expires >= 1800000000\"\n              }\n            }\n          ]\n        }\n      }\n    ]\n  }\n}"
+        }
+      ]
+    }
+  },
+  "timings": {
+    "sqlite_schema_and_fixture_ms": 4107.359213,
+    "mariadb_initialize_ms": 36951.963986,
+    "mariadb_reinitialize_ms": 1009.82908,
+    "mariadb_fixture_ms": 390.619445,
+    "pilot_dashboard": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0154,
+        "p95_ms": 0.1118
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.1448,
+        "p95_ms": 4.868
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0048,
+        "p95_ms": 0.009
+      }
+    },
+    "pilot_filed_count": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0097,
+        "p95_ms": 0.1324
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.3631,
+        "p95_ms": 5.4973
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0033,
+        "p95_ms": 0.0317
+      }
+    },
+    "wallet": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0197,
+        "p95_ms": 0.035
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 4.7877,
+        "p95_ms": 24.6049
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0053,
+        "p95_ms": 0.0097
+      }
+    },
+    "treasury": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0182,
+        "p95_ms": 0.0238
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.5609,
+        "p95_ms": 11.6872
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0052,
+        "p95_ms": 0.0221
+      }
+    },
+    "operating_finance": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0153,
+        "p95_ms": 0.062
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 4.3888,
+        "p95_ms": 15.9883
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0049,
+        "p95_ms": 0.0077
+      }
+    },
+    "flight_history": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.1654,
+        "p95_ms": 3.5956
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 3.5933,
+        "p95_ms": 22.3459
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0085,
+        "p95_ms": 0.0378
+      }
+    },
+    "planning": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.2213,
+        "p95_ms": 1.9926
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.2449,
+        "p95_ms": 17.6714
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0081,
+        "p95_ms": 0.0507
+      }
+    },
+    "soc_board": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.2281,
+        "p95_ms": 1.7562
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 3.4539,
+        "p95_ms": 7.9962
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0081,
+        "p95_ms": 0.0383
+      }
+    },
+    "fleet": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0154,
+        "p95_ms": 0.1079
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 3.0745,
+        "p95_ms": 12.8656
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0076,
+        "p95_ms": 0.0113
+      }
+    },
+    "cargo": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0245,
+        "p95_ms": 1.5089
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.6259,
+        "p95_ms": 5.1232
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0069,
+        "p95_ms": 0.035
+      }
+    },
+    "manifest": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0136,
+        "p95_ms": 0.0932
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.8931,
+        "p95_ms": 5.3708
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0046,
+        "p95_ms": 0.0077
+      }
+    },
+    "commercial": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0188,
+        "p95_ms": 0.0903
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 6.8894,
+        "p95_ms": 25.2036
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.004,
+        "p95_ms": 0.0069
+      }
+    },
+    "cargo_revenue": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0107,
+        "p95_ms": 0.0384
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 2.4482,
+        "p95_ms": 23.0247
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0037,
+        "p95_ms": 0.0062
+      }
+    },
+    "maintenance": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0125,
+        "p95_ms": 0.0184
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 4.2497,
+        "p95_ms": 9.7852
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.004,
+        "p95_ms": 0.0069
+      }
+    },
+    "operations_health": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.0143,
+        "p95_ms": 0.0825
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 3.0094,
+        "p95_ms": 5.8891
+      },
+      "json_serialization": {
+        "n": 20,
+        "median_ms": 0.0039,
+        "p95_ms": 0.0066
+      }
+    },
+    "concurrent_planning": {
+      "sqlite": {
+        "n": 80,
+        "median_ms": 0.045,
+        "p95_ms": 5.0488
+      },
+      "mariadb": {
+        "n": 80,
+        "median_ms": 2.1356,
+        "p95_ms": 28.6983
+      }
+    },
+    "connect_close": {
+      "sqlite": {
+        "n": 20,
+        "median_ms": 0.1337,
+        "p95_ms": 3.9175
+      },
+      "mariadb": {
+        "n": 20,
+        "median_ms": 171.6971,
+        "p95_ms": 266.0353
+      }
+    }
+  },
+  "sqlite_database_bytes": 2215936,
+  "server_version": "11.8.9-MariaDB-0+deb13u1 from Debian",
+  "server_settings": {
+    "time_zone": "+00:00",
+    "sql_mode": "ONLY_FULL_GROUP_BY,NO_AUTO_VALUE_ON_ZERO,STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION",
+    "collation": "utf8mb4_nopad_bin",
+    "skip_networking": 1
+  },
+  "phase_ms": {
+    "foreign_key": 14993.886,
+    "seed": 3134.786,
+    "table": 17058.754,
+    "trigger": 528.471,
+    "view": 148.828
+  },
+  "catalog_counts": {
+    "tables": 220,
+    "columns": 1668,
+    "indexes": 685,
+    "constraints": 458,
+    "targets": 416,
+    "actions": 56,
+    "checks": 139,
+    "views": 3,
+    "triggers": 6
+  },
+  "mariadb_allocated_table_and_index_bytes": 6914048,
+  "constraint_checks": {
+    "sqlite": {
+      "duplicate_pilot": "SQLITE_CONSTRAINT_PRIMARYKEY",
+      "held_soc_sector": "SQLITE_CONSTRAINT_UNIQUE",
+      "unique_live_commitment": "SQLITE_CONSTRAINT_UNIQUE",
+      "pirep_document_fk": "SQLITE_CONSTRAINT_FOREIGNKEY",
+      "invalid_checked_json": "SQLITE_CONSTRAINT_CHECK",
+      "invalid_check": "SQLITE_CONSTRAINT_CHECK",
+      "ascii_nocase_identity": "SQLITE_CONSTRAINT_UNIQUE"
+    },
+    "mariadb": {
+      "duplicate_pilot": 1062,
+      "held_soc_sector": 1062,
+      "unique_live_commitment": 1062,
+      "pirep_document_fk": 1452,
+      "invalid_checked_json": 4025,
+      "invalid_check": 4025,
+      "ascii_nocase_identity": 1062,
+      "oversized_identifier": 1406,
+      "integer_overflow": 1264
+    }
+  },
+  "reconciliation": {
+    "pilot_wallet_balance": {
+      "sqlite": "122.40",
+      "mariadb": "122.40",
+      "difference": "0.00"
+    },
+    "treasury_balance": {
+      "sqlite": "84.11",
+      "mariadb": "84.11",
+      "difference": "0.00"
+    },
+    "accepted_flight_revenue": {
+      "sqlite": "203.15",
+      "mariadb": "203.15",
+      "difference": "0.00"
+    },
+    "accepted_flight_operating_expenses": {
+      "sqlite": "102.12",
+      "mariadb": "102.12",
+      "difference": "0.00"
+    },
+    "cargo_revenue": {
+      "sqlite": "123.45",
+      "mariadb": "123.45",
+      "difference": "0.00"
+    },
+    "maintenance_liabilities": {
+      "sqlite": "45.71",
+      "mariadb": "45.71",
+      "difference": "0.00"
+    },
+    "pending_commercial_obligations": {
+      "sqlite": "20.01",
+      "mariadb": "20.01",
+      "difference": "0.00"
+    }
+  },
+  "read_only_mariadb": "OperationalError",
+  "read_only_admin_transaction": "OperationalError",
+  "read_only_sqlite": "OperationalError",
+  "snapshot_visibility": {
+    "sqlite": "committed update invisible to existing snapshot and visible to next snapshot",
+    "mariadb": "committed update invisible to existing snapshot and visible to next snapshot"
+  },
+  "lifecycle": {
+    "missing_socket": "LabError",
+    "unsupported_collation": "LabError",
+    "empty_not_ready": "LabError",
+    "interrupted": "RuntimeError",
+    "partial_not_ready": "LabError",
+    "resume_ms": 22311.455499,
+    "unsupported_schema_version": "LabError",
+    "catalog_drift": "LabError",
+    "incorrect_credentials": "OperationalError",
+    "insufficient_grants": "OperationalError",
+    "unrecognized_target": "LabError"
+  },
+  "python": "3.12.14",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "sqlite": "3.53.1",
+  "pymysql": "1.2.4",
+  "application_sqlite_preparation": {
+    "empty_to_current": {
+      "samples_ms": [
+        1711.277,
+        546.745,
+        516.381
+      ],
+      "median_ms": 546.745
+    },
+    "current_revalidation": {
+      "samples_ms": [
+        32.305,
+        48.988,
+        19.356
+      ],
+      "median_ms": 32.305
+    },
+    "pre_programme_schema_to_current": {
+      "samples_ms": [
+        34.453,
+        190.761,
+        619.343
+      ],
+      "median_ms": 190.761
+    }
+  }
+}
