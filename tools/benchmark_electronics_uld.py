@@ -10,6 +10,7 @@ from pathlib import Path
 import random
 import resource
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -230,9 +231,15 @@ def main():
             sys.path.insert(0, str(args.checkout))
             os.environ.update(PAC_DATA_DIR=folder, PAC_STAGING="1")
             shutil.copyfile(args.checkout / "data/runways.json", Path(folder) / "runways.json")
+            import app
+
+            if Path(app.__file__).resolve().parent != args.checkout:
+                raise RuntimeError("The packing probe imported an application outside its selected checkout.")
             result = release_probes(args.repeats, args.mix == "mixed", args.sizes, args.aircraft, args.stress_repeats,
                                     report_load_quality=args.report_load_quality)
-            args.output.write_text(json.dumps(result | {"case": args.mix, "input": source, "counter": "calls only"},
+            revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip()
+            args.output.write_text(json.dumps(result | {"case": args.mix, "input": source, "counter": "calls only",
+                                                         "revision": revision},
                                               indent=2, sort_keys=True) + "\n")
             return
         with patch.object(time, "time", return_value=uld.EPOCH), patch.object(uld, "SIZES", tuple(sorted(args.sizes))), \

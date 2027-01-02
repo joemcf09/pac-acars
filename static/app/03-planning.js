@@ -449,9 +449,7 @@ function uldConsolidationDetails(unit, consolidation, committed = false, retaine
     ["Consolidation", committed ? "Restricted · committed release" : consolidation?.eligible ?
       (consolidation.group ? "Matching handling required" : "Permitted for compatible cargo") :
       consolidation ? "Restricted" : "No assessment saved"],
-    ...(consolidation?.group ? [["Compatibility group", consolidation.group], ["Required equipment", consolidation.equipment],
-      ["Remaining physical weight", preciseCube.format(consolidation.physical_lbs) + " lb"],
-      ["Remaining physical volume", preciseCube.format(consolidation.physical_m3) + " m³"]] : []),
+    ...(consolidation?.group ? [["Compatibility group", consolidation.group], ["Required equipment", consolidation.equipment]] : []),
     ...(consolidation?.restriction ? [["Restriction", consolidation.restriction]] : []),
     ...(consolidation?.limit ? [["Capacity limit", (consolidation.capacity_reasons || [consolidation.limit]).join(" ")]] : []),
     ...(consolidation && !committed ? [["Usable weight for consolidation", preciseCube.format(consolidation.usable_lbs) + " lb"],

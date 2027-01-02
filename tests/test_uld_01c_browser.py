@@ -48,7 +48,7 @@ def inspect(pane, inspector, count, compatible, folder, label):
     if compatible:
         expect(inspector.get_by_text("Compatibility group", exact=True)).to_be_visible()
         expect(inspector.get_by_text("Controlled room temperature", exact=False).first).to_be_visible()
-        for entry in ("Required equipment", "Remaining physical weight", "Remaining physical volume",
+        for entry in ("Required equipment", "Estimated remaining volume",
                       "Usable weight for consolidation", "Usable volume for consolidation"):
             expect(inspector.get_by_text(entry, exact=True)).to_be_visible()
         expect(inspector.get_by_text("Matching handling required", exact=True)).to_be_visible()
