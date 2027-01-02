@@ -68,6 +68,11 @@ def airspace_count(snapshot):
 
 
 PROVIDERS = (
+    Provider("finance", "enterprise decisions awaiting approval", "/api/staff/finance/enterprise",
+             sql_count("""SELECT COUNT(*) FROM enterprise_decisions WHERE status='proposed'
+                 AND json_extract(data,'$.mode') IN ('assisted','managed')"""),
+             permitted=lambda s: s.administrator and bool(s.con.execute(
+                 "SELECT 1 FROM enterprise_settings LIMIT 1").fetchone())),
     Provider("airspace", "airspace reviews and reference import failures", "/api/staff/airspace", airspace_count),
     Provider("complaints", "shipper complaints awaiting a response", "/api/staff/complaints",
              sql_count("SELECT COUNT(*) FROM complaints WHERE status='open'")),

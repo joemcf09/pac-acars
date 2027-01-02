@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
+from enterprise_expenses import LEDGER_LABELS
 from finance_periods import trend_periods
 
 VERSION = "FIN-01.1"
@@ -19,7 +20,7 @@ MAX_EXPORT = 25000
 TREASURY_PAY = ("profit_share", "base_pay", "role_stipend")
 MONTHLY_MEMOS = ("per_diem", "campaign")
 OPERATING_LEDGER = ("lease", "wet_lease", "goodwill", "insurance", "insurance_settlement",
-                    "hotel", "exec_travel", "hub_station", "aog_repair", "aog_overlap", "aog_contractor")
+                    "hotel", "exec_travel", "hub_station", "aog_repair", "aog_overlap", "aog_contractor", *LEDGER_LABELS)
 INVESTING = ("aircraft_purchase", "conversion", "aircraft_sale")
 COST_KEYS = ("fuel", "crew", "maintenance", "ownership", "landing_fees", "navigation", "handling")
 INCIDENT_KEYS = ("incidents", "damage_repairs", "hard_landing_inspection", "tail_strike_repairs",
@@ -405,6 +406,7 @@ def posted(con, period, *, check_orphans=False):
 def company_metrics(ops, ledger, wallet, period):
     metrics = report_metrics(ops)
     op = sum(r["amount"] or 0 for r in ledger if r["class"] == "operating")
+    enterprise = {row["kind"]: -(row["amount"] or 0) for row in ledger if row["kind"] in LEDGER_LABELS}
     invest = sum(r["amount"] or 0 for r in ledger if r["class"] == "investing")
     unknown = sum(r["amount"] or 0 for r in ledger if r["class"] == "unclassified")
     payroll = sum(r["amount"] or 0 for r in wallet if r["kind"] in TREASURY_PAY)
@@ -416,6 +418,7 @@ def company_metrics(ops, ledger, wallet, period):
     net = stored - payroll + op + invest + unknown
     metrics.update(operating_expense=money(expenses), operating_result=money(result),
                    operating_margin=ratio(result, metrics["revenue"], 100),
+                   **{kind: money(value) for kind, value in enterprise.items()},
                    operating_ledger=money(op) if has_observation else None,
                    investing=money(invest) if has_observation else None,
                    unclassified=money(unknown) if has_observation else None,
@@ -486,6 +489,15 @@ def summary(con, period, prior, capital, now, *, check_orphans=False):
     ops = flight_summary(con, period)
     ledger, wallet = posted(con, period, check_orphans=check_orphans)
     metrics = company_metrics(ops, ledger, wallet, period)
+    activation = None
+    # Preserve the existing historical report shape when enterprise posting is absent.
+    if any(key in metrics for key in LEDGER_LABELS) and con.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='enterprise_settings' AND type='table'"
+    ).fetchone():
+        from enterprise_expenses import settings as enterprise_settings
+
+        _, enterprise = enterprise_settings(con)
+        activation = enterprise["effective"]
     previous = None
     if prior:
         old_ledger, old_wallet = posted(con, prior)
@@ -493,7 +505,7 @@ def summary(con, period, prior, capital, now, *, check_orphans=False):
     return {"metrics": metrics, "comparison": previous, "changes": changes(metrics, previous) if previous else {},
             "operations": [{"source": r["source"], **report_metrics([r]), **allocation_metrics([r])} for r in ops],
             "treasury": treasury(con, period, capital, now, metrics), "company_ledger": ledger,
-            "wallet": wallet}
+            "wallet": wallet, **({"enterprise_activation": activation} if activation else {})}
 
 def numeric(expr):
     return f"CASE WHEN typeof({expr}) IN ('integer','real') AND abs({expr})<=1e15 THEN {expr} END"

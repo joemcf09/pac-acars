@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "currency": "simulated USD",
+  "status": "illustrative, no posting authority",
+  "presets": [
+    {"name": "Light", "model": "contracted", "autonomy": "advisory", "monthly_cents": 150000, "annual_cents": 1800000, "basis": "One corporate technology commitment at $1,500/month"},
+    {"name": "Balanced", "model": "hybrid", "autonomy": "assisted", "monthly_cents": 1450500, "annual_cents": 17406000, "basis": "$1,500 corporate technology, $2,000 temperature monitoring and two specialist FTE at $46,500/year plus 42% employer burden, rounded by month"},
+    {"name": "Detailed", "model": "self_handled", "autonomy": "assisted", "monthly_cents": 2400500, "annual_cents": 28806000, "basis": "Balanced case plus $3,500 specialist equipment and $6,000 overflow storage per month"}
+  ]
+}

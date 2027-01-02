@@ -1,0 +1,348 @@
+"""Deterministic station assessment using completed movement evidence."""
+from contextlib import closing
+from datetime import date, timedelta
+import json
+import threading
+import time
+
+import enterprise_expenses as expenses
+import worker_health
+from finance_periods import shift_month
+
+WIDEBODY = ("A306", "A306F", "B742F", "A332F", "B744F", "B748F", "B762F", "B763F", "B77LF", "B777F", "B77F", "MD11F")
+OBSERVATION_DAYS = 90
+
+
+def migrate(con):
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_activity (
+        day VARCHAR(10) NOT NULL, airport VARCHAR(4) NOT NULL, source VARCHAR(8) NOT NULL,
+        aircraft VARCHAR(12) NOT NULL, direction VARCHAR(3) NOT NULL, movements INTEGER NOT NULL,
+        PRIMARY KEY(day,airport,source,aircraft,direction))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_observed_days (
+        day VARCHAR(10) PRIMARY KEY)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_director_policies (
+        center VARCHAR(32) NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL,
+        actor TEXT NOT NULL, changed_at REAL NOT NULL, PRIMARY KEY(center,revision))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_decisions (
+        id VARCHAR(32) PRIMARY KEY, contract VARCHAR(32) NOT NULL, center VARCHAR(32) NOT NULL,
+        assessed REAL NOT NULL, fingerprint TEXT NOT NULL, status VARCHAR(24) NOT NULL,
+        data TEXT NOT NULL, actor TEXT, resolved REAL)""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_enterprise_decisions_contract
+        ON enterprise_decisions(contract,assessed)""")
+
+
+SOURCES = (
+    ("human", "pireps", "filed_at", "demo=0 AND review_status='Accepted' AND status IN ('Delivered','Delivered late')"),
+    ("otto", "otto_flights", "completed_at", "status='Completed'"),
+    ("system", "system_flights", "completed_at", "status='Completed'"),
+)
+
+
+def movements(con, start, end):
+    """One pass over each date-indexed source. Human counts are dated by filing."""
+    for source, table, ts, scope in SOURCES:
+        for dep, arr, aircraft, count in con.execute(f"""SELECT dep,arr,aircraft,COUNT(*)
+            FROM {table} WHERE {ts}>=? AND {ts}<? AND {scope} GROUP BY dep,arr,aircraft""",
+            (expenses.stamp(start), expenses.stamp(end))):
+            if dep:
+                yield dep, source, aircraft or "", "dep", count
+            if arr:
+                yield arr, source, aircraft or "", "arr", count
+
+
+def observations(con, today):
+    start = today - timedelta(days=OBSERVATION_DAYS)
+    seen = {date.fromisoformat(r[0]) for r in con.execute(
+        "SELECT day FROM enterprise_observed_days WHERE day>=?", (start.isoformat(),))}
+    # Re-read yesterday and the latest reviewed days without walking all history.
+    recent = [today-timedelta(days=i) for i in range(1, 4)]
+    missing = [start+timedelta(days=i) for i in range(OBSERVATION_DAYS-3)
+               if start+timedelta(days=i) not in seen][:4]
+    return [(value.isoformat(), list(movements(con, value, value+timedelta(days=1))))
+            for value in [*recent, *missing]]
+
+
+def store_observations(con, results, today):
+    from collections import Counter
+    for key, rows in results:
+        counts = Counter()
+        for airport, source, aircraft, direction, count in rows:
+            counts[airport, source, aircraft, direction] += count
+        con.execute("DELETE FROM enterprise_activity WHERE day=?", (key,))
+        con.executemany("INSERT INTO enterprise_activity VALUES (?,?,?,?,?,?)",
+                        ((key, *group, count) for group, count in counts.items()))
+        if not con.execute("SELECT 1 FROM enterprise_observed_days WHERE day=?", (key,)).fetchone():
+            con.execute("INSERT INTO enterprise_observed_days VALUES (?)", (key,))
+    cutoff = (today-timedelta(days=100)).isoformat()
+    con.execute("DELETE FROM enterprise_activity WHERE day<?", (cutoff,))
+    con.execute("DELETE FROM enterprise_observed_days WHERE day<?", (cutoff,))
+
+
+def director_policy(con, center):
+    row = con.execute("""SELECT revision,data FROM enterprise_director_policies
+        WHERE center=? ORDER BY revision DESC LIMIT 1""", (center,)).fetchone()
+    return (row[0], json.loads(row[1])) if row else (0, None)
+
+
+def save_policy(con, body, actor, now):
+    center_id = body.get("center")
+    expenses.center(con, center_id)
+    revision, _ = director_policy(con, center_id)
+    if body.get("revision", 0) != revision:
+        raise expenses.Conflict("The director policy changed. Reload it first.")
+    defaults = dict(minimum=0, maximum=10, step=1, productive_hours=130, narrow_minutes=120,
+                    wide_minutes=240, minimum_movements=30, cooldown_days=45, hire_load_pct=85, reduction_load_pct=45, manual_override=False)
+    limits = dict(minimum=500, maximum=500, step=25, productive_hours=300, narrow_minutes=1440,
+                  wide_minutes=1440, minimum_movements=10000, cooldown_days=365, hire_load_pct=200, reduction_load_pct=100)
+    data = {k: expenses.integer(body.get(k, defaults[k]), k.replace("_", " "), cap)
+            for k, cap in limits.items()}
+    data["manual_override"] = expenses.flag(body.get("manual_override", False), "Manual override")
+    if (data["minimum"] > data["maximum"] or any(not data[k] for k in limits if k != "minimum")
+            or data["minimum_movements"] < 10 or data["cooldown_days"] < 30
+            or data["reduction_load_pct"] >= data["hire_load_pct"]):
+        raise ValueError("Use positive policy values, at least 10 movements and a 30-day adjustment interval.")
+    con.execute("INSERT INTO enterprise_director_policies VALUES (?,?,?,?,?)",
+                (center_id, revision+1, expenses.canonical(data), actor, now))
+    return dict(revision=revision+1, **data)
+
+
+def workload(con, airport, today, policy):
+    beginning = today-timedelta(days=OBSERVATION_DAYS)
+    recent = today-timedelta(days=30)
+    covered = con.execute("SELECT COUNT(*) FROM enterprise_observed_days WHERE day>=?",
+                          (beginning.isoformat(),)).fetchone()[0]
+    movements90 = 0
+    minutes90 = minutes30 = 0
+    for aircraft, total, last in con.execute("""SELECT aircraft,SUM(movements),
+        SUM(CASE WHEN day>=? THEN movements ELSE 0 END) FROM enterprise_activity
+        WHERE day>=? AND airport=? GROUP BY aircraft""", (recent.isoformat(), beginning.isoformat(), airport)):
+        rate = policy["wide_minutes"] if aircraft in WIDEBODY else policy["narrow_minutes"]
+        movements90 += total
+        minutes90 += total * rate
+        minutes30 += last * rate
+    # Equal weighting of the trailing 90-day monthly rate and the recent month.
+    monthly_minutes_times_six = minutes90 + minutes30 * 3
+    divisor = 6 * 60 * policy["productive_hours"]
+    fte = (monthly_minutes_times_six + divisor - 1) // divisor
+    enough = covered == OBSERVATION_DAYS and movements90 >= policy["minimum_movements"]
+
+    # The schedule is a forecast and is never represented as an attained movement.
+    scheduled = con.execute("""SELECT COUNT(*) FROM soc_sector WHERE state='planned'
+        AND dep>=? AND dep<? AND origin=?""",
+        (expenses.stamp(today), expenses.stamp(today+timedelta(days=30)), airport)).fetchone()[0]
+    return dict(scheduled_departures_30=scheduled, covered_days=covered, movements_90=movements90, minutes_90=minutes90, minutes_30=minutes30,
+                fte=min(policy["maximum"], max(policy["minimum"], fte)),
+                confidence="moderate" if enough else "limited")
+
+
+def assess(con, now):
+    from uuid import uuid4
+    today = expenses.utc_day(now)
+    global_rev, global_policy = expenses.settings(con)
+    if global_policy["mode"] == "disabled" or global_policy["autonomy"] == "manual":
+        return 0
+    count = 0
+    for contract in expenses.commitments(con):
+        if contract["service"] != "specialist_staff" or contract["basis"] != "annual_salary" or not contract["next_day"]:
+            continue
+        center_rev, site = expenses.center(con, contract["center"])
+        policy_rev, policy = director_policy(con, contract["center"])
+        if not policy or not site["active"] or site["model"] not in ("self_handled", "hybrid"):
+            continue
+        mode = global_policy["autonomy"] if site["autonomy"] == "inherit" else site["autonomy"]
+        if mode == "manual":
+            continue
+        # Global mode caps local delegation.
+        mode = expenses.AUTONOMY[min(expenses.AUTONOMY.index(mode),
+                                     expenses.AUTONOMY.index(global_policy["autonomy"]))]
+        evidence = workload(con, site["airport"], today, policy)
+        proposed = min(contract["units"]+policy["step"],
+                       max(contract["units"]-policy["step"], evidence["fte"]))
+        productive = 60 * policy["productive_hours"] * max(1, contract["units"])
+        hire_threshold = policy.get("hire_load_pct", 85)
+        reduction_threshold = policy.get("reduction_load_pct", 45)
+        if (proposed > contract["units"] > 0 and
+                (evidence["minutes_90"] * 100 < productive * 3 * hire_threshold
+                 or evidence["minutes_30"] * 100 < productive * hire_threshold)):
+            proposed = contract["units"]
+        if (proposed < contract["units"] and
+                (evidence["minutes_90"] * 100 >= productive * 3 * reduction_threshold
+                 or evidence["minutes_30"] * 100 >= productive * reduction_threshold)):
+            proposed = contract["units"]
+        if proposed == contract["units"] and evidence["confidence"] != "limited":
+            continue
+        effective = max(shift_month(today.replace(day=1), 1), date.fromisoformat(contract["effective"]))
+        last = con.execute("""SELECT MAX(resolved) FROM enterprise_decisions
+            WHERE contract=? AND status='implemented'""", (contract["id"],)).fetchone()[0]
+        reason = ""
+        if policy["manual_override"]:
+            reason = "Manual override"
+        elif evidence["confidence"] == "limited":
+            reason = "Insufficient retained movement evidence"
+        elif last and expenses.utc_day(last)+timedelta(days=policy["cooldown_days"]) > today:
+            reason = "Workforce adjustment cooldown"
+        elif contract["end"] and effective.isoformat() >= contract["end"]:
+            reason = "Commitment ends before the proposed adjustment"
+        elif proposed < contract["units"] and mode == "managed":
+            mode = "assisted"  # Movement-only evidence cannot authorize an unattended reduction.
+        data = dict(evidence=evidence, mode=mode, previous=contract["units"], proposed=proposed,
+                    effective=effective.isoformat(), center_revision=center_rev, policy_revision=policy_rev,
+                    global_revision=global_rev, contract_revision=contract["revision"], reason=reason)
+        fingerprint = expenses.canonical([mode, reason, proposed, contract["units"], center_rev, policy_rev,
+                                          global_rev, contract["revision"]])
+        last = con.execute("""SELECT fingerprint FROM enterprise_decisions WHERE contract=?
+            ORDER BY assessed DESC,id DESC LIMIT 1""", (contract["id"],)).fetchone()
+        if last and last[0] == fingerprint:
+            continue
+        key = uuid4().hex
+        con.execute("""UPDATE enterprise_decisions SET status='superseded',resolved=?
+            WHERE contract=? AND status='proposed'""", (now, contract["id"]))
+        con.execute("INSERT INTO enterprise_decisions VALUES (?,?,?,?,?,?,?,?,?)",
+                    (key, contract["id"], contract["center"], now, fingerprint,
+                     "deferred" if reason else "proposed", expenses.canonical(data), None, None))
+        count += 1
+        if not reason and mode == "managed" and not global_policy["suspended"] and global_policy["effective"] and today >= date.fromisoformat(global_policy["effective"]):
+            try:
+                resolve(con, key, "approve", "FIN-04 Director", now, automatic=True)
+            except ValueError as exc:
+                data["reason"] = str(exc)
+                con.execute("UPDATE enterprise_decisions SET status='deferred',data=? WHERE id=?",
+                            (expenses.canonical(data), key))
+    return count
+
+
+def resolve(con, key, action, actor, now, *, automatic=False):
+    row = con.execute("""SELECT contract,center,status,data FROM enterprise_decisions WHERE id=?""",
+                      (key,)).fetchone()
+    if not row or row[2] != "proposed":
+        raise expenses.Conflict("This decision is no longer pending.")
+    data = json.loads(row[3])
+    if action == "reject":
+        con.execute("UPDATE enterprise_decisions SET status='rejected',actor=?,resolved=? WHERE id=?",
+                    (actor, now, key))
+        return
+    if action != "approve" or data["mode"] not in ("assisted", "managed"):
+        raise ValueError("This decision requires an Assisted or Managed policy to implement.")
+    actual = next(c for c in expenses.commitments(con) if c["id"] == row[0])
+    global_rev, global_policy = expenses.settings(con)
+    center_rev, site = expenses.center(con, row[1])
+    policy_rev, _ = director_policy(con, row[1])
+    if (actual["revision"], global_rev, center_rev, policy_rev) != (
+        data["contract_revision"], data["global_revision"], data["center_revision"], data["policy_revision"]
+    ) or expenses.day(data["effective"]) <= expenses.utc_day(now):
+        raise expenses.Conflict("The decision is stale. Reassess the station.")
+    effective = expenses.day(data["effective"])
+    revised = {**actual, "units": data["proposed"], "effective": data["effective"]}
+    increase = expenses.amount(revised) - actual["cents"]
+    revised["end"] = actual["end"]
+    data["monthly_increase_cents"] = increase
+    con.execute("SAVEPOINT director_decision")
+    try:
+        expenses.save_contract(con, revised, actor, now, decision=key)
+        month_start = effective.replace(day=1)
+        year_start = effective.replace(month=1, day=1)
+        months = expenses.forecast(con, month_start, (shift_month(month_start, 1)-month_start).days)
+        years = expenses.forecast(con, year_start, (shift_month(year_start, 12)-year_start).days)
+        data["budget_evaluation"] = dict(center_month=months.get(row[1], 0),
+            enterprise_month=sum(months.values()), center_year=years.get(row[1], 0), enterprise_year=sum(years.values()))
+        if (months.get(row[1], 0) > site["monthly_budget"] or sum(months.values()) > global_policy["monthly_budget"]
+                or years.get(row[1], 0) > site["annual_budget"] or sum(years.values()) > global_policy["annual_budget"]):
+            raise ValueError("Projected commitments exceed the center or enterprise budget.")
+        committed = 0
+        if automatic:
+            for prior, in con.execute("""SELECT data FROM enterprise_decisions WHERE status='implemented'
+                AND actor='FIN-04 Director' AND resolved>=?""", (expenses.stamp(year_start),)):
+                details = json.loads(prior)
+                if details["effective"][:7] == data["effective"][:7]:
+                    committed += max(0, details["monthly_increase_cents"])
+            if committed+max(0, increase) > global_policy["authority"]:
+                raise ValueError("Combined adjustments exceed delegated monthly authority.")
+        data["delegated_prior_cents"] = committed
+        con.execute("UPDATE enterprise_decisions SET status='implemented',actor=?,resolved=?,data=? WHERE id=?",
+                    (actor, now, expenses.canonical(data), key))
+    except Exception:
+        con.execute("ROLLBACK TO director_decision")
+        raise
+    finally:
+        con.execute("RELEASE director_decision")
+
+
+def tick(db, logger, now=None):
+    now = time.time() if now is None else now
+    today = expenses.utc_day(now)
+    with closing(db()) as con:
+        revision, policy = expenses.settings(con)
+        if policy["mode"] == "disabled":
+            return worker_health.IDLE
+        health = con.execute("SELECT last_ok FROM enterprise_health WHERE id=1").fetchone()
+        last = expenses.utc_day(health[0]) if health and health[0] else None
+        if last == today:
+            # Allow bounded catch-up settlement even after today's observation.
+            if policy["mode"] != "active" or policy["suspended"] or not expenses.due_contracts(con, today.isoformat(), policy["effective"], limit=1):
+                return worker_health.IDLE
+        try:
+            result = observations(con, today) if last != today else []
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                if expenses.settings(con)[0] != revision:
+                    return
+                if result:
+                    store_observations(con, result, today)
+                    if today.weekday() == 0 or last is None or (today-last).days >= 7:
+                        assess(con, now)
+                count = expenses.settle(con, now)
+                con.execute("""INSERT INTO enterprise_health VALUES (1,?,?,NULL,?)
+                    ON CONFLICT(id) DO UPDATE SET last_ok=excluded.last_ok,last_attempt=excluded.last_attempt,
+                    error=NULL,processed=enterprise_health.processed+excluded.processed""", (now, now, count))
+        except Exception:
+            logger.exception("Enterprise operating expenses worker failed")
+            with con:
+                con.execute("""INSERT INTO enterprise_health VALUES (1,NULL,?,'Enterprise worker failed',0)
+                    ON CONFLICT(id) DO UPDATE SET last_attempt=excluded.last_attempt,error=excluded.error""", (now,))
+            return worker_health.Outcome("retry", "enterprise_tick_failed")
+
+
+def stop_event():
+    return threading.Event()
+
+
+def watch(db, logger, stop=None):
+    stop = stop or stop_event()
+    tracker = worker_health.Worker("enterprise_director", "Enterprise ground operations")
+    task = "Assessment and settlement"
+    interval = 900
+    tracker.schedule(task, time.monotonic(), 15)
+    try:
+        while not stop.is_set():
+            tracker.begin(task)
+            try:
+                result = tick(db, logger)
+            except Exception:
+                logger.exception("Could not open the enterprise worker database")
+                result = worker_health.Outcome("retry", "enterprise_database_unavailable")
+            tracker.finish(task, result, time.monotonic()+interval)
+            stop.wait(interval)
+    finally:
+        tracker.stop()
+
+
+
+def allocate(con, cents, start, end):
+    """Assign integer cents by station movement, retaining the undistributed residual."""
+    totals = dict(con.execute("""SELECT airport,SUM(movements) FROM enterprise_activity
+        WHERE day>=? AND day<? GROUP BY airport ORDER BY airport""", (str(start), str(end))))
+    covered = con.execute("""SELECT COUNT(*) FROM enterprise_observed_days
+        WHERE day>=? AND day<?""", (str(start), str(end))).fetchone()[0]
+    denominator = sum(totals.values())
+    if not denominator or covered != (end-start).days:
+        return dict(driver="observed station movements", covered_days=covered,
+                    stations={}, unallocated_cents=cents)
+    sign = -1 if cents < 0 else 1
+    shares = {}
+    for airport, movements_count in totals.items():
+        shares[airport] = divmod(abs(cents)*movements_count, denominator)
+    leftovers = abs(cents)-sum(quotient for quotient, remainder in shares.values())
+    extras = set(sorted(shares, key=lambda key: (-shares[key][1], key))[:leftovers])
+    return dict(driver="observed station movements", covered_days=covered,
+                stations={key: sign*(quote+int(key in extras)) for key, (quote, _) in shares.items()},
+                unallocated_cents=0)

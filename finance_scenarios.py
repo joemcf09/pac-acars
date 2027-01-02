@@ -13,6 +13,7 @@ ASSUMPTIONS = {
     "lease_cost": (0, 100000000), "acmi_hours_delta": (-100000, 100000),
     "acmi_rate": (0, 10000000), "acmi_cost_per_hour": (0, 10000000),
     "other_operating_cost_delta": (-100000000, 100000000),
+    "enterprise_cost_delta": (-100000000, 100000000),
     "selected_cost_pct": (-100, 500),
 }
 
@@ -39,7 +40,7 @@ def validated(body):
         if trigger in body and any(key not in body for key in fields):
             raise ValueError(f"Complete all assumptions for {trigger.replace('_', ' ')}.")
     if not set(body) & {"fuel_pct", "hours_delta", "load_factor_after_pct", "capital_outlay", "sale_proceeds",
-                        "lease_cost", "acmi_hours_delta", "other_operating_cost_delta", "selected_cost_pct"}:
+                        "lease_cost", "acmi_hours_delta", "other_operating_cost_delta", "enterprise_cost_delta", "selected_cost_pct"}:
         raise ValueError("Enter at least one financial change.")
     return body
 
@@ -58,7 +59,7 @@ def calculate(inputs, metrics, costs):
     expense = ((fuel or 0) * value("fuel_pct") / 100 + (selected or 0) * value("selected_cost_pct") / 100
                + value("hours_delta") * value("variable_cost_per_hour")
                + volume_delta * value("marginal_cost_per_ton_nm") + value("acmi_hours_delta") * value("acmi_cost_per_hour")
-               + value("lease_cost") + value("other_operating_cost_delta"))
+               + value("lease_cost") + value("other_operating_cost_delta") + value("enterprise_cost_delta"))
     operating_delta = revenue - expense
     capital = value("sale_proceeds") - value("capital_outlay")
     baseline = metrics["operating_result"]

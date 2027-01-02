@@ -4,7 +4,7 @@ const FINANCE_AREAS = [
   ["fleet", "Fleet", "Fleet economics"], ["network", "Network & Cargo", "Network & cargo economics"],
   ["commercial", "ACMI", "ACMI & commercial performance"], ["costs", "Costs", "Cost analysis"],
   ["trends", "Trends", "Historical trends"], ["scenario", "Scenarios", "Management scenarios"],
-  ["ledger", "Ledger", "Transaction ledger"], ["publications", "Publications", "Earnings publications"]
+  ["ledger", "Ledger", "Transaction ledger"], ["enterprise", "Operating Expenses", "Operating expenses"], ["publications", "Publications", "Earnings publications"]
 ];
 const FINANCE_OBSERVER_AREAS = ["overview", "statements", "fleet", "network", "costs", "trends"];
 const FINANCE_API = "/api/staff/finance/";
@@ -29,6 +29,7 @@ function financeSections() {
   const report = key => financeCan(`finance.${key}.view`) || (S.me?.staff_observer && FINANCE_OBSERVER_AREAS.includes(key));
   const baseline = report("overview") || report("statements");
   return FINANCE_AREAS.filter(([key]) => key === "publications" ? !!(S.me?.staff && S.me?.staff_ceo)
+    : key === "enterprise" ? report(key) || hasRoleGrant("finance.enterprise.station")
     : key === "scenario" ? baseline && financeCan("finance.scenarios.use")
     : key === "trends" ? baseline && report(key) : report(key));
 }
@@ -45,7 +46,8 @@ const FINANCE_SCENARIOS = [
   ["acmi", "New or lost ACMI customer", [["acmi_hours_delta", "Contract block-hour change"], ["acmi_rate", "Assumed revenue per hour ($)"],
     ["acmi_cost_per_hour", "Assumed PAC cost per hour ($)"]]],
   ["cost", "Other operating cost", [["other_operating_cost_delta", "Operating expense change ($)"]]],
-  ["category", "Recorded cost category", [["selected_cost", "Recorded flight cost"], ["selected_cost_pct", "Cost change (%)"]]]
+  ["category", "Recorded cost category", [["selected_cost", "Recorded flight cost"], ["selected_cost_pct", "Cost change (%)"]]],
+  ["enterprise", "Enterprise operating costs", [["enterprise_cost_delta", "Change in enterprise costs ($)"]]]
 ];
 
 function financeScenarios(host, query, active, updatePeriod) {
@@ -227,8 +229,14 @@ function staffFinance() {
       button.setAttribute("aria-pressed", String(selected));
       if (focus && selected) button.focus();
     });
-    form.hidden = report === "publications";
-    interval.hidden = report === "publications";
+    form.hidden = ["publications", "enterprise"].includes(report);
+    interval.hidden = form.hidden;
+    if (report === "enterprise") {
+      controller?.abort();
+      ++requestNumber;
+      financeEnterprise(output, () => active() && displayed === "enterprise");
+      return;
+    }
     if (report === "publications") {
       controller?.abort();
       ++requestNumber;
@@ -483,4 +491,183 @@ function staffFinance() {
     }
   }
   select(state.report);
+}
+
+async function financeEnterprise(host, active) {
+  const money = cents => new Intl.NumberFormat(undefined, {style: "currency", currency: "USD"}).format(cents / 100);
+  const renderOptions = values => values.map(value =>
+    '<option value="' + esc(value) + '">' + esc(financeLabel(value)) + '</option>').join("");
+  const dateLabel = value => value ? new Date(value * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "Pending";
+  const request = (action, data) => api(FINANCE_API + "enterprise/" + action, {
+    method: "POST", headers: {"Content-Type": "application/json", "X-PAC-Finance": "enterprise"},
+    body: data
+  });
+  const select = (name, title, values) => '<label>' + esc(title) + '<select name="' + name + '">' +
+    renderOptions(values) + '</select></label>';
+  const input = (name, title, type = "text", required = true) => '<label>' + esc(title) +
+    '<input name="' + name + '" type="' + type + '"' + (required ? " required" : "") + '></label>';
+  const editor = (name, title, fields, button = "Save") => '<details class="finance-panel"><summary>' +
+    esc(title) + '</summary><form data-editor="' + name + '"><div class="finance-inputs">' + fields +
+    '</div><button class="finance-button finance-primary">' + esc(button) + '</button><output></output></form></details>';
+  const table = (title, columns, rows) => '<section class="finance-panel"><h3>' + esc(title) +
+    '</h3>' + (rows.length ? '<div style="overflow:auto"><table class="finance-table"><thead><tr>' +
+    columns.map(value => '<th scope="col">' + esc(value) + '</th>').join("") + '</tr></thead><tbody>' +
+    rows.map(row => '<tr>' + row.map(value => '<td>' + esc(String(value)) + '</td>').join("") + '</tr>').join("") +
+    '</tbody></table></div>' : '<p>No records yet.</p>') + '</section>';
+  host.innerHTML = financeState("Loading operating expenses…", "loading");
+  try {
+    const view = await api(FINANCE_API + "enterprise", {cache: "no-store"});
+    if (!active()) return;
+    const {settings, centers, contracts, decisions, postings, health, presets} = view;
+    const modes = ["manual", "advisory", "assisted", "managed"];
+    const centerNames = Object.fromEntries(centers.map(c => [c.id, c.name]));
+    const choice = (name, title, records) => '<label>' + esc(title) + '<select name="' + name +
+      '"><option value="">New or select</option>' + records.map(r => '<option value="' + esc(r.id) + '">' +
+        esc(r.name) + '</option>').join("") + '</select></label>';
+    const refresh = () => { if (active()) financeEnterprise(host, active); };
+    const actions = view.manage ? editor("settings", "Rollout and financial controls",
+      select("mode", "Stage", ["disabled", "observation", "shadow", "active"]) +
+      input("effective", "Initial activation (UTC)", "date", false) + select("autonomy", "Autonomy", modes) +
+      input("monthly_budget", "Monthly budget (cents)", "number") +
+      input("annual_budget", "Annual budget (cents)", "number") +
+      input("authority", "Delegated monthly increase (cents)", "number") +
+      '<label><input type="checkbox" name="suspended"> Suspend posting</label>', "Preview financial impact") +
+      editor("center", "Manage cost centers", choice("id", "Existing cost center", centers) +
+        input("name", "Name") + input("description", "Description") + input("airport", "Airport ICAO", "text", false) +
+        input("department", "Department") + input("manager", "Responsible role") + input("region", "Regional profile") +
+        select("model", "Operating model", ["self_handled", "hybrid", "contracted", "ad_hoc", "inactive"]) +
+        select("autonomy", "Autonomy", ["inherit", ...modes]) + input("monthly_budget", "Monthly budget (cents)", "number") +
+        input("annual_budget", "Annual budget (cents)", "number") + '<label><input type="checkbox" name="active"> Active</label>') +
+      editor("contract", "Manage recurring expenses and workforce", choice("id", "Existing commitment", contracts) +
+        choice("center", "Cost center", centers) + input("name", "Name") +
+        select("service", "Service", ["corporate_personnel", "corporate_technology", "corporate_professional",
+          "specialist_screening", "temperature_control", "overflow_storage", "specialist_equipment", "specialist_staff"]) +
+        select("cadence", "Billing cadence", ["monthly", "daily", "annual", "once"]) +
+        select("basis", "Rate basis", ["quantity", "annual_salary", "verified_usage"]) + input("effective", "Effective day", "date") +
+        input("end", "End boundary", "date", false) + input("units", "Units or FTE", "number") +
+        input("rate_cents", "Rate (cents)", "number") + input("burden_bps", "Burden (basis points)", "number") +
+        input("regional_bps", "Regional multiplier (basis points)", "number") +
+        input("coverage", "Coverage and evidence of distinct service")) +
+      editor("director-policy", "Manage station workforce policy", choice("center", "Cost center", centers) +
+        [["minimum", "Minimum FTE"], ["maximum", "Maximum FTE"], ["step", "Maximum adjustment"],
+          ["productive_hours", "Productive hours per FTE per month"], ["narrow_minutes", "Narrowbody person-minutes per movement"],
+          ["wide_minutes", "Widebody person-minutes per movement"], ["minimum_movements", "Minimum observed movements"],
+          ["cooldown_days", "Cooldown days"], ["hire_load_pct", "Hiring load threshold (%)"],
+          ["reduction_load_pct", "Reduction load threshold (%)"]].map(([key, title]) => input(key, title, "number")).join("") +
+        '<label><input type="checkbox" name="manual_override"> Freeze automated changes</label>') +
+      editor("usage", "Approve verified service usage", choice("id", "Usage commitment",
+        contracts.filter(c => c.basis === "verified_usage")) + input("billing_day", "Billing period start", "date") +
+        input("units", "Verified units", "number") + input("evidence", "Usage evidence")) +
+      editor("decision", "Resolve a proposal", choice("id", "Pending decision", decisions.filter(d => d.status === "proposed")
+        .map(d => ({id: d.id, name: (centerNames[d.center] || d.center) + " · " + d.data.previous + " → " + d.data.proposed + " FTE"}))) +
+        select("decision", "Decision", ["approve", "reject"])) +
+      (S.me?.id === "PAC0001" ? editor("station-access", "Assign Hub Manager station scope",
+        choice("center", "Station", centers.filter(c => c.airport)) + input("pilot_id", "Pilot ID") +
+        '<label><input type="checkbox" name="active"> Grant station access</label>') : "") +
+      (S.me?.id === "PAC0001" ? editor("reversal", "Reverse a posted expense", choice("id", "Expense",
+        postings.filter(p => !p.reversal_of && !postings.some(r => r.reversal_of === p.id))
+          .map(p => ({id: p.id, name: p.billing_day + " · " + centerNames[p.center] + " · " + money(p.cents)}))) +
+        input("reason", "Correction reason"), "Post reversal") : "") : "";
+    host.innerHTML = table("Overview", ["Rollout", "Autonomy", "Posted this month", "Forecast 30 days", "Forecast 90 days", "Forecast 365 days"],
+      [[financeLabel(settings.mode) + (settings.suspended ? " · Suspended" : ""), financeLabel(settings.autonomy),
+        money(view.posted_cents), money(view.forecast[30]), money(view.forecast[90]), money(view.forecast[365])]]) +
+      '<p>Approved fixed commitments over 30 days ' + esc(money(view.committed[30])) +
+        '. Forecasts include approved usage limits.</p>' +
+      (settings.effective ? '<p>Initial posting boundary ' + esc(settings.effective) + ' UTC</p>' : "") +
+      table("Cost centers and station economics", ["Name", "Airport", "Operating model", "Observed movements", "Posted this month", "30-day forecast", "Monthly budget"],
+        centers.map(c => [c.name, c.airport || "Corporate", financeLabel(c.model), c.activity.reduce((sum, r) => sum + r.movements, 0),
+          money(c.posted_cents), money(c.forecast_30), money(c.monthly_budget)])) +
+      table("Warehouse capacity recommendations", ["Station", "Current occupancy", "Recommendation"],
+        centers.filter(c => c.warehouse).map(c => [c.airport, c.warehouse.occupancy_pct + "%", c.warehouse.recommendation])) +
+      table("Approved commitments", ["Name", "Cost center", "Cadence", "Units or FTE", "Next billing date", "Expense"],
+        contracts.map(c => [c.name, centerNames[c.center], financeLabel(c.cadence), c.units, c.next_day || "None", money(c.cents) + (c.basis === "verified_usage" ? " limit" : "")])) +
+      table("Ground Operations Director", ["Cost center", "Status", "Current FTE", "Proposed FTE", "Evidence", "Reason"],
+        decisions.map(d => [centerNames[d.center], financeLabel(d.status), d.data.previous, d.data.proposed,
+          d.data.evidence.covered_days + " days · " + d.data.evidence.confidence, d.data.reason || "Movement-based assessment"])) +
+      '<p>Worker last succeeded ' + esc(dateLabel(health?.last_ok)) + (health?.error ? ' · ' + esc(health.error) : '') + '</p>' +
+      (view.allocation ? table("Corporate overhead allocation · management only", ["Station", "Allocated cost"],
+        [...Object.entries(view.allocation.stations).filter(([, cents]) => cents).map(([airport, cents]) => [airport, money(cents)]),
+          ["Unallocated", money(view.allocation.unallocated_cents)]]) : "") +
+      table("Expense history", ["Cost center", "Service", "Billing day", "Ledger entry", "Amount", "Explanation"],
+        postings.map(p => [centerNames[p.center], financeLabel(p.service), p.billing_day, p.ledger_id, money(p.cents),
+          p.reason || p.terms.coverage])) +
+      table("Illustrative preset comparison", ["Preset", "Monthly", "Annual", "Assumptions"],
+        presets.presets.map(p => [p.name, money(p.monthly_cents), money(p.annual_cents), p.basis])) + actions;
+    if (!view.manage) return;
+    const fill = (form, values) => {
+      Array.from(form.elements).forEach(field => {
+        if (!field.name || !(field.name in values)) return;
+        if (field.type === "checkbox") field.checked = values[field.name];
+        else field.value = values[field.name] ?? "";
+      });
+    };
+    const defaults = {
+      settings, center: {name: "", description: "", airport: "", region: "", department: "", manager: "",
+        model: "contracted", autonomy: "inherit", monthly_budget: 0, annual_budget: 0, active: true},
+      contract: {center: "", name: "", coverage: "", cadence: "monthly", service: "corporate_technology", basis: "quantity",
+        units: 1, rate_cents: 0, burden_bps: 0, regional_bps: 10000, effective: "", end: ""},
+      "director-policy": {minimum: 0, maximum: 10, step: 1, productive_hours: 130, narrow_minutes: 120,
+        wide_minutes: 240, minimum_movements: 30, cooldown_days: 45, hire_load_pct: 85, reduction_load_pct: 45, manual_override: false}
+    };
+    host.querySelectorAll("[data-editor]").forEach(form => {
+      const kind = form.dataset.editor;
+      fill(form, defaults[kind] || {});
+      const selector = kind === "director-policy" ? form.elements.center : form.elements.id;
+      const selected = () => (kind === "contract" ? contracts : centers).find(record => record.id === selector?.value);
+      if (["center", "contract", "director-policy"].includes(kind)) selector.onchange = () => {
+        const record = selected();
+        if (kind === "director-policy") fill(form, record?.director_policy || defaults[kind]);
+        else {
+          fill(form, record || defaults[kind]);
+          if (kind === "contract" && record) form.elements.effective.value = "";
+        }
+      };
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const body = Object.fromEntries(new FormData(form));
+        for (const field of form.elements) {
+          if (field.type === "number") body[field.name] = Number(field.value);
+          if (field.type === "checkbox") body[field.name] = field.checked;
+        }
+        if (kind === "settings") body.revision = view.revision;
+        if (["center", "contract"].includes(kind)) body.revision = selected()?.revision || 0;
+        if (kind === "director-policy") body.revision = selected()?.director_revision || 0;
+        const output = form.querySelector("output"), button = event.submitter;
+        button.disabled = true;
+        output.textContent = "";
+        try {
+          if (kind === "settings") {
+            const preview = await request("preview", body);
+            if (!active()) return;
+            output.textContent = "Projected commitments · 30 days " + money(preview.forecast[30]) +
+              " · 90 days " + money(preview.forecast[90]) + " · 365 days " + money(preview.forecast[365]) +
+              " · Past-due fixed commitments " + money(preview.arrears_cents) + " ";
+            const confirm = document.createElement("button");
+            confirm.type = "button";
+            confirm.className = "finance-button finance-secondary";
+            confirm.textContent = "Confirm preview";
+            confirm.onclick = async () => {
+              confirm.disabled = true;
+              try {
+                await request(kind, {...body, token: preview.token});
+                refresh();
+              } catch (error) {
+                output.textContent = error.message;
+              }
+            };
+            output.append(confirm);
+          } else {
+            await request(kind, body);
+            refresh();
+          }
+        } catch (error) {
+          output.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+    });
+  } catch (error) {
+    if (active()) host.innerHTML = financeState(error.message, "error");
+  }
 }

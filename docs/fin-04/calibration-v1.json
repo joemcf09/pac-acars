@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "currency": "simulated USD",
+  "wage": {"annual_usd": 46500, "region": "US proxy", "source": "BLS May 2024 OEWS and May 2025 OOH", "confidence": "low for a specific air cargo employer"},
+  "benefits": {"basis_points_of_salary": 4200, "region": "US private sector proxy", "source": "BLS December 2024 ECEC, released 2025-03-14", "method": "13.20 / 31.47, rounded", "confidence": "moderate as a broad US proxy"},
+  "regional_multiplier_basis_points": {"neutral": 10000, "method": "no extrapolation to local wages", "confidence": "illustrative"},
+  "ramp": {"narrowbody_person_minutes_per_movement": 120, "widebody_person_minutes_per_movement": 240, "productive_hours_per_fte_month": 130, "source": "PAC simulation assumptions", "confidence": "low"},
+  "warehouse": {"labor_productivity": null, "awb_admin_minutes_per_event": null, "reason": "No verified comparable productivity data or complete physical operational evidence"},
+  "illustrations": {"corporate_technology_usd_month": 1500, "temperature_monitoring_usd_month": 2000, "specialist_equipment_usd_month": 3500, "overflow_storage_usd_month": 6000, "source": "PAC scenario assumptions", "confidence": "illustrative"}
+}
