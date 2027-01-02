@@ -361,6 +361,12 @@ def run(args, data):
     booking_origin = app.ROUTES[booking_route]["origin"]["icao"]
     booking_frame = stock(app, 1, now=EPOCH, origin=booking_origin, destination=final, aircraft=AIRCRAFT)[0]
     window_count = getattr(args, "windows", 2)
+    interline = None
+    if getattr(args, "bridge_probe", False):
+        from uld01c_interline_probe import InterlineProbe
+
+        interline = InterlineProbe(app, stock(app, window_count, now=EPOCH, origin="PANC", destination="PAMC"),
+                                    EPOCH)
     nonce = policy(staff, True, max(2, window_count))
     requested = lambda items: {"mission_id": ROUTE, "aircraft": AIRCRAFT, "cargo_transfer_ids": items}
     acars_book = json_ok(acars.post("/api/booking", json={
@@ -492,6 +498,8 @@ def run(args, data):
         if use_process:
             set_clock(state["now"])
             worker = stack.enter_context(release_worker(args.checkout, clock_file, worker_report, detailed=detailed))
+        if interline:
+            stack.enter_context(patch.object(app.bridge, "_call", interline.relay))
         stack.enter_context(patch.object(sqlite3, "connect", trace.connect))
         stack.enter_context(patch.object(time, "time", lambda: state["now"]))
         for index in range(0 if getattr(args, "single_only", False) else window_count):
@@ -500,6 +508,8 @@ def run(args, data):
                 set_clock(state["now"])
             release = {}
             stock_recovery_attempts = []
+            if interline:
+                interline.start(index)
             hold_until = time.monotonic() + getattr(args, "seconds_per_window", 0)
 
             def loads(client):
@@ -652,6 +662,18 @@ def run(args, data):
                 tasks.append(live)
             if scenario in ("stock", "stock-only", "stock-human"):
                 tasks.append(stock_window)
+            bridge_finished = False
+            if interline:
+                def bridge_work():
+                    nonlocal bridge_finished
+                    measure(mixed, "bridge_intake", interline.intake)
+                    measure(mixed, "bridge_handoff", interline.handoff)
+                    # Repeating the same peer messages must be harmless.
+                    assert measure(mixed, "bridge_intake_retry", interline.intake) == 0
+                    assert measure(mixed, "bridge_handoff_retry", interline.handoff) == 0
+                    bridge_finished = True
+
+                tasks.append(bridge_work)
             barrier = Barrier(len(tasks))
             with ThreadPoolExecutor(len(tasks)) as pool:
                 futures = [pool.submit(work, barrier, task) for task in tasks]
@@ -660,6 +682,11 @@ def run(args, data):
                         future.result()
                     except (AssertionError, sqlite3.Error) as error:
                         record_request_error(error)
+            if interline and not bridge_finished:
+                try:
+                    measure(mixed, "bridge_recovery", bridge_work)
+                except (AssertionError, sqlite3.Error) as error:
+                    record_request_error(error)
             # A queued departure owns its aircraft and freight. The next
             # window uses another tail and another AWB.
             queue_frame = stock(app, 1, now=state["now"], origin=otto_origin, destination=final, aircraft=AIRCRAFT)[0]
@@ -704,6 +731,10 @@ def run(args, data):
                 errors["outstanding_test_bookings"] += booking_left
         if getattr(args, "planned_stock", False):
             integrity["stock_accounting"] = stock_accounting(con)
+        if interline:
+            result = integrity["bridge"] = interline.terminal(con)
+            if result["received"] != window_count or result["published"] != window_count:
+                errors["incomplete_bridge_work"] += 1
     return dict(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.checkout, text=True).strip(),
                 environment=dict(python=platform.python_version(), sqlite=sqlite3.sqlite_version,
                                  linux=platform.release(), affinity=sorted(os.sched_getaffinity(0))

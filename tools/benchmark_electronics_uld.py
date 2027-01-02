@@ -186,6 +186,8 @@ def main():
     parser.add_argument("--journal", choices=("delete", "wal"), help="SQLite journal mode for the disposable benchmark database.")
     parser.add_argument("--transaction-profile", action="store_true", help="Capture bounded, redacted transaction timelines.")
     parser.add_argument("--profile-stock", action="store_true", help="Profile the stocking thread for attribution runs.")
+    parser.add_argument("--bridge-probe", action="store_true",
+                        help="Include mocked partner intake and a gateway handoff in each stock window.")
     parser.add_argument("--windows", type=int, default=2)
     parser.add_argument("--queue-automatic", action="store_true", help="Review and release automatically selected Otto cargo.")
     parser.add_argument("--otto-worker-process", action="store_true", help="Run the supervised Otto worker loop in a separate process.")
@@ -205,6 +207,7 @@ def main():
             or min(args.seconds_per_window, args.pace_seconds, args.stock_recovery_seconds, args.active, args.terminal_awbs) < 0 or args.output.exists()
             or args.single_only and args.mixed_only
             or args.planned_stock and not args.stock_worker_process or args.profile_stock and args.stock_worker_process
+            or args.bridge_probe and (args.scenario != "stock" or not args.terminal_awbs or args.single_only)
             or (args.profile_http or args.manual_http) and not (args.http_matrix and args.single_only)):
         parser.error("Use a positive sample count and a fresh output file.")
     workload = None
