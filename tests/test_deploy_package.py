@@ -44,6 +44,10 @@ def test_documentation_evidence_is_excluded_but_fleet_artwork_ships():
     assert not _wanted("docs/ux-04/screenshots/catalogue-desktop.jpg")
     assert _wanted("static/fleet/profiles/manifest.json")
     assert _wanted("static/fleet/profiles/A306F.png")
+    assert _wanted("fleet_profiles.py")
+    assert _wanted("fleet_profile_admin.py")
+    assert _wanted("static/app/09r-fleet-artwork.js")
+    assert not _wanted("data/fleet_artwork/local-revision/master.png")
 
 
 def test_public_app_imports_from_the_actual_deploy_archive(tmp_path):
@@ -84,6 +88,11 @@ for code, entry in manifest.items():
     for variant in entry['webp']:
         image = client.get(prefix + variant)
         assert image.status_code == 200 and image.mimetype == 'image/webp'
+catalogue = client.get('/api/fleet').json
+assert catalogue['artwork'] == {code: entry['master'] for code, entry in manifest.items()}
+art = catalogue['profile_artwork']
+assert set(art) == set(manifest)
+assert all(art[code]['master'] == prefix + entry['master'] for code, entry in manifest.items())
 """],
         cwd=release, env=environment, capture_output=True, text=True, timeout=30,
     )

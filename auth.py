@@ -258,6 +258,8 @@ def may_staff_path(con, pilot, path, method):
     if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
         if scheduling_administrator(con, pilot):
             return True
+    if website_session and method == "GET" and rule == "/api/staff/fleet-types" and scheduling_administrator(con, pilot):
+        return True
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
             or (website_session and rule in ("/api/staff/diagnostic-backups", "/api/staff/diagnostic-backups/progress",
                 "/api/staff/diagnostic-backups/analysis", "/api/staff/diagnostic-backups/download")
@@ -300,10 +302,10 @@ def gatekeeper():
         return None
     if (path == "/api/staff/diagnostic-backups" or path.startswith("/api/staff/diagnostic-backups/")) and not session.get("pid"):
         return jsonify(error="Sign in on the PAC website."), 401, {"Cache-Control": "private, no-store"}
-    # These readers check the active web session and current grants inside their own
-    # read-only snapshot. Do not resolve bearer keys or prepare the database here.
+    # These workspaces check the active web session and current grants themselves.
+    # Do not resolve bearer keys or open a database connection on their behalf.
     if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel",
-                             "database_maintenance", "planning_admin"):
+                             "database_maintenance", "planning_admin", "fleet_profile_admin"):
         return None
     p = current()
     if not p:

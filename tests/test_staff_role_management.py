@@ -351,18 +351,22 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(not observer_access.observer_read_allowed(path, method)
                and company.capability_for(path, method) is None for method, path in planning_routes)
     staff_routes -= planning_routes
-    fleet_economics_routes = {
+    fleet_management_routes = {
         ("GET", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "privileged_read"),
         ("POST", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "mutation"),
+        ("GET", "/api/staff/fleet-types/artwork"): ("fleet.types.manage", "privileged_read"),
+        ("POST", "/api/staff/fleet-types/artwork/preview"): ("fleet.types.manage", "privileged_read"),
+        ("POST", "/api/staff/fleet-types/artwork/apply"): ("fleet.types.manage", "mutation"),
+        ("POST", "/api/staff/fleet-types/artwork/restore"): ("fleet.types.manage", "mutation"),
         ("POST", "/api/staff/airframes/economics"): ("fleet.airframes.manage", "mutation"),
         ("POST", "/api/staff/airframes/ownership"): ("fleet.airframes.manage", "mutation"),
     }
-    assert fleet_economics_routes.keys() <= staff_routes
-    for (method, rule), (capability, classification) in fleet_economics_routes.items():
+    assert fleet_management_routes.keys() <= staff_routes
+    for (method, rule), (capability, classification) in fleet_management_routes.items():
         assert company.capability_for(rule, method) == capability
         assert observer_access.classification(method, rule) == classification
-    staff_routes -= fleet_economics_routes.keys()
-    reviewed_extensions.update(fleet_economics_routes)
+    staff_routes -= fleet_management_routes.keys()
+    reviewed_extensions.update(fleet_management_routes)
     site_updates = {(method, "/api/staff/site-updates") for method in ("GET", "POST")}
     assert site_updates <= staff_routes
     assert all(not observer_access.observer_read_allowed(path, method)

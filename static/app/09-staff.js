@@ -114,8 +114,8 @@ async function loadFleetMgr() {
     ["mx", "Maintenance", "fleet.maintenance.manage"],
     ["mx-control", "Maintenance Control", "fleet.mx.view"], ["mx-planning", "Maintenance Planning", "fleet.mx.view"],
     ["mx-config", "Maintenance Configuration", "fleet.mx.program"], ["recs", "Recommendations", "fleet.acquisition.recommend"]]
-    .filter(([id, , key]) => id === "recs" ? canRecommendAircraft() : key.startsWith("fleet.mx.") ? canMaintain(key.split(".").at(-1)) ||
-      key === "fleet.mx.program" && canMaintain("registry") : hasRoleGrant(key));
+    .filter(([id, , key]) => id === "types" && S.me?.staff_ceo || (id === "recs" ? canRecommendAircraft() : key.startsWith("fleet.mx.") ? canMaintain(key.split(".").at(-1)) ||
+      key === "fleet.mx.program" && canMaintain("registry") : hasRoleGrant(key)));
   if (!tabs.length) return;
   if (!tabs.some(([key]) => key === S.fleetTab)) S.fleetTab = tabs[0][0];
   root.innerHTML = `<div class="fleet-scoped-heading"><h1>Fleet &amp; Maintenance</h1></div>
@@ -223,7 +223,7 @@ async function loadOps() {
 }
 let staffObserverWatch;
 function staffObserverCanEdit(tab) {
-  if (S.me?.staff) return true;
+  if (S.me?.staff || (tab === "types" && S.me?.staff_ceo)) return true;
   const grant = {complaints: "company.complaints.manage", hoppie: "operations.hoppie.communicate",
     exceptions: "operations.exceptions.manage", campaigns: "cargo.campaigns.manage", relief: "cargo.relief.manage",
     events: "operations.events.manage", news: "media.notices.manage", types: "fleet.types.manage",

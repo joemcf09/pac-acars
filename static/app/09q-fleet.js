@@ -86,6 +86,7 @@ async function staffTypes(host = $("#staffBody")) {
   catch (error) { host.innerHTML = `<p class="notice err" role="alert">${esc(error.message)}</p>`; return; }
   if (!host.isConnected) return;
   const canEdit = hasRoleGrant("fleet.types.manage");
+  const canArtwork = canEdit || !!S.me?.staff_ceo;
   const render = async code => {
     await staffTypes(host);
     if (code) [...host.querySelectorAll("[data-type]")].find(row => row.dataset.type === code)
@@ -165,25 +166,30 @@ async function staffTypes(host = $("#staffBody")) {
   host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><div class="staff-help-caption"><h2>Fleet Types</h2>
       ${staffHelp("Fleet types", "A type defines equipment and performance for a model. An airframe is an individual registration with its own location, hours and maintenance records.")}</div>
       <div class="staff-actions"><span class="muted">${types.length} aircraft types</span>
+      ${canArtwork ? '<button class="btn ghost small" type="button" id="fleetArtworkBulk">Bulk Upload Profile Artwork</button>' : ""}
       ${canEdit ? '<button class="btn small" type="button" id="typeNew">Add aircraft type</button>' : ""}</div></div>
     <div class="table-wrap fleet-table-wrap" role="region" aria-label="Fleet Types" tabindex="0">
     <table class="staff-table fleet-table"><thead><tr>
-      <th scope="col">Type</th><th scope="col">Aircraft</th><th scope="col">Simulator</th><th scope="col" class="fleet-number">Payload</th>
+      <th scope="col">Type</th><th scope="col">Aircraft</th><th scope="col">Profile Artwork</th><th scope="col">Simulator</th><th scope="col" class="fleet-number">Payload</th>
       <th scope="col" class="fleet-number">Nominal range</th><th scope="col">Unlock rank</th><th scope="col" class="fleet-number">Airframes</th>
-      <th scope="col" class="fleet-number">Flights</th><th scope="col">Status</th>${canEdit ? '<th scope="col">Actions</th>' : ""}
+      <th scope="col" class="fleet-number">Flights</th><th scope="col">Status</th>${canArtwork ? '<th scope="col">Actions</th>' : ""}
     </tr></thead><tbody>${types.map(type => {
       const replacements = type.heritage_for || [];
       const status = type.retired ? replacements.length ? fleetTag("Heritage", "blue") : fleetTag("Retired", "grey") : fleetTag("Active", "green");
+      const art = type.profile_artwork;
       return `<tr data-type="${esc(type.code)}"><th scope="row"><b>${esc(type.code)}</b>
         <small class="fleet-meta">ICAO ${esc(type.icao)} · SB ${esc(type.simbrief_type)}${type.simbrief_airframe ? " · Custom" : ""}</small></th>
-        <td>${esc(type.name)}${type.custom_type ? '<small class="fleet-meta">Staff-created</small>' : ""}</td><td>${esc(type.sim || "MSFS")}</td>
+        <td>${esc(type.name)}${type.custom_type ? '<small class="fleet-meta">Staff-created</small>' : ""}</td>
+        <td>${fleetArtworkThumb(art, type.code + " profile artwork")}${art ? `<small class="fleet-meta">${fleetArtworkSource[art.source]}</small>` : ""}</td>
+        <td>${esc(type.sim || "MSFS")}</td>
         <td class="fleet-number">${fmt(type.max_payload_lbs)} lb</td><td class="fleet-number">${fmt(type.range_nm)} nm</td>
         <td>${esc(type.unlock_rank_effective)}</td><td class="fleet-number">${type.airframes}</td><td class="fleet-number">${type.pireps}</td>
         <td>${status}${type.retired && replacements.length ? `<small class="fleet-meta">For ${esc(replacements.join(", "))}</small>` : ""}</td>
-        ${canEdit ? `<td>${fleetActions(type.code, fleetCommand("edit", "Edit aircraft type") +
+        ${canArtwork ? `<td>${fleetActions(type.code, (canEdit ? fleetCommand("edit", "Edit aircraft type") +
           (type.retired ? fleetCommand("heritage", "Configure Heritage") : "") +
           fleetCommand(type.retired ? "restore" : "retire", type.retired ? "Restore aircraft type" : "Retire aircraft type") +
-          (!type.airframes && !type.pireps ? fleetCommand("delete", "Delete aircraft type") : ""))}</td>` : ""}</tr>`;
+          (!type.airframes && !type.pireps ? fleetCommand("delete", "Delete aircraft type") : "") : "") +
+          fleetCommand("profile-artwork", "Manage Profile Artwork"))}</td>` : ""}</tr>`;
     }).join("")}</tbody></table></div><div class="fleet-actions-menu" popover></div>`;
   if (canEdit) {
     host.insertAdjacentHTML("beforeend", '<details class="staff-panel ops-details"><summary>Fleet economics</summary><div id="fleetEconomics"></div></details>');
@@ -196,9 +202,11 @@ async function staffTypes(host = $("#staffBody")) {
     });
   }
   host.querySelector("#typeNew")?.addEventListener("click", () => edit(null));
-  if (!canEdit) return;
+  host.querySelector("#fleetArtworkBulk")?.addEventListener("click", () => manageFleetArtwork(host, "", render));
+  if (!canArtwork) return;
   bindFleetActions(host, async (action, row, button) => {
     const code = row.dataset.type;
+    if (action === "profile-artwork") { await manageFleetArtwork(host, code, render); return; }
     if (action === "edit") { edit(types.find(type => type.code === code)); return; }
     if (action === "heritage") { await heritage(code, button); return; }
     const retire = action === "retire";

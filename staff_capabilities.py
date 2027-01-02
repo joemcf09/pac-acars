@@ -291,9 +291,13 @@ POST featured-shipments
 POST featured-shipments/<int:fid>
 """),
     capability("fleet.types.manage", "Fleet types", "Fleet", "Manage",
-               "Manage types, retirement and heritage status. Aircraft purchases are separate.", "fleet", """
+               "Manage types, profile artwork, retirement and heritage status. Aircraft purchases are separate.", "fleet", """
 GET fleet-types
 POST fleet-types
+GET fleet-types/artwork
+POST fleet-types/artwork/preview
+POST fleet-types/artwork/apply
+POST fleet-types/artwork/restore
 GET fleet-types/economics
 POST fleet-types/economics
 POST fleet-types/<code>/retire

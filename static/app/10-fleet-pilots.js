@@ -113,8 +113,13 @@ function renderFleet() {
   });
   root.querySelectorAll("[data-fleet-artwork]").forEach(img => img.addEventListener("error", () => {
     const picture = img.closest("picture"), source = picture.querySelector("source");
-    if (source && img.currentSrc.endsWith(".webp")) {
+    if (source && img.currentSrc !== img.src) {
       source.remove();
+      return;
+    }
+    if (picture.dataset.packaged) {
+      img.src = picture.dataset.packaged;
+      delete picture.dataset.packaged;
       return;
     }
     picture.hidden = true;
@@ -141,7 +146,8 @@ function showFleetRoutes(code, origin = "") {
 
 function fleetSheet(k, open) {
   const a = S.fleet[k], st = S.fleetStats?.[k] || {}, editing = S.editingAc === k;
-  const art = S.fleetCatalogue.artwork[k], folder = "/static/fleet/profiles/";
+  const art = S.fleetCatalogue.profile_artwork?.[k];
+  const srcset = art ? [[art.small, 480], [art.medium, 960]].filter(([url]) => url).map(([url, width]) => `${url} ${width}w`).join(", ") : "";
   const count = S.fleetCatalogue.active_counts[k] || 0;
   const classification = a.retired ? (a.heritage_for?.length ? "Retired · Heritage" : "Retired") :
     (fleetIsHeritage(a) ? "Heritage" : "");
@@ -155,9 +161,9 @@ function fleetSheet(k, open) {
   return `<article class="fleet-type" id="ac-${esc(k)}" data-fleet-code="${esc(k)}">
     <div class="fleet-type-top">
       <div class="fleet-artwork">
-        ${art ? `<picture><source type="image/webp" srcset="${folder}${esc(k)}-480.webp 480w, ${folder}${esc(k)}-960.webp 960w"
-          sizes="(max-width: 690px) 100vw, (max-width: 1100px) 52vw, 640px">
-          <img data-fleet-artwork src="${folder}${esc(art)}" alt="Illustration of the ${esc(a.name)} in PAC livery"
+        ${art ? `<picture ${art.fallback ? `data-packaged="${esc(art.fallback.master)}"` : ""}>
+          ${srcset ? `<source type="image/webp" srcset="${esc(srcset)}" sizes="(max-width: 690px) 100vw, (max-width: 1100px) 52vw, 640px">` : ""}
+          <img data-fleet-artwork src="${esc(art.master)}" alt="${art.source === "custom" ? `Profile illustration of the ${esc(a.name)}` : `Illustration of the ${esc(a.name)} in PAC livery`}"
             width="1536" height="1024" loading="lazy" decoding="async"></picture>` : ""}
         <div data-art-fallback ${art ? "hidden" : ""}><span>${esc(k)}</span><small>Profile artwork unavailable</small></div>
       </div>

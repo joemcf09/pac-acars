@@ -78,7 +78,7 @@ function staffWorkspaceEntries() {
     general("acmi", "cargo", "ACMI Contracts", staffAcmi, false, () => S.staffAcmiAvailable === true),
     link("commercial", "cargo", "Commercial Desk", "commercial", "commercial", true),
     general("types", "fleet", "Fleet Types", staffTypes, false,
-      () => hasGeneralStaff() || hasRoleGrant("fleet.types.manage")),
+      () => hasGeneralStaff() || !!S.me?.staff_ceo || hasRoleGrant("fleet.types.manage")),
     general("airframes", "fleet", "Airframes", staffAirframes, false,
       () => hasGeneralStaff() || hasRoleGrant("fleet.airframes.manage")),
     general("mx", "fleet", "Maintenance", staffMx, false,

@@ -2979,6 +2979,33 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .fleet-dialog h3 { margin: 0 0 12px; font-size: 1.13rem; }
 .fleet-dialog p { margin: 0 0 8px; }
 .fleet-type-dialog { width: min(780px, calc(100% - 24px)); }
+.fleet-art-dialog { width: min(860px, calc(100% - 24px)); }
+.fleet-art-bulk { width: min(1060px, calc(100% - 24px)); }
+.fleet-art-thumb { display: block; width: 84px; height: 56px; object-fit: contain; }
+.fleet-art-panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-block: 12px; }
+.fleet-art-tile { min-width: 0; border: 1px solid var(--line); background: var(--panel, var(--card)); padding: 8px; }
+.fleet-art-tile h4 { margin: 0 0 6px; font-size: .9rem; }
+.fleet-art-tile p { margin: 6px 0 0; font-size: .84rem; }
+.fleet-art-canvas { display: grid; place-items: center; aspect-ratio: 3 / 2; background: var(--card); }
+.fleet-art-canvas img { width: 100%; height: auto; display: block; }
+.fleet-art-meta { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.fleet-art-meta dt { color: var(--muted); font-size: .85rem; }
+.fleet-art-meta dd { margin: 0; font-weight: 600; }
+.fleet-art-form { margin-top: 13px; }
+.fleet-art-form [role="status"]:empty { display: none; }
+.fleet-art-review { border: 1px solid var(--line); }
+.fleet-art-review .staff-table { min-width: 750px; margin: 0; }
+.fleet-art-review :is(td, th) { padding: 6px 8px; }
+.fleet-art-review tbody th { white-space: normal; overflow-wrap: anywhere; }
+.fleet-art-review select { max-width: 220px; }
+.fleet-art-preview-thumb img { display: block; width: 84px; height: 56px; object-fit: contain; }
+.fleet-art-confirm { font-weight: 600; }
+.fleet-art-confirm input { margin-right: 4px; }
+@media (max-width: 580px) {
+  .fleet-art-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .fleet-art-panels > :last-child { grid-column: 1 / -1; }
+  .fleet-art-panels > :last-child .fleet-art-canvas { width: min(100%, 290px); margin-inline: auto; }
+}
 .fleet-form, .fleet-type-fields { display: grid; gap: 8px; }
 .fleet-form .field { margin: 0; }
 .fleet-type-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); }
