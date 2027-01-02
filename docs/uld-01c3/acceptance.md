@@ -106,7 +106,9 @@ The twenty-user runs had one internally handled SQLite busy event in A and C and
 
 ## Exact-head release evidence
 
-The reconciled runtime passed the full backend suite, the full Chromium suite, both ACARS packaging builds, and the inherited DB-02 lab. The server ZIP passed 19 isolated lifecycle checks. Its 1,190 files matched the reconciled source tree, and The server packager excludes this report and the evidence archive. The PR description records the five hosted outcomes and the exact final documentation head. [Hosted checks](https://github.com/joemcf09/pac-acars/pull/294/checks)
+The reconciled runtime passed the full backend suite, the full Chromium suite, both ACARS packaging builds, and the inherited DB-02 lab. The server ZIP passed 19 isolated lifecycle checks. Its 1,190 files matched the reconciled source tree. The server packager excludes this report and the evidence archive. The PR description records the five hosted outcomes and the exact final documentation head. [Hosted checks](https://github.com/joemcf09/pac-acars/pull/294/checks)
+
+The first documentation head, `493354714484a6e2f524cafbf608da1bc3a36f38`, passed the backend, packaging, and DB-02 jobs. Chromium passed 77 of 78 test files and failed a SimBrief browser assertion waiting for the reviewed `13,870 lb / 6,291 kg` payload. That test passed three consecutive local retries on the same code. GitHub returned HTTP 403 for a selective rerun, so the normal PR workflow checks this report update. The earlier failure remains in the hosted history. [Initial Chromium result](https://github.com/joemcf09/pac-acars/actions/runs/53323977854/job/165138945305)
 
 ## Owner decisions
 
