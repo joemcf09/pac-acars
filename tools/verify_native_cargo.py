@@ -86,6 +86,21 @@ def fixtures(fleet):
             items[1].update(destination="KJFK", routing={"unload_station": "KORD"})
             items[1]["data"]["destination"] = {"icao": "KJFK"}
         result[label] = items
+    # Stock created from an unresolved generic electronics advertisement was
+    # previously forced into dedicated positions. Keep the early, smaller AWBs
+    # ahead of the later cargo in both arms to exercise position exhaustion.
+    case = next(case for case in catalogue() if case.identifier == "electronics:assorted_devices")
+    route = fixture_route()
+    early = [rng.randint(4100, 4550) for _ in range(64)]
+    later = [rng.randint(10500, 14400) for _ in range(74)]
+    later[-1] += 1_198_289 - sum(early) - sum(later)
+    position_fixture = []
+    for index, weight in enumerate(early + later):
+        data, _ = tender(case, fleet, route=route, seed=33927+index, weight=weight)
+        entry = item_for(data)
+        entry["customer_deadline"] = NOW + 86400 + index * 600
+        position_fixture.append(entry)
+    result["VHHH-PANC-positions"] = position_fixture
     return result
 
 

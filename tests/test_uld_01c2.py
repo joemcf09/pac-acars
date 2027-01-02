@@ -60,6 +60,8 @@ def test_electronics_declarations_and_notoc(description, key, expected):
         assert entry["un"] == dispatch.DG[key]["un"]
         assert native_cargo.battery_confirmed(data, unit)
         assert inspect(data)["reasons"] == ["dangerous_goods"]
+        partner_item = dict(item, booking_key="INTERLINE:fixture")
+        assert "unverified_handling" in uld_load.consolidation_status(partner_item)["reason_codes"]
         conflicting = deepcopy(data)
         conflicting["unit_details"][0]["dg_entry"]["name"] = "Conflicting declaration"
         assert "unverified_handling" in inspect(conflicting)["reasons"]

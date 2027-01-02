@@ -317,7 +317,7 @@ def restriction_reasons(item, source, codes=None, *, detailed=False, conditional
         yield "dangerous_goods"
     electronics = (source.get("electronics_classification"), data.get("electronics_classification"))
     if (any(entry is not None and (not isinstance(entry, dict) or entry.get("battery") != "none")
-            for entry in electronics) and not native_cargo.battery_confirmed(data, source)
+            for entry in electronics) and not (native_warehouse_order(item) and native_cargo.battery_confirmed(data, source))
             or codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
             or codes & {"ICE", "CAO"} and not (source.get("dg_entry") or data.get("dg_entry"))):
         yield "unverified_handling"
