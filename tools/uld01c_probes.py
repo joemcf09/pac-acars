@@ -75,7 +75,7 @@ def model(item, kind, dest):
     elif kind == "physical":
         evidence.update(physical="upright_uniform_distributed", restraint="independent")
     elif kind == "secured":
-        evidence["security"] = "shared_monitored_container"
+        evidence.update(security="shared_monitored_container", security_control="same_escort_and_seal_protocol")
     elif kind == "food":
         evidence.update(food="shelf_stable_closed", packaging="closed_dry_carton")
     if len(evidence) > 2 and kind != "legacy_room":

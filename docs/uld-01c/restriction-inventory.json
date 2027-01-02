@@ -361,8 +361,7 @@
       ],
       "package": "validated_room_carton",
       "codes": [
-        "CRT",
-        "PIL"
+        "CRT"
       ],
       "equipment": [
         "AAP",
@@ -475,9 +474,7 @@
       ],
       "package": "qualified_passive_frozen",
       "codes": [
-        "PER",
-        "PES",
-        "PIL"
+        "PER"
       ],
       "equipment": [
         "AAP",

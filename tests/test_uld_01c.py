@@ -104,7 +104,8 @@ def test_common_unload_and_food_separation():
 
 
 def test_security_equipment_and_physical_rows():
-    secured = [record(freight(n, ("VAL",), weight=500, cube=.75), security="shared_monitored_container")
+    secured = [record(freight(n, ("VAL",), weight=500, cube=.75), security="shared_monitored_container",
+                      security_control="same_escort_and_seal_protocol")
                for n in (1, 2)]
     ordinary = freight(3, ("GEN",), weight=500, cube=.75)
     sheet = build([*secured, ordinary])
@@ -116,6 +117,14 @@ def test_security_equipment_and_physical_rows():
     assert positions(sheet) == [{dimensioned[0]["awb"], dimensioned[1]["awb"]}, {dimensioned[2]["awb"]}]
     assert 0 <= sheet["positions"][0]["floor_run_left_cm"] < 110
     assert all(unit["loaded_weight_lbs"] <= unit["gross_limit_lbs"] for unit in sheet["positions"])
+
+
+def test_qualified_chilled_flower_packages_also_need_verified_no_stack_footprint():
+    unpacked = thermal(freight(1, ("PEF", "PER")), "flowers", (1, 4))
+    assert not uld_load.consolidation_status(unpacked)["eligible"]
+    flowers = [thermal(freight(n, ("PEF", "PER"), pieces=1, verified=[[100, 60, 70]]), "flowers", (1, 4),
+                       physical="upright_uniform_distributed", restraint="independent") for n in (2, 3)]
+    assert positions(build(flowers)) == [{item["awb"] for item in flowers}]
 
 
 def test_active_equipment_and_unknown_policy_are_conservative():

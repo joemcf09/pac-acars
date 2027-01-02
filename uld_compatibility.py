@@ -16,12 +16,12 @@ ACTIVE_EQUIPMENT = ("RKN", "RAP")
 # package protocol. Mere overlap between the shipments' requested bands is
 # insufficient. Active units and unverified refrigerants stay dedicated.
 TEMPERATURE = {
-    "room": ((18, 22), "validated_room_carton", frozenset(("CRT", "PIL")), PALLETS_AND_CONTAINERS),
+    "room": ((18, 22), "validated_room_carton", frozenset(("CRT",)), PALLETS_AND_CONTAINERS),
     "chilled": ((3, 5), "qualified_passive_gel", frozenset(("COL", "PIL", "PER")), PALLETS_AND_CONTAINERS),
     "produce": ((3, 5), "ventilated_produce_pack", frozenset(("COL", "PER")), PALLETS_AND_CONTAINERS),
     "flowers": ((2, 3), "qualified_flower_pack", frozenset(("COL", "PER", "PEF")), PALLETS_AND_CONTAINERS),
     "seafood": ((2, 3), "qualified_leakproof_pack", frozenset(("COL", "PER", "PES")), ENCLOSED),
-    "frozen": ((-25, -20), "qualified_passive_frozen", frozenset(("PIL", "PER", "PES")), ENCLOSED),
+    "frozen": ((-25, -20), "qualified_passive_frozen", frozenset(("PER",)), ENCLOSED),
 }
 LABELS = {
     "room": "Controlled room temperature",
@@ -119,7 +119,8 @@ def assess(data, source, codes, security):
             cleared.add("EAT")
         else:
             cleared -= codes & {"EAT", "PER", "PES"}
-    if "VAL" in codes and security in SCREENED and evidence.get("security") == "shared_monitored_container":
+    if ("VAL" in codes and security in SCREENED and evidence.get("security") == "shared_monitored_container"
+            and evidence.get("security_control") == "same_escort_and_seal_protocol"):
         group.append("security")
         equipment &= ENCLOSED
         cleared.add("VAL")
@@ -129,6 +130,8 @@ def assess(data, source, codes, security):
         if footprint:
             group.append("physical")
             cleared |= codes & PHYSICAL_CODES
+    if "PEF" in codes and not footprint:
+        cleared.discard("PEF")
     return Profile(tuple(group), frozenset(cleared), equipment, footprint) if group else None
 
 
