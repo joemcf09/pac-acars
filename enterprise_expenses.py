@@ -28,6 +28,9 @@ LEDGER_LABELS = {
     "enterprise_corporate": "Enterprise corporate overhead",
     "enterprise_ground": "Enterprise ground operations",
 }
+WORKFORCE_GROUPS = ("ramp", "warehouse", "uld", "cargo_administration", "supervision",
+                    "station_administration", "station_management", "commercial", "equipment",
+                    "corporate_administration", "other")
 CADENCES = ("daily", "monthly", "annual", "once")
 DEFAULT = dict(mode="disabled", effective=None, suspended=False, autonomy="advisory",
                monthly_budget=0, annual_budget=0, authority=0)
@@ -150,13 +153,17 @@ def save_center(con, body, actor, now):
         raise ValueError("Enter a four-character airport code.")
     if old and airport != old["airport"]:
         raise ValueError("Create a new cost center to change its airport.")
+    effective = (day(old["effective"]) if old else
+                 day(body["effective"]) if body.get("effective") else utc_day(now))
+    if not old and effective < utc_day(now):
+        raise ValueError("A new cost center cannot take effect before today.")
     data = dict(name=label(body.get("name"), "Name"), airport=airport,
                 description=label(body.get("description"), "Description", 400),
                 model=choice(body.get("model"), MODELS, "station model"),
                 department=label(body.get("department"), "Department"),
                 manager=label(body.get("manager"), "Responsible management role"),
                 region=label(body.get("region"), "Regional cost profile"),
-                effective=old["effective"] if old else utc_day(now).isoformat(),
+                effective=effective.isoformat(),
                 autonomy=choice(body.get("autonomy", "inherit"), (*AUTONOMY, "inherit"), "autonomy mode"),
                 monthly_budget=integer(body.get("monthly_budget", 0), "Monthly budget"),
                 annual_budget=integer(body.get("annual_budget", 0), "Annual budget"),
@@ -218,6 +225,8 @@ def save_contract(con, body, actor, now, decision=None):
     boundary(effective, cadence)
     if effective <= utc_day(now):
         raise ValueError("The effective day must be in the future.")
+    if effective < day(site["effective"]):
+        raise ValueError("The commitment cannot start before its cost center takes effect.")
     if existing and (center_id, cadence, service) != (existing[0], existing[2], existing[3]):
         raise ValueError("Cost center, cadence and service are fixed for an existing commitment.")
     if existing:
@@ -237,9 +246,15 @@ def save_contract(con, body, actor, now, decision=None):
     basis = choice(body.get("basis", "quantity"), ("quantity", "annual_salary", "verified_usage"), "expense basis")
     if basis == "annual_salary" and (cadence != "monthly" or service not in ("corporate_personnel", "specialist_staff")):
         raise ValueError("Annual salary requires monthly personnel billing.")
+    group = ""
+    if basis == "annual_salary":
+        default_group = "ramp" if service == "specialist_staff" else "corporate_administration"
+        group = choice(body.get("workforce_group") or default_group, WORKFORCE_GROUPS, "workforce group")
+        if existing and group != (contract_version(con, key, "2199-12-31")[1].get("workforce_group") or default_group):
+            raise ValueError("The workforce group is fixed for an existing commitment.")
     if not site["airport"] and SERVICES[service] == "enterprise_ground":
         raise ValueError("Ground commitments require an airport cost center.")
-    terms = dict(name=label(body.get("name"), "Commitment name"), coverage=coverage, basis=basis,
+    terms = dict(name=label(body.get("name"), "Commitment name"), coverage=coverage, basis=basis, workforce_group=group,
                  units=integer(body.get("units", 1), "Units", 10000),
                  rate_cents=integer(body.get("rate_cents"), "Rate in cents"),
                  burden_bps=integer(body.get("burden_bps", 0), "Employer burden", 20000),
@@ -252,11 +267,15 @@ def save_contract(con, body, actor, now, decision=None):
     overlap = con.execute("""SELECT 1 FROM enterprise_contracts other
         JOIN enterprise_centers c ON c.id=other.center
         JOIN enterprise_center_versions v ON v.center=c.id AND v.revision=c.revision
+        JOIN enterprise_contract_versions terms ON terms.contract=other.id AND terms.revision=other.revision
         WHERE (other.center=? OR (?<>'' AND json_extract(v.data,'$.airport')=?))
           AND other.service=? AND other.id<>?
+          AND COALESCE(json_extract(terms.data,'$.workforce_group'),
+              CASE WHEN json_extract(terms.data,'$.basis')='annual_salary' AND other.service='specialist_staff' THEN 'ramp'
+                   WHEN json_extract(terms.data,'$.basis')='annual_salary' THEN 'corporate_administration' ELSE '' END)=?
           AND (other.end_day IS NULL OR other.end_day>?)
           AND (? IS NULL OR other.start_day<?)""",
-                          (center_id, site["airport"], site["airport"], service, key, first,
+                          (center_id, site["airport"], site["airport"], service, key, group, first,
                            terms["end"], terms["end"])).fetchone()
     if overlap:
         raise ValueError("An overlapping commitment already covers this service at this station or cost center.")
@@ -279,10 +298,10 @@ def commitments(con):
         ON v.contract=c.id AND v.revision=c.revision ORDER BY c.center,c.service,c.id""")]
 
 
-def forecast(con, start, days, *, center_id=None, include_usage_limits=True):
+def forecast(con, start, days, *, center_id=None, include_usage_limits=True, by_category=False):
     end = start + timedelta(days=days)
     totals = {}
-    for key, center_key, cadence, first in con.execute("""SELECT id,center,cadence,start_day FROM enterprise_contracts
+    for key, center_key, cadence, first, service in con.execute("""SELECT id,center,cadence,start_day,service FROM enterprise_contracts
         WHERE (end_day IS NULL OR end_day>?) AND start_day<? AND (? IS NULL OR center=?)""",
         (start.isoformat(), end.isoformat(), center_id, center_id)):
         points = [(date.fromisoformat(row[0]), json.loads(row[1])) for row in con.execute(
@@ -304,7 +323,8 @@ def forecast(con, start, days, *, center_id=None, include_usage_limits=True):
             if terms["end"] and due.isoformat() >= terms["end"]:
                 break
             if include_usage_limits or terms["basis"] != "verified_usage":
-                totals[center_key] = totals.get(center_key, 0) + terms["cents"]
+                bucket = SERVICES[service] if by_category else center_key
+                totals[bucket] = totals.get(bucket, 0) + terms["cents"]
             due = following(due, cadence)
     return totals
 
@@ -330,6 +350,11 @@ def preview(con, body, now):
                 autonomy=autonomy, monthly_budget=integer(body.get("monthly_budget", 0), "Monthly budget"),
                 annual_budget=integer(body.get("annual_budget", 0), "Annual budget"),
                 authority=integer(body.get("authority", 0), "Delegated spending authority"))
+    for category in LEDGER_LABELS:
+        for period in ("monthly", "annual"):
+            key = f"{category}_{period}_budget"
+            if body.get(key) is not None:
+                data[key] = integer(body[key], f"{LEDGER_LABELS[category]} {period} budget")
     start = max(effective or utc_day(now), utc_day(now))
     projections = {days: sum(forecast(con, start, days).values()) for days in (30, 90, 365)}
     committed = {days: sum(forecast(con, start, days, include_usage_limits=False).values()) for days in projections}
@@ -396,7 +421,9 @@ def post(con, key, contract, center_id, billing, revision, cents, service, now,
 def reverse(con, key, reason, actor, now):
     row = con.execute("""SELECT p.contract,p.center,p.billing_day,p.revision,p.cents,c.service
         FROM enterprise_postings p JOIN enterprise_contracts c ON c.id=p.contract
-        WHERE p.id=? AND p.reversal_of IS NULL""", (key,)).fetchone()
+        JOIN company_ledger l ON l.id=p.ledger_id
+        WHERE p.id=? AND p.reversal_of IS NULL AND l.ref=? AND ROUND(l.amount*100)=-p.cents""",
+                      (key, f"fin04:{key}")).fetchone()
     if not row:
         raise ValueError("Original posting is unavailable.")
     if con.execute("SELECT 1 FROM enterprise_postings WHERE reversal_of=?", (key,)).fetchone():

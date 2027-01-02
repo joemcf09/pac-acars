@@ -16,6 +16,8 @@ import app as pac
 password = "Synthetic-Enterprise-Finance-2027"
 owner = pac.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": password}).status_code == 200
+with pac.db() as con:
+    con.execute("UPDATE pilots SET name='Finance Demo' WHERE id='PAC0001'")
 public = pac.app.test_client()
 assert public.get("/api/staff/finance/enterprise").status_code == 401
 assert owner.post("/api/staff/finance/enterprise/settings", json={}).status_code == 403
@@ -72,7 +74,14 @@ with sync_playwright() as p:
         Path(output).mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(Path(output) / "enterprise-shadow.png"), full_page=True)
     page.set_viewport_size({"width": 420, "height": 850})
+    page.evaluate("""() => {
+        localStorage.setItem('pac-theme', 'dark');
+        applyTheme();
+    }""")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(page.get_by_role("heading", name="Ground Operations Director")).to_be_visible()
+    if output:
+        page.screenshot(path=str(Path(output) / "enterprise-dark-mobile.png"), full_page=True)
     assert not errors, errors
     browser.close()
 

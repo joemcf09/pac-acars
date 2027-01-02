@@ -54,6 +54,8 @@ FINANCE_OBSERVER = frozenset({"overview", "statements", "fleet", "network", "cos
 FINANCE_SCENARIOS = "finance.scenarios.use"
 ENTERPRISE_VIEW = "finance.enterprise.view"
 ENTERPRISE_STATION = "finance.enterprise.station"
+ENTERPRISE_APPROVE = "finance.enterprise.approve"
+ENTERPRISE_STATION_APPROVE = "finance.enterprise.station.approve"
 FINANCE_EXPORT = "finance.export"
 PERSONNEL_AUDIT = "personnel.pireps.audit"
 
@@ -81,6 +83,12 @@ GET personnel/record/<subject>/flights/<int:report_id>
                "Read expense evidence for explicitly assigned cost centers. Requires the Hub Manager role.", "finance", ""),
     capability(ENTERPRISE_VIEW, "Operating expenses", "Finance", "View",
                "Read enterprise operating costs, commitments and workforce decisions.", "finance", "GET finance/enterprise"),
+    capability(ENTERPRISE_APPROVE, "Approve enterprise decisions", "Finance", "Approve",
+               "Resolve eligible workforce recommendations within approved authority.", "finance", "",
+               (ENTERPRISE_VIEW,)),
+    capability(ENTERPRISE_STATION_APPROVE, "Approve station workforce decisions", "Finance", "Approve",
+               "Resolve eligible workforce recommendations within assigned station scope.", "finance", "",
+               (ENTERPRISE_STATION,)),
     capability(FINANCE_EXPORT, "Export Finance reports", "Finance", "Export",
                "Download approved CSV fields only for report areas you can view.", "", "GET finance/export"),
     capability(FINANCE_SCENARIOS, "Run management scenarios", "Finance", "Use",

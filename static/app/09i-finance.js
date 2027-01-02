@@ -531,10 +531,15 @@ async function financeEnterprise(host, active) {
       input("monthly_budget", "Monthly budget (cents)", "number") +
       input("annual_budget", "Annual budget (cents)", "number") +
       input("authority", "Delegated monthly increase (cents)", "number") +
+      input("enterprise_ground_monthly_budget", "Ground monthly budget (cents)", "number", false) +
+      input("enterprise_ground_annual_budget", "Ground annual budget (cents)", "number", false) +
+      input("enterprise_corporate_monthly_budget", "Corporate monthly budget (cents)", "number", false) +
+      input("enterprise_corporate_annual_budget", "Corporate annual budget (cents)", "number", false) +
       '<label><input type="checkbox" name="suspended"> Suspend posting</label>', "Preview financial impact") +
       editor("center", "Manage cost centers", choice("id", "Existing cost center", centers) +
         input("name", "Name") + input("description", "Description") + input("airport", "Airport ICAO", "text", false) +
         input("department", "Department") + input("manager", "Responsible role") + input("region", "Regional profile") +
+        input("effective", "Initial center effective date", "date", false) +
         select("model", "Operating model", ["self_handled", "hybrid", "contracted", "ad_hoc", "inactive"]) +
         select("autonomy", "Autonomy", ["inherit", ...modes]) + input("monthly_budget", "Monthly budget (cents)", "number") +
         input("annual_budget", "Annual budget (cents)", "number") + '<label><input type="checkbox" name="active"> Active</label>') +
@@ -543,7 +548,10 @@ async function financeEnterprise(host, active) {
         select("service", "Service", ["corporate_personnel", "corporate_technology", "corporate_professional",
           "specialist_screening", "temperature_control", "overflow_storage", "specialist_equipment", "specialist_staff"]) +
         select("cadence", "Billing cadence", ["monthly", "daily", "annual", "once"]) +
-        select("basis", "Rate basis", ["quantity", "annual_salary", "verified_usage"]) + input("effective", "Effective day", "date") +
+        select("basis", "Rate basis", ["quantity", "annual_salary", "verified_usage"]) +
+        select("workforce_group", "Workforce group (salary commitments)", ["", "ramp", "warehouse", "uld",
+          "cargo_administration", "supervision", "station_administration", "station_management", "commercial",
+          "equipment", "corporate_administration", "other"]) + input("effective", "Effective day", "date") +
         input("end", "End boundary", "date", false) + input("units", "Units or FTE", "number") +
         input("rate_cents", "Rate (cents)", "number") + input("burden_bps", "Burden (basis points)", "number") +
         input("regional_bps", "Regional multiplier (basis points)", "number") +
@@ -558,9 +566,7 @@ async function financeEnterprise(host, active) {
       editor("usage", "Approve verified service usage", choice("id", "Usage commitment",
         contracts.filter(c => c.basis === "verified_usage")) + input("billing_day", "Billing period start", "date") +
         input("units", "Verified units", "number") + input("evidence", "Usage evidence")) +
-      editor("decision", "Resolve a proposal", choice("id", "Pending decision", decisions.filter(d => d.status === "proposed")
-        .map(d => ({id: d.id, name: (centerNames[d.center] || d.center) + " · " + d.data.previous + " → " + d.data.proposed + " FTE"}))) +
-        select("decision", "Decision", ["approve", "reject"])) +
+      editor("retry", "Request an audited worker retry", input("reason", "Reason"), "Request retry") +
       (S.me?.id === "PAC0001" ? editor("station-access", "Assign Hub Manager station scope",
         choice("center", "Station", centers.filter(c => c.airport)) + input("pilot_id", "Pilot ID") +
         '<label><input type="checkbox" name="active"> Grant station access</label>') : "") +
@@ -568,23 +574,36 @@ async function financeEnterprise(host, active) {
         postings.filter(p => !p.reversal_of && !postings.some(r => r.reversal_of === p.id))
           .map(p => ({id: p.id, name: p.billing_day + " · " + centerNames[p.center] + " · " + money(p.cents)}))) +
         input("reason", "Correction reason"), "Post reversal") : "") : "";
+    const approvals = view.can_resolve ? editor("decision", "Resolve a proposal",
+      choice("id", "Pending decision", decisions.filter(d => d.status === "proposed")
+        .map(d => ({id: d.id, name: (centerNames[d.center] || d.center) + " · " + d.data.previous + " → " + d.data.proposed + " FTE"}))) +
+      select("decision", "Decision", ["approve", "reject"])) : "";
     host.innerHTML = table("Overview", ["Rollout", "Autonomy", "Posted this month", "Forecast 30 days", "Forecast 90 days", "Forecast 365 days"],
       [[financeLabel(settings.mode) + (settings.suspended ? " · Suspended" : ""), financeLabel(settings.autonomy),
         money(view.posted_cents), money(view.forecast[30]), money(view.forecast[90]), money(view.forecast[365])]]) +
-      '<p>Approved fixed commitments over 30 days ' + esc(money(view.committed[30])) +
-        '. Forecasts include approved usage limits.</p>' +
+      '<p>Approved virtual workforce ' + esc(String(view.workforce)) + ' FTE · Fixed commitments over 30 days ' +
+        esc(money(view.committed[30])) + ' · Usage limit over 30 days ' + esc(money(view.forecast[30] - view.committed[30])) + '</p>' +
       (settings.effective ? '<p>Initial posting boundary ' + esc(settings.effective) + ' UTC</p>' : "") +
       table("Cost centers and station economics", ["Name", "Airport", "Operating model", "Observed movements", "Posted this month", "30-day forecast", "Monthly budget"],
         centers.map(c => [c.name, c.airport || "Corporate", financeLabel(c.model), c.activity.reduce((sum, r) => sum + r.movements, 0),
           money(c.posted_cents), money(c.forecast_30), money(c.monthly_budget)])) +
+      table("Cargo workload evidence · trailing 90 days", ["Station", "Custody arrivals", "Through shipments", "Identified ULD arrivals"],
+        centers.filter(c => c.airport).map(c => [c.airport, c.cargo.custody_arrivals ?? "Unavailable",
+          c.cargo.retained_through_shipments ?? "Unavailable", c.cargo.identified_uld_arrivals ?? "Unavailable"])) +
       table("Warehouse capacity recommendations", ["Station", "Current occupancy", "Recommendation"],
         centers.filter(c => c.warehouse).map(c => [c.airport, c.warehouse.occupancy_pct + "%", c.warehouse.recommendation])) +
-      table("Approved commitments", ["Name", "Cost center", "Cadence", "Units or FTE", "Next billing date", "Expense"],
-        contracts.map(c => [c.name, centerNames[c.center], financeLabel(c.cadence), c.units, c.next_day || "None", money(c.cents) + (c.basis === "verified_usage" ? " limit" : "")])) +
+      (view.budgets.length ? table("Expense category budgets", ["Period", "Category", "Approved", "Posted", "Projected", "Variance"],
+        view.budgets.map(b => [financeLabel(b.period), b.category, b.approved == null ? "Unset" : money(b.approved),
+          money(b.posted), money(b.forecast), b.variance == null ? "Unavailable" : money(b.variance)])) : "") +
+      table("Approved commitments", ["Name", "Cost center", "Cadence", "Workforce group", "Units or FTE", "Next billing date", "Expense"],
+        contracts.map(c => [c.name, centerNames[c.center], financeLabel(c.cadence),
+          c.workforce_group ? financeLabel(c.workforce_group) : "—", c.units, c.next_day || "None", money(c.cents) + (c.basis === "verified_usage" ? " limit" : "")])) +
       table("Ground Operations Director", ["Cost center", "Status", "Current FTE", "Proposed FTE", "Evidence", "Reason"],
         decisions.map(d => [centerNames[d.center], financeLabel(d.status), d.data.previous, d.data.proposed,
           d.data.evidence.covered_days + " days · " + d.data.evidence.confidence, d.data.reason || "Movement-based assessment"])) +
-      '<p>Worker last succeeded ' + esc(dateLabel(health?.last_ok)) + (health?.error ? ' · ' + esc(health.error) : '') + '</p>' +
+      '<p>Worker last succeeded ' + esc(dateLabel(health?.last_ok)) + ' · Next check ' +
+        esc(dateLabel(view.worker.tasks?.["Assessment and settlement"]?.next_at)) +
+        (health?.error ? ' · ' + esc(health.error) : '') + '</p>' +
       (view.allocation ? table("Corporate overhead allocation · management only", ["Station", "Allocated cost"],
         [...Object.entries(view.allocation.stations).filter(([, cents]) => cents).map(([airport, cents]) => [airport, money(cents)]),
           ["Unallocated", money(view.allocation.unallocated_cents)]]) : "") +
@@ -592,8 +611,8 @@ async function financeEnterprise(host, active) {
         postings.map(p => [centerNames[p.center], financeLabel(p.service), p.billing_day, p.ledger_id, money(p.cents),
           p.reason || p.terms.coverage])) +
       table("Illustrative preset comparison", ["Preset", "Monthly", "Annual", "Assumptions"],
-        presets.presets.map(p => [p.name, money(p.monthly_cents), money(p.annual_cents), p.basis])) + actions;
-    if (!view.manage) return;
+        presets.presets.map(p => [p.name, money(p.monthly_cents), money(p.annual_cents), p.basis])) + actions + approvals;
+    if (!view.manage && !view.can_resolve) return;
     const fill = (form, values) => {
       Array.from(form.elements).forEach(field => {
         if (!field.name || !(field.name in values)) return;
@@ -602,9 +621,9 @@ async function financeEnterprise(host, active) {
       });
     };
     const defaults = {
-      settings, center: {name: "", description: "", airport: "", region: "", department: "", manager: "",
+      settings, center: {name: "", description: "", airport: "", region: "", department: "", manager: "", effective: "",
         model: "contracted", autonomy: "inherit", monthly_budget: 0, annual_budget: 0, active: true},
-      contract: {center: "", name: "", coverage: "", cadence: "monthly", service: "corporate_technology", basis: "quantity",
+      contract: {center: "", name: "", coverage: "", cadence: "monthly", service: "corporate_technology", basis: "quantity", workforce_group: "",
         units: 1, rate_cents: 0, burden_bps: 0, regional_bps: 10000, effective: "", end: ""},
       "director-policy": {minimum: 0, maximum: 10, step: 1, productive_hours: 130, narrow_minutes: 120,
         wide_minutes: 240, minimum_movements: 30, cooldown_days: 45, hire_load_pct: 85, reduction_load_pct: 45, manual_override: false}
@@ -626,7 +645,7 @@ async function financeEnterprise(host, active) {
         event.preventDefault();
         const body = Object.fromEntries(new FormData(form));
         for (const field of form.elements) {
-          if (field.type === "number") body[field.name] = Number(field.value);
+          if (field.type === "number") body[field.name] = field.value === "" ? null : Number(field.value);
           if (field.type === "checkbox") body[field.name] = field.checked;
         }
         if (kind === "settings") body.revision = view.revision;

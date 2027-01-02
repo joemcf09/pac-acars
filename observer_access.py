@@ -73,7 +73,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/mx/planning
 /api/staff/mx/programs
 /api/staff/mx/recommend
-/api/staff/finance/publications /api/staff/finance/publications/<key>
+/api/staff/finance/publications /api/staff/finance/publications/<key> /api/staff/finance/enterprise
 /api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
 /api/staff/diagnostic-backups /api/staff/diagnostic-backups/progress /api/staff/database-maintenance
 /api/staff/planning-api /api/staff/planning-api/contract
@@ -335,6 +335,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/network-logo'),
     ('POST', '/api/staff/holiday-logos'),
     ("POST", "/api/staff/finance/publications/<key>"),
+    ("POST", "/api/staff/finance/enterprise/<action>"),
     ('POST', '/api/staff/news'),
     ('POST', '/api/staff/site-updates'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),

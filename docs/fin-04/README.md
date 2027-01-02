@@ -10,3 +10,5 @@ The draft requires more evidence before owner staging or activation. See [accept
 - [Staff workflow, accounting and recovery](operations.md)
 - [Synthetic settlement evidence](replays.json)
 - [Acceptance and PAC Roadmap proposal](acceptance.md)
+
+[Representative Staff Finance screenshots](ui/README.md)

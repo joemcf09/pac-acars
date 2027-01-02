@@ -1,0 +1,127 @@
+{
+  "upstream": "de008cf2b4fa6868574e742ef070303185608a4f",
+  "human_rows": 5000,
+  "fixture": "matched FIN-03 synthetic logbook, enterprise disabled",
+  "cases": {
+    "readers_only": {
+      "reports": {
+        "overview": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 38.987,
+            "p95_ms": 89.812
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 33.288,
+            "p95_ms": 89.572
+          },
+          "p95_change_pct": -0.3
+        },
+        "statements": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 94.316,
+            "p95_ms": 135.783
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 76.974,
+            "p95_ms": 118.843
+          },
+          "p95_change_pct": -12.5
+        },
+        "ledger": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 65.939,
+            "p95_ms": 95.959
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 71.19,
+            "p95_ms": 148.496
+          },
+          "p95_change_pct": 54.7
+        },
+        "fleet": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 324.579,
+            "p95_ms": 757.169
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 320.407,
+            "p95_ms": 615.133
+          },
+          "p95_change_pct": -18.8
+        }
+      },
+      "writer": null,
+      "writer_failures": 0
+    },
+    "overlapping_writer": {
+      "reports": {
+        "overview": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 40.575,
+            "p95_ms": 121.401
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 53.789,
+            "p95_ms": 182.744
+          },
+          "p95_change_pct": 50.5
+        },
+        "statements": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 20.762,
+            "p95_ms": 86.441
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 28.19,
+            "p95_ms": 51.909
+          },
+          "p95_change_pct": -39.9
+        },
+        "ledger": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 17.573,
+            "p95_ms": 43.359
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 17.981,
+            "p95_ms": 51.461
+          },
+          "p95_change_pct": 18.7
+        },
+        "fleet": {
+          "upstream": {
+            "samples": 24,
+            "p50_ms": 483.215,
+            "p95_ms": 1559.065
+          },
+          "candidate": {
+            "samples": 24,
+            "p50_ms": 585.773,
+            "p95_ms": 871.921
+          },
+          "p95_change_pct": -44.1
+        }
+      },
+      "writer": {
+        "samples": 1344,
+        "p50_ms": 3.498,
+        "p95_ms": 27.844
+      },
+      "writer_failures": 0
+    }
+  }
+}

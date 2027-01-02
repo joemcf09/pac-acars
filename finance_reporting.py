@@ -407,6 +407,14 @@ def company_metrics(ops, ledger, wallet, period):
     metrics = report_metrics(ops)
     op = sum(r["amount"] or 0 for r in ledger if r["class"] == "operating")
     enterprise = {row["kind"]: -(row["amount"] or 0) for row in ledger if row["kind"] in LEDGER_LABELS}
+    operating_groups = {}
+    if enterprise:
+        fixed_fleet = -sum(r["amount"] or 0 for r in ledger
+                          if r["kind"] in ("lease", "wet_lease", "insurance", "insurance_settlement"))
+        ground = enterprise.get("enterprise_ground", 0) - sum(r["amount"] or 0 for r in ledger if r["kind"] == "hub_station")
+        corporate = enterprise.get("enterprise_corporate", 0)
+        operating_groups = dict(fixed_fleet_expense=money(fixed_fleet), ground_expense=money(ground),
+            corporate_expense=money(corporate), other_company_operating_expense=money(-op-fixed_fleet-ground-corporate))
     invest = sum(r["amount"] or 0 for r in ledger if r["class"] == "investing")
     unknown = sum(r["amount"] or 0 for r in ledger if r["class"] == "unclassified")
     payroll = sum(r["amount"] or 0 for r in wallet if r["kind"] in TREASURY_PAY)
@@ -418,7 +426,7 @@ def company_metrics(ops, ledger, wallet, period):
     net = stored - payroll + op + invest + unknown
     metrics.update(operating_expense=money(expenses), operating_result=money(result),
                    operating_margin=ratio(result, metrics["revenue"], 100),
-                   **{kind: money(value) for kind, value in enterprise.items()},
+                   **{kind: money(value) for kind, value in enterprise.items()}, **operating_groups,
                    operating_ledger=money(op) if has_observation else None,
                    investing=money(invest) if has_observation else None,
                    unclassified=money(unknown) if has_observation else None,

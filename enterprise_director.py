@@ -18,6 +18,10 @@ def migrate(con):
         day VARCHAR(10) NOT NULL, airport VARCHAR(4) NOT NULL, source VARCHAR(8) NOT NULL,
         aircraft VARCHAR(12) NOT NULL, direction VARCHAR(3) NOT NULL, movements INTEGER NOT NULL,
         PRIMARY KEY(day,airport,source,aircraft,direction))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_cargo_activity (
+        day VARCHAR(10) NOT NULL, airport VARCHAR(4) NOT NULL,
+        custody_arrivals INTEGER NOT NULL, through_shipments INTEGER NOT NULL,
+        retained_uld_arrivals INTEGER NOT NULL, PRIMARY KEY(day,airport))""")
     con.execute("""CREATE TABLE IF NOT EXISTS enterprise_observed_days (
         day VARCHAR(10) PRIMARY KEY)""")
     con.execute("""CREATE TABLE IF NOT EXISTS enterprise_director_policies (
@@ -29,6 +33,8 @@ def migrate(con):
         data TEXT NOT NULL, actor TEXT, resolved REAL)""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_enterprise_decisions_contract
         ON enterprise_decisions(contract,assessed)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_worker_retries (
+        requested REAL PRIMARY KEY, actor TEXT NOT NULL, reason TEXT NOT NULL, attempted REAL)""")
 
 
 SOURCES = (
@@ -50,6 +56,22 @@ def movements(con, start, end):
                 yield arr, source, aircraft or "", "arr", count
 
 
+def cargo_custody(con, start, end):
+    """Count retained operational custody events. Do not infer physical handled weight."""
+    return list(con.execute("""WITH arrivals AS (
+        SELECT to_station airport,
+            CASE WHEN json_valid(details) THEN json_extract(details,'$.retained_aboard') END through,
+            CASE WHEN json_valid(details) THEN json_array_length(details,'$.commercial_uld.units') END retained_units
+        FROM cargo_movements
+        WHERE event_time>=? AND event_time<? AND event_type='FLIGHT_ARRIVAL'
+          AND from_station<>to_station AND to_station IS NOT NULL
+          AND status IN ('AT_STATION','AWAITING_PARTNER','DELIVERED','DELIVERED_LATE'))
+        SELECT airport, SUM(CASE WHEN through=1 THEN 0 ELSE 1 END),
+            SUM(CASE WHEN through=1 THEN 1 ELSE 0 END),
+            COALESCE(SUM(CASE WHEN COALESCE(through,0)=0 THEN retained_units END),0)
+        FROM arrivals GROUP BY airport""", (expenses.stamp(start), expenses.stamp(end))))
+
+
 def observations(con, today):
     start = today - timedelta(days=OBSERVATION_DAYS)
     seen = {date.fromisoformat(r[0]) for r in con.execute(
@@ -58,23 +80,28 @@ def observations(con, today):
     recent = [today-timedelta(days=i) for i in range(1, 4)]
     missing = [start+timedelta(days=i) for i in range(OBSERVATION_DAYS-3)
                if start+timedelta(days=i) not in seen][:4]
-    return [(value.isoformat(), list(movements(con, value, value+timedelta(days=1))))
-            for value in [*recent, *missing]]
+    intervals = [(value, value+timedelta(days=1)) for value in [*recent, *missing]]
+    return [(start.isoformat(), list(movements(con, start, end)), cargo_custody(con, start, end))
+            for start, end in intervals]
 
 
 def store_observations(con, results, today):
     from collections import Counter
-    for key, rows in results:
+    for key, rows, cargo in results:
         counts = Counter()
         for airport, source, aircraft, direction, count in rows:
             counts[airport, source, aircraft, direction] += count
         con.execute("DELETE FROM enterprise_activity WHERE day=?", (key,))
         con.executemany("INSERT INTO enterprise_activity VALUES (?,?,?,?,?,?)",
                         ((key, *group, count) for group, count in counts.items()))
+        con.execute("DELETE FROM enterprise_cargo_activity WHERE day=?", (key,))
+        con.executemany("INSERT INTO enterprise_cargo_activity VALUES (?,?,?,?,?)",
+                        ((key, *group) for group in cargo))
         if not con.execute("SELECT 1 FROM enterprise_observed_days WHERE day=?", (key,)).fetchone():
             con.execute("INSERT INTO enterprise_observed_days VALUES (?)", (key,))
     cutoff = (today-timedelta(days=100)).isoformat()
     con.execute("DELETE FROM enterprise_activity WHERE day<?", (cutoff,))
+    con.execute("DELETE FROM enterprise_cargo_activity WHERE day<?", (cutoff,))
     con.execute("DELETE FROM enterprise_observed_days WHERE day<?", (cutoff,))
 
 
@@ -130,24 +157,34 @@ def workload(con, airport, today, policy):
     scheduled = con.execute("""SELECT COUNT(*) FROM soc_sector WHERE state='planned'
         AND dep>=? AND dep<? AND origin=?""",
         (expenses.stamp(today), expenses.stamp(today+timedelta(days=30)), airport)).fetchone()[0]
-    return dict(scheduled_departures_30=scheduled, covered_days=covered, movements_90=movements90, minutes_90=minutes90, minutes_30=minutes30,
+    cargo = station_cargo(con, airport, beginning)
+    return dict(scheduled_departures_30=scheduled, cargo_custody=cargo, covered_days=covered, movements_90=movements90, minutes_90=minutes90, minutes_30=minutes30,
                 fte=min(policy["maximum"], max(policy["minimum"], fte)),
                 confidence="moderate" if enough else "limited")
+
+
+def station_cargo(con, airport, beginning):
+    row = con.execute("""SELECT SUM(custody_arrivals),SUM(through_shipments),SUM(retained_uld_arrivals)
+        FROM enterprise_cargo_activity WHERE day>=? AND airport=?""", (beginning.isoformat(), airport)).fetchone()
+    return dict(zip(("custody_arrivals", "retained_through_shipments", "identified_uld_arrivals"), row))
 
 
 def assess(con, now):
     from uuid import uuid4
     today = expenses.utc_day(now)
     global_rev, global_policy = expenses.settings(con)
-    if global_policy["mode"] == "disabled" or global_policy["autonomy"] == "manual":
+    if global_policy["mode"] in ("disabled", "observation") or global_policy["autonomy"] == "manual":
         return 0
     count = 0
     for contract in expenses.commitments(con):
-        if contract["service"] != "specialist_staff" or contract["basis"] != "annual_salary" or not contract["next_day"]:
+        if (contract["service"] != "specialist_staff" or contract["basis"] != "annual_salary"
+                or contract.get("workforce_group", "ramp") != "ramp" or not contract["next_day"]
+                or contract["effective"] > today.isoformat()):
             continue
         center_rev, site = expenses.center(con, contract["center"])
         policy_rev, policy = director_policy(con, contract["center"])
-        if not policy or not site["active"] or site["model"] not in ("self_handled", "hybrid"):
+        if (not policy or not site["active"] or site["model"] not in ("self_handled", "hybrid")
+                or expenses.day(site["effective"]) > today):
             continue
         mode = global_policy["autonomy"] if site["autonomy"] == "inherit" else site["autonomy"]
         if mode == "manual":
@@ -248,6 +285,14 @@ def resolve(con, key, action, actor, now, *, automatic=False):
         if (months.get(row[1], 0) > site["monthly_budget"] or sum(months.values()) > global_policy["monthly_budget"]
                 or years.get(row[1], 0) > site["annual_budget"] or sum(years.values()) > global_policy["annual_budget"]):
             raise ValueError("Projected commitments exceed the center or enterprise budget.")
+        for period, start in (("monthly", month_start), ("annual", year_start)):
+            limits = {key: global_policy.get(f"{key}_{period}_budget") for key in expenses.LEDGER_LABELS}
+            if any(value is not None for value in limits.values()):
+                days = (shift_month(start, 1 if period == "monthly" else 12)-start).days
+                projected = expenses.forecast(con, start, days, by_category=True)
+                data["budget_evaluation"][f"category_{period}"] = projected
+                if any(limit is not None and projected.get(key, 0) > limit for key, limit in limits.items()):
+                    raise ValueError(f"Projected commitments exceed a {period} category budget.")
         committed = 0
         if automatic:
             for prior, in con.execute("""SELECT data FROM enterprise_decisions WHERE status='implemented'
@@ -267,6 +312,15 @@ def resolve(con, key, action, actor, now, *, automatic=False):
         con.execute("RELEASE director_decision")
 
 
+def request_retry(con, reason, actor, now):
+    if expenses.settings(con)[1]["mode"] == "disabled":
+        raise ValueError("Select a rollout stage before requesting a worker retry.")
+    if con.execute("SELECT 1 FROM enterprise_worker_retries WHERE attempted IS NULL LIMIT 1").fetchone():
+        raise expenses.Conflict("The worker already has a pending retry.")
+    con.execute("INSERT INTO enterprise_worker_retries VALUES (?,?,?,NULL)",
+                (now, actor, expenses.label(reason, "Retry reason", 500)))
+
+
 def tick(db, logger, now=None):
     now = time.time() if now is None else now
     today = expenses.utc_day(now)
@@ -276,21 +330,24 @@ def tick(db, logger, now=None):
             return worker_health.IDLE
         health = con.execute("SELECT last_ok FROM enterprise_health WHERE id=1").fetchone()
         last = expenses.utc_day(health[0]) if health and health[0] else None
-        if last == today:
+        retry = con.execute("SELECT requested FROM enterprise_worker_retries WHERE attempted IS NULL LIMIT 1").fetchone()
+        if last == today and not retry:
             # Allow bounded catch-up settlement even after today's observation.
             if policy["mode"] != "active" or policy["suspended"] or not expenses.due_contracts(con, today.isoformat(), policy["effective"], limit=1):
                 return worker_health.IDLE
         try:
-            result = observations(con, today) if last != today else []
+            result = observations(con, today) if last != today or retry else []
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 if expenses.settings(con)[0] != revision:
                     return
                 if result:
                     store_observations(con, result, today)
-                    if today.weekday() == 0 or last is None or (today-last).days >= 7:
+                    if retry or today.weekday() == 0 or last is None or (today-last).days >= 7:
                         assess(con, now)
                 count = expenses.settle(con, now)
+                if retry:
+                    con.execute("UPDATE enterprise_worker_retries SET attempted=? WHERE requested=?", (now, retry[0]))
                 con.execute("""INSERT INTO enterprise_health VALUES (1,?,?,NULL,?)
                     ON CONFLICT(id) DO UPDATE SET last_ok=excluded.last_ok,last_attempt=excluded.last_attempt,
                     error=NULL,processed=enterprise_health.processed+excluded.processed""", (now, now, count))

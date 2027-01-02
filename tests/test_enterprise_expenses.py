@@ -154,3 +154,65 @@ def test_usage_and_allocation_keep_their_evidence(tmp_path):
         con.execute("INSERT INTO enterprise_activity VALUES ('2027-03-01','PANC','human','B748F','arr',2)")
         assert director.allocate(con, 105, start, end)["stations"] == {"KCVG": 53, "PANC": 52}
         assert con.execute("SELECT COUNT(*) FROM company_ledger").fetchone()[0] == 1
+
+
+def test_live_finance_ledger_and_staff_authority(tmp_path, monkeypatch):
+    import app as pac
+    import auth
+    import company
+    import finance_reporting as reporting
+    from contextlib import closing
+    from datetime import datetime
+    from finance_periods import Period
+
+    monkeypatch.setattr(pac, "DB_PATH", tmp_path / "finance.db")
+    owner = pac.app.test_client()
+    assert owner.post("/api/auth/setup", json={"password": "FIN04-Synthetic-Test-Owner"}).status_code == 200
+    assert pac.app.test_client().get("/api/staff/finance/enterprise").status_code == 401
+    with closing(pac.db()) as con, con:
+        cost_center = site(con)["id"]
+        contract(con, cost_center)
+        policy(con, "active", effective="2027-02-01")
+        assert expenses.settle(con, at("2027-02-01")) == 1
+        company.post(con, "lease", -2500, "Synthetic lease", when=at("2027-02-01"))
+        station = site(con, airport="PANC")["id"]
+        con.execute("""INSERT INTO pilots(id,name,hub,status,checkride,staff)
+            VALUES('PAC0002','Synthetic Hub Manager','PANC','Active','Passed',0)""")
+        company.assign(con, "PAC0002", "hub_mgr", actor="PAC0001")
+    with reporting.snapshot(pac.DB_PATH) as (con, _):
+        closing_date = datetime(2027, 3, 1, tzinfo=timezone.utc)
+        period = Period(datetime(2027, 2, 1, tzinfo=timezone.utc), closing_date, closing_date, "February fixture")
+        report = reporting.summary(con, period, None, 1_000_000, at("2027-03-01"))
+        assert report["metrics"]["enterprise_corporate"] == 5700.03
+        assert report["metrics"]["fixed_fleet_expense"] == 2500
+        assert report["treasury"]["bridge_difference"] == 0
+        assert report["enterprise_activation"] == "2027-02-01"
+        ledger = reporting.transaction_ledger(con, period, {"source": "company", "kind": "enterprise_corporate"})
+        assert ledger["rows"][0]["class"] == "operating"
+        assert ledger["rows"][0]["treasury_amount"] == -5700.03
+
+    headers = {"X-PAC-Finance": "enterprise", "Origin": "https://unrelated.invalid"}
+    assert owner.post("/api/staff/finance/enterprise/center", json={}, headers=headers).status_code == 403
+    csrf = {"X-Role-CSRF": owner.get("/api/staff/roles").json["csrf_token"]}
+    capability = owner.post("/api/staff/roles/catalogue", json={"operation": "create", "title": "Enterprise Station",
+        "description": "Synthetic delegated review", "watch": "", "action": "", "stipend_cents": 0,
+        "grants": ["finance.enterprise.station", "finance.enterprise.station.approve"]}, headers=csrf)
+    assert capability.status_code == 200, capability.json
+    assert owner.post("/api/staff/roles", json={"role": capability.json["role_id"], "pilot_id": "PAC0002"},
+                      headers=csrf).status_code == 200
+    auth._set_password("PAC0002", "FIN04-Synthetic-Test-Manager")
+    manager = pac.app.test_client()
+    assert manager.post("/api/auth/login", json={"pilot_id": "PAC0002",
+        "password": "FIN04-Synthetic-Test-Manager"}).status_code == 200
+    endpoint = "/api/staff/finance/enterprise"
+    assert manager.get(endpoint).json["centers"] == []
+    valid = {"X-PAC-Finance": "enterprise"}
+    assert owner.post(endpoint+"/station-access", json={"center": station, "pilot_id": "PAC0002", "active": True},
+                      headers=valid).status_code == 200
+    scoped = manager.get(endpoint).json
+    assert scoped["can_resolve"] and not scoped["manage"]
+    assert [row["id"] for row in scoped["centers"]] == [station]
+    assert scoped["posted_cents"] == 0
+    assert manager.post(endpoint+"/decision", json={"id": "unassigned", "decision": "approve"},
+                        headers=valid).status_code == 403
+    assert manager.post(endpoint+"/center", json={}, headers=valid).status_code == 403

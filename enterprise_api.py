@@ -1,18 +1,21 @@
 """Authenticated entry points for enterprise operating expenses in Staff Finance."""
 from contextlib import closing
 from datetime import timedelta
+
+from finance_periods import shift_month
 import json
 from pathlib import Path
 import sqlite3
 import time
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 
 import auth
 import company
 import cargo_management
 import cargo_orders
 import warehouses
+import worker_health
 import enterprise_director as director
 import enterprise_expenses as expenses
 import staff_capabilities as capabilities
@@ -20,7 +23,7 @@ import staff_capabilities as capabilities
 PRESETS = Path(__file__).with_name("enterprise_expense_presets.json")
 
 
-def overview(con, now, full, scope=None, load_settings=None, airborne=None):
+def overview(con, now, full, scope=None, load_settings=None, airborne=None, *, can_resolve=False):
     today = expenses.utc_day(now)
     revision, policy = expenses.settings(con)
     centers = []
@@ -39,7 +42,9 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None):
             FROM enterprise_activity WHERE airport=? AND day>=? GROUP BY source,direction""",
             (data["airport"], (today-timedelta(days=90)).isoformat()))]
         centers.append(dict(id=key, revision=rev, **data, director_revision=director_rev,
-                            director_policy=station_policy, activity=activity, posted_cents=posted.get(key, 0),
+                            director_policy=station_policy, activity=activity,
+                            cargo=director.station_cargo(con, data["airport"], today-timedelta(days=90)),
+                            posted_cents=posted.get(key, 0),
                             forecast_30=projections[30].get(key, 0)))
     selected = sorted(scope or ())
     scope_filter = "1" if scope is None else (
@@ -73,8 +78,20 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None):
         decision["data"] = json.loads(decision["data"])
     # Allocate posted corporate overhead using only completely observed days.
     allocation = None
+    budgets = []
     if scope is None:
         month = today.replace(day=1)
+        year = month.replace(month=1)
+        for period, start, end in (("monthly", month, shift_month(month, 1)), ("annual", year, shift_month(year, 12))):
+            category_forecast = expenses.forecast(con, start, (end-start).days, by_category=True)
+            actual = dict(con.execute("""SELECT kind,SUM(-ROUND(amount*100)) FROM company_ledger
+                WHERE kind IN (?,?) AND time>=? AND time<? GROUP BY kind""",
+                (*expenses.LEDGER_LABELS, expenses.stamp(start), expenses.stamp(end))))
+            for category, name in expenses.LEDGER_LABELS.items():
+                approved = policy.get(f"{category}_{period}_budget")
+                forecast = category_forecast.get(category, 0)
+                budgets.append(dict(period=period, category=name, approved=approved, posted=actual.get(category, 0),
+                                    forecast=forecast, variance=None if approved is None else approved-forecast))
         corporate = con.execute("""SELECT COALESCE(SUM(p.cents),0) FROM enterprise_postings p
             JOIN enterprise_contracts c ON c.id=p.contract
             WHERE p.created>=? AND c.service IN ('corporate_personnel','corporate_technology','corporate_professional')""",
@@ -83,13 +100,21 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None):
     health = con.execute("SELECT * FROM enterprise_health WHERE id=1").fetchone()
     if scope is not None:
         policy = {k: policy[k] for k in ("mode", "effective", "suspended", "autonomy")}
+    contracts = [c for c in expenses.commitments(con) if visible(c["center"])]
+    workforce = 0
+    for contract in contracts:
+        if contract["basis"] != "annual_salary" or contract["start"] > today.isoformat():
+            continue
+        _, terms, _, _ = expenses.contract_version(con, contract["id"], today.isoformat())
+        if not terms["end"] or terms["end"] > today.isoformat():
+            workforce += terms["units"]
     return dict(revision=revision, settings=policy, centers=centers,
-                contracts=[c for c in expenses.commitments(con) if visible(c["center"])],
+                contracts=contracts, workforce=workforce, worker=worker_health.snapshot("enterprise_director"),
                 posted_cents=sum(v for k, v in posted.items() if visible(k)),
                 forecast={k: sum(amount for key, amount in v.items() if visible(key)) for k, v in projections.items()},
                 committed={k: sum(amount for key, amount in v.items() if visible(key)) for k, v in fixed.items()},
-                allocation=allocation, postings=postings, decisions=decisions, health=dict(health) if health else None,
-                presets=json.loads(PRESETS.read_text()), manage=full, basis="Simulated USD · UTC")
+                allocation=allocation, budgets=budgets, postings=postings, decisions=decisions, health=dict(health) if health else None,
+                presets=json.loads(PRESETS.read_text()), manage=full, can_resolve=can_resolve or full, basis="Simulated USD · UTC")
 
 
 def register(app, db, load_settings, airborne):
@@ -104,6 +129,8 @@ def register(app, db, load_settings, airborne):
     @bp.get("")
     @bp.post("/<action>")
     def view(action=None):
+        if not session.get("pid"):
+            return jsonify(error="Please sign in to the website."), 401
         if action and (not auth.same_origin_browser_request(app) or
                        request.headers.get("X-PAC-Finance") != "enterprise" or not request.is_json):
             return jsonify(error="Submit changes from the Operating Expenses workspace."), 403
@@ -128,11 +155,13 @@ def register(app, db, load_settings, airborne):
                              (pilot["session_subject"],))}
                     else:
                         return jsonify(error="Enterprise operating expense permission is required."), 403
-                if action and not full:
+                approval_grant = capabilities.ENTERPRISE_APPROVE if scope is None else capabilities.ENTERPRISE_STATION_APPROVE
+                can_resolve = approval_grant in grants
+                if action and not full and (action != "decision" or not can_resolve):
                     return jsonify(error="Enterprise operating expense permission is required."), 403
                 now = time.time()
                 if not action:
-                    return jsonify(overview(con, now, full, scope, load_settings, airborne))
+                    return jsonify(overview(con, now, full, scope, load_settings, airborne, can_resolve=can_resolve))
                 body = request.get_json(silent=True)
                 if not isinstance(body, dict):
                     return jsonify(error="Provide an expense configuration object."), 400
@@ -167,7 +196,15 @@ def register(app, db, load_settings, airborne):
                     expenses.approve_usage(con, body, actor, now)
                     return jsonify(saved=True)
                 if action == "decision":
-                    director.resolve(con, body.get("id"), body.get("decision"), actor, now)
+                    key = body.get("id")
+                    if scope is not None:
+                        item = con.execute("SELECT center FROM enterprise_decisions WHERE id=?", (key,)).fetchone()
+                        if not item or item[0] not in scope:
+                            return jsonify(error="This decision is outside your assigned station scope."), 403
+                    director.resolve(con, key, body.get("decision"), actor, now)
+                    return jsonify(saved=True)
+                if action == "retry":
+                    director.request_retry(con, body.get("reason"), actor, now)
                     return jsonify(saved=True)
                 if action == "reversal":
                     if actor != company.OWNER:
