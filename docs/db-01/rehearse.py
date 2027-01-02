@@ -30,7 +30,7 @@ def run_command(args, env, log):
     return round(time.monotonic() - started, 3)
 
 
-def package(source, dest):
+def package(source, dest, introduced_file="database_provider.py"):
     env = dict(os.environ, TMPDIR=str(dest.parent), PYTHONDONTWRITEBYTECODE="1")
     run_command([sys.executable, str(source / "tools/deploy.py"), "--dry-run"], env, dest.with_suffix(".log"))
     (dest.parent / "pac-acars-deploy.zip").rename(dest)
@@ -42,7 +42,7 @@ def package(source, dest):
     with dest.open("rb") as packaged:
         archive_digest = hashlib.file_digest(packaged, "sha256").hexdigest()
     return {"bytes": dest.stat().st_size, "sha256": archive_digest,
-            "provider_in_archive": "pac-acars/database_provider.py" in names}
+            "introduced_file_in_archive": "pac-acars/" + introduced_file in names}
 
 
 def free_port():
@@ -180,7 +180,7 @@ if Path(sys.argv[0]).name == "app.py":
 
     def worker_heartbeats(self):
         files = [self.data / f"{worker}-worker-health.json" for worker in ("cargo", "otto")]
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + GATE_SECONDS
         while time.monotonic() < deadline:
             if all(path.exists() for path in files):
                 statuses = [json.loads(path.read_text()) for path in files]
@@ -191,11 +191,11 @@ if Path(sys.argv[0]).name == "app.py":
         raise AssertionError("Packaged worker processes did not publish fresh heartbeats.")
 
 
-def run(base, candidate, fixture, work):
+def run(base, candidate, fixture, work, introduced_file="database_provider.py"):
     old_zip = work / "previous.zip"
     new_zip = work / "candidate.zip"
-    artifacts = {old_zip.name: package(base, old_zip), new_zip.name: package(candidate, new_zip)}
-    assert artifacts[new_zip.name]["provider_in_archive"] and not artifacts[old_zip.name]["provider_in_archive"]
+    artifacts = {old_zip.name: package(base, old_zip, introduced_file), new_zip.name: package(candidate, new_zip, introduced_file)}
+    assert artifacts[new_zip.name]["introduced_file_in_archive"] and not artifacts[old_zip.name]["introduced_file_in_archive"]
     evidence = {"health_gate_seconds": GATE_SECONDS, "artifacts": artifacts}
     fresh = LocalPAC(work / "fresh", candidate, workers=True)
     try:
@@ -219,7 +219,7 @@ def run(base, candidate, fixture, work):
         evidence["upgrade"] = existing.upgrade(new_zip)
         assert existing.current.resolve() != previous_release
         assert (existing.root / "previous").resolve() == previous_release
-        assert (existing.current / "database_provider.py").is_file()
+        assert (existing.current / introduced_file).is_file()
         evidence["upgrade"]["http"] = existing.check()
         evidence["restart_to_up_seconds"] = existing.restart()
         evidence["restart_http"] = existing.check()
@@ -236,7 +236,7 @@ def run(base, candidate, fixture, work):
         evidence["manual_backup_http"] = code
         evidence["rollback"] = existing.rollback()
         assert existing.current.resolve() == previous_release
-        assert not (existing.current / "database_provider.py").exists()
+        assert not (existing.current / introduced_file).exists()
         evidence["rollback"]["http"] = existing.check()
         rolled = state(existing.data)
         (work / "before.json").write_text(json.dumps(before, indent=2), encoding="utf-8")
@@ -265,13 +265,14 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("fixture", type=Path)
     parser.add_argument("output_dir", type=Path)
+    parser.add_argument("--introduced-file", default="database_provider.py")
     args = parser.parse_args()
     work = args.output_dir.resolve()
     work.mkdir(parents=True, exist_ok=False)
     fixture = args.fixture.resolve()
     if not (fixture / ".db01-fixture").is_file():
         parser.error("rehearsal needs a disposable DB-01 synthetic fixture")
-    result = run(args.base.resolve(), args.candidate.resolve(), fixture, work)
+    result = run(args.base.resolve(), args.candidate.resolve(), fixture, work, args.introduced_file)
     (work / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
 

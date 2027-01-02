@@ -12,6 +12,9 @@ from pathlib import Path
 from threading import Lock
 from flask import g, jsonify, request
 
+import database_provider
+import database_schema
+
 
 def timestamp(value):
     return float(value) if isinstance(value, (int, float)) and math.isfinite(value) and value > 0 else None
@@ -231,12 +234,13 @@ def register(app, context):
         late backup never shows the website as down to members -- a 'down' here means the site is genuinely unreachable.
         Public, leaks no data."""
         try:
-            con=sqlite3.connect(context['DB_PATH'],timeout=2)
-            try:
-                con.execute('SELECT 1 FROM pilots LIMIT 1').fetchone()
-            finally:
-                con.close()
-        except sqlite3.Error:
+            if not context["database_prepared"]():
+                raise sqlite3.DatabaseError("PAC schema preparation is incomplete")
+            with closing(database_provider.connect_readonly(context["DB_PATH"], timeout=2)) as con:
+                database_schema.require_ready_sqlite(con)
+            if not context["database_prepared"]():
+                raise sqlite3.DatabaseError("PAC database changed during readiness check")
+        except (OSError, sqlite3.Error):
             return 'PROBLEM: database',503,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}
         return 'OK',200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}
 

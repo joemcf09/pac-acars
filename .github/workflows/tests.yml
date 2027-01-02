@@ -112,3 +112,43 @@ jobs:
           name: PAC-fleet-profile-artwork-staff-workflow
           path: ${{ runner.temp }}/pac-fleet-art-screenshots/
           if-no-files-found: error
+
+  db02-mariadb:
+    name: DB-02 MariaDB laboratory
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 15
+    steps:
+      - name: Install disposable lab dependencies
+        run: |
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates mariadb-server python3-venv
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify direct initialization and matched reads
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab_dir="$(mktemp -d)"
+          trap 'if test -s "$lab_dir/maria.pid"; then kill "$(cat "$lab_dir/maria.pid")" || true; fi' EXIT
+          chown mysql:mysql "$lab_dir"
+          mariadb-install-db --no-defaults --datadir="$lab_dir/data" --user=mysql --skip-test-db --auth-root-authentication-method=normal
+          mariadbd --no-defaults --user=mysql --datadir="$lab_dir/data" --skip-networking \
+            --socket="$lab_dir/maria.sock" --pid-file="$lab_dir/maria.pid" --log-error="$lab_dir/server.log" \
+            --innodb-buffer-pool-size=64M --character-set-server=utf8mb4 --collation-server=utf8mb4_nopad_bin &
+          for attempt in $(seq 1 30); do
+            if mariadb-admin --no-defaults --socket="$lab_dir/maria.sock" -u root ping --silent; then break; fi
+            sleep 1
+          done
+          python3 -m venv "$lab_dir/venv"
+          "$lab_dir/venv/bin/pip" install 'PyMySQL>=1.1,<2'
+          "$lab_dir/venv/bin/python" -m tools.db02.verify --socket "$lab_dir/maria.sock" --output-dir "$RUNNER_TEMP/pac-db02"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DB-02 laboratory evidence
+          path: ${{ runner.temp }}/pac-db02/evidence.json
+          if-no-files-found: error

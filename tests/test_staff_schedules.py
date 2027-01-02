@@ -421,7 +421,9 @@ def exercise(app, folder):
             con.execute(f"PRAGMA foreign_keys={'ON' if foreign_keys else 'OFF'}")
             return con
 
+        # Build the pre-SOC fixture without claiming current-schema readiness.
         with (closing(connect()) as con, patch.object(store, "migrate"),
+              patch.object(app.database_schema, "require_ready_sqlite"),
               patch.object(app.acmi_numbers, "migrate"), patch.object(app.acmi_operations, "migrate")):
             app.prepare_database(con)
             assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='soc_schema'").fetchone()
