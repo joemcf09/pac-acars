@@ -24,7 +24,7 @@
 ## Remaining implementation work
 
 - Expand monthly comparisons, editable preset application, and audited bulk workflows. Validate finance category budgets and scoped approval walkthroughs in representative staging.
-- Add complete workload inputs for ramp servicing intervals, warehouse throughput, AWB administration, ULD workload and sustained demand. Build independent GSE quantity and temporary workforce models for specialist and surge services.
+- Add complete workload inputs for ramp servicing intervals, warehouse throughput, AWB administration, ULD workload and sustained demand. Validate advisory GSE quantity assumptions and build full temporary workforce and surge service models.
 - Extend the Operations Director with richer decision history filters and paging. Validate the station-scope approvals and audited retry against representative staffing exceptions.
 - Establish a cost-center-specific migration for any future replacement of legacy hub charges. The current rollout supports additive coexistence.
 - The initial draft passed the Linux and Windows ACARS package checks and the frozen MariaDB DB-02 lab. The current isolated server package test covers startup, SQLite backup and exact posting recovery. The guarded downgrade test preserves existing ledger evidence. The full service deployment harness did not sustain the local health gate. Full Chromium and backend checks, packaged service rehearsal, and the mixed-workload performance gate remain separate.

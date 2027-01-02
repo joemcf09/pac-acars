@@ -33,6 +33,8 @@ def migrate(con):
         data TEXT NOT NULL, actor TEXT, resolved REAL)""")
     con.execute("""CREATE INDEX IF NOT EXISTS idx_enterprise_decisions_contract
         ON enterprise_decisions(contract,assessed)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS enterprise_assessments (
+        utc_day VARCHAR(10) PRIMARY KEY, performed_at REAL NOT NULL, decisions INTEGER NOT NULL)""")
     con.execute("""CREATE TABLE IF NOT EXISTS enterprise_worker_retries (
         requested REAL PRIMARY KEY, actor TEXT NOT NULL, reason TEXT NOT NULL, attempted REAL)""")
 
@@ -118,49 +120,77 @@ def save_policy(con, body, actor, now):
     if body.get("revision", 0) != revision:
         raise expenses.Conflict("The director policy changed. Reload it first.")
     defaults = dict(minimum=0, maximum=10, step=1, productive_hours=130, narrow_minutes=120,
-                    wide_minutes=240, minimum_movements=30, cooldown_days=45, hire_load_pct=85, reduction_load_pct=45, manual_override=False)
+                    wide_minutes=240, minimum_movements=30, cooldown_days=45, hire_load_pct=85, reduction_load_pct=45,
+                    actual_days=90, trend_days=30, trend_weight_pct=50, movements_per_loader_day=8,
+                    ulds_per_forklift_day=30, manual_override=False)
     limits = dict(minimum=500, maximum=500, step=25, productive_hours=300, narrow_minutes=1440,
-                  wide_minutes=1440, minimum_movements=10000, cooldown_days=365, hire_load_pct=200, reduction_load_pct=100)
+                  wide_minutes=1440, minimum_movements=10000, cooldown_days=365, hire_load_pct=200, reduction_load_pct=100,
+                  actual_days=90, trend_days=60, trend_weight_pct=100, movements_per_loader_day=60,
+                  ulds_per_forklift_day=300)
     data = {k: expenses.integer(body.get(k, defaults[k]), k.replace("_", " "), cap)
             for k, cap in limits.items()}
     data["manual_override"] = expenses.flag(body.get("manual_override", False), "Manual override")
-    if (data["minimum"] > data["maximum"] or any(not data[k] for k in limits if k != "minimum")
+    if (data["minimum"] > data["maximum"] or any(not data[k] for k in limits if k not in ("minimum", "trend_weight_pct"))
             or data["minimum_movements"] < 10 or data["cooldown_days"] < 30
-            or data["reduction_load_pct"] >= data["hire_load_pct"]):
-        raise ValueError("Use positive policy values, at least 10 movements and a 30-day adjustment interval.")
+            or data["reduction_load_pct"] >= data["hire_load_pct"]
+            or data["actual_days"] < 30 or not 7 <= data["trend_days"] <= data["actual_days"]):
+        raise ValueError("Review policy limits, utilization thresholds, and the configured observation windows.")
     con.execute("INSERT INTO enterprise_director_policies VALUES (?,?,?,?,?)",
                 (center_id, revision+1, expenses.canonical(data), actor, now))
     return dict(revision=revision+1, **data)
 
 
 def workload(con, airport, today, policy):
-    beginning = today-timedelta(days=OBSERVATION_DAYS)
-    recent = today-timedelta(days=30)
-    covered = con.execute("SELECT COUNT(*) FROM enterprise_observed_days WHERE day>=?",
-                          (beginning.isoformat(),)).fetchone()[0]
-    movements90 = 0
-    minutes90 = minutes30 = 0
+    actual_days = policy.get("actual_days", OBSERVATION_DAYS)
+    trend_days = policy.get("trend_days", 30)
+    trend_weight = policy.get("trend_weight_pct", 50)
+    beginning = today-timedelta(days=actual_days)
+    recent = today-timedelta(days=trend_days)
+    covered = con.execute("SELECT COUNT(*) FROM enterprise_observed_days WHERE day>=? AND day<?",
+                          (beginning.isoformat(), today.isoformat())).fetchone()[0]
+    movement_count = 0
+    actual_minutes = trend_minutes = 0
     for aircraft, total, last in con.execute("""SELECT aircraft,SUM(movements),
         SUM(CASE WHEN day>=? THEN movements ELSE 0 END) FROM enterprise_activity
-        WHERE day>=? AND airport=? GROUP BY aircraft""", (recent.isoformat(), beginning.isoformat(), airport)):
+        WHERE day>=? AND day<? AND airport=? GROUP BY aircraft""",
+        (recent.isoformat(), beginning.isoformat(), today.isoformat(), airport)):
         rate = policy["wide_minutes"] if aircraft in WIDEBODY else policy["narrow_minutes"]
-        movements90 += total
-        minutes90 += total * rate
-        minutes30 += last * rate
-    # Equal weighting of the trailing 90-day monthly rate and the recent month.
-    monthly_minutes_times_six = minutes90 + minutes30 * 3
-    divisor = 6 * 60 * policy["productive_hours"]
-    fte = (monthly_minutes_times_six + divisor - 1) // divisor
-    enough = covered == OBSERVATION_DAYS and movements90 >= policy["minimum_movements"]
+        movement_count += total
+        actual_minutes += total * rate
+        trend_minutes += last * rate
+    monthly = 30 * (actual_minutes * trend_days * (100-trend_weight) + trend_minutes * actual_days * trend_weight)
+    divisor = actual_days * trend_days * 100 * 60 * policy["productive_hours"]
+    fte = (monthly + divisor - 1) // divisor
+    enough = covered == actual_days and movement_count >= policy["minimum_movements"]
 
     # The schedule is a forecast and is never represented as an attained movement.
     scheduled = con.execute("""SELECT COUNT(*) FROM soc_sector WHERE state='planned'
         AND dep>=? AND dep<? AND origin=?""",
         (expenses.stamp(today), expenses.stamp(today+timedelta(days=30)), airport)).fetchone()[0]
     cargo = station_cargo(con, airport, beginning)
-    return dict(scheduled_departures_30=scheduled, cargo_custody=cargo, covered_days=covered, movements_90=movements90, minutes_90=minutes90, minutes_30=minutes30,
+    peaks = equipment_recommendation(con, airport, recent, policy)
+    return dict(scheduled_departures_30=scheduled, cargo_custody=cargo, covered_days=covered,
+                actual_days=actual_days, trend_days=trend_days, movements=movement_count,
+                actual_minutes=actual_minutes, trend_minutes=trend_minutes, equipment=peaks,
                 fte=min(policy["maximum"], max(policy["minimum"], fte)),
                 confidence="moderate" if enough else "limited")
+
+
+def equipment_recommendation(con, airport, start, policy):
+    """Illustrative advisory quantities. Source counts measure days, not simultaneous turns."""
+    aircraft = ",".join("?" for _ in WIDEBODY)
+    peak_wide = con.execute(f"""SELECT MAX(wide) FROM (
+        SELECT day,SUM(movements) wide FROM enterprise_activity
+        WHERE day>=? AND airport=? AND aircraft IN ({aircraft}) GROUP BY day)""",
+        (start.isoformat(), airport, *WIDEBODY)).fetchone()[0]
+    peak_units = con.execute("""SELECT MAX(retained_uld_arrivals) FROM enterprise_cargo_activity
+        WHERE day>=? AND airport=?""", (start.isoformat(), airport)).fetchone()[0]
+    loader_rate = policy.get("movements_per_loader_day", 8)
+    forklift_rate = policy.get("ulds_per_forklift_day", 30)
+    return dict(peak_widebody_movements=peak_wide, peak_identified_uld_arrivals=peak_units,
+                high_loaders=(peak_wide+loader_rate-1)//loader_rate if peak_wide else None,
+                forklifts=(peak_units+forklift_rate-1)//forklift_rate if peak_units else None,
+                confidence="limited")
 
 
 def station_cargo(con, airport, beginning):
@@ -198,13 +228,15 @@ def assess(con, now):
         productive = 60 * policy["productive_hours"] * max(1, contract["units"])
         hire_threshold = policy.get("hire_load_pct", 85)
         reduction_threshold = policy.get("reduction_load_pct", 45)
+        actual_rate = evidence["actual_minutes"] * 30 * 100
+        trend_rate = evidence["trend_minutes"] * 30 * 100
         if (proposed > contract["units"] > 0 and
-                (evidence["minutes_90"] * 100 < productive * 3 * hire_threshold
-                 or evidence["minutes_30"] * 100 < productive * hire_threshold)):
+                (actual_rate < productive * evidence["actual_days"] * hire_threshold
+                 or trend_rate < productive * evidence["trend_days"] * hire_threshold)):
             proposed = contract["units"]
         if (proposed < contract["units"] and
-                (evidence["minutes_90"] * 100 >= productive * 3 * reduction_threshold
-                 or evidence["minutes_30"] * 100 >= productive * reduction_threshold)):
+                (actual_rate >= productive * evidence["actual_days"] * reduction_threshold
+                 or trend_rate >= productive * evidence["trend_days"] * reduction_threshold)):
             proposed = contract["units"]
         if proposed == contract["units"] and evidence["confidence"] != "limited":
             continue
@@ -296,7 +328,7 @@ def resolve(con, key, action, actor, now, *, automatic=False):
         committed = 0
         if automatic:
             for prior, in con.execute("""SELECT data FROM enterprise_decisions WHERE status='implemented'
-                AND actor='FIN-04 Director' AND resolved>=?""", (expenses.stamp(year_start),)):
+                AND actor='FIN-04 Director' AND resolved>=?""", (expenses.stamp(shift_month(month_start, -1)),)):
                 details = json.loads(prior)
                 if details["effective"][:7] == data["effective"][:7]:
                     committed += max(0, details["monthly_increase_cents"])
@@ -326,37 +358,44 @@ def tick(db, logger, now=None):
     today = expenses.utc_day(now)
     with closing(db()) as con:
         revision, policy = expenses.settings(con)
+        interval = policy.get("poll_minutes", 15)*60
         if policy["mode"] == "disabled":
-            return worker_health.IDLE
+            return worker_health.IDLE, interval
         health = con.execute("SELECT last_ok FROM enterprise_health WHERE id=1").fetchone()
         last = expenses.utc_day(health[0]) if health and health[0] else None
         retry = con.execute("SELECT requested FROM enterprise_worker_retries WHERE attempted IS NULL LIMIT 1").fetchone()
         if last == today and not retry:
             # Allow bounded catch-up settlement even after today's observation.
             if policy["mode"] != "active" or policy["suspended"] or not expenses.due_contracts(con, today.isoformat(), policy["effective"], limit=1):
-                return worker_health.IDLE
+                return worker_health.IDLE, interval
         try:
             result = observations(con, today) if last != today or retry else []
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 if expenses.settings(con)[0] != revision:
-                    return
+                    return worker_health.IDLE, interval
                 if result:
                     store_observations(con, result, today)
-                    if retry or today.weekday() == 0 or last is None or (today-last).days >= 7:
-                        assess(con, now)
+                    last_assessed = con.execute("SELECT MAX(utc_day) FROM enterprise_assessments").fetchone()[0]
+                    if policy["mode"] != "observation" and (retry or not last_assessed
+                            or (today-date.fromisoformat(last_assessed)).days >= policy.get("assessment_days", 7)):
+                        count = assess(con, now)
+                        con.execute("""INSERT INTO enterprise_assessments VALUES (?,?,?)
+                            ON CONFLICT(utc_day) DO UPDATE SET performed_at=excluded.performed_at,
+                            decisions=enterprise_assessments.decisions+excluded.decisions""", (today.isoformat(), now, count))
                 count = expenses.settle(con, now)
                 if retry:
                     con.execute("UPDATE enterprise_worker_retries SET attempted=? WHERE requested=?", (now, retry[0]))
                 con.execute("""INSERT INTO enterprise_health VALUES (1,?,?,NULL,?)
                     ON CONFLICT(id) DO UPDATE SET last_ok=excluded.last_ok,last_attempt=excluded.last_attempt,
                     error=NULL,processed=enterprise_health.processed+excluded.processed""", (now, now, count))
+            return None, interval
         except Exception:
             logger.exception("Enterprise operating expenses worker failed")
             with con:
                 con.execute("""INSERT INTO enterprise_health VALUES (1,NULL,?,'Enterprise worker failed',0)
                     ON CONFLICT(id) DO UPDATE SET last_attempt=excluded.last_attempt,error=excluded.error""", (now,))
-            return worker_health.Outcome("retry", "enterprise_tick_failed")
+            return worker_health.Outcome("retry", "enterprise_tick_failed"), interval
 
 
 def stop_event():
@@ -373,7 +412,7 @@ def watch(db, logger, stop=None):
         while not stop.is_set():
             tracker.begin(task)
             try:
-                result = tick(db, logger)
+                result, interval = tick(db, logger)
             except Exception:
                 logger.exception("Could not open the enterprise worker database")
                 result = worker_health.Outcome("retry", "enterprise_database_unavailable")

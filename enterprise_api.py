@@ -41,7 +41,9 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None, *, c
         activity = [dict(r) for r in con.execute("""SELECT source,direction,SUM(movements) AS movements
             FROM enterprise_activity WHERE airport=? AND day>=? GROUP BY source,direction""",
             (data["airport"], (today-timedelta(days=90)).isoformat()))]
-        centers.append(dict(id=key, revision=rev, **data, director_revision=director_rev,
+        equipment = director.equipment_recommendation(con, data["airport"], today-timedelta(days=30),
+                                                      station_policy or {}) if data["airport"] else None
+        centers.append(dict(id=key, revision=rev, **data, director_revision=director_rev, equipment=equipment,
                             director_policy=station_policy, activity=activity,
                             cargo=director.station_cargo(con, data["airport"], today-timedelta(days=90)),
                             posted_cents=posted.get(key, 0),
@@ -114,6 +116,7 @@ def overview(con, now, full, scope=None, load_settings=None, airborne=None, *, c
                 forecast={k: sum(amount for key, amount in v.items() if visible(key)) for k, v in projections.items()},
                 committed={k: sum(amount for key, amount in v.items() if visible(key)) for k, v in fixed.items()},
                 allocation=allocation, budgets=budgets, postings=postings, decisions=decisions, health=dict(health) if health else None,
+                last_assessment=con.execute("SELECT MAX(performed_at) FROM enterprise_assessments").fetchone()[0],
                 presets=json.loads(PRESETS.read_text()), manage=full, can_resolve=can_resolve or full, basis="Simulated USD · UTC")
 
 

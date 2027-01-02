@@ -531,6 +531,8 @@ async function financeEnterprise(host, active) {
       input("monthly_budget", "Monthly budget (cents)", "number") +
       input("annual_budget", "Annual budget (cents)", "number") +
       input("authority", "Delegated monthly increase (cents)", "number") +
+      input("poll_minutes", "Worker polling interval (minutes)", "number") +
+      input("assessment_days", "Assessment interval (days)", "number") +
       input("enterprise_ground_monthly_budget", "Ground monthly budget (cents)", "number", false) +
       input("enterprise_ground_annual_budget", "Ground annual budget (cents)", "number", false) +
       input("enterprise_corporate_monthly_budget", "Corporate monthly budget (cents)", "number", false) +
@@ -561,7 +563,10 @@ async function financeEnterprise(host, active) {
           ["productive_hours", "Productive hours per FTE per month"], ["narrow_minutes", "Narrowbody person-minutes per movement"],
           ["wide_minutes", "Widebody person-minutes per movement"], ["minimum_movements", "Minimum observed movements"],
           ["cooldown_days", "Cooldown days"], ["hire_load_pct", "Hiring load threshold (%)"],
-          ["reduction_load_pct", "Reduction load threshold (%)"]].map(([key, title]) => input(key, title, "number")).join("") +
+          ["reduction_load_pct", "Reduction load threshold (%)"], ["actual_days", "Actual movement observation days"],
+          ["trend_days", "Recent trend days"], ["trend_weight_pct", "Recent trend weight (%)"],
+          ["movements_per_loader_day", "Widebody movements per loader day"],
+          ["ulds_per_forklift_day", "Identified ULDs per forklift day"]].map(([key, title]) => input(key, title, "number")).join("") +
         '<label><input type="checkbox" name="manual_override"> Freeze automated changes</label>') +
       editor("usage", "Approve verified service usage", choice("id", "Usage commitment",
         contracts.filter(c => c.basis === "verified_usage")) + input("billing_day", "Billing period start", "date") +
@@ -590,6 +595,10 @@ async function financeEnterprise(host, active) {
       table("Cargo workload evidence · trailing 90 days", ["Station", "Custody arrivals", "Through shipments", "Identified ULD arrivals"],
         centers.filter(c => c.airport).map(c => [c.airport, c.cargo.custody_arrivals ?? "Unavailable",
           c.cargo.retained_through_shipments ?? "Unavailable", c.cargo.identified_uld_arrivals ?? "Unavailable"])) +
+      table("Equipment recommendations · 30-day evidence", ["Station", "Peak widebody movements", "Peak identified ULD arrivals", "High loaders", "Forklifts"],
+        centers.filter(c => c.equipment).map(c => [c.airport, c.equipment.peak_widebody_movements ?? "Unavailable",
+          c.equipment.peak_identified_uld_arrivals ?? "Unavailable", c.equipment.high_loaders ?? "Review evidence",
+          c.equipment.forklifts ?? "Review evidence"])) +
       table("Warehouse capacity recommendations", ["Station", "Current occupancy", "Recommendation"],
         centers.filter(c => c.warehouse).map(c => [c.airport, c.warehouse.occupancy_pct + "%", c.warehouse.recommendation])) +
       (view.budgets.length ? table("Expense category budgets", ["Period", "Category", "Approved", "Posted", "Projected", "Variance"],
@@ -601,7 +610,8 @@ async function financeEnterprise(host, active) {
       table("Ground Operations Director", ["Cost center", "Status", "Current FTE", "Proposed FTE", "Evidence", "Reason"],
         decisions.map(d => [centerNames[d.center], financeLabel(d.status), d.data.previous, d.data.proposed,
           d.data.evidence.covered_days + " days · " + d.data.evidence.confidence, d.data.reason || "Movement-based assessment"])) +
-      '<p>Worker last succeeded ' + esc(dateLabel(health?.last_ok)) + ' · Next check ' +
+      '<p>Last assessment ' + esc(dateLabel(view.last_assessment)) + ' · Worker last succeeded ' +
+        esc(dateLabel(health?.last_ok)) + ' · Next check ' +
         esc(dateLabel(view.worker.tasks?.["Assessment and settlement"]?.next_at)) +
         (health?.error ? ' · ' + esc(health.error) : '') + '</p>' +
       (view.allocation ? table("Corporate overhead allocation · management only", ["Station", "Allocated cost"],
@@ -621,12 +631,14 @@ async function financeEnterprise(host, active) {
       });
     };
     const defaults = {
-      settings, center: {name: "", description: "", airport: "", region: "", department: "", manager: "", effective: "",
+      settings: {poll_minutes: 15, assessment_days: 7, ...settings}, center: {name: "", description: "", airport: "", region: "", department: "", manager: "", effective: "",
         model: "contracted", autonomy: "inherit", monthly_budget: 0, annual_budget: 0, active: true},
       contract: {center: "", name: "", coverage: "", cadence: "monthly", service: "corporate_technology", basis: "quantity", workforce_group: "",
         units: 1, rate_cents: 0, burden_bps: 0, regional_bps: 10000, effective: "", end: ""},
       "director-policy": {minimum: 0, maximum: 10, step: 1, productive_hours: 130, narrow_minutes: 120,
-        wide_minutes: 240, minimum_movements: 30, cooldown_days: 45, hire_load_pct: 85, reduction_load_pct: 45, manual_override: false}
+        wide_minutes: 240, minimum_movements: 30, cooldown_days: 45, hire_load_pct: 85, reduction_load_pct: 45,
+        actual_days: 90, trend_days: 30, trend_weight_pct: 50,
+        movements_per_loader_day: 8, ulds_per_forklift_day: 30, manual_override: false}
     };
     host.querySelectorAll("[data-editor]").forEach(form => {
       const kind = form.dataset.editor;

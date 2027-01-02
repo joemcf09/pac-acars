@@ -216,3 +216,30 @@ def test_live_finance_ledger_and_staff_authority(tmp_path, monkeypatch):
     assert manager.post(endpoint+"/decision", json={"id": "unassigned", "decision": "approve"},
                         headers=valid).status_code == 403
     assert manager.post(endpoint+"/center", json={}, headers=valid).status_code == 403
+
+
+def test_worker_observes_retained_cargo_and_retries_without_posting(tmp_path, monkeypatch):
+    from logging import getLogger
+
+    import app as pac
+
+    monkeypatch.setattr(pac, "DB_PATH", tmp_path / "worker.db")
+    date_now = at("2027-02-04")
+    with closing(pac.db()) as con, con:
+        policy(con, "shadow")
+        con.execute("""INSERT INTO cargo_shipments(id,awb,booking_key,source_awb,origin,destination,
+            current_station,status,shipper,consignee,commodity,pieces,gross_weight_lbs,handling,data,created_at,updated_at)
+            VALUES('one','fixture','ROT:one','fixture','KCVG','RJAA','PANC','BOOKED','Fixture Sender',
+                   'Fixture Receiver','General',1,1000,'{}','{}',?,?)""", (date_now-2000, date_now-1000))
+        con.execute("""INSERT INTO cargo_movements(shipment_id,event_key,event_type,event_time,from_station,
+            to_station,status,details) VALUES('one','through','FLIGHT_ARRIVAL',?,'KCVG','PANC','AT_STATION',
+            '{"retained_aboard":true}')""", (date_now-1000,))
+        director.request_retry(con, "Recover the synthetic observation", "owner", date_now)
+    result, delay = director.tick(pac.db, getLogger("test.enterprise"), date_now)
+    assert result is None and delay == 900
+    with closing(pac.db()) as con:
+        row = con.execute("""SELECT custody_arrivals,through_shipments,retained_uld_arrivals
+            FROM enterprise_cargo_activity WHERE airport='PANC'""").fetchone()
+        assert tuple(row) == (0, 1, 0)
+        assert con.execute("SELECT attempted FROM enterprise_worker_retries").fetchone()[0] == date_now
+        assert con.execute("SELECT COUNT(*) FROM enterprise_postings").fetchone()[0] == 0

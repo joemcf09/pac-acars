@@ -33,7 +33,7 @@ WORKFORCE_GROUPS = ("ramp", "warehouse", "uld", "cargo_administration", "supervi
                     "corporate_administration", "other")
 CADENCES = ("daily", "monthly", "annual", "once")
 DEFAULT = dict(mode="disabled", effective=None, suspended=False, autonomy="advisory",
-               monthly_budget=0, annual_budget=0, authority=0)
+               monthly_budget=0, annual_budget=0, authority=0, poll_minutes=15, assessment_days=7)
 BATCH = 40
 
 
@@ -350,6 +350,10 @@ def preview(con, body, now):
                 autonomy=autonomy, monthly_budget=integer(body.get("monthly_budget", 0), "Monthly budget"),
                 annual_budget=integer(body.get("annual_budget", 0), "Annual budget"),
                 authority=integer(body.get("authority", 0), "Delegated spending authority"))
+    data["poll_minutes"] = integer(body.get("poll_minutes") or 15, "Worker polling interval (minutes)", 120)
+    data["assessment_days"] = integer(body.get("assessment_days") or 7, "Assessment interval (days)", 31)
+    if data["poll_minutes"] < 5 or not data["assessment_days"]:
+        raise ValueError("Use at least five minutes between polls and one day between assessments.")
     for category in LEDGER_LABELS:
         for period in ("monthly", "annual"):
             key = f"{category}_{period}_budget"
