@@ -6558,6 +6558,18 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
                                    "problem": problem}
 
 
+def recorded_trial_cube(item):
+    """Use retained cube only when this shipment needs no paperwork enrichment."""
+    data = item["data"]
+    doc = data.get("awb_doc") or {}
+    track = doc.get("track") or []
+    if (item.get("commercial_uld") or not uld_load.buildup_evidence(item) or not data.get("service")
+            or not (data.get("consignee") or {}).get("name") or not isinstance(track, list)
+            or any(not isinstance(event, dict) for event in track)):
+        return None
+    return doc.get("vol_m3")
+
+
 def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None,
                     arrival_at=None, check_manifest=None, initial=(), diagnostics=None):
     """Recommend whole AWBs that advance their routing and fit the release."""
@@ -6568,6 +6580,7 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
     unload = (mission.get("soc_rotation") or {}).get("unload", dest)
     if not eligible:
         return list(initial)
+    requested_arrival_at = arrival_at
     if cargo_network.revised_dispatch():
         if arrival_at is None:
             block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
@@ -6597,6 +6610,16 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             "weight_lbs" if packing.get("can_repack") else "payload_lbs"])
         occupied = volume.consignment(existing)[1] if usable else 0
     seen = {item["id"] for item in selected}
+    awbs = {item["awb"] for item in selected}
+    net = sum((cargo_manifest.weight(item["gross_weight_lbs"]) for item in selected), Decimal(0))
+    recorded_cubes = None
+    if (allocation is not None and check_manifest is None and not mission.get("soc_rotation")
+            and not empty["positions"] and not empty["shipments"] and len(awbs) == len(selected)):
+        initial_cubes = [recorded_trial_cube(item) for item in selected]
+        if all(initial_cubes):
+            recorded_cubes = initial_cubes
+    lightweight_accepted = False
+    trial_rejections = {} if diagnostics is not None else None
     for item in options:
         if item["id"] in seen:
             continue
@@ -6621,24 +6644,58 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             trial = {}
             if allocation is not None:
                 allocation.begin()
-            manifest = build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
-                                                     captain=captain, packing_state=trial, allocation=allocation)
-            if check_manifest:
-                check_manifest(manifest)
+            candidates = [*selected, item]
+            gross = None
+            trial_cube = recorded_trial_cube(item) if recorded_cubes is not None and item["awb"] not in awbs else None
+            if trial_cube:
+                gross = dispatch.transfer_trial(empty, dict(booking, cargo_room_lbs=room), candidates,
+                                                trial, allocation, net + weight)
+            if gross is None:
+                if trial_cube:
+                    # Resolve a quantity discrepancy through the normal manifest validation.
+                    trial = {}
+                    allocation.begin()
+                manifest = build_dispatch_with_transfers(booking, candidates, room_lbs=room,
+                                                         captain=captain, packing_state=trial, allocation=allocation)
+                if check_manifest:
+                    check_manifest(manifest)
+                gross = manifest["weights"]["payload_lbs"]
+                trial_occupied = volume.consignment(manifest)[1] if usable else 0
+            else:
+                trial_occupied = sum([*recorded_cubes, trial_cube]) if usable else 0
+                if usable and trial_occupied > usable + .01:
+                    raise ValueError("The manifested load exceeds the aircraft's usable cargo volume. Review the load sheet and leave units or transfers behind.")
+                lightweight_accepted = True
         except ValueError as exc:
-            if diagnostics is not None:
+            if trial_rejections is not None:
                 reason = getattr(exc, "reason", "Aircraft weight, ULD positions or cargo volume")
-                diagnostics[reason] = diagnostics.get(reason, 0) + 1
+                trial_rejections[reason] = trial_rejections.get(reason, 0) + 1
             continue
         selected.append(item)
+        awbs.add(item["awb"])
+        net += weight
+        if trial_cube:
+            recorded_cubes.append(trial_cube)
+        else:
+            recorded_cubes = None
         if allocation is not None:
             allocation.accept(item)
         # A later trial may recover equipment tare by reusing or repacking positions.
-        used = manifest["totals"]["weight_lbs"] if trial.get("can_repack") else manifest["weights"]["payload_lbs"]
-        remaining = cargo_manifest.weight(room) - cargo_manifest.weight(used)
+        used = net if trial.get("can_repack") else cargo_manifest.weight(gross)
+        remaining = cargo_manifest.weight(room) - used
         packing = trial
-        if usable:
-            _, occupied = volume.consignment(manifest)
+        occupied = trial_occupied
+    if lightweight_accepted:
+        # Validate the result through the complete manifest path. Unusual
+        # legacy evidence can still fall back to individual full trials.
+        try:
+            build_dispatch_with_transfers(booking, selected, room_lbs=room, captain=captain, packing_state={})
+        except ValueError:
+            return automatic_cargo(con, mission, aircraft, room=room, pilot_id=pilot_id, now=now, eligible=eligible,
+                                   max_shipments=max_shipments, arrival_at=requested_arrival_at,
+                                   check_manifest=lambda _: None, initial=initial, diagnostics=diagnostics)
+    for reason, count in (trial_rejections or {}).items():
+        diagnostics[reason] = diagnostics.get(reason, 0) + count
     return selected
 
 

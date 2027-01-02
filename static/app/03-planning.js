@@ -564,6 +564,8 @@ function humanCargoSelectionHTML(ls) {
       ${x.recovery_for ? `<span class="tag grey">Split load from ${esc(x.recovery_for)} · ${x.recovery_prepaid_lbs ? "prepaid" : "original shipment terms"}</span>` : ""}
       ${x.claimed_by_me ? '<span class="tag lane-pref">Held for you</span>' : ""}
       ${x.truck_nm ? `<span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span>
+      ${x.handling_document?.native && x.handling_document.native !== x.commodity ?
+        `<small>${esc(x.handling_document.native)}</small>` : ""}
       <small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small></label>
       <div class="ls-transfer-handling">${cargoSelectionHandling(x)}${cargoConsolidationDetails(x.consolidation)}</div></div>`).join("")}</div></section>`;
 }

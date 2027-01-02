@@ -60,6 +60,7 @@ SHC_NAMES = {
 DG = {
     "ice": {"un": "UN1845", "name": "Carbon dioxide, solid (dry ice)", "cls": "9", "imp": "ICE", "unit": "kg", "qty": (40, 220)},
     "rli": {"un": "UN3481", "name": "Lithium ion batteries contained in equipment", "cls": "9", "imp": "RLI", "unit": "kg", "qty": (5, 60)},
+    "rli_pack": {"un": "UN3481", "name": "Lithium ion batteries packed with equipment", "cls": "9", "imp": "RLI", "unit": "kg", "qty": (5, 60)},
     "eng": {"un": "UN3530", "name": "Engine, internal combustion", "cls": "9", "imp": "RMD", "unit": "pc", "qty": (1, 1)},
     "oxy": {"un": "UN1072", "name": "Oxygen, compressed", "cls": "2.2", "sub": "5.1", "imp": "RNG", "unit": "L", "qty": (400, 1500)},
     "acid": {"un": "UN2794", "name": "Batteries, wet, filled with acid", "cls": "8", "imp": "RCM", "unit": "kg", "qty": (60, 400)},
@@ -692,6 +693,26 @@ def copy_empty_transfer_sheet(template):
     return result
 
 
+def calibrated_transfer_deck(dispatch):
+    positions = uld_load.profile(dispatch["aircraft"])
+    main = [name for name in positions if name.startswith("M")]
+    lower = [name for name in positions if not name.startswith("M")]
+    dispatch["deck"] = dict(dispatch["deck"], main=main, lower=lower, main_count=len(main))
+    if dispatch.get("load_control"):
+        dispatch["load_control"] = dict(dispatch["load_control"], movable=[pos for pos in main if pos != "M12"])
+
+
+def transfer_trial(template, booking, selected, packing_state, allocation, net_weight):
+    """Fit detached warehouse freight without building pilot-facing paperwork."""
+    if allocation.trial_sheet is None:
+        allocation.trial_sheet = copy_empty_transfer_sheet(template)
+        calibrated_transfer_deck(allocation.trial_sheet)
+    buildup = uld_load.choose_buildup(allocation.trial_sheet, booking, selected, _unit_id, packing_state, allocation)
+    if uld_load.matches_allocation(buildup, selected, net_weight):
+        return cargo_manifest.pounds(buildup.payload)
+    return None
+
+
 def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=None):
     """Put previously manifested warehouse shipments into free positions on this flight."""
     if not shipments:
@@ -707,12 +728,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=No
     if (not retained and not d["positions"] and uses_buildup(booking)
             and any(uld_load.buildup_evidence(item) for item in shipments)):
         if uld_load.mode.get() in ("calibrated", "combined"):
-            positions = uld_load.profile(d["aircraft"])
-            main = [name for name in positions if name.startswith("M")]
-            lower = [name for name in positions if name not in main]
-            d["deck"] = dict(d["deck"], main=main, lower=lower, main_count=len(main))
-            if d.get("load_control"):
-                d["load_control"]["movable"] = [pos for pos in main if pos != "M12"]
+            calibrated_transfer_deck(d)
         buildup = uld_load.build_up(d, booking, shipments, _unit_id, packing_state, allocation)
     if (buildup or retained) and technical:
         d["technical_stop"] = True
@@ -727,7 +743,11 @@ def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=No
 
     unit_ids = {p["unit"] for p in d["positions"] if p.get("unit") and p["unit"] != "BULK"}
     for item in shipments:
-        shipment = deepcopy(item["data"])
+        source_data = item["data"]
+        # Manifest units are rebuilt below. Warehouse-only admission evidence
+        # is retained on the source AWB and has no role in the flight manifest.
+        shipment = deepcopy({key: value for key, value in source_data.items()
+                             if key not in ("unit_details", "stock_fit_reference")})
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
         shipment["cargo_source_awb"] = item.get("source_awb") or shipment.get("cargo_source_awb") or item["awb"]
@@ -739,7 +759,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None, allocation=No
             loaded_units = buildup[item["awb"]]
         else:
             loaded_units = []
-            for source in shipment["unit_details"]:
+            for source in source_data["unit_details"]:
                 remaining_weight = cargo_manifest.weight(source["weight_lbs"])
                 remaining_pieces = source["pieces"]
                 dg_entry = source.get("dg_entry")

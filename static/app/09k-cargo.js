@@ -810,7 +810,7 @@ async function renderCargoIntegrity(panel) {
       <a class="btn ghost small" data-integrity-export>Export findings CSV</a>
     </div>
     <p role="status" data-integrity-status></p>
-    <details data-classification-review hidden><summary>Historical handling review by station</summary>
+    <details data-classification-review hidden><summary>Handling evidence by station</summary>
       <form class="staff-filters">
         <label>Station ICAO <input name="station" maxlength="4" pattern="[A-Za-z0-9]{4}" required></label>
         <button class="btn small">Review handling evidence</button>
@@ -840,7 +840,7 @@ async function renderCargoIntegrity(panel) {
     try {
       const result = await api(endpoint + "/classification?" + new URLSearchParams({station, page}));
       if (!section.isConnected || requested !== classificationRequest) return;
-      classificationStatus.textContent = `${result.station} · ${fmt(result.awbs)} potentially affected AWBs · ${cargoLb(result.pounds)}`;
+      classificationStatus.textContent = `${result.station} · ${fmt(result.awbs)} AWBs assessed · ${cargoLb(result.pounds)}`;
       classificationResults.innerHTML = cargoTable(
         ["Commodity", "Recorded handling", "Packaging", "Custody", "Restriction evidence", "AWBs / weight", "Disposition"],
         result.rows.map(row => [

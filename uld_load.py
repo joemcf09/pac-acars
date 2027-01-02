@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import cargo_manifest
+import native_cargo
 import uld_compatibility
 import uld_transfer
 
@@ -316,7 +317,7 @@ def restriction_reasons(item, source, codes=None, *, detailed=False, conditional
         yield "dangerous_goods"
     electronics = (source.get("electronics_classification"), data.get("electronics_classification"))
     if (any(entry is not None and (not isinstance(entry, dict) or entry.get("battery") != "none")
-            for entry in electronics)
+            for entry in electronics) and not (native_warehouse_order(item) and native_cargo.battery_confirmed(data, source))
             or codes & {"DGR", "ELI", "ELM"} or codes - KNOWN_HANDLING
             or codes & {"ICE", "CAO"} and not (source.get("dg_entry") or data.get("dg_entry"))):
         yield "unverified_handling"
@@ -334,7 +335,9 @@ def restriction_reasons(item, source, codes=None, *, detailed=False, conditional
             yield "special_handling"
     if packages & DEDICATED_PACKAGING or data.get("contract") or data.get("contract_id") or data.get("non_commercial"):
         yield "dedicated"
-    if data.get("temperature_review") or source.get("temperature_review"):
+    native = native_cargo.model(data)
+    if data.get("temperature_review") or source.get("temperature_review") or (
+            native and native.get("review") and codes & uld_compatibility.TEMPERATURE_CODES):
         yield "temperature_review"
     if (not conditional and not item.get("preserve_admission_envelope")
             and (uld_compatibility.EVIDENCE in data or uld_compatibility.EVIDENCE in source)):
@@ -645,6 +648,7 @@ class AllocationTrials:
         self.prefixes = {}
         self.sources = {}
         self.empty_sheet = None
+        self.trial_sheet = None
         self.layout = None
         self.pending = {}
         self.checked_sources = None
@@ -732,16 +736,32 @@ class AllocationTrials:
 
 
 def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
-    """Compare a bounded number of complete, uncommitted layouts."""
+    # A newly available AWB can complete an arriving ULD and change the
+    # initial placement. Re-run the original paths for any such inventory.
+    has_intact_evidence = any(item.get("commercial_uld") for item in items)
+    if mode.get() != "combined" or has_intact_evidence:
+        allocation = None
+    preferred = choose_buildup(dispatch, booking, items, unit_id, packing_state, allocation, has_intact_evidence)
+    dispatch.update(preferred.d)
+    if allocation is not None:
+        # Final balance, offload, and callers may mutate a published sheet.
+        # Prefix snapshots always stay in their original unbalanced positions.
+        for key in ("positions", "dg", "uld_position_limits", "uld_compartment_limits"):
+            dispatch[key] = deepcopy(dispatch[key])
+    dispatch["uld_handling_policy_version"] = HANDLING_POLICY_VERSION
+    units = {item["awb"]: [] for item in items}
+    for position in dispatch["positions"]:
+        for line in position["allocations"]:
+            units[line["awb"]].append(dict(pos=position["pos"], unit=position["unit"], uld=position["uld"], **line))
+    return units
+
+
+def choose_buildup(dispatch, booking, items, unit_id, packing_state, allocation, has_intact_evidence=False):
+    """Choose the same physical layout for an allocation trial or a release."""
     from dispatch import PackingError
 
     completed = []
     selected_mode = mode.get()
-    # A newly available AWB can complete an arriving ULD and change the
-    # initial placement. Re-run the original paths for any such inventory.
-    has_intact_evidence = any(item.get("commercial_uld") for item in items)
-    if selected_mode != "combined" or has_intact_evidence:
-        allocation = None
     unload = commercial_unload(dispatch, booking)
     if allocation is not None:
         limits, compartments, prepared = allocation.prepare(dispatch["aircraft"], items, unload)
@@ -831,31 +851,36 @@ def build_up(dispatch, booking, items, unit_id, packing_state, allocation=None):
     # before publishing or copying a prefix that the allocator cannot accept.
     if gross_limited and not preferred.within_payload(room):
         raise ValueError("The selected AWBs and their ULD equipment exceed the planned payload limit.")
-    dispatch.update(preferred.d)
-    if allocation is not None:
-        # Final balance, offload, and callers may mutate a published sheet.
-        # Prefix snapshots always stay in their original unbalanced positions.
-        dispatch["positions"] = deepcopy(dispatch["positions"])
-        dispatch["dg"] = deepcopy(dispatch["dg"])
-        dispatch["uld_position_limits"] = deepcopy(limits)
-        dispatch["uld_compartment_limits"] = deepcopy(compartments)
-    dispatch["uld_handling_policy_version"] = HANDLING_POLICY_VERSION
     if packing_state is not None:
-        packing_state.update(preferred.room(), can_repack=strategy != "first_fit" or preferred.reordered_at is not None)
+        preferred_room = preferred.room()
+        packing_state.update(preferred_room, can_repack=strategy != "first_fit" or preferred.reordered_at is not None)
         if strategy == "best_fit":
             # A faster rejection is only safe when all three prefix layouts
             # were actually tried. An untried alternate may still open a ULD.
             packing_state["space_alternatives"] = (
-                [trial.room()["open_uld_space"] for trial in completed] if full_prefix and not skipped_over_payload else [None])
+                [(preferred_room if trial is preferred else trial.room())["open_uld_space"] for trial in completed]
+                if full_prefix and not skipped_over_payload else [None])
         elif skipped_over_payload:
             packing_state["space_alternatives"] = [None]
         elif len(completed) > 1:
-            packing_state["space_alternatives"] = [trial.room()["open_uld_space"] for trial in completed]
-    units = {item["awb"]: [] for item in items}
-    for position in dispatch["positions"]:
+            packing_state["space_alternatives"] = [
+                (preferred_room if trial is preferred else trial.room())["open_uld_space"] for trial in completed]
+    return preferred
+
+
+def matches_allocation(buildup, items, net_weight):
+    """Check packed AWB identities and quantities before accepting a trial."""
+    weights, pieces = {}, {}
+    physical_weight = Decimal(0)
+    for position in buildup.d["positions"]:
+        physical_weight += cargo_manifest.weight(position["weight_lbs"])
         for line in position["allocations"]:
-            units[line["awb"]].append(dict(pos=position["pos"], unit=position["unit"], uld=position["uld"], **line))
-    return units
+            awb = line["awb"]
+            weights[awb] = weights.get(awb, 0) + cargo_manifest.weight(line["weight_lbs"])
+            pieces[awb] = pieces.get(awb, 0) + line["pieces"]
+    return (physical_weight == net_weight and len(weights) == len(items) and all(
+        weights.get(item["awb"]) == cargo_manifest.weight(item["gross_weight_lbs"])
+        and pieces.get(item["awb"]) == item["data"]["pieces"] for item in items))
 
 
 def commercial_unload(dispatch, booking):
@@ -945,6 +970,14 @@ class Buildup:
                            for pos, uld, weight in position_profiles(dispatch)}
         self.free = dict(self.limits)
         self.narrow_positions = narrow_position_order(self.limits) if narrow_positions else ()
+        self.position_holds = {pos: layout.get("compartment") for pos, layout in self.limits.items()}
+        equipment_positions = {}
+        for pos, layout in self.limits.items():
+            for equipment in layout["equipment"]:
+                equipment_positions.setdefault(equipment, []).append(pos)
+        self.equipment_positions = {equipment: tuple(positions) for equipment, positions in equipment_positions.items()}
+        self.minimum_tare = min((option["tare_lbs"] for layout in self.limits.values()
+                                 for option in layout["equipment"].values()), default=0)
         self.ids = {p["unit"] for p in dispatch["positions"] if p.get("unit") and p["unit"] != "BULK"}
         for index, p in enumerate(dispatch["positions"]):
             self.position_indices[p["pos"]] = index
@@ -984,10 +1017,10 @@ class Buildup:
         return position
 
     def _hold_room(self, pos):
-        return self.holds.get(self.limits[pos].get("compartment"), math.inf)
+        return self.holds.get(self.position_holds[pos], math.inf)
 
     def _consume(self, pos, weight):
-        hold = self.limits[pos].get("compartment")
+        hold = self.position_holds[pos]
         if hold is not None:
             self.holds[hold] -= weight
         if self.main_left is not None and pos in self.main:
@@ -1234,11 +1267,18 @@ class Buildup:
                     p = self._edit(p)
                     self.used_partial_space |= count < pieces
                 else:
+                    # This tighter bound is only used for an alternate whose
+                    # predecessor already exceeds the aircraft payload.
+                    if self.free and tare_room is not None and tare_room < self.minimum_tare:
+                        raise TrialOverPayload
                     choice = None
                     partial = None
                     slots = self.free.items()
                     if self.narrow_positions and reason is None:
                         slots = ((pos, self.free[pos]) for pos in self.narrow_positions if pos in self.free)
+                    elif equipment_required:
+                        slots = ((pos, self.free[pos]) for pos in self.equipment_positions.get(equipment_required, ())
+                                 if pos in self.free)
                     for pos, layout in slots:
                         options = layout["equipment"]
                         equipment_choices = [equipment_required] if equipment_required else options

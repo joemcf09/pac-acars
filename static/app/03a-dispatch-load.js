@@ -1,5 +1,8 @@
 const CARGO_HANDLING_NAMES = {...CF_SHC, COU:"Courier / express", ECC:"E-commerce", DGR:"Dangerous-goods classification requires review"};
 const DANGEROUS_HANDLING_CODES = new Set(["RMD", "RLI", "RNG", "RCM", "RXG", "RFL", "RRY", "ICE", "CAO"]);
+const CARGO_BATTERY_LABELS = {none:"Battery-free", contained_declared:"Installed batteries · modeled DG",
+  packed_declared:"Batteries packed separately · modeled DG", standalone_declared:"Standalone batteries · modeled DG",
+  wet_declared:"Wet lead-acid batteries · modeled DG"};
 
 function cargoHandlingDetails(item) {
   const codes = [], extra = [];
@@ -7,7 +10,9 @@ function cargoHandlingDetails(item) {
     (Object.hasOwn(CARGO_HANDLING_NAMES, value) || /^[A-Z]{3}$/.test(value) ? codes : extra).push(value);
   }
   const doc = item.handling_document || {};
-  const notes = [...new Set([...extra, doc.electronics, doc.temp, doc.handling_info].filter(Boolean))];
+  const notes = [...new Set([...extra, doc.native || doc.electronics, CARGO_BATTERY_LABELS[doc.battery],
+    doc.temp, doc.security, doc.required_uld ? `Required equipment · ${doc.required_uld}` : null,
+    doc.review, doc.native ? null : doc.handling_info, doc.provenance].filter(Boolean))];
   const indicators = codes.map(code => `<abbr title="${esc(CARGO_HANDLING_NAMES[code] || code)}"
     ${DANGEROUS_HANDLING_CODES.has(code) ? 'class="cargo-handling-danger"' : ""}>${esc(code)}</abbr>`).join("");
   return {indicators, notes};
@@ -71,7 +76,8 @@ function renderDispatchLoadSummary(host, {aircraft, route, state, selected, tota
       ${figure("ULD positions", occupied != null ? `${occupied} occupied · ${available} available` : "—", "positions")}
     </dl>
     ${state === "valid" && consolidation && occupied ? `<p class="dispatch-load-share">
-      Compatible occupied space · ${lbs(consolidation.compatible_lbs)} · ${preciseCube.format(consolidation.compatible_m3)} m³</p>` : ""}
+      Compatible occupied space (aggregate) · ${lbs(consolidation.compatible_lbs)} · ${preciseCube.format(consolidation.compatible_m3)} m³.
+      Each AWB must match the handling and unloading group and fit by whole pieces.</p>` : ""}
     ${note ? `<p class="dispatch-load-share">${esc(note)}</p>` : ""}
     ${constraint ? `<p class="dispatch-load-share"><strong>Limiting constraint</strong> · ${esc(constraint)}</p>` : ""}`;
 }

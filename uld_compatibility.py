@@ -110,7 +110,9 @@ def assess(data, source, codes, security):
             cleared |= thermal_marks
     if codes & {"EAT", "PES"} or "PER" in codes and (not group or group[0] != "flowers"):
         temperature = group[0] if group else None
-        if temperature in FOOD and evidence.get("food") == "closed_food_only":
+        if (temperature in FOOD and evidence.get("food") == "closed_food_only"
+                or temperature == "room" and evidence.get("food") == "closed_room_food_only"
+                and evidence.get("source") == "pac_simulated_catalogue" and codes & {"EAT", "PER", "PES"} == {"EAT"}):
             group.append("food")
             cleared |= codes & {"EAT", "PER", "PES"}
         elif codes & {"EAT", "PER", "PES"} == {"EAT"} and not thermal_marks and (
